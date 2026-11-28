@@ -50,13 +50,18 @@ export interface DiscoveryOptions {
   requestTimeoutMs?: number;
   /** 本次发现的总时间预算；缺省取常量。 */
   totalBudgetMs?: number;
+  /**
+   * 每部作品入库（事务提交）后立即回调：更新器据此把它登记为「刚刷新」。
+   * 发现要跑好几分钟，等全部跑完再登记的话，中间的刷新轮次早已把新作品整条回源过一遍。
+   */
+  onImported?: (subjectId: number) => void;
 }
 
 export interface DiscoveryResult {
   window: string;
   candidates: number;
   added: number;
-  /** 本次入库的作品编号：更新器据此登记为「刚刷新」，免得下一轮又回源一遍。 */
+  /** 本次入库的作品编号。 */
   addedIds: number[];
   skipped: number;
   /** `skipped` 中近几天查过、当时被裁掉而本次没有回源的候选。 */
@@ -172,6 +177,7 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
         result.added += 1;
         result.addedIds.push(subjectId);
         insertedCharacterIds.push(...characterIds);
+        options.onImported?.(subjectId);
       } else result.skipped += 1;
     } catch (error) {
       fail(subjectId, error);

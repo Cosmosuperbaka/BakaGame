@@ -260,9 +260,10 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
   const base = (request.dataset.apiBase ?? "").trim();
   if (!base) return; // 未配置上游地址时静默跳过（本地开发常见）。
   try {
-    const result = await requireCee().discoverNewSubjects(base);
-    // 刚入库的作品是这一刻从上游拿全的：登记为已刷新，免得下一轮又整条回源一遍。
-    updater?.markImported(result.addedIds);
+    const result = await requireCee().discoverNewSubjects(base, {
+      // 刚入库的作品是这一刻从上游拿全的：登记为已刷新，免得刷新轮次又整条回源一遍。
+      onImported: (subjectId) => updater?.markImported([subjectId]),
+    });
     const summary =
       `窗口自 ${result.window}，候选 ${result.candidates}，入库 ${result.added}，` +
       `跳过 ${result.skipped}（其中近几天查过 ${result.deferred}），失败 ${result.failed}`;

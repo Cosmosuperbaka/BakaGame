@@ -588,7 +588,7 @@ test("被裁掉的候选只拉两张关联清单、不拉作品详情，几天�
   db.close();
 });
 
-test("之前被裁掉的作品补上角色后照常入库，并交出入库编号", async () => {
+test("之前被裁掉的作品补上角色后照常入库，入库后立即回调并交出编号", async () => {
   const db = makeDb();
   const DAY = 24 * 60 * 60 * 1_000;
   let now = Date.UTC(2026, 10, 1);
@@ -608,14 +608,19 @@ test("之前被裁掉的作品补上角色后照常入库，并交出入库编�
   expect(first).toMatchObject({ added: 0, skipped: 1, addedIds: [] });
 
   now += 4 * DAY;
+  const imported: Array<{ id: number; stored: boolean }> = [];
   const second = await discoverNewSubjects({
     db,
     base: BASE,
     fetcher: makeSingleSubjectFetcher(payloads, new Set()),
     pauseMs: 0,
     now: () => now,
+    // 回调发生在事务提交之后：此时作品行已经在库里。
+    onImported: (id) =>
+      imported.push({ id, stored: db.query("SELECT 1 FROM subjects WHERE id=?").get(id) !== null }),
   });
   expect(second).toMatchObject({ added: 1, addedIds: [900001] });
+  expect(imported).toEqual([{ id: 900001, stored: true }]);
   expect(countRows(db)).toEqual({ subjects: 1, characters: 2, relations: 2, music: 1 });
   // 入库后查过的记录随之删除。
   expect(db.query("SELECT count(*) AS n FROM bangumi_discovery_checks").get()).toEqual({ n: 0 });

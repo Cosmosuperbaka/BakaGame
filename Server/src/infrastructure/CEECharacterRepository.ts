@@ -1,6 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { openDataset } from "./OpenDataset";
-import { discoverNewSubjects, type DiscoveryResult } from "./SubjectDiscovery";
+import {
+  discoverNewSubjects,
+  type DiscoveryOptions,
+  type DiscoveryResult,
+} from "./SubjectDiscovery";
 import { AppError } from "../domain/Errors";
 import type { CEERankedCandidate } from "../domain/CEERankedSolver";
 import type {
@@ -119,14 +123,17 @@ export class CEECharacterRepository implements CEEDataProvider {
    * 数据集是构建产物，两份 dump 之间新出的作品不会自己出现 —— 没有这一步，
    * 搜索永远搜不到新番。判据与全量构建一致：没角色也没关联音乐的直接跳过。
    */
-  async discoverNewSubjects(base: string, since?: string): Promise<DiscoveryResult> {
+  async discoverNewSubjects(
+    base: string,
+    options: Pick<DiscoveryOptions, "since" | "onImported"> = {}
+  ): Promise<DiscoveryResult> {
     this.assertOpen();
     await this.ready;
     return discoverNewSubjects({
+      ...options,
       db: this.db,
       base,
       search: this.search,
-      since,
       upstream: this.enrichment.upstream,
     });
   }
