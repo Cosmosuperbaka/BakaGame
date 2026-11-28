@@ -48,6 +48,10 @@ function upstream(spec: (url: string) => FetchSpec) {
   return { calls, fetcher };
 }
 
+/** 只看作品详情请求：近期或日期未定的作品还会核对两张关联清单，那部分另有用例。 */
+const detailUrls = (calls: FetchCall[]) =>
+  calls.map((call) => call.url).filter((url) => /\/v0\/subjects\/\d+$/.test(url));
+
 function dataset(directory: string, rows: Array<{ id: number; heat: number; name?: string }>) {
   const dbPath = join(directory, "bangumi.sqlite");
   const db = new Database(dbPath);
@@ -175,7 +179,7 @@ test("三层分位：热度前 20% 两天一刷、中间 30% 一周、其余一�
     for (let i = 1; i <= 10; i += 1) seed.run(i, 0, base - 8 * DAY, 0, 0);
     calls.length = 0;
     expect(await updater.runRound()).toBe(5);
-    expect(calls).toHaveLength(5);
+    expect(detailUrls(calls)).toHaveLength(5);
 
     // 31 天前：全部到期（分层只影响节奏，不影响最终都会刷新）。
     db.exec("DELETE FROM bangumi_refresh");
@@ -666,7 +670,7 @@ test("备份期间暂停：pause 后本轮不再发请求，resume 后恢复", a
     expect(calls).toHaveLength(0);
     updater.resume();
     expect(await updater.runRound()).toBe(1);
-    expect(calls).toHaveLength(1);
+    expect(detailUrls(calls)).toHaveLength(1);
     db.close();
   });
 });
@@ -714,7 +718,7 @@ test("按需队列：玩家看过的条目不受单轮上限挤掉，重复登�
     updater.requestRefresh(52);
     updater.requestRefresh(53);
     expect(await updater.runRound()).toBe(3);
-    expect(calls).toHaveLength(3);
+    expect(detailUrls(calls)).toHaveLength(3);
 
     // 都已刷新 → 下一轮不再重复打扰上游。
     calls.length = 0;
@@ -841,7 +845,173 @@ test("新条目发现刚入库的作品登记为已刷新，下一轮不再整�
     });
     updater.markImported([51]);
     expect(await updater.runRound()).toBe(1);
-    expect(calls.map((call) => call.url)).toEqual(["https://api.bgm.tv/v0/subjects/52"]);
+    expect(detailUrls(calls)).toEqual(["https://api.bgm.tv/v0/subjects/52"]);
+    db.close();
+  });
+});
+
+/** 关联表与构建产物同形（主键一致）：核对关联的用例要用。 */
+function withRelationTables(db: Database): Database {
+  db.exec(`
+    CREATE TABLE characters(id INTEGER PRIMARY KEY, role INTEGER NOT NULL, name TEXT NOT NULL,
+      name_cn TEXT NOT NULL, gender TEXT NOT NULL, aliases TEXT NOT NULL, summary TEXT NOT NULL,
+      comments INTEGER NOT NULL, collects INTEGER NOT NULL);
+    CREATE TABLE character_subject_relations(character_id INTEGER NOT NULL, subject_id INTEGER NOT NULL,
+      relation_type INTEGER NOT NULL, relation_order INTEGER NOT NULL, PRIMARY KEY(character_id, subject_id));
+    CREATE TABLE subject_music_relations(subject_id INTEGER NOT NULL, music_id INTEGER NOT NULL,
+      relation_type INTEGER NOT NULL, relation_order INTEGER NOT NULL, title TEXT NOT NULL, artist TEXT,
+      kind TEXT NOT NULL, PRIMARY KEY(subject_id, music_id));
+  `);
+  return db;
+}
+
+const NOW_2026 = Date.parse("2026-11-28T00:00:00Z");
+const API = "https://api.bgm.tv";
+
+/** 一部当季番：库里入库时只有一个角色、没有主题曲，上游现在补齐了。 */
+const airingPayloads = (): Record<string, unknown> => ({
+  [`${API}/v0/subjects/61`]: { id: 61, type: 2, name: "当季番", date: "2026-10-04" },
+  [`${API}/v0/subjects/61/characters`]: [
+    { id: 701, name: "主角", type: 1, relation: "主角" },
+    { id: 702, name: "新配角", type: 1, relation: "配角" },
+  ],
+  [`${API}/v0/subjects/61/subjects`]: [
+    { id: 801, type: 3, relation: "片头曲", name: "OP" },
+    { id: 900, type: 1, relation: "原作", name: "原作小说" },
+  ],
+  [`${API}/v0/characters/702`]: {
+    id: 702,
+    type: 1,
+    name: "新配角",
+    infobox: [{ key: "简体中文名", value: "新配角中文" }],
+    stat: { collects: 4 },
+  },
+  [`${API}/v0/subjects/801`]: {
+    id: 801,
+    type: 3,
+    name: "OP",
+    infobox: [{ key: "艺术家", value: "歌手甲" }],
+  },
+});
+
+const seedAiring = (db: Database) => {
+  db.query("UPDATE subjects SET date = '2026-10-04' WHERE id = 61").run();
+  db.query("INSERT INTO characters VALUES (701, 1, '主角', '', '?', '[]', '', 0, 0)").run();
+  db.query("INSERT INTO character_subject_relations VALUES (701, 61, 1, 0)").run();
+};
+
+test("近期作品刷新时补上上游新加的角色与主题曲，新角色排进角色索引", async () => {
+  await withTemp(async (directory) => {
+    const db = withRelationTables(dataset(directory, [{ id: 61, heat: 10 }]));
+    seedAiring(db);
+    const payloads = airingPayloads();
+    const { calls, fetcher } = upstream((url) =>
+      url in payloads ? { body: payloads[url] } : { status: 404 }
+    );
+    const characterDocs: Array<Record<string, unknown>> = [];
+    const { index } = searchStub();
+    Object.assign(index, {
+      updateCharacters: async (documents: Array<Record<string, unknown>>) =>
+        void characterDocs.push(...documents),
+      toCharacterDocument: (row: Record<string, unknown>) => ({ id: row.id, name: row.name }),
+    });
+    const lines: string[] = [];
+    const updater = new SubjectUpdater({
+      db,
+      base: API,
+      search: index,
+      fetcher,
+      logger: { info: (message) => lines.push(message) },
+      now: () => NOW_2026,
+      sleep: () => Promise.resolve(),
+    });
+
+    expect(await updater.refresh(61)).toBe(true);
+    // 已有角色 701 不再拉详情；关联清单里的非音乐条目（原作小说）不碰。
+    expect(calls.map((call) => call.url).sort()).toEqual(
+      [
+        `${API}/v0/characters/702`,
+        `${API}/v0/subjects/61`,
+        `${API}/v0/subjects/61/characters`,
+        `${API}/v0/subjects/61/subjects`,
+        `${API}/v0/subjects/801`,
+      ].sort()
+    );
+    expect(db.query("SELECT name_cn FROM characters WHERE id = 702").get()).toEqual({
+      name_cn: "新配角中文",
+    });
+    expect(
+      db
+        .query("SELECT character_id, relation_type FROM character_subject_relations ORDER BY 1")
+        .all()
+    ).toEqual([
+      { character_id: 701, relation_type: 1 },
+      { character_id: 702, relation_type: 2 },
+    ]);
+    expect(
+      db
+        .query("SELECT music_id, relation_type, title, artist, kind FROM subject_music_relations")
+        .all()
+    ).toEqual([
+      { music_id: 801, relation_type: 3003, title: "OP", artist: "歌手甲", kind: "opening" },
+    ]);
+
+    await updater.flushIndex();
+    expect(characterDocs).toEqual([{ id: 702, name: "新配角" }]);
+    updater.flushReport();
+    expect(lines.join("\n")).toContain("新增角色 1，新增角色关联 1，新增曲目 1");
+
+    // 再刷一次：角色与曲目都已在库，只拉作品与两张清单，不重复拉详情。
+    calls.length = 0;
+    expect(await updater.refresh(61)).toBe(true);
+    expect(calls).toHaveLength(3);
+    db.close();
+  });
+});
+
+test("老作品刷新时不核对关联，只拉作品详情", async () => {
+  await withTemp(async (directory) => {
+    const db = withRelationTables(dataset(directory, [{ id: 62, heat: 10 }]));
+    const { calls, fetcher } = upstream(() => ({ body: { name: "老番", date: "2019-04-01" } }));
+    const updater = new SubjectUpdater({
+      db,
+      base: API,
+      fetcher,
+      now: () => NOW_2026,
+      sleep: () => Promise.resolve(),
+    });
+    expect(await updater.refresh(62)).toBe(true);
+    expect(calls.map((call) => call.url)).toEqual([`${API}/v0/subjects/62`]);
+    db.close();
+  });
+});
+
+test("关联抓取失败时整次刷新作废：作品字段也不落库，按失败退避", async () => {
+  await withTemp(async (directory) => {
+    const db = withRelationTables(dataset(directory, [{ id: 61, heat: 10, name: "旧标题" }]));
+    seedAiring(db);
+    const payloads = airingPayloads();
+    payloads[`${API}/v0/subjects/61`] = { id: 61, name: "新标题", date: "2026-10-04" };
+    const { fetcher } = upstream((url) =>
+      url === `${API}/v0/characters/702`
+        ? { status: 500 }
+        : url in payloads
+          ? { body: payloads[url] }
+          : { status: 404 }
+    );
+    const updater = new SubjectUpdater({
+      db,
+      base: API,
+      fetcher,
+      now: () => NOW_2026,
+      sleep: () => Promise.resolve(),
+    });
+    expect(await updater.refresh(61)).toBe(false);
+    expect(db.query("SELECT name FROM subjects WHERE id = 61").get()).toEqual({ name: "旧标题" });
+    expect(db.query("SELECT count(*) AS n FROM subject_music_relations").get()).toEqual({ n: 0 });
+    expect(db.query("SELECT failures FROM bangumi_refresh WHERE subject_id = 61").get()).toEqual({
+      failures: 1,
+    });
     db.close();
   });
 });

@@ -114,7 +114,7 @@ const searchAlerts = ({ search, dataset }: BangumiMirrorAlertInput): Alert[] => 
   if (!dataset || search.isIndexing) return [];
   const drifted =
     hasDrifted(search.subjects, dataset.subjects, dataset.pendingIndex) ||
-    hasDrifted(search.characters, dataset.characters, 0);
+    hasDrifted(search.characters, dataset.characters, dataset.pendingIndex);
   if (!drifted) return [];
   return [
     {

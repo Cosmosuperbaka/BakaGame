@@ -79,3 +79,13 @@ test("没有状态表时按尚无记录读取，只读分片不会因此报错",
   });
   db.close();
 });
+
+test("待同步索引数含作品与角色两个队列", () => {
+  const { db, updater } = makeUpdater();
+  db.exec(`
+    INSERT INTO bangumi_index_pending VALUES (1, 0, 0), (2, 0, 0);
+    INSERT INTO bangumi_character_index_pending VALUES (1, 0, 0);
+  `);
+  expect(updater.stats().pendingIndex).toBe(3);
+  db.close();
+});

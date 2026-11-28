@@ -5,8 +5,36 @@ import type { SubjectUpdaterLogger } from "./UpdaterLogger";
 /** 索引待同步的失败次数上限：超过就丢弃（下一轮刷新会重新入队）。 */
 const MAX_INDEX_ATTEMPTS = 5;
 
+/** 一类待同步文档：队列表、库里的源表与写索引的方式。 */
+interface PendingKind {
+  label: string;
+  table: string;
+  key: string;
+  select: string;
+  write(search: BangumiSearchIndex, rows: Array<Record<string, unknown>>): Promise<void>;
+}
+
+const SUBJECTS: PendingKind = {
+  label: "作品",
+  table: "bangumi_index_pending",
+  key: "subject_id",
+  select:
+    "SELECT id,name,name_cn,aliases,tags,meta_tags,date,score,rating_count,heat,rank,type FROM subjects",
+  write: (search, rows) => search.updateSubjects(rows.map((row) => search.toSubjectDocument(row))),
+};
+
+/** 角色：更新器给近期作品补进来的新角色，进 CEE 的角色搜索。 */
+const CHARACTERS: PendingKind = {
+  label: "角色",
+  table: "bangumi_character_index_pending",
+  key: "character_id",
+  select: "SELECT id,name,name_cn,aliases,comments,collects FROM characters",
+  write: (search, rows) =>
+    search.updateCharacters(rows.map((row) => search.toCharacterDocument(row))),
+};
+
 /**
- * 索引待同步队列：更新器落库后只登记条目编号，轮末批量写进搜索索引。
+ * 索引待同步队列：更新器落库后只登记编号，轮末批量写进搜索索引。
  * 队列表建在数据集里（与它描述的数据同生共死），建表由更新器统一初始化。
  */
 export class IndexQueue {
@@ -16,67 +44,74 @@ export class IndexQueue {
     private readonly logger: SubjectUpdaterLogger | undefined
   ) {}
 
-  /** 把待同步队列里的条目批量写进索引；失败计数，超过上限就丢弃。 */
   /**
-   * 登记一个待同步条目。没有配置索引时队列根本不该存在，直接忽略；重复登记时
+   * 登记一个待同步作品。没有配置索引时队列根本不该存在，直接忽略；重复登记时
    * 登记时刻严格递增，让「读到的那一版」与之后的重新登记分得清先后。
    */
   enqueue(subjectId: number, now: number): void {
+    this.add(SUBJECTS, subjectId, now);
+  }
+
+  /** 登记一个待同步角色，口径同作品。 */
+  enqueueCharacter(characterId: number, now: number): void {
+    this.add(CHARACTERS, characterId, now);
+  }
+
+  /** 把两类队列批量写进索引；失败计数，超过上限就丢弃。返回写入的文档数。 */
+  async flush(limit: number): Promise<number> {
+    return (await this.flushKind(SUBJECTS, limit)) + (await this.flushKind(CHARACTERS, limit));
+  }
+
+  private add(kind: PendingKind, id: number, now: number): void {
     if (!this.search) return;
     this.db
       .query<never, [number, number]>(
-        "INSERT INTO bangumi_index_pending (subject_id, queued_at, attempts) VALUES (?,?,0)" +
-          " ON CONFLICT(subject_id) DO UPDATE SET queued_at = max(excluded.queued_at, queued_at + 1)"
+        `INSERT INTO ${kind.table} (${kind.key}, queued_at, attempts) VALUES (?,?,0)` +
+          ` ON CONFLICT(${kind.key}) DO UPDATE SET queued_at = max(excluded.queued_at, queued_at + 1)`
       )
-      .run(subjectId, now);
+      .run(id, now);
   }
 
-  async flush(limit: number): Promise<number> {
+  private async flushKind(kind: PendingKind, limit: number): Promise<number> {
     const pending = this.db
-      .query<{ subject_id: number; attempts: number; queued_at: number }, [number]>(
-        "SELECT subject_id, attempts, queued_at FROM bangumi_index_pending ORDER BY queued_at ASC LIMIT ?"
+      .query<{ id: number; attempts: number; queued_at: number }, [number]>(
+        `SELECT ${kind.key} AS id, attempts, queued_at FROM ${kind.table} ORDER BY queued_at ASC LIMIT ?`
       )
       .all(limit);
     if (!pending.length) return 0;
     // 没有配置索引时队列根本不该存在（入队处已挡），这里只兜底清理。
     if (!this.search) {
-      this.db.exec("DELETE FROM bangumi_index_pending");
+      this.db.exec(`DELETE FROM ${kind.table}`);
       return 0;
     }
-    const ids = pending.map((row) => Number(row.subject_id));
-    const placeholders = ids.map(() => "?").join(",");
+    const ids = pending.map((row) => Number(row.id));
     const rows = this.db
-      .query(
-        `SELECT id,name,name_cn,aliases,tags,meta_tags,date,score,rating_count,heat,rank,type FROM subjects WHERE id IN (${placeholders})`
-      )
+      .query(`${kind.select} WHERE id IN (${ids.map(() => "?").join(",")})`)
       .all(...ids) as Array<Record<string, unknown>>;
     try {
-      await this.search.updateSubjects(rows.map((row) => this.search!.toSubjectDocument(row)));
+      await kind.write(this.search, rows);
       // 只清掉「读到时的那一版」：等索引任务期间条目可能被重新入队（`queued_at` 严格递增），
-      // 按编号清会抹掉它，新内容就永远进不了索引。队列里已被裁掉的条目随这批一并清掉。
+      // 按编号清会抹掉它，新内容就永远进不了索引。队列里已不在库中的条目随这批一并清掉。
       const clear = this.db.query<never, [number, number]>(
-        "DELETE FROM bangumi_index_pending WHERE subject_id = ? AND queued_at = ?"
+        `DELETE FROM ${kind.table} WHERE ${kind.key} = ? AND queued_at = ?`
       );
       this.db.transaction(() => {
-        for (const row of pending) clear.run(Number(row.subject_id), Number(row.queued_at));
+        for (const row of pending) clear.run(Number(row.id), Number(row.queued_at));
       })();
       return rows.length;
     } catch (error) {
       this.logger?.warn?.(
-        `索引同步失败：${error instanceof Error ? error.message : String(error)}`
+        `${kind.label}索引同步失败：${error instanceof Error ? error.message : String(error)}`
       );
-      for (const row of pending) {
-        const attempts = Number(row.attempts) + 1;
-        if (attempts >= MAX_INDEX_ATTEMPTS) {
-          this.db
-            .query("DELETE FROM bangumi_index_pending WHERE subject_id = ?")
-            .run(Number(row.subject_id));
-          continue;
+      const drop = this.db.query(`DELETE FROM ${kind.table} WHERE ${kind.key} = ?`);
+      const bump = this.db.query(`UPDATE ${kind.table} SET attempts = ? WHERE ${kind.key} = ?`);
+      this.db.transaction(() => {
+        for (const row of pending) {
+          const attempts = Number(row.attempts) + 1;
+          if (attempts >= MAX_INDEX_ATTEMPTS) drop.run(Number(row.id));
+          else bump.run(attempts, Number(row.id));
         }
-        this.db
-          .query("UPDATE bangumi_index_pending SET attempts = ? WHERE subject_id = ?")
-          .run(attempts, Number(row.subject_id));
-      }
+      })();
       return 0;
     }
   }

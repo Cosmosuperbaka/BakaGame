@@ -14,6 +14,7 @@ export interface BangumiDatasetStatus {
   characters: number;
   /** 已登记刷新状态的作品数。 */
   refreshed: number;
+  /** 待同步进搜索索引的作品与角色数。 */
   pendingIndex: number;
   /** 最近一次真实回源刷新成功的时刻；基线登记（tier = -1）不算。 */
   latestRefreshAt: number | null;
@@ -88,7 +89,8 @@ export function readDatasetStatus(db: Database, now: number): BangumiDatasetStat
     subjects: countRows(db, "subjects"),
     characters: countRows(db, "characters"),
     refreshed: countRows(db, "bangumi_refresh"),
-    pendingIndex: countRows(db, "bangumi_index_pending"),
+    pendingIndex:
+      countRows(db, "bangumi_index_pending") + countRows(db, "bangumi_character_index_pending"),
     latestRefreshAt: freshness.latest,
     baselineAt: freshness.baseline,
     failingSubjects: freshness.failing,
