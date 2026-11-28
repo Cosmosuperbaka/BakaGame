@@ -192,8 +192,8 @@ describe("CreditBrandMark", () => {
     expect(style.getPropertyValue("mask-size")).toBe("contain");
     expect(style.getPropertyValue("-webkit-mask-repeat")).toBe("no-repeat");
     expect(style.getPropertyValue("mask-repeat")).toBe("no-repeat");
-    expect(style.getPropertyValue("-webkit-mask-position")).toBe("center");
-    expect(style.getPropertyValue("mask-position")).toBe("center");
+    expect(style.getPropertyValue("-webkit-mask-position")).toBe("center center");
+    expect(style.getPropertyValue("mask-position")).toBe("center center");
     expect(span).toHaveClass("bg-current");
   });
 
