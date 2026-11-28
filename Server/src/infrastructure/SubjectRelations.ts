@@ -1,0 +1,242 @@
+import type { Database } from "bun:sqlite";
+import PQueue from "p-queue";
+import { BANGUMI_DISCOVERY_CONCURRENCY } from "../config/Constants";
+import {
+  infoboxField,
+  type ApiCharacter,
+  type ApiRelation,
+  type ApiSubject,
+} from "./BangumiApiTypes";
+
+/**
+ * 作品的角色与关联音乐：新条目发现与更新器共用的「抓取 → 写库」两段。
+ *
+ * 发现给新作品整部入库；更新器给近期作品补上入库之后上游新加的角色与主题曲（当季番往往先建条目、
+ * 开播前后才陆续补角色与 OP/ED）。两处各写一套的话，关系码、角色归一与曲目口径迟早分叉。
+ *
+ * 写库只增不删：上游删掉的关联留在库里，构建期的 infobox 合成曲目行也不能被接口结果覆盖。
+ */
+
+/** 按路径取上游 JSON：404 返回 null，其余失败抛出（不能把限流当成「没有角色」）。 */
+export type FetchJson = <T>(path: string) => Promise<T | null>;
+
+/** 角色关联：接口只给中文关系名，`type` 是角色类型（人物 / 机体 / 组织…），不能当关系码。 */
+const CHARACTER_RELATIONS: Record<string, number> = {
+  主角: 1,
+  配角: 2,
+  客串: 3,
+  闲角: 4,
+  旁白: 5,
+  声库: 6,
+};
+/** 音乐关联：与 dump 的关系码同义，运行时据此区分片头、片尾与插曲。 */
+const MUSIC_RELATIONS: Record<string, number> = {
+  原声集: 3001,
+  角色歌: 3002,
+  片头曲: 3003,
+  片尾曲: 3004,
+  插入歌: 3005,
+  印象曲: 3006,
+  广播剧: 3007,
+};
+const OTHER_MUSIC_RELATION = 3099;
+/** `kind` 列与构建脚本同一张映射；读取侧按关系码判定，这一列只为与基线同形。 */
+const MUSIC_KINDS: Record<number, string> = {
+  3001: "theme",
+  3002: "character",
+  3003: "opening",
+  3004: "ending",
+  3005: "insert",
+  3006: "image",
+};
+const MUSIC_SUBJECT_TYPE = 3;
+
+/** 作品的两张关联清单（角色、关联条目），各一次请求。 */
+export interface RelationLists {
+  characterRows: ApiCharacter[];
+  relationRows: ApiRelation[];
+}
+
+/** 关联清单里库中还缺的详情。 */
+export interface RelationDetails {
+  /** 库里还没有的角色的详情；上游 404 的角色不在其中。 */
+  characterDetails: Map<number, ApiCharacter>;
+  /** 该作品尚未关联的音乐条目的详情，键为条目编号；上游 404 记为 null。 */
+  musicDetails: Map<number, ApiSubject | null>;
+}
+
+/** 写库结果：新角色要进搜索索引，计数给运维摘要。 */
+export interface RelationWrite {
+  insertedCharacterIds: number[];
+  characterLinks: number;
+  musicLinks: number;
+}
+
+const positiveId = (value: unknown): number | undefined => {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : undefined;
+};
+
+export async function fetchRelationLists(
+  getJson: FetchJson,
+  subjectId: number
+): Promise<RelationLists> {
+  const [characters, related] = await Promise.all([
+    getJson<ApiCharacter[]>(`/v0/subjects/${subjectId}/characters`),
+    getJson<ApiRelation[]>(`/v0/subjects/${subjectId}/subjects`),
+  ]);
+  return {
+    characterRows: Array.isArray(characters) ? characters : [],
+    relationRows: Array.isArray(related) ? related : [],
+  };
+}
+
+const musicIdsOf = (lists: RelationLists): number[] => [
+  ...new Set(
+    lists.relationRows
+      .filter((row) => Number(row.type) === MUSIC_SUBJECT_TYPE)
+      .map((row) => positiveId(row.id))
+      .filter((id): id is number => id !== undefined)
+  ),
+];
+
+/** 裁剪判据（与全量构建一致）：既没有角色、也没有关联音乐的作品不入库。 */
+export const hasRelationMaterial = (lists: RelationLists): boolean =>
+  lists.characterRows.length > 0 || musicIdsOf(lists).length > 0;
+
+const hasCharacter = (db: Database, characterId: number): boolean =>
+  db.query("SELECT 1 FROM characters WHERE id=?").get(characterId) !== null;
+
+const hasMusicLink = (db: Database, subjectId: number, musicId: number): boolean =>
+  db
+    .query("SELECT 1 FROM subject_music_relations WHERE subject_id=? AND music_id=?")
+    .get(subjectId, musicId) !== null;
+
+/**
+ * 并发抓取缺失的详情（并发窗口受限）：作品常有数十个角色，串行会拖到天亮。
+ * 只抓库里还没有的角色、该作品还没关联的音乐——更新器反复核对同一部作品时不重复拉详情。
+ * 任何一个失败都整体抛出；等其余任务落定再抛，避免失败之后还有请求在占用额度。
+ */
+export async function fetchRelationDetails(
+  getJson: FetchJson,
+  db: Database,
+  subjectId: number,
+  lists: RelationLists
+): Promise<RelationDetails> {
+  const queue = new PQueue({ concurrency: BANGUMI_DISCOVERY_CONCURRENCY });
+  const characterDetails = new Map<number, ApiCharacter>();
+  const musicDetails = new Map<number, ApiSubject | null>();
+  const requested = new Set<number>();
+  const jobs: Array<Promise<void>> = [];
+  for (const row of lists.characterRows) {
+    const characterId = positiveId(row.id);
+    if (characterId === undefined || requested.has(characterId)) continue;
+    requested.add(characterId);
+    if (hasCharacter(db, characterId)) continue;
+    jobs.push(
+      queue.add(async () => {
+        const detail = await getJson<ApiCharacter>(`/v0/characters/${characterId}`);
+        if (detail) characterDetails.set(characterId, detail);
+      })
+    );
+  }
+  for (const musicId of musicIdsOf(lists)) {
+    if (hasMusicLink(db, subjectId, musicId)) continue;
+    jobs.push(
+      queue.add(async () => {
+        musicDetails.set(musicId, await getJson<ApiSubject>(`/v0/subjects/${musicId}`));
+      })
+    );
+  }
+  const settled = await Promise.allSettled(jobs);
+  for (const item of settled) if (item.status === "rejected") throw item.reason;
+  return { characterDetails, musicDetails };
+}
+
+/** 写库（须在调用方的事务内）：补角色、角色关联与音乐关联，已有的一律不动。 */
+export function writeRelations(
+  db: Database,
+  subjectId: number,
+  lists: RelationLists,
+  details: RelationDetails
+): RelationWrite {
+  const characters = writeCharacters(db, subjectId, lists, details);
+  return { ...characters, musicLinks: writeMusicRelations(db, subjectId, lists, details) };
+}
+
+/** 角色：只补库中没有的，已有角色不动（它们的详情由各自的作品覆盖）。 */
+function writeCharacters(
+  db: Database,
+  subjectId: number,
+  lists: RelationLists,
+  details: RelationDetails
+): Omit<RelationWrite, "musicLinks"> {
+  const insertedCharacterIds: number[] = [];
+  let characterLinks = 0;
+  for (const [order, row] of lists.characterRows.entries()) {
+    const characterId = positiveId(row.id);
+    if (characterId === undefined) continue;
+    const detail = details.characterDetails.get(characterId);
+    if (detail && !hasCharacter(db, characterId)) {
+      // 角色详情没有中文名字段，与构建脚本一样只能从 infobox 取。
+      const nameCn = infoboxField(detail.infobox, ["简体中文名", "中文名"])[0] ?? "";
+      const characterAliases = infoboxField(detail.infobox, ["别名"]);
+      db.query("INSERT INTO characters VALUES (?,?,?,?,?,?,?,?,?)").run(
+        characterId,
+        Number(detail.type ?? row.type ?? 0),
+        String(detail.name ?? ""),
+        nameCn,
+        detail.gender === "male" || detail.gender === "female" ? detail.gender : "?",
+        JSON.stringify(characterAliases),
+        String(detail.summary ?? ""),
+        Number(detail.stat?.comments ?? 0),
+        Number(detail.stat?.collects ?? 0)
+      );
+      insertedCharacterIds.push(characterId);
+    } else if (!hasCharacter(db, characterId)) {
+      // 上游已无此角色（404）且库里也没有：不建指向不存在角色的关联。
+      continue;
+    }
+    characterLinks += db
+      .query("INSERT OR IGNORE INTO character_subject_relations VALUES (?,?,?,?)")
+      .run(
+        characterId,
+        subjectId,
+        CHARACTER_RELATIONS[String(row.relation ?? "")] ?? 0,
+        order
+      ).changes;
+  }
+  return { insertedCharacterIds, characterLinks };
+}
+
+/** 关联音乐：连曲目一起带出来（猜歌的出题素材）。返回新增的关联数。 */
+function writeMusicRelations(
+  db: Database,
+  subjectId: number,
+  lists: RelationLists,
+  details: RelationDetails
+): number {
+  let added = 0;
+  for (const [order, row] of lists.relationRows.entries()) {
+    if (Number(row.type) !== MUSIC_SUBJECT_TYPE) continue;
+    const musicId = positiveId(row.id);
+    // 已关联的音乐没有抓详情，这里也不碰。
+    if (musicId === undefined || !details.musicDetails.has(musicId)) continue;
+    const music = details.musicDetails.get(musicId);
+    const title = String(music?.name_cn || music?.name || row.name_cn || row.name || "");
+    if (!title) continue;
+    const relationType = MUSIC_RELATIONS[String(row.relation ?? "")] ?? OTHER_MUSIC_RELATION;
+    added += db
+      .query("INSERT OR IGNORE INTO subject_music_relations VALUES (?,?,?,?,?,?,?)")
+      .run(
+        subjectId,
+        musicId,
+        relationType,
+        order,
+        title,
+        infoboxField(music?.infobox, ["艺术家", "歌手", "演唱"]).join("、") || null,
+        MUSIC_KINDS[relationType] ?? "theme"
+      ).changes;
+  }
+  return added;
+}

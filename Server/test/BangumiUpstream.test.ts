@@ -511,11 +511,14 @@ describe("四个调用方共用一个上游部件", () => {
     });
     db.close();
     expect(result.candidates).toBe(0);
-    // 先等够冷却，再发搜索请求。
+    // 先等够冷却，再按作品类型逐个发搜索请求。
     expect(clock.sleeps).toEqual([5000]);
     expect(calls).toEqual([
       "https://api.invalid/limited",
-      "POST https://api.invalid/v0/search/subjects?limit=20&offset=0",
+      ...Array.from(
+        { length: 5 },
+        () => "POST https://api.invalid/v0/search/subjects?limit=20&offset=0"
+      ),
     ]);
   });
 });
