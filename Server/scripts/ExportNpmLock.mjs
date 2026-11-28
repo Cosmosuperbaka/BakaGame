@@ -11,6 +11,11 @@
  *   直接依赖钉到 CI 已解析出的那一枚精确版本 → 交给 npm 自己的解析器产出一份合法的
  *   lockfileVersion 3 锁 → 作为 CI 构件上传，镜像构建与容器安装只消费它（`npm ci`）。
  *
+ * 依赖覆写要两边各有一份：根 `pnpm-workspace.yaml` 的 `overrides` 管 CI 那棵树，`Server/package.json` 的
+ * `overrides`（npm 口径）管生产容器——容器入口的 npm 读的是后者，锁里装着覆写后的版本而清单没有覆写时，
+ * npm 会把它当成不满足依赖区间而重新解析回覆写前的版本。两份必须一致：本脚本按 pnpm 那份翻译一遍
+ * 与清单比对，不一致直接失败，并把同一份覆写交给 npm 产出锁。
+ *
  * 本脚本**不**假装能替 pnpm-lock 做传递依赖的翻译：产物里传递依赖由 npm 解析，
  * 与 pnpm 的 `.pnpm/` 布局不可能逐字节相同。它保证的是「直接依赖不再浮动」+「有一枚可复现的锁」。
  * 不自写转换器是有意的：pnpm 的锁没有 integrity 字段可用，硬拼出来的 npm 锁会在 `npm ci` 时
@@ -25,6 +30,9 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+
+import { parse as parseYaml } from "yaml";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const serverRoot = resolve(here, "..");
@@ -85,10 +93,64 @@ const pin = (name, specifier) => {
   return resolved;
 };
 
+/** 选择器的一段（`name` 或 `name@range`）里的包名；作用域包的第一个 `@` 属于包名。 */
+const packageNameOf = (segment) => {
+  const at = segment.indexOf("@", 1);
+  return at === -1 ? segment : segment.slice(0, at);
+};
+
+/**
+ * pnpm 覆写 → npm 覆写。两边的选择器语义一一对应：
+ * `name` 与 `name@range` 原样作键，`parent>child` 变成嵌套对象 `{ parent: { child } }`，
+ * 同一父键既有自身覆写又有子覆写时，自身那条放进 `"."`。
+ * 认不出的形态（删除依赖的 `-`、本地路径、`$` 引用）一律失败，不猜 npm 会怎么理解。
+ * 顶层就命中 Server 直接依赖（含开发依赖）的覆写不翻译：npm 不许覆写与直接依赖的声明冲突
+ * （EOVERRIDE），直接依赖的版本以清单为准。
+ */
+const overridesOf = (pnpmOverrides, directNames) => {
+  const result = {};
+  for (const [selector, spec] of Object.entries(pnpmOverrides ?? {})) {
+    if (typeof spec !== "string" || spec.trim() === "")
+      fail(`覆写 ${selector} 的取值不是版本区间字符串`);
+    if (spec === "-" || /^(link|file|portal|workspace|catalog):/.test(spec) || spec.startsWith("$"))
+      fail(`覆写 ${selector} 的取值 "${spec}" 没有对应的 npm 写法，本脚本不猜`);
+    // 与 pnpm 解析选择器同一口径：紧跟在空格、`|`、`@` 后的 `>` 属于版本区间（如 `@>=2.0.0`），不是父子分隔。
+    const path = selector.split(/(?<=[^ |@])>/).map((segment) => segment.trim());
+    if (path.some((segment) => segment === ""))
+      fail(`覆写选择器 "${selector}" 有空段，本脚本不猜它的含义`);
+    if (path.length === 1 && directNames.has(packageNameOf(path[0]))) continue;
+    let node = result;
+    for (const segment of path.slice(0, -1)) {
+      if (typeof node[segment] === "string") node[segment] = { ".": node[segment] };
+      node[segment] ??= {};
+      node = node[segment];
+    }
+    const leaf = path.at(-1);
+    if (typeof node[leaf] === "object") node[leaf]["."] = spec;
+    else node[leaf] = spec;
+  }
+  return result;
+};
+
+/** Server 清单里的 npm 覆写与 pnpm 覆写的翻译不一致时给出说明，一致时返回 null。 */
+const overridesDrift = (serverManifest, pnpmOverrides) => {
+  const directNames = new Set([
+    ...Object.keys(serverManifest.dependencies ?? {}),
+    ...Object.keys(serverManifest.devDependencies ?? {}),
+  ]);
+  const expected = overridesOf(pnpmOverrides, directNames);
+  if (isDeepStrictEqual(serverManifest.overrides ?? {}, expected)) return null;
+  return (
+    "Server/package.json 的 overrides 与根 pnpm-workspace.yaml 的覆写不一致：生产容器的 npm 只认前者，" +
+    `不一致就等于线上装的不是 CI 验过的那棵树。按 pnpm 那份翻译应为：\n${JSON.stringify(expected, null, 2)}`
+  );
+};
+
 const manifestOf = (serverManifest, rootManifest) => {
   const dependencies = {};
   for (const [name, specifier] of Object.entries(serverManifest.dependencies ?? {}))
     dependencies[name] = pin(name, specifier);
+  const overrides = serverManifest.overrides ?? {};
   return {
     name: "bakagame-server-runtime",
     version: serverManifest.version ?? "0.0.0",
@@ -97,6 +159,7 @@ const manifestOf = (serverManifest, rootManifest) => {
       "Server 运行时依赖的 npm 口径清单：由 Server/scripts/ExportNpmLock.mjs 从 CI 已解析版本生成，只为产出 npm 锁，不用于安装应用代码。",
     engines: rootManifest.engines,
     dependencies,
+    ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
   };
 };
 
@@ -134,6 +197,9 @@ const main = () => {
 
   const serverManifest = JSON.parse(readFileSync(join(serverRoot, "package.json"), "utf8"));
   const rootManifest = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+  const workspace = parseYaml(readFileSync(join(repoRoot, "pnpm-workspace.yaml"), "utf8")) ?? {};
+  const drift = overridesDrift(serverManifest, workspace.overrides);
+  if (drift) fail(drift);
   const manifest = manifestOf(serverManifest, rootManifest);
   const declared = Object.keys(serverManifest.dependencies ?? {});
   if (declared.length === 0) fail("Server/package.json 里没有 dependencies，产物没有意义");
@@ -171,4 +237,4 @@ const main = () => {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
 
-export { manifestOf, pin };
+export { manifestOf, overridesDrift, overridesOf, pin };
