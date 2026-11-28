@@ -43,6 +43,9 @@ export interface ApiRelation {
   id?: number;
   type?: number;
   relation?: string;
+  /** 关联条目自己的名称：音乐详情拿不到（404）时用它兜底曲名。 */
+  name?: string;
+  name_cn?: string;
 }
 
 const infoboxValues = (value: unknown): string[] =>

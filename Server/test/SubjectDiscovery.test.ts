@@ -157,7 +157,7 @@ test("nsfw 条目一律不入库（匿名拿不到，仍显式挡一道）", asy
   db.close();
 });
 
-test("搜索窗口按 since 组装 air_date 过滤（不是 sort: date —— 官方 sort 白名单里没有它）", async () => {
+test("搜索窗口按 since 组装 air_date 过滤，按作品类型分开查（不是 sort: date —— 官方 sort 白名单里没有它）", async () => {
   const db = makeDb();
   const seen: string[] = [];
   const fetcher = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
@@ -165,11 +165,62 @@ test("搜索窗口按 since 组装 air_date 过滤（不是 sort: date —— �
     return Response.json({ data: [], total: 0 });
   });
   await discoverNewSubjects({ db, base: BASE, fetcher, since: "2026-09-15", pauseMs: 0 });
-  expect(seen).toHaveLength(1);
-  expect(JSON.parse(seen[0])).toMatchObject({
-    filter: { air_date: [">=2026-09-15"], type: [1, 2, 3, 4, 6] },
-    sort: "heat",
+  expect(seen.map((body) => JSON.parse(body))).toEqual(
+    [1, 2, 3, 4, 6].map((type) => ({
+      keyword: "",
+      filter: { air_date: [">=2026-09-15"], type: [type] },
+      sort: "heat",
+    }))
+  );
+  db.close();
+});
+
+/**
+ * 假搜索：每种类型各有一批条目（编号 = 类型 × 10000 + 序号，首播日期按序号逐日递增），
+ * 按请求里的类型与 air_date 区间筛选；`total` 照实报，但只能翻到第 `cap` 条，与上游同形。
+ */
+const cappedSearch = (perType: Record<number, number>, cap = 1000) => {
+  const bodies: Array<{ type: number; airDate: string[]; offset: number }> = [];
+  const fetcher = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(requestUrlText(input));
+    if (init?.method !== "POST") return new Response(null, { status: 404 });
+    const body = JSON.parse(requestBodyText(init)) as {
+      filter: { air_date: string[]; type: number[] };
+    };
+    const type = body.filter.type[0]!;
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    bodies.push({ type, airDate: body.filter.air_date, offset });
+    const items = Array.from({ length: perType[type] ?? 0 }, (_, index) => ({
+      id: type * 10_000 + index,
+      date: new Date(Date.UTC(2026, 0, 1) + index * 86_400_000).toISOString().slice(0, 10),
+    })).filter(({ date }) =>
+      body.filter.air_date.every((condition) =>
+        condition.startsWith(">=") ? date >= condition.slice(2) : date < condition.slice(1)
+      )
+    );
+    const visible = offset >= cap ? [] : items.slice(offset, Math.min(offset + 20, cap));
+    return Response.json({ data: visible.map(({ id }) => ({ id })), total: items.length });
   });
+  return { fetcher, bodies };
+};
+
+test("单类超过翻页上限时按日期切开分别取全，不丢热度靠后的候选", async () => {
+  const db = makeDb();
+  // 4 类 1500 条（首播日期逐日递增跨四年多），超过上游 1000 条的翻页上限。
+  const { fetcher, bodies } = cappedSearch({ 1: 30, 4: 1500 });
+  const result = await discoverNewSubjects({
+    db,
+    base: BASE,
+    fetcher,
+    since: "2026-01-01",
+    pauseMs: 0,
+  });
+  expect(result.candidates).toBe(1530);
+  // 切出来的区间带上界条件，且没有一段请求越过翻页上限。
+  expect(bodies.some(({ airDate }) => airDate.length === 2 && airDate[1]!.startsWith("<"))).toBe(
+    true
+  );
+  expect(Math.max(...bodies.map(({ offset }) => offset))).toBeLessThan(1000);
   db.close();
 });
 
@@ -193,8 +244,14 @@ test("翻页走查询串且按 total 结束：上游单页压到 20 时也要取
 
   const result = await discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0 });
 
+  // 每种类型都翻三页；各类型返回的是同一批编号，候选按编号去重。
   expect(result.candidates).toBe(45);
-  expect(urls).toEqual(["?limit=20&offset=0", "?limit=20&offset=20", "?limit=20&offset=40"]);
+  expect(urls.slice(0, 3)).toEqual([
+    "?limit=20&offset=0",
+    "?limit=20&offset=20",
+    "?limit=20&offset=40",
+  ]);
+  expect(urls).toHaveLength(15);
   expect(JSON.parse(bodies[0])).not.toHaveProperty("limit");
   db.close();
 });
@@ -480,8 +537,10 @@ test("新入库作品与角色写进索引的文档与整库重灌同一口径�
   const subjects: Array<Record<string, unknown>> = [];
   const characters: Array<Record<string, unknown>> = [];
   const search = Object.assign(Object.create(BangumiSearchIndex.prototype) as BangumiSearchIndex, {
-    updateSubject: async (document: Record<string, unknown>) => void subjects.push(document),
-    updateCharacter: async (document: Record<string, unknown>) => void characters.push(document),
+    updateSubjects: async (documents: Array<Record<string, unknown>>) =>
+      void subjects.push(...documents),
+    updateCharacters: async (documents: Array<Record<string, unknown>>) =>
+      void characters.push(...documents),
   });
   const fetcher = makeSingleSubjectFetcher(
     {
@@ -496,5 +555,111 @@ test("新入库作品与角色写进索引的文档与整库重灌同一口径�
   expect(subjects).toHaveLength(1);
   expect(subjects[0]).toMatchObject({ id: 900001, date: 0, aliases: [] });
   expect(characters).toEqual([{ id: 700001, name: "角色", aliases: [], comment: 0, collect: 3 }]);
+  db.close();
+});
+
+test("被裁掉的候选只拉两张关联清单、不拉作品详情，几天内不再回源，过后再查", async () => {
+  const db = makeDb();
+  const DAY = 24 * 60 * 60 * 1_000;
+  let now = Date.UTC(2026, 10, 1);
+  const calls: string[] = [];
+  const fetcher = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = requestUrlText(input);
+    if (init?.method === "POST") return Response.json({ data: [{ id: 900002 }], total: 1 });
+    calls.push(url);
+    return Response.json(url.endsWith("/characters") || url.endsWith("/subjects") ? [] : {});
+  });
+  const run = () => discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0, now: () => now });
+
+  expect(await run()).toMatchObject({ added: 0, skipped: 1, deferred: 0 });
+  expect(calls.sort()).toEqual([
+    `${BASE}/v0/subjects/900002/characters`,
+    `${BASE}/v0/subjects/900002/subjects`,
+  ]);
+
+  calls.length = 0;
+  now += DAY;
+  expect(await run()).toMatchObject({ added: 0, skipped: 1, deferred: 1 });
+  expect(calls).toHaveLength(0);
+
+  now += 3 * DAY;
+  expect(await run()).toMatchObject({ deferred: 0 });
+  expect(calls).toHaveLength(2);
+  db.close();
+});
+
+test("之前被裁掉的作品补上角色后照常入库，并交出入库编号", async () => {
+  const db = makeDb();
+  const DAY = 24 * 60 * 60 * 1_000;
+  let now = Date.UTC(2026, 10, 1);
+  const payloads = richPayloads();
+  const bare = {
+    ...payloads,
+    [`${BASE}/v0/subjects/900001/characters`]: [],
+    [`${BASE}/v0/subjects/900001/subjects`]: [],
+  };
+  const first = await discoverNewSubjects({
+    db,
+    base: BASE,
+    fetcher: makeSingleSubjectFetcher(bare, new Set()),
+    pauseMs: 0,
+    now: () => now,
+  });
+  expect(first).toMatchObject({ added: 0, skipped: 1, addedIds: [] });
+
+  now += 4 * DAY;
+  const second = await discoverNewSubjects({
+    db,
+    base: BASE,
+    fetcher: makeSingleSubjectFetcher(payloads, new Set()),
+    pauseMs: 0,
+    now: () => now,
+  });
+  expect(second).toMatchObject({ added: 1, addedIds: [900001] });
+  expect(countRows(db)).toEqual({ subjects: 1, characters: 2, relations: 2, music: 1 });
+  // 入库后查过的记录随之删除。
+  expect(db.query("SELECT count(*) AS n FROM bangumi_discovery_checks").get()).toEqual({ n: 0 });
+  db.close();
+});
+
+test("写索引失败不影响落库，原因写进结果", async () => {
+  const db = makeDb();
+  const search = Object.assign(Object.create(BangumiSearchIndex.prototype) as BangumiSearchIndex, {
+    updateSubjects: async () => {
+      throw new Error("索引不可用");
+    },
+    updateCharacters: async () => {},
+  });
+  const result = await discoverNewSubjects({
+    db,
+    base: BASE,
+    fetcher: makeSingleSubjectFetcher(richPayloads(), new Set()),
+    search,
+    pauseMs: 0,
+  });
+  expect(result).toMatchObject({ added: 1, failed: 0, indexError: "索引不可用" });
+  expect(countRows(db).subjects).toBe(1);
+  db.close();
+});
+
+test("音乐详情 404 时用关联清单里的名称兜底曲名，kind 与构建脚本同一张映射", async () => {
+  const db = makeDb();
+  const payloads: Record<string, unknown> = {
+    ...richPayloads(),
+    [`${BASE}/v0/subjects/900001/subjects`]: [
+      { id: 800001, type: 3, relation: "片尾曲", name: "ED", name_cn: "片尾曲名" },
+    ],
+  };
+  delete payloads[`${BASE}/v0/subjects/800001`];
+  const result = await discoverNewSubjects({
+    db,
+    base: BASE,
+    fetcher: makeSingleSubjectFetcher(payloads, new Set()),
+    pauseMs: 0,
+  });
+  expect(result.added).toBe(1);
+  expect(
+    db.query("SELECT relation_type, title, artist, kind FROM subject_music_relations").get()
+  ).toEqual({ relation_type: 3004, title: "片尾曲名", artist: null, kind: "ending" });
   db.close();
 });

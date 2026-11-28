@@ -261,16 +261,18 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
   if (!base) return; // 未配置上游地址时静默跳过（本地开发常见）。
   try {
     const result = await requireCee().discoverNewSubjects(base);
+    // 刚入库的作品是这一刻从上游拿全的：登记为已刷新，免得下一轮又整条回源一遍。
+    updater?.markImported(result.addedIds);
     const summary =
-      `窗口自 ${result.window}，候选 ${result.candidates}，` +
-      `入库 ${result.added}，跳过 ${result.skipped}，失败 ${result.failed}`;
+      `窗口自 ${result.window}，候选 ${result.candidates}，入库 ${result.added}，` +
+      `跳过 ${result.skipped}（其中近几天查过 ${result.deferred}），失败 ${result.failed}`;
     // 失败样本带上作品编号与原因：只有计数的话，运维看到「失败 3」无从下手。
-    const sample = result.failures
-      .slice(0, 3)
-      .map((item) => `${item.id}：${item.message}`)
-      .join("；");
+    const sample = [
+      ...result.failures.slice(0, 3).map((item) => `${item.id}：${item.message}`),
+      ...(result.indexError ? [`索引：${result.indexError}`] : []),
+    ].join("；");
     postLog(
-      result.failed ? "warn" : "info",
+      result.failed || result.indexError ? "warn" : "info",
       "maintenance.discoverNewSubjects",
       `新条目发现：${summary}${sample ? `（${sample}）` : ""}`
     );

@@ -286,6 +286,15 @@ export class SubjectUpdater {
     return this.planner.markDatasetFresh();
   }
 
+  /** 新条目发现刚入库的作品：数据是这一刻从上游拿全的，登记为已刷新。 */
+  markImported(subjectIds: number[]): void {
+    if (!subjectIds.length) return;
+    const now = this.now();
+    this.db.transaction(() => {
+      for (const subjectId of subjectIds) this.planner.markRefreshed(subjectId, now, 0);
+    })();
+  }
+
   /** 把待同步队列里的条目批量写进索引。 */
   flushIndex(limit = DEFAULT_ROUND_LIMIT): Promise<number> {
     return this.indexQueue.flush(limit);

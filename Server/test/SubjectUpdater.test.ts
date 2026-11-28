@@ -824,3 +824,24 @@ test("封面写入图床失败不影响刷新结果，但会留下一条告警",
     db.close();
   });
 });
+
+test("新条目发现刚入库的作品登记为已刷新，下一轮不再整条回源", async () => {
+  await withTemp(async (directory) => {
+    const db = dataset(directory, [
+      { id: 51, heat: 10 },
+      { id: 52, heat: 5 },
+    ]);
+    const { calls, fetcher } = upstream(() => ({ body: { name: "x" } }));
+    const updater = new SubjectUpdater({
+      db,
+      base: "https://api.bgm.tv",
+      fetcher,
+      now: () => 100 * DAY,
+      sleep: () => Promise.resolve(),
+    });
+    updater.markImported([51]);
+    expect(await updater.runRound()).toBe(1);
+    expect(calls.map((call) => call.url)).toEqual(["https://api.bgm.tv/v0/subjects/52"]);
+    db.close();
+  });
+});

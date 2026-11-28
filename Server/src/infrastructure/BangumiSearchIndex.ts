@@ -265,9 +265,10 @@ export class BangumiSearchIndex {
     await waitForIndexTask(this.characters.updateDocuments([document], { primaryKey: "id" }));
   }
 
-  /** 单条更新作品索引：数据集可写之后，元数据变更要即时反映到搜索。 */
-  async updateSubject(document: SubjectSearchDocument): Promise<void> {
-    await waitForIndexTask(this.subjects.updateDocuments([document], { primaryKey: "id" }));
+  /** 批量写角色索引（新条目发现与更新器补角色用），口径同 `updateSubjects`。 */
+  async updateCharacters(documents: CharacterSearchDocument[]): Promise<void> {
+    if (!documents.length) return;
+    await this.addBatches(this.characters, documents);
   }
 
   /**
