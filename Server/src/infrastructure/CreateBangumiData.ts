@@ -1,6 +1,6 @@
 import { BangumiWorkerProvider } from "./BangumiWorkerProvider";
 import { CEECharacterWorkerProvider } from "./CEECharacterWorkerProvider";
-import { BangumiDataWorkerClient } from "./BangumiDataWorkerClient";
+import { BangumiDataWorkerClient, type BangumiWorkerLogger } from "./BangumiDataWorkerClient";
 import type { DatasetInit } from "./OpenDataset";
 import type { TagDiffOptions } from "./BangumiDataWorker";
 import type { SubjectUpdaterInit } from "./SubjectUpdater";
@@ -24,8 +24,13 @@ export function createBangumiData(options: {
   /** 配上就把新图写进 R2（本地只留索引）；不配则沿用本地分片。 */
   r2?: R2Config;
   updater?: SubjectUpdaterInit;
+  /**
+   * 数据线程日志的唯一结构化出口（生产传 `EventLogger`）。不传时线程日志只落 stderr：
+   * 更新器每轮结果、每日发现摘要、线程崩溃与重启都进不了观测平台。
+   */
+  logger?: BangumiWorkerLogger;
 }): BangumiDataBundle {
-  const client = new BangumiDataWorkerClient();
+  const client = new BangumiDataWorkerClient(options.logger);
   // 一次 init 同时建两边的数据源；两个门面共用这个 Promise，不会各发起一次。
   const ready = client.init({
     method: "init",

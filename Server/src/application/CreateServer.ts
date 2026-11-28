@@ -125,6 +125,7 @@ export function createServer(
             playerScale: env.bangumiUpdaterPlayerScale,
           }
         : undefined,
+    logger,
   });
   // 自建图床读取侧：对外前缀写死 `/api/bangumi`（`Env.BANGUMI_IMAGE_ROUTE`），路径与
   // 源站一致所以业务侧的 URL 改写零改动。主线程只读分片，新抓到的图转交数据 Worker 落库（单写者）。
