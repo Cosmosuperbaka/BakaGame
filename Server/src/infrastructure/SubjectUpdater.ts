@@ -25,6 +25,14 @@ import { BangumiUpstream } from "./BangumiUpstream";
  */
 
 import { subjectColumnsFromApi, type ApiSubject } from "./BangumiApiTypes";
+import {
+  fetchRelationDetails,
+  fetchRelationLists,
+  writeRelations,
+  type FetchJson,
+  type RelationDetails,
+  type RelationLists,
+} from "./SubjectRelations";
 import { IndexQueue } from "./updater/IndexQueue";
 import {
   DAY_MS,
@@ -55,6 +63,12 @@ const MANUAL_QUEUE_LIMIT = 512;
 const LONG_RETRY_MS = 30 * DAY_MS;
 /** 单次回源超时。 */
 const UPSTREAM_TIMEOUT_MS = 8_000;
+/**
+ * 首播在这个时长之内（以及尚未首播、日期未定）的作品，刷新时一并核对角色与主题曲。
+ * 当季番往往先建条目，开播前后才陆续补角色与 OP/ED；只刷作品字段的话，入库那一刻缺的就永远缺着。
+ * 老作品的关联早已稳定，不必每次多发两个请求。
+ */
+const RELATION_SYNC_WINDOW_MS = 180 * DAY_MS;
 
 /** 可跨线程传递的更新器参数（只含可结构化克隆的值）。 */
 export interface SubjectUpdaterInit {
@@ -175,6 +189,11 @@ export class SubjectUpdater {
       );
       CREATE TABLE IF NOT EXISTS bangumi_index_pending (
         subject_id INTEGER PRIMARY KEY,
+        queued_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS bangumi_character_index_pending (
+        character_id INTEGER PRIMARY KEY,
         queued_at INTEGER NOT NULL,
         attempts INTEGER NOT NULL
       );
@@ -307,25 +326,34 @@ export class SubjectUpdater {
     this.manual.add(subjectId);
   }
 
-  /** 刷新单个作品：拉详情 → 覆盖落库 → 入索引待同步队列。返回是否成功。 */
+  /** 回源取 JSON：404 返回 null，其余失败抛出（与新条目发现同一口径）。 */
+  private readonly getJson: FetchJson = async <T>(path: string): Promise<T | null> => {
+    const response = await this.upstream.fetch(`${this.base}${path}`, {
+      headers: { Accept: "application/json" },
+      timeoutMs: UPSTREAM_TIMEOUT_MS,
+      priority: "background",
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return (await response.json()) as T;
+  };
+
+  /**
+   * 刷新单个作品：拉详情（近期作品再拉角色与主题曲）→ 一个事务里覆盖落库 → 入索引待同步队列。
+   * 抓取途中任何一次失败都整体放弃，作品字段与关联不会只更新一半。返回是否成功。
+   */
   async refresh(subjectId: number, tier = 0): Promise<boolean> {
     if (!Number.isInteger(subjectId) || subjectId <= 0) return false;
     const now = this.now();
     let ok = false;
     try {
-      const response = await this.upstream.fetch(`${this.base}/v0/subjects/${subjectId}`, {
-        headers: { Accept: "application/json" },
-        timeoutMs: UPSTREAM_TIMEOUT_MS,
-        priority: "background",
-      });
+      const subject = await this.getJson<ApiSubject>(`/v0/subjects/${subjectId}`);
       // 上游已无此条目（删除或合并）：不是瞬时故障，按长周期再问，不走小时级退避。
-      if (response.status === 404) {
+      if (!subject) {
         this.report.count("gone");
         this.planner.markFailed(subjectId, tier, 0, now + LONG_RETRY_MS);
         return false;
       }
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const subject = (await response.json()) as ApiSubject;
       // nsfw 守卫：数据集构建期就剔除了 nsfw 条目，上游一旦把某条翻成 nsfw，
       // 这里绝不把它写进来 —— 只记状态、长期不再尝试。
       if (subject.nsfw) {
@@ -333,8 +361,15 @@ export class SubjectUpdater {
         this.planner.markFailed(subjectId, tier, 0, now + LONG_RETRY_MS);
         return false;
       }
-      ok = this.applySubject(subjectId, subject, now);
-      if (ok) await this.ensureImage(String(subject.images?.large ?? ""));
+      const relations = this.needsRelationSync(subjectId, subject, now)
+        ? await this.fetchRelations(subjectId)
+        : undefined;
+      this.db.transaction(() => {
+        const exists = this.applySubject(subjectId, subject, now);
+        if (exists && relations) this.applyRelations(subjectId, relations, now);
+      })();
+      ok = true;
+      await this.ensureImage(String(subject.images?.large ?? ""));
     } catch (error) {
       // 上游限流是全局状态，不是这个条目的错：不记失败、不推退避，条目留在到期集合里下轮再来。
       if (isAppError(error) && error.code === "BANGUMI_RATE_LIMITED") {
@@ -356,7 +391,46 @@ export class SubjectUpdater {
     return ok;
   }
 
-  /** 覆盖式更新：上游是权威，除了类型与 nsfw（数据集的裁剪依据）之外全量覆盖。 */
+  /** 近期作品（且确实在库里）才核对关联，窗口见 `RELATION_SYNC_WINDOW_MS`。 */
+  private needsRelationSync(subjectId: number, subject: ApiSubject, now: number): boolean {
+    const row = this.db
+      .query<{ date: string }, [number]>("SELECT date FROM subjects WHERE id = ?")
+      .get(subjectId);
+    if (!row) return false;
+    // 上游没给日期时退回库里的：两边都没有才算「日期未定」。
+    const date = String(subject.date || row.date || "").trim();
+    const aired = date ? Date.parse(date) : Number.NaN;
+    // 日期未定或认不出的形态按「近期」处理：多两个请求，好过漏掉一部新番。
+    return !Number.isFinite(aired) || aired >= now - RELATION_SYNC_WINDOW_MS;
+  }
+
+  private async fetchRelations(
+    subjectId: number
+  ): Promise<{ lists: RelationLists; details: RelationDetails }> {
+    const lists = await fetchRelationLists(this.getJson, subjectId);
+    const details = await fetchRelationDetails(this.getJson, this.db, subjectId, lists);
+    return { lists, details };
+  }
+
+  /** 补上入库之后上游新加的角色与主题曲（只增不删），新角色排进角色索引。 */
+  private applyRelations(
+    subjectId: number,
+    relations: { lists: RelationLists; details: RelationDetails },
+    now: number
+  ): void {
+    const written = writeRelations(this.db, subjectId, relations.lists, relations.details);
+    this.report.count("relationSynced");
+    this.report.count("characters", written.insertedCharacterIds.length);
+    this.report.count("characterLinks", written.characterLinks);
+    this.report.count("music", written.musicLinks);
+    for (const characterId of written.insertedCharacterIds)
+      this.indexQueue.enqueueCharacter(characterId, now);
+  }
+
+  /**
+   * 覆盖式更新：上游是权威，除了类型与 nsfw（数据集的裁剪依据）之外全量覆盖。
+   * 返回库里是否有这一条（被裁剪或已删除的作品不在库里，也就不必写关联）。
+   */
   private applySubject(subjectId: number, subject: ApiSubject, now: number): boolean {
     const columns = subjectColumnsFromApi(subject);
 
@@ -407,7 +481,7 @@ export class SubjectUpdater {
         subjectId
       );
     // 更新 0 行 = 库里没有这个条目（被裁剪或已删除）：不算失败，但也不必排队索引。
-    if (!result.changes) return true;
+    if (!result.changes) return false;
     this.indexQueue.enqueue(subjectId, now);
     return true;
   }

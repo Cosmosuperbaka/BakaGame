@@ -473,8 +473,9 @@ describe("四个调用方共用一个上游部件", () => {
       now: clock.now,
     });
     // 条目 1 撞上限流：本轮不算它失败；条目 2 在冷却期内等够再发。
+    // （假时钟从 0 起算，库里的作品都算「近期」，还会核对关联清单，这里只看作品详情。）
     expect(await updater.runRound()).toBe(1);
-    expect(calls).toEqual([
+    expect(calls.filter((url) => /\/v0\/subjects\/\d+$/.test(url))).toEqual([
       "https://api.invalid/v0/subjects/1",
       "https://api.invalid/v0/subjects/2",
     ]);
