@@ -20,6 +20,10 @@ const { deploymentRevision, fastDeployEligible, previousVerifiedRun, pushChanged
 // @ts-expect-error Node helper intentionally remains native ESM JavaScript.
 import { stage as stageNpmLock, DEFAULT_MAX_B64_CHARS } from "./StageNpmLock.mjs";
 
+/** 部署作业里带内嵌脚本的有两步，按步骤名定位，不按「第一个带 script 的」。 */
+const DEPLOY_STEP = "Deploy via SSH";
+const UPLOAD_STEP = "Upload the npm runtime lock";
+
 const repository = "Cosmosuperbaka/BakaGame";
 const run = {
   path: ".github/workflows/ci.yml",
@@ -546,13 +550,12 @@ test("部署预算块的求和与作业硬超时自洽（审查 F59）", async (
     jobs: {
       deploy: {
         "timeout-minutes"?: number;
-        steps: { with?: { script?: unknown; command_timeout?: string } }[];
+        steps: { name?: string; with?: { script?: unknown; command_timeout?: string } }[];
       };
     };
   };
-  const script = workflow.jobs.deploy.steps
-    .map((step) => step.with?.script)
-    .find((value): value is string => typeof value === "string");
+  const deployStep = workflow.jobs.deploy.steps.find((step) => step.name === DEPLOY_STEP);
+  const script = deployStep?.with?.script;
   if (typeof script !== "string") throw new Error("未找到内嵌部署脚本");
   const constant = (name: string): number => {
     const raw = new RegExp(`^\\s*${name}=(\\d+)(?:\\s|$)`, "m").exec(script)?.[1];
@@ -578,11 +581,14 @@ test("部署预算块的求和与作业硬超时自洽（审查 F59）", async (
   expect(timeoutMinutes, "deploy job 必须保留硬超时").toBeNumber();
   expect(worst, `最坏路径 ${worst}s 必须落在远端预算 ${jobS}s 内`).toBeLessThanOrEqual(jobS);
   expect(jobS, "远端预算必须落在作业硬超时信封内").toBeLessThanOrEqual((timeoutMinutes ?? 0) * 60);
-  // SSH 步骤的 command_timeout 必须与作业信封同一分钟数，否则两处会各自漂移。
-  const commandTimeout = workflow.jobs.deploy.steps
-    .map((step) => step.with?.command_timeout)
-    .find((value): value is string => typeof value === "string");
-  expect(commandTimeout, "SSH 步骤必须保留 command_timeout").toBe(`${timeoutMinutes}m`);
+  // 部署那一步的 command_timeout 必须与作业信封同一分钟数，否则两处会各自漂移。
+  expect(deployStep?.with?.command_timeout, "SSH 部署步骤必须保留 command_timeout").toBe(
+    `${timeoutMinutes}m`
+  );
+  // 锁本体上传是信封里另一次 SSH：必须自带短超时，卡住时不能把远端部署脚本挤出信封。
+  const upload = workflow.jobs.deploy.steps.find((step) => step.name === UPLOAD_STEP);
+  expect(upload?.with?.command_timeout, "锁上传步骤必须自带短超时").toMatch(/^\d+s$/);
+  expect(Number.parseInt(upload?.with?.command_timeout ?? "", 10)).toBeLessThanOrEqual(30);
   // 下载余量由预算块推导，不再是与总时长脱钩的独立常数。
   expect(script).toContain("DL_DEADLINE=$(( BUDGET_JOB_S");
   expect(script).toContain("- SHARD_S * SHARDS ))");
@@ -644,12 +650,35 @@ test("npm 运行时锁只做搬运与校验，不重新解析（审查 F51）", 
   // 部署作业必须真的消费制品：取 → 暂存 → 落到挂载树 → 容器内核对，缺一环都算回退。
   const workflow = Bun.YAML.parse(
     await Bun.file(path.resolve(import.meta.dir, "../../.github/workflows/deploy.yml")).text()
-  ) as { jobs: { deploy: { steps: Array<Record<string, unknown>> } } };
-  const text = JSON.stringify(workflow.jobs.deploy.steps);
+  ) as {
+    jobs: {
+      deploy: { steps: Array<{ name?: string; with?: { envs?: string; script?: string } }> };
+    };
+  };
+  const steps = workflow.jobs.deploy.steps;
+  const text = JSON.stringify(steps);
   expect(text).toContain("server-npm-lock");
   expect(text).toContain("StageNpmLock.mjs");
-  expect(text).toContain("NPM_LOCK_B64,NPM_LOCK_SHA,NPM_PINS");
   expect(text).toContain("npm ci");
+  // 锁本体只走单独的上传那一步；部署那一步不能再带它。远端 shell 以 `-c` 收下整条命令
+  // （envs 的 export 行 + 脚本），单个参数不得超过 128 KiB，两者挤在一起，锁一长部署就起不来。
+  const envsOf = (name: string) =>
+    (steps.find((step) => step.name === name)?.with?.envs ?? "").split(",");
+  expect(envsOf(UPLOAD_STEP)).toEqual(["NPM_LOCK_B64", "NPM_LOCK_SHA"]);
+  expect(envsOf(DEPLOY_STEP)).toContain("NPM_LOCK_SHA");
+  expect(envsOf(DEPLOY_STEP)).toContain("NPM_PINS");
+  expect(envsOf(DEPLOY_STEP)).not.toContain("NPM_LOCK_B64");
+  const uploadIndex = steps.findIndex((step) => step.name === UPLOAD_STEP);
+  expect(uploadIndex, "锁要先于部署送到").toBeLessThan(
+    steps.findIndex((step) => step.name === DEPLOY_STEP)
+  );
+  // 两条远端命令各自落在单参数上限之内：上传那条 = 上限内的锁 + 上传脚本 + export 行的零头；
+  // 部署那条不带锁，留出 16 KiB 给 pins 与其余 envs。
+  const ARG_MAX_BYTES = 128 * 1024;
+  const uploadScript = steps[uploadIndex]?.with?.script ?? "";
+  expect(DEFAULT_MAX_B64_CHARS + Buffer.byteLength(uploadScript) + 512).toBeLessThan(ARG_MAX_BYTES);
+  const deployScript = steps.find((step) => step.name === DEPLOY_STEP)?.with?.script ?? "";
+  expect(Buffer.byteLength(deployScript) + 16 * 1024).toBeLessThan(ARG_MAX_BYTES);
 });
 
 test("维护通知只向合成回环发送 Bearer，缺 token/拒绝均失败且不回显凭据", async () => {
@@ -772,10 +801,8 @@ test("Worker 继承出口守卫，不能跨线程访问第三方", async () => {
 test("上一次发布留下的停机容器先拉起，再做要在容器里执行的步骤", async () => {
   const workflow = Bun.YAML.parse(
     await Bun.file(path.resolve(import.meta.dir, "../../.github/workflows/deploy.yml")).text()
-  ) as { jobs: { deploy: { steps: { with?: { script?: unknown } }[] } } };
-  const script = workflow.jobs.deploy.steps
-    .map((step) => step.with?.script)
-    .find((value): value is string => typeof value === "string");
+  ) as { jobs: { deploy: { steps: { name?: string; with?: { script?: unknown } }[] } } };
+  const script = workflow.jobs.deploy.steps.find((step) => step.name === DEPLOY_STEP)?.with?.script;
   if (typeof script !== "string") throw new Error("未找到内嵌部署脚本");
   // 容器停在已退出状态时，release 元数据、停机预告与探针都执行不了：
   // 发布（含回到旧修订）会卡死在元数据那一步，只能人工上机。所以要先判断并拉起。
@@ -799,12 +826,20 @@ test("上一次发布留下的停机容器先拉起，再做要在容器里执�
 test("部署内嵌 Bash 仅语法检查，不执行发布命令", async () => {
   const workflow = Bun.YAML.parse(
     await Bun.file(path.resolve(import.meta.dir, "../../.github/workflows/deploy.yml")).text()
-  ) as { jobs: { deploy: { steps: { with?: { script?: unknown } }[] } } };
-  // 带内嵌脚本的步骤已不再是 steps[0]（其前新增了 manifest 解析步），按内容定位，不依赖下标。
-  const script = workflow.jobs.deploy.steps
-    .map((step) => step.with?.script)
-    .find((value): value is string => typeof value === "string");
+  ) as { jobs: { deploy: { steps: { name?: string; with?: { script?: unknown } }[] } } };
+  // 带内嵌脚本的不止部署这一步（锁上传也有），按步骤名定位，不依赖下标与先后。
+  const script = workflow.jobs.deploy.steps.find((step) => step.name === DEPLOY_STEP)?.with?.script;
   if (typeof script !== "string") throw new Error("deploy.yml 的 deploy job 中未找到内嵌部署脚本");
+  const uploadScript = workflow.jobs.deploy.steps.find((step) => step.name === UPLOAD_STEP)?.with
+    ?.script;
+  if (typeof uploadScript !== "string")
+    throw new Error("deploy.yml 的 deploy job 中未找到锁上传脚本");
+  execFileSync("bash", ["-n"], {
+    input: uploadScript,
+    encoding: "utf-8",
+    timeout: 5_000,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   execFileSync("bash", ["-n"], {
     input: script,
     encoding: "utf-8",

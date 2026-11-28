@@ -109,6 +109,7 @@ jobs:
     # + 单片 53 + 收尾 10 = 226s；重新拆片（两片）= 279s。
     # 远端自限到 BUDGET_JOB_S=285s（按两片留，单片时余量更大）；外层 6 分钟 = 285s 远端
     # + ≈45s runner 侧（检出、取制品、暂存、SSH 建连与退出回传）+ ≈30s 余量。
+    # 锁本体上传那一步平时一两秒，最坏（连接 10s + 执行 20s）恰好吃掉这 30s 余量。
     # 改预算任一项都要回来核对这里与 command_timeout。
     timeout-minutes: 6
     if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.deploy == 'true' }}
@@ -217,13 +218,47 @@ jobs:
             echo "NPM_LOCK_B64=" >> "$GITHUB_ENV"
           fi
 
+      # 锁本体单独走一次 SSH：drone-ssh 把 envs 写成 export 行、与脚本拼成一条远端命令，
+      # 远端 shell 以 `-c` 收下，单个参数不得超过 128 KiB。部署脚本本身就有几十 KB，
+      # 和锁挤在一条命令里，锁一长整次部署就起不来；分开后这一步只带锁这一个大变量。
+      # 失败不拦部署：部署脚本找不到上传件就按「锁本体未下发」处理，直接依赖有变化时在重启前中止。
+      # 连接与执行各自限时：这一步只写一个几十 KB 的文件，平时一两秒；
+      # 卡住时最多吃掉作业信封里的 30s，不挤占远端部署脚本的预算。
+      - name: Upload the npm runtime lock
+        if: ${{ env.NPM_LOCK_B64 != '' }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        with:
+          envs: NPM_LOCK_B64,NPM_LOCK_SHA
+          host: ${{ secrets.DEPLOY_HOST }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          username: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
+          key: ${{ secrets.DEPLOY_KEY }}
+          passphrase: ${{ secrets.DEPLOY_PASSPHRASE || secrets.DEPLOY_KEY_PASSPHRASE || '' }}
+          timeout: 10s
+          command_timeout: 20s
+          script_stop: false
+          script: |
+            set -eu
+            case "${NPM_LOCK_SHA:-}" in
+              *[!0-9a-f]*|"") echo "❌ NPM_LOCK_SHA 形态不对，不上传锁本体"; exit 1 ;;
+            esac
+            [ "${#NPM_LOCK_SHA}" -eq 64 ] || { echo "❌ NPM_LOCK_SHA 长度不对，不上传锁本体"; exit 1; }
+            # 与部署脚本的 STASH 同一目录：同盘、部署成功后整体清理；文件名带 sha，旧轮次的残留认不错。
+            STASH="/BakaGame/.deploy-stash"
+            mkdir -p "$STASH"
+            TMP=$(mktemp "$STASH/.npm-lock-upload.XXXXXX")
+            printf '%s' "$NPM_LOCK_B64" > "$TMP"
+            mv -f "$TMP" "$STASH/.npm-lock-$NPM_LOCK_SHA.b64"
+            echo "运行时依赖锁本体已上传（${#NPM_LOCK_B64} 字符，sha256 $(printf '%.12s' "$NPM_LOCK_SHA")…）"
+
       - name: Deploy via SSH
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
           DEPLOY_REV: ${{ needs.gate.outputs.revision }}
           VERIFIED_RUN_ID: ${{ needs.gate.outputs.run_id }}
         with:
-          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_B64,NPM_LOCK_SHA,NPM_PINS
+          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_SHA,NPM_PINS
           host: ${{ secrets.DEPLOY_HOST }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
           username: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
@@ -436,26 +471,37 @@ jobs:
             # ---------- 1b. 运行时依赖锁（审查 F51）----------
             # 把 CI 获验的那一枚 npm 口径锁落到挂载树（容器里的 /app/package-lock.json），
             # 入口的 npm 安装据此只装获验过的版本；后续改 npm ci 也消费同一份。
+            # 锁本体由上一步单独一次 SSH 上传到暂存区，文件名带 sha256，这里只认对得上本轮 sha 的那一份。
             # 校验和不过、或本轮没有制品时**绝不**写入半成品，只报警告并保留既有锁。
-            if [ -n "${NPM_LOCK_B64:-}" ] && command -v base64 >/dev/null 2>&1 \
-               && command -v gunzip >/dev/null 2>&1; then
-              LOCK_B64_FILE="$STASH/.npm-lock.b64"
-              LOCK_NEW="$STASH/.npm-lock.json"
-              printf '%s' "$NPM_LOCK_B64" > "$LOCK_B64_FILE"
-              base64 -d "$LOCK_B64_FILE" 2>/dev/null | gunzip > "$LOCK_NEW" 2>/dev/null || true
-              LOCK_GOT=$(sha256sum "$LOCK_NEW" 2>/dev/null | awk '{print $1}')
-              if [ -n "${NPM_LOCK_SHA:-}" ] && [ "$LOCK_GOT" = "$NPM_LOCK_SHA" ] \
-                 && grep -Eq '"lockfileVersion":[[:space:]]*3' "$LOCK_NEW"; then
-                mv -f "$LOCK_NEW" Server/package-lock.json
-                say "容器运行时依赖锁已就位（CI 制品，sha256 ${LOCK_GOT:0:12}…）"
+            # 落了新锁就留一份替换前的锁：本轮修订要放回上一修订时，锁跟着一起放回（见 restore_previous_revision）。
+            LOCK_PLACED=false
+            LOCK_HAD_PREV=false
+            LOCK_PREV="$STASH/.npm-lock.prev.json"
+            LOCK_UPLOAD=""
+            if [[ "${NPM_LOCK_SHA:-}" =~ ^[0-9a-f]{64}$ ]]; then LOCK_UPLOAD="$STASH/.npm-lock-$NPM_LOCK_SHA.b64"; fi
+            if [ -n "$LOCK_UPLOAD" ] && [ -s "$LOCK_UPLOAD" ]; then
+              if command -v base64 >/dev/null 2>&1 && command -v gunzip >/dev/null 2>&1; then
+                LOCK_NEW="$STASH/.npm-lock.json"
+                base64 -d "$LOCK_UPLOAD" 2>/dev/null | gunzip > "$LOCK_NEW" 2>/dev/null || true
+                LOCK_GOT=$(sha256sum "$LOCK_NEW" 2>/dev/null | awk '{print $1}' || true)
+                if [ "$LOCK_GOT" = "$NPM_LOCK_SHA" ] && grep -Eq '"lockfileVersion":[[:space:]]*3' "$LOCK_NEW"; then
+                  if [ -f Server/package-lock.json ]; then
+                    cp -f Server/package-lock.json "$LOCK_PREV"
+                    LOCK_HAD_PREV=true
+                  fi
+                  mv -f "$LOCK_NEW" Server/package-lock.json
+                  LOCK_PLACED=true
+                  say "容器运行时依赖锁已就位（CI 制品，sha256 ${LOCK_GOT:0:12}…），重启时由入口按它安装"
+                else
+                  echo "⚠️ 上传的依赖锁校验不过（期望 $NPM_LOCK_SHA，实得 ${LOCK_GOT:-无}），保留挂载树里已有的锁，只做容器内版本核对"
+                fi
+                rm -f "$LOCK_NEW"
               else
-                echo "⚠️ 下发的依赖锁校验不过（期望 ${NPM_LOCK_SHA:-无}，实得 ${LOCK_GOT:-无}），保留挂载树里已有的锁"
+                echo "⚠️ 生产机缺少 base64/gunzip，本轮不落锁本体，只做容器内版本核对"
               fi
-              rm -f "$LOCK_B64_FILE" "$LOCK_NEW"
-            elif [ -n "${NPM_LOCK_B64:-}" ]; then
-              echo "⚠️ 生产机缺少 base64/gunzip，本轮不下发依赖锁"
+              rm -f "$LOCK_UPLOAD"
             elif [ -n "${NPM_PINS:-}" ]; then
-              say "⚠️ 本轮制品的锁本体未下发（过大或传递失败），只做容器内版本核对"
+              say "⚠️ 本轮锁本体没有送达（过大或上传失败），只做容器内版本核对"
             else
               if [ -s Server/package-lock.json ]; then
                 STALE_LOCK_SHA=$(sha256sum Server/package-lock.json | awk '{print $1}')
@@ -640,6 +686,15 @@ jobs:
             restore_previous_revision() {
               if [ -z "${PREV_REV:-}" ] || [ "$PREV_REV" = "$COMMIT" ]; then return 1; fi
               git reset --hard "$PREV_REV" >/dev/null
+              # 锁不进 Git，reset 不会动它：本轮落过新锁就换回替换前的那份，原本没有锁就删掉。
+              if [ "$LOCK_PLACED" = true ]; then
+                if [ "$LOCK_HAD_PREV" = true ]; then
+                  mv -f "$LOCK_PREV" Server/package-lock.json
+                else
+                  rm -f Server/package-lock.json
+                fi
+                LOCK_PLACED=false
+              fi
               if [ -n "${PREV_RELEASE_JSON:-}" ]; then
                 PREV_RELEASE_TMP=$(mktemp Server/build/.release.XXXXXX)
                 printf '%s\n' "$PREV_RELEASE_JSON" > "$PREV_RELEASE_TMP"
@@ -725,9 +780,14 @@ jobs:
               if [ "$SHARD_REVIVED" = true ]; then
                 say "[$SHARD] 本轮已从停机状态拉起，跳过停机预告、排空与重启"
               else
-                # 先核对、后重启：容器内装的依赖与获验锁不一致时，新代码按这套依赖可能起不来。
-                # 在这里中止，线上进程原样继续跑；重启之后才发现，就只剩停机一条路。
-                if [ -n "${NPM_PINS:-}" ]; then
+                # 先核对、后重启：本轮没能落下获验锁时，重启后的入口装不出获验那套依赖，
+                # 现有安装与获验版本不一致的话新代码可能起不来。在这里中止，线上进程原样继续跑；
+                # 重启之后才发现，就只剩停机一条路。
+                # 落了获验锁时，依赖正要由这次重启的入口按新锁装上，重启前的旧安装必然对不上，
+                # 核对只能放到探针之后；装不上、起不来就走下面的回到上一修订（锁一并放回）。
+                if [ "$LOCK_PLACED" = true ]; then
+                  say "[$SHARD] 本轮已落下获验锁，运行时依赖随这次重启按锁安装，重启后再核对版本"
+                elif [ -n "${NPM_PINS:-}" ]; then
                   say "[$SHARD] 重启之前核对容器内运行时依赖版本与 CI 获验锁一致"
                   if ! sudo docker exec -i -e "NPM_PINS=$NPM_PINS" "$SHARD" \
                     /app/node_modules/.bin/bun --no-env-file - < Server/scripts/NpmPinVerify.ts; then

@@ -1,13 +1,24 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 
 /**
  * 把部署工作流里内嵌的那段脚本放进沙箱真正执行一遍：docker、git、sudo 等换成记账的假命令，
  * 仓库目录换成临时目录。语法检查只能证明脚本能被解析；「容器已退出」「依赖不符」「重启后起不来」
  * 这些分支在真实发布里一年碰不到几次，不执行就没有任何东西守着它们。
+ * 锁本体上传是部署之前单独的一步，这里也把它的脚本原样执行，两步之间只靠暂存区里那个文件交接。
  */
 
 const NEW_REV = "a".repeat(40);
@@ -17,19 +28,25 @@ afterAll(() => {
   for (const dir of sandboxes) rmSync(dir, { recursive: true, force: true });
 });
 
-const innerDeployScript = async (): Promise<string> => {
+type Step = { name?: string; with?: { script?: unknown } };
+
+/** 按步骤名取内嵌脚本：部署作业里带 script 的不止一步，按顺序取第一个会拿错。 */
+const stepScript = async (name: string): Promise<string> => {
   const workflow = Bun.YAML.parse(
     await Bun.file(path.resolve(import.meta.dir, "../../.github/workflows/deploy.yml")).text()
-  ) as { jobs: { deploy: { steps: { with?: { script?: unknown } }[] } } };
-  const script = workflow.jobs.deploy.steps
-    .map((step) => step.with?.script)
-    .find((value): value is string => typeof value === "string");
-  if (typeof script !== "string") throw new Error("未找到内嵌部署脚本");
-  return script
-    .replaceAll("\r", "")
+  ) as { jobs: { deploy: { steps: Step[] } } };
+  const script = workflow.jobs.deploy.steps.find((step) => step.name === name)?.with?.script;
+  if (typeof script !== "string") throw new Error(`未找到步骤「${name}」的内嵌脚本`);
+  return script.replaceAll("\r", "");
+};
+
+const innerDeployScript = async (): Promise<string> =>
+  (await stepScript("Deploy via SSH"))
     .split("<<'BAKA_DEPLOY_EOF'\n")[1]
     .split("\nBAKA_DEPLOY_EOF")[0];
-};
+
+const OLD_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.29"}}}}\n`;
+const NEW_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}}}}\n`;
 
 interface Scenario {
   /** 发布开始时容器是否在运行。 */
@@ -40,6 +57,10 @@ interface Scenario {
   probes: ("ok" | "fail")[];
   /** 依赖核对的结果。 */
   pins: "ok" | "bad";
+  /** 重启之后依赖核对的结果（入口按挂载树里的锁重装过）；不填则与重启前相同。 */
+  pinsAfterRestart?: "ok" | "bad";
+  /** 本轮的锁本体：上传的内容，以及挂载树里原本有没有锁。不填 = 本轮锁本体没送达。 */
+  lock?: { uploaded: "verified" | "corrupt"; hadPrevious: boolean };
 }
 
 /** 假命令：只记账、按场景文件应答，不碰真实的容器与仓库。 */
@@ -60,7 +81,10 @@ case "$1" in
   ps) echo BakaGame ;;
   inspect) cat "$FLOW_STATE/running" ;;
   start) echo "docker start" >> "$FLOW_STATE/calls"; echo true > "$FLOW_STATE/running" ;;
-  restart) echo "docker restart" >> "$FLOW_STATE/calls"; echo true > "$FLOW_STATE/running" ;;
+  restart)
+    echo "docker restart" >> "$FLOW_STATE/calls"; echo true > "$FLOW_STATE/running"
+    if [ -f "$FLOW_STATE/pins-after-restart" ]; then cp -f "$FLOW_STATE/pins-after-restart" "$FLOW_STATE/pins"; fi
+    ;;
   logs) printf '%s\\n' '12:00:00 INFO 聊天 玩家小明说了一句话' '12:00:01 ERROR 启停 进程起不来了' ;;
   exec)
     kind=$(head -n 1)
@@ -119,40 +143,70 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   writeFileSync(`${state}/running`, `${String(scenario.running)}\n`);
   writeFileSync(`${state}/probes`, scenario.probes.map((result) => `${result}\n`).join(""));
   writeFileSync(`${state}/pins`, `${scenario.pins}\n`);
+  if (scenario.pinsAfterRestart)
+    writeFileSync(`${state}/pins-after-restart`, `${scenario.pinsAfterRestart}\n`);
   writeFileSync(`${state}/calls`, "");
+  if (scenario.lock?.hadPrevious ?? true)
+    writeFileSync(`${repo}/Server/package-lock.json`, OLD_LOCK);
   for (const [name, body] of Object.entries(STUBS)) {
     writeFileSync(`${bin}/${name}`, body);
     chmodSync(`${bin}/${name}`, 0o755);
   }
-  const script = (await innerDeployScript()).replaceAll("/BakaGame", repo);
-  writeFileSync(`${root}/deploy.sh`, script);
   // 假命令目录排在搜索路径最前面。键名在各平台大小写不同，就地找出来再改写。
   const inherited: Record<string, string | undefined> = { ...process.env };
   const pathKey = Object.keys(inherited).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+  const baseEnv = {
+    ...inherited,
+    [pathKey]: `${bin}${path.delimiter}${inherited[pathKey] ?? ""}`,
+    FLOW_STATE: state,
+  };
+  // 锁的 sha 永远是获验那份的；「corrupt」上传的是别的内容，部署脚本要认出来。
+  const lockSha = scenario.lock ? createHash("sha256").update(NEW_LOCK).digest("hex") : "";
+  let uploadOutput = "";
+  if (scenario.lock) {
+    const body = scenario.lock.uploaded === "verified" ? NEW_LOCK : `${NEW_LOCK} `;
+    writeFileSync(
+      `${root}/upload.sh`,
+      (await stepScript("Upload the npm runtime lock")).replaceAll("/BakaGame", repo)
+    );
+    const upload = spawnSync("bash", [`${root}/upload.sh`], {
+      encoding: "utf8",
+      timeout: 30_000,
+      env: {
+        ...baseEnv,
+        NPM_LOCK_B64: gzipSync(Buffer.from(body, "utf8")).toString("base64"),
+        NPM_LOCK_SHA: lockSha,
+      },
+    });
+    uploadOutput = `${upload.stdout}${upload.stderr}`;
+    if (upload.status !== 0) throw new Error(`锁本体上传脚本失败：${uploadOutput}`);
+  }
+  const script = (await innerDeployScript()).replaceAll("/BakaGame", repo);
+  writeFileSync(`${root}/deploy.sh`, script);
   const run = spawnSync("bash", [`${root}/deploy.sh`], {
     encoding: "utf8",
     timeout: 60_000,
     env: {
-      ...inherited,
-      [pathKey]: `${bin}${path.delimiter}${inherited[pathKey] ?? ""}`,
-      FLOW_STATE: state,
+      ...baseEnv,
       DEPLOY_REV: NEW_REV,
       VERIFIED_RUN_ID: "1",
       NPM_PINS: pins,
       BG_DATA_URL: "",
       BG_DATA_SHA: "",
       BG_DATA_SIZE: "",
-      NPM_LOCK_B64: "",
-      NPM_LOCK_SHA: "",
+      NPM_LOCK_SHA: lockSha,
     },
   });
   const read = (file: string) => readFileSync(file, "utf8").trim();
+  const lockFile = `${repo}/Server/package-lock.json`;
   return {
     code: run.status,
-    output: `${run.stdout}${run.stderr}`,
+    output: `${uploadOutput}${run.stdout}${run.stderr}`,
     calls: read(`${state}/calls`).split("\n").filter(Boolean),
     head: read(`${state}/head`),
     release: read(`${repo}/Server/build/release.json`),
+    lock: existsSync(lockFile) ? readFileSync(lockFile, "utf8") : null,
+    stashLeft: existsSync(`${repo}/.deploy-stash`),
   };
 };
 
@@ -236,5 +290,75 @@ describe("部署脚本在沙箱里真正执行", () => {
     expect(run.output).toContain("没有可回的上一修订");
     expect(count(run.calls, "docker restart")).toBe(1);
     expect(run.head).toBe(NEW_REV);
+  }, 120_000);
+});
+
+describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
+  test("锁送达：落到挂载树，重启前不拿旧安装比，重启后按新锁核对通过", async () => {
+    // 直接依赖升级时，重启前容器里必然还是旧版本：在那里核对，任何升级都发布不出去。
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: ["ok"],
+      pins: "bad",
+      pinsAfterRestart: "ok",
+      lock: { uploaded: "verified", hadPrevious: true },
+    });
+    expect(run.output).toContain("运行时依赖锁本体已上传");
+    expect(run.output).toContain("部署成功");
+    expect(run.code).toBe(0);
+    expect(run.lock).toBe(NEW_LOCK);
+    expect(run.calls.filter((line) => line.startsWith("docker"))).toEqual([
+      "docker exec // release",
+      "docker exec // notify",
+      "docker restart",
+      "docker exec // probe",
+      "docker exec // pins",
+    ]);
+    // 成功后暂存区整体清掉，上传件与替换前的锁都不留。
+    expect(run.stashLeft).toBe(false);
+  }, 120_000);
+
+  test("锁送达但重启后起不来：代码树与锁一起放回上一修订", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: ["fail", "ok"],
+      pins: "bad",
+      pinsAfterRestart: "ok",
+      lock: { uploaded: "verified", hadPrevious: true },
+    });
+    expect(run.code).toBe(1);
+    expect(run.output).toContain("已自动回到上一修订并恢复服务");
+    expect(run.head).toBe(OLD_REV);
+    expect(run.lock).toBe(OLD_LOCK);
+  }, 120_000);
+
+  test("原本没有锁、落锁后起不来：回退时把新锁删掉，回到按区间解析的旧状态", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: ["fail", "ok"],
+      pins: "ok",
+      lock: { uploaded: "verified", hadPrevious: false },
+    });
+    expect(run.code).toBe(1);
+    expect(run.head).toBe(OLD_REV);
+    expect(run.lock).toBeNull();
+  }, 120_000);
+
+  test("上传件内容与 sha 对不上：不落锁，退回重启前核对", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: [],
+      pins: "bad",
+      lock: { uploaded: "corrupt", hadPrevious: true },
+    });
+    expect(run.output).toContain("上传的依赖锁校验不过");
+    expect(run.code).toBe(1);
+    expect(run.output).toContain("线上进程未重启");
+    expect(count(run.calls, "docker restart")).toBe(0);
+    expect(run.lock).toBe(OLD_LOCK);
   }, 120_000);
 });
