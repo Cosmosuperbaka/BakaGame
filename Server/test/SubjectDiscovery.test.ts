@@ -668,3 +668,157 @@ test("音乐详情 404 时用关联清单里的名称兜底曲名，kind 与构�
   ).toEqual({ relation_type: 3004, title: "片尾曲名", artist: null, kind: "ending" });
   db.close();
 });
+
+/** 插一行最小的作品：编号扫描只关心编号与首播日期。 */
+const insertSubject = (db: Database, id: number, date: string) =>
+  db
+    .query("INSERT INTO subjects VALUES (?,2,'n','','[]','','',?,0,'[]','{}','[]',0,0,0,0,'')")
+    .run(id, date);
+
+/** 编号扫描用的假上游：搜索结果每次可换，详情按地址分派；`statuses` 里的地址按序回放状态码。 */
+const makeScanFetcher = (payloads: Record<string, unknown>) => {
+  const state = {
+    search: [] as number[],
+    calls: [] as string[],
+    statuses: {} as Record<string, number[]>,
+  };
+  const fetcher = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = requestUrlText(input);
+    if (init?.method === "POST") {
+      return Response.json({
+        data: state.search.map((id) => ({ id })),
+        total: state.search.length,
+      });
+    }
+    state.calls.push(url);
+    const status = state.statuses[url]?.shift();
+    if (status !== undefined) return new Response(null, { status });
+    const body = payloads[url];
+    return body === undefined ? new Response(null, { status: 404 }) : Response.json(body);
+  });
+  return { fetcher, state };
+};
+
+/** 一部首播多年前、刚在上游新建的作品：带一个角色，首播窗口搜不到它。 */
+const oldWorkPayloads = (id: number): Record<string, unknown> => ({
+  [`${BASE}/v0/subjects/${id}`]: {
+    id,
+    type: 4,
+    name: "补录的老游戏",
+    date: "2009-04-01",
+    tags: [],
+    meta_tags: [],
+    rating: {},
+    collection: {},
+  },
+  [`${BASE}/v0/subjects/${id}/characters`]: [
+    { id: 700101, name: "老角色", type: 1, relation: "主角" },
+  ],
+  [`${BASE}/v0/subjects/${id}/subjects`]: [],
+  [`${BASE}/v0/characters/700101`]: { id: 700101, name: "老角色", stat: {} },
+});
+
+test("编号扫描补上首播早于窗口的新建作品：只追到几天前观测到的前沿，已处理的编号不回源", async () => {
+  const db = makeDb();
+  const DAY = 24 * 60 * 60 * 1_000;
+  let now = Date.UTC(2026, 10, 1);
+  // 基线里的老作品（定出扫描起点 100）；104 是首播窗口之前发现的新番，不参与推算起点。
+  insertSubject(db, 100, "2010-01-01");
+  insertSubject(db, 104, "2026-10-20");
+  const { fetcher, state } = makeScanFetcher({
+    ...oldWorkPayloads(102),
+    [`${BASE}/v0/subjects/103/characters`]: [],
+    [`${BASE}/v0/subjects/103/subjects`]: [],
+  });
+  const imported: number[] = [];
+  const run = () =>
+    discoverNewSubjects({
+      db,
+      base: BASE,
+      fetcher,
+      pauseMs: 0,
+      now: () => now,
+      onImported: (id) => imported.push(id),
+    });
+
+  // 第一天：窗口搜到 105（此刻已存在的最大编号），记作前沿；前沿还不够旧，不扫。
+  state.search = [105];
+  expect((await run()).scan).toBeNull();
+
+  // 四天后：追到四天前的前沿 105。101 上游不存在，102 入库，103 被裁，104 已在库里、105 窗口刚处理过。
+  now += 4 * DAY;
+  state.calls.length = 0;
+  const second = await run();
+  expect(second.scan).toEqual({
+    from: 100,
+    cursor: 105,
+    target: 105,
+    checked: 3,
+    added: 1,
+    stopped: null,
+  });
+  expect(second).toMatchObject({ added: 1, addedIds: [102], failed: 0 });
+  expect(imported).toEqual([102]);
+  expect(db.query("SELECT date FROM subjects WHERE id = 102").get()).toEqual({
+    date: "2009-04-01",
+  });
+  // 104 已在库里不回源；105 只有窗口那一次（两张清单），扫描不再重复。
+  expect(state.calls.filter((url) => /\/subjects\/104\b/.test(url))).toEqual([]);
+  expect(state.calls.filter((url) => /\/subjects\/105\b/.test(url))).toHaveLength(2);
+  expect(state.calls.some((url) => url.endsWith("/subjects/101/characters"))).toBe(true);
+
+  // 再过一天没有更新的前沿：游标停在 105，不再回源。
+  now += DAY;
+  state.calls.length = 0;
+  state.search = [];
+  const third = await run();
+  expect(third.scan).toMatchObject({ from: 105, cursor: 105, checked: 0 });
+  expect(state.calls).toEqual([]);
+  db.close();
+});
+
+test("编号扫描遇到限流原地重试，抓取失败就停在失败处，下次从那里接着扫", async () => {
+  const db = makeDb();
+  const DAY = 24 * 60 * 60 * 1_000;
+  let now = Date.UTC(2026, 10, 1);
+  insertSubject(db, 100, "2010-01-01");
+  const { fetcher, state } = makeScanFetcher({
+    ...oldWorkPayloads(103),
+    [`${BASE}/v0/subjects/101/characters`]: [],
+    [`${BASE}/v0/subjects/101/subjects`]: [],
+  });
+  const sleeps: number[] = [];
+  const run = () =>
+    discoverNewSubjects({
+      db,
+      base: BASE,
+      fetcher,
+      pauseMs: 0,
+      now: () => now,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+
+  state.search = [104];
+  await run();
+  now += 4 * DAY;
+  state.search = [];
+  state.statuses = {
+    [`${BASE}/v0/subjects/101/characters`]: [429],
+    [`${BASE}/v0/subjects/102/characters`]: [500],
+  };
+  const second = await run();
+  // 101 先被限流：等过冷却后重试成功；102 回 500：停在 101，失败计入结果。
+  expect(sleeps.length).toBeGreaterThan(0);
+  expect(second.scan).toMatchObject({ from: 100, cursor: 101, checked: 1, added: 0 });
+  expect(second.scan?.stopped).toContain("102");
+  expect(second).toMatchObject({ failed: 1 });
+  expect(second.failures[0]).toMatchObject({ id: 102 });
+
+  now += DAY;
+  const third = await run();
+  expect(third.scan).toMatchObject({ from: 101, cursor: 104, checked: 3, added: 1, stopped: null });
+  expect(third.addedIds).toEqual([103]);
+  db.close();
+});

@@ -3,9 +3,11 @@ import {
   BANGUMI_DISCOVERY_REQUEST_TIMEOUT_MS,
   BANGUMI_DISCOVERY_TOTAL_BUDGET_MS,
 } from "../config/Constants";
+import { isAppError } from "../domain/Errors";
 import type { BangumiSearchIndex } from "./BangumiSearchIndex";
 import { subjectColumnsFromApi, type ApiSubject } from "./BangumiApiTypes";
 import { BangumiUpstream } from "./BangumiUpstream";
+import { DiscoveryIdScan } from "./DiscoveryIdScan";
 import {
   fetchRelationDetails,
   fetchRelationLists,
@@ -25,6 +27,10 @@ import {
  * 改用 `air_date` 过滤：只要「首播日期晚于上次同步日」的条目，结果集就是这段时间的新增。
  * 搜索结果最多翻到第 1000 条，一个窗口里全类型加起来远超这个数，所以按作品类型分开查，
  * 单类仍超上限时再按日期二分，直到每段都能取全。
+ *
+ * 首播窗口之外还有一条补漏的路：**按条目编号往上扫新建条目**。补录的老番、老游戏首播日期
+ * 早于窗口，窗口永远搜不到它们；编号按建档顺序递增，扫一遍新编号就能补上（进度见
+ * `DiscoveryIdScan`）。窗口里已经处理过的编号不重复回源。
  *
  * **裁剪规则同样适用**：既没有角色关联、也没有关联音乐的条目直接跳过 —— 与全量构建
  * 的判据保持一致，否则库里会慢慢长出一批永远用不到的条目。被裁掉的候选几天后再查一次
@@ -71,6 +77,22 @@ export interface DiscoveryResult {
   failures: Array<{ id: number; message: string }>;
   /** 写搜索索引失败的原因：数据已落库，索引在下次启动按数量对账时重灌。 */
   indexError: string | null;
+  /** 编号扫描；还没有足够早的前沿观测（部署后头几天）时为 null。入库数同时计入 `added`。 */
+  scan: IdScanResult | null;
+}
+
+export interface IdScanResult {
+  /** 本次从哪个编号之后扫起。 */
+  from: number;
+  /** 扫到的最后一个编号（下次从它之后接着扫）。 */
+  cursor: number;
+  /** 本次追的目标编号。 */
+  target: number;
+  /** 实际回源查过的编号数（库里已有、窗口里刚处理过的不算）。 */
+  checked: number;
+  added: number;
+  /** 没扫到目标就停下的原因；扫完或到了单次上限为 null。 */
+  stopped: string | null;
 }
 
 /** 失败样本只留前若干条：上游整体故障时几百条同样的原因没有信息量。 */
@@ -103,6 +125,11 @@ const DEFAULT_LIMIT = 5_000;
 const PRUNED_RECHECK_MS = 3 * DAY_MS;
 /** 查过的记录保留多久：远超发现窗口的旧记录已经不会再成为候选。 */
 const CHECK_RETENTION_MS = 90 * DAY_MS;
+/**
+ * 编号扫描单次最多推进多少个编号：上游每天新建约一千条（多为书籍单册），留出追积压的余量。
+ * 每个编号约两次请求；真正的硬上限仍是整次发现的总时间预算。
+ */
+const MAX_SCAN_PER_RUN = 3_000;
 
 const ymd = (time: number) => new Date(time).toISOString().slice(0, 10);
 const addDays = (date: string, days: number) =>
@@ -135,8 +162,11 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
     failed: 0,
     failures: [],
     indexError: null,
+    scan: null,
   };
-  if (!candidates.length) return result;
+  const idScan = new DiscoveryIdScan(db, now);
+  // 窗口结果里的最大编号就是此刻已经存在的条目：记作前沿，几天后编号扫描追到这里。
+  if (candidates.length) idScan.observe(Math.max(...candidates));
 
   const checks = new CheckLog(db, now);
   const known = new Set<number>(
@@ -154,6 +184,17 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
       });
   };
   const insertedCharacterIds: number[] = [];
+  /** 回源导入一个作品；被裁掉返回 false，抓取失败抛出。 */
+  const importOne = async (subjectId: number): Promise<boolean> => {
+    if (pauseMs > 0) await sleep(pauseMs);
+    const characterIds = await importSubject(context, db, checks, subjectId);
+    if (!characterIds) return false;
+    result.added += 1;
+    result.addedIds.push(subjectId);
+    insertedCharacterIds.push(...characterIds);
+    options.onImported?.(subjectId);
+    return true;
+  };
 
   for (const subjectId of candidates) {
     // 已经在库里的不动：它们的评分/热度由日常刷新负责，这里只补「新」的。
@@ -170,19 +211,21 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
       fail(subjectId, new Error("超出本次发现的总时间预算，留待下次"));
       continue;
     }
-    if (pauseMs > 0) await sleep(pauseMs);
     try {
-      const characterIds = await importSubject(context, db, checks, subjectId);
-      if (characterIds) {
-        result.added += 1;
-        result.addedIds.push(subjectId);
-        insertedCharacterIds.push(...characterIds);
-        options.onImported?.(subjectId);
-      } else result.skipped += 1;
+      if (!(await importOne(subjectId))) result.skipped += 1;
     } catch (error) {
       fail(subjectId, error);
     }
   }
+
+  // 窗口里出现过的编号（无论结果）都不在扫描里重复回源：失败的留给明天的窗口重试。
+  const handled = new Set(candidates);
+  result.scan = await scanByIds(idScan, {
+    budget: context.budget,
+    skip: (id) => known.has(id) || recentlyChecked.has(id) || handled.has(id),
+    importOne,
+    fail,
+  });
   result.indexError = await indexImported(
     db,
     options.search,
@@ -190,6 +233,62 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
     insertedCharacterIds
   );
   return result;
+}
+
+/** 编号扫描用到的、本次发现共享的预算与操作（跳过判定、导入、记失败）。 */
+interface ScanRun {
+  budget: AbortSignal;
+  skip: (id: number) => boolean;
+  importOne: (id: number) => Promise<boolean>;
+  fail: (id: number, error: unknown) => void;
+}
+
+const BUDGET_EXHAUSTED = "总时间预算用尽";
+
+/**
+ * 按编号往上扫新建条目，追到前沿目标或单次上限为止。游标只越过处理完的编号：抓取失败就停在
+ * 失败处，下次从这里接着扫；遇到限流原地重试（上游部件会先等冷却）；预算用尽也停在原处。
+ */
+async function scanByIds(idScan: DiscoveryIdScan, run: ScanRun): Promise<IdScanResult | null> {
+  const target = idScan.target();
+  if (target === null) return null;
+  const from = idScan.cursor(target);
+  const end = Math.min(target, from + MAX_SCAN_PER_RUN);
+  const scan: IdScanResult = { from, cursor: from, target, checked: 0, added: 0, stopped: null };
+  try {
+    let id = from + 1;
+    while (id <= end && !scan.stopped) {
+      const step = await scanOne(run, scan, id);
+      if (step === "advance") {
+        scan.cursor = id;
+        id += 1;
+      } else if (step !== "retry") scan.stopped = step;
+    }
+  } finally {
+    idScan.save(scan.cursor);
+  }
+  return scan;
+}
+
+/** 处理一个编号：越过它、原地重试（限流），或返回停下的原因。 */
+async function scanOne(
+  run: ScanRun,
+  scan: IdScanResult,
+  id: number
+): Promise<"advance" | "retry" | string> {
+  if (run.budget.aborted) return BUDGET_EXHAUSTED;
+  if (run.skip(id)) return "advance";
+  try {
+    const added = await run.importOne(id);
+    scan.checked += 1;
+    if (added) scan.added += 1;
+    return "advance";
+  } catch (error) {
+    if (isAppError(error) && error.code === "BANGUMI_RATE_LIMITED") return "retry";
+    if (run.budget.aborted) return BUDGET_EXHAUSTED;
+    run.fail(id, error);
+    return `编号 ${id} 抓取失败`;
+  }
 }
 
 /** 每个出站请求的时限与优先级：自身超时与整体预算任一触发都中止；发现是后台任务，冷却期内等待。 */
