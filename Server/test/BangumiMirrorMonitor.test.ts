@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BangumiDataWorkerClient } from "../src/infrastructure/BangumiDataWorkerClient";
+import { createBangumiData } from "../src/infrastructure/CreateBangumiData";
 import {
   BangumiMirrorMonitor,
   deriveBangumiMirrorAlerts,
@@ -245,6 +246,34 @@ test("真实数据 Worker 经只读连接给出快照：只读分片没有更新
     expect(JSON.stringify(snapshot)).not.toContain(directory.replaceAll("\\", "\\\\"));
   } finally {
     await client.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("装配处传入的日志出口能收到数据线程的日志：否则更新器与每日任务的结果只落 stderr", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "bakagame-mirror-log-"));
+  const warnings: Array<{ message: string; context?: Record<string, unknown> }> = [];
+  const logger = {
+    info: () => {},
+    warn: (message: string, context?: Record<string, unknown>) =>
+      warnings.push({ message, context }),
+    error: () => {},
+  };
+  // 数据集文件不存在：状态页读库失败会在数据线程里记一条告警，借它验证日志桥是否接通。
+  const data = createBangumiData({
+    dataset: { dbPath: join(directory, "missing.sqlite"), readonly: true },
+    logger,
+  });
+  try {
+    await data.client.request({ method: "mirror.status" });
+    expect(warnings).toContainEqual(
+      expect.objectContaining({
+        message: expect.stringContaining("mirror.status：读取数据集状态失败"),
+        context: expect.objectContaining({ workerSource: "mirror.status" }),
+      })
+    );
+  } finally {
+    await data.client.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

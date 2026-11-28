@@ -170,11 +170,12 @@ export class LocalBangumiProvider implements BangumiDataProvider {
 
   /** Worker 线程经日志桥回主线程；没有桥时只写一条人类可读的单行文本。 */
   private warn(message: string, error: unknown): void {
-    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
     if (this.logger) {
-      this.logger.warn(message, { error: detail });
+      // 原样交出错误对象：桥会带上名称、栈与 cause，拼成字符串就只剩一行文字。
+      this.logger.warn(message, { error });
       return;
     }
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
     process.stderr.write(`[Bangumi] ${message}（${detail}）\n`);
   }
 

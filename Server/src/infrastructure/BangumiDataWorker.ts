@@ -217,10 +217,14 @@ const postLog = (
   } satisfies BangumiDataLogFrame);
 };
 
-/** 定时任务与更新器的日志适配器：把它们也收进同一条桥，source 标明是谁在说话。 */
+/**
+ * 定时任务与更新器的日志适配器：把它们也收进同一条桥，source 标明是谁在说话。
+ * 调用方带上的 `error` 随帧回传（主线程按它还原错误链），其余上下文已拼进消息正文。
+ */
 const bridgedLogger = (source: string) => ({
   info: (message: string) => postLog("info", source, message),
-  warn: (message: string) => postLog("warn", source, message),
+  warn: (message: string, context?: { error?: unknown }) =>
+    postLog("warn", source, message, context?.error),
 });
 
 /**
