@@ -29,21 +29,21 @@
     "@applemusic-like-lyrics/lyric": "^1.1.0",
     "@applemusic-like-lyrics/ttml": "^1.0.1",
     "@better-auth/passkey": "1.7.29",
-    "@elysiajs/cors": "^1.4.2",
+    "@elysiajs/cors": "^1.4.3",
     "@neteasecloudmusicapienhanced/api": "4.41.1",
-    "@orpc/contract": "1.15.6",
-    "@orpc/server": "1.15.6",
+    "@orpc/contract": "1.16.7",
+    "@orpc/server": "1.16.7",
     "@sentry/bun": "^10.75.1",
     "@sinclair/typebox": "^0.34.52",
     "@xmldom/xmldom": "^0.9.12",
     "better-auth": "1.7.29",
     "drizzle-orm": "0.45.4",
-    "elysia": "1.4.30",
-    "fast-json-patch": "^3.1.1",
+    "elysia": "1.4.32",
+    "fast-json-patch": "^3.1.2",
     "lru-cache": "^11.5.3",
     "meilisearch": "0.62.0",
-    "mysql2": "3.24.5",
-    "nodemailer": "10.1.7",
+    "mysql2": "3.24.6",
+    "nodemailer": "10.6.1",
     "p-queue": "^9.3.3",
     "qqmusic-api-enhanced": "^1.0.11",
     "sharp": "^0.35.4",
@@ -57,13 +57,13 @@
     "bun": "1.4.2",
     "bun-types": "^1.4.2",
     "drizzle-kit": "0.31.11",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "eslint-plugin-check-file": "3.3.2",
-    "eslint-plugin-sonarjs": "4.2.2",
+    "eslint-plugin-sonarjs": "4.2.3",
     "picomatch": "^4.0.7",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "typescript7": "npm:typescript@7.0.2",
-    "typescript-eslint": "^8.73.0"
+    "typescript-eslint": "^8.74.0",
+    "typescript7": "npm:typescript@7.0.2"
   },
   "//overrides": "生产容器里的 npm 只读这份覆写（npm 口径），由根 pnpm-workspace.yaml 的 overrides 逐条翻译而来；改覆写时两边一起改，不一致时 Server/test/ci 与 ExportNpmLock 都会报错并给出应有内容。",
   "overrides": {
@@ -79,9 +79,6 @@
     },
     "@joshwooding/vite-plugin-react-docgen-typescript": {
       "glob": "^14.0.6"
-    },
-    "eslint-plugin-sonarjs": {
-      "minimatch": "^11.0.5"
     },
     "parse5@<8.1.1": "^8.1.1"
   }
