@@ -65,6 +65,7 @@ TypeScript 业务代码与测试文件使用 **PascalCase**，目录沿用现有
 
 - **唯一权威锁文件是根级 `pnpm-lock.yaml`**，安装入口只有根目录 `pnpm install`（CI 用冻结锁文件）。不得保留 `package-lock.json` 与 `bun.lock`（会在 CI 制造“装的是哪份锁”的歧义）。
 - 根级 `.npmrc` 的设置是运行前提（提升式布局保证容器 bind-mount 与单文件打包；放行指定包的 postinstall），改动前先读文件内注释。
+- **依赖覆写要两边各写一份**：根 `pnpm-workspace.yaml` 的 `overrides` 只管 CI 那棵树，生产容器的 npm 只读 `Server/package.json` 的 `overrides`。改覆写时两边一起改，服务端 CI 核对两份逐条一致；只改 pnpm 那份，线上会按原依赖区间装回覆写前的版本。新增覆写要确认它在 npm 上稳定：带着导出的运行时锁按 Server 清单再装一遍，版本不回退才算生效（npm 的版本区间键覆写有重装即回退的情形，遇到时 pnpm 侧改用不带区间键的等效写法，不在翻译上做特例）。
 - **依赖被提升到仓库根 `node_modules/`，Server 下通常不存在 `Server/node_modules`**：运行期读取依赖包内附带数据文件必须走 Node 模块解析，**不得写死 `../../node_modules/...`**（写死路径会静默拿到空内容并退化成兜底行为）。
 
 ### 共享协议与契约映射（`@bakagame/shared`）

@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parse } from "yaml";
+
+import { overridesDrift, overridesOf } from "../../scripts/ExportNpmLock.mjs";
+import { readRepoFile } from "./support/Workflow.mjs";
+
+/**
+ * 依赖覆写的两份声明必须一致，用 `node --test` 运行（`test:ci`）。
+ *
+ * 根 `pnpm-workspace.yaml` 的 `overrides` 只管 CI 那棵树；生产容器入口用 npm 按 `Server/package.json`
+ * 安装，锁里装着覆写后的版本而清单没写覆写时，npm 会当成不满足依赖区间，重新解析回覆写前的版本，
+ * 为漏洞抬的下限在线上就等于没抬。导出运行时锁的脚本也做同一核对，但那一步在 CI 里不阻断作业，
+ * 这里才是硬门禁。
+ */
+
+test("Server/package.json 的 npm 覆写与根 pnpm 覆写逐条一致", () => {
+  const server = JSON.parse(readRepoFile("Server", "package.json"));
+  const workspace = parse(readRepoFile("pnpm-workspace.yaml"));
+  assert.equal(overridesDrift(server, workspace.overrides), null);
+});
+
+test("pnpm 选择器按同一口径翻译成 npm 覆写", () => {
+  const translated = overridesOf(
+    {
+      plain: ">=1.2.3",
+      "ranged@>=2.0.0 <2.4.0": ">=2.4.0 <3",
+      "@scope/parent>child": "^4.0.0",
+      "@scope/parent": "^1.0.0",
+      "parent@1>@scope/child>leaf": "2.0.0",
+      direct: "npm:other@1",
+    },
+    new Set(["direct"])
+  );
+  assert.deepEqual(translated, {
+    plain: ">=1.2.3",
+    // 紧跟 `@` 的 `>` 是版本区间的一部分，不是父子分隔。
+    "ranged@>=2.0.0 <2.4.0": ">=2.4.0 <3",
+    // 同一父键既有子覆写又有自身覆写：自身那条进 `"."`。
+    "@scope/parent": { child: "^4.0.0", ".": "^1.0.0" },
+    "parent@1": { "@scope/child": { leaf: "2.0.0" } },
+  });
+});
+
+test("认不出的覆写形态直接失败，不猜 npm 的理解", () => {
+  for (const spec of ["-", "link:../x", "file:../x", "$x", ""])
+    assert.throws(() => overridesOf({ pkg: spec }, new Set()), /覆写 pkg/);
+});

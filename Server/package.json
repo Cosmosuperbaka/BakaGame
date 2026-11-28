@@ -64,5 +64,25 @@
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript7": "npm:typescript@7.0.2",
     "typescript-eslint": "^8.73.0"
+  },
+  "//overrides": "生产容器里的 npm 只读这份覆写（npm 口径），由根 pnpm-workspace.yaml 的 overrides 逐条翻译而来；改覆写时两边一起改，不一致时 Server/test/ci 与 ExportNpmLock 都会报错并给出应有内容。",
+  "overrides": {
+    "follow-redirects": ">=1.16.2",
+    "node-forge": ">=1.4.3",
+    "body-parser@<1.20.9": ">=1.20.9 <2",
+    "body-parser@>=2.0.0 <2.4.0": ">=2.4.0 <3",
+    "undici@>=8.0.0 <8.12.2": ">=8.12.2 <9",
+    "basic-ftp": ">=6.2.4 <7",
+    "qs@>=6.7.0 <6.16.2": ">=6.16.2 <7",
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.0"
+    },
+    "@joshwooding/vite-plugin-react-docgen-typescript": {
+      "glob": "^14.0.6"
+    },
+    "eslint-plugin-sonarjs": {
+      "minimatch": "^11.0.5"
+    },
+    "parse5@<8.1.1": "^8.1.1"
   }
 }
