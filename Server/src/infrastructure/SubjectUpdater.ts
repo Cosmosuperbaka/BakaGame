@@ -361,9 +361,9 @@ export class SubjectUpdater {
         this.planner.markFailed(subjectId, tier, 0, now + LONG_RETRY_MS);
         return false;
       }
-      const relations = this.needsRelationSync(subjectId, subject, now)
-        ? await this.fetchRelations(subjectId)
-        : undefined;
+      const syncType = this.relationSyncType(subjectId, subject, now);
+      const relations =
+        syncType === null ? undefined : await this.fetchRelations(subjectId, syncType);
       this.db.transaction(() => {
         const exists = this.applySubject(subjectId, subject, now);
         if (exists && relations) this.applyRelations(subjectId, relations, now);
@@ -391,24 +391,36 @@ export class SubjectUpdater {
     return ok;
   }
 
-  /** 近期作品（且确实在库里）才核对关联，窗口见 `RELATION_SYNC_WINDOW_MS`。 */
-  private needsRelationSync(subjectId: number, subject: ApiSubject, now: number): boolean {
+  /**
+   * 近期作品（且确实在库里）才核对关联，窗口见 `RELATION_SYNC_WINDOW_MS`。要核对时返回库里的
+   * 作品类型（类型是裁剪依据，以库为准，决定要不要补音乐），不核对返回 null。
+   */
+  private relationSyncType(subjectId: number, subject: ApiSubject, now: number): number | null {
     const row = this.db
-      .query<{ date: string }, [number]>("SELECT date FROM subjects WHERE id = ?")
+      .query<{ date: string; type: number }, [number]>(
+        "SELECT date, type FROM subjects WHERE id = ?"
+      )
       .get(subjectId);
-    if (!row) return false;
+    if (!row) return null;
     // 上游没给日期时退回库里的：两边都没有才算「日期未定」。
     const date = String(subject.date || row.date || "").trim();
     const aired = date ? Date.parse(date) : Number.NaN;
     // 日期未定或认不出的形态按「近期」处理：多两个请求，好过漏掉一部新番。
-    return !Number.isFinite(aired) || aired >= now - RELATION_SYNC_WINDOW_MS;
+    const recent = !Number.isFinite(aired) || aired >= now - RELATION_SYNC_WINDOW_MS;
+    return recent ? Number(row.type) : null;
   }
 
   private async fetchRelations(
-    subjectId: number
+    subjectId: number,
+    type: number
   ): Promise<{ lists: RelationLists; details: RelationDetails }> {
     const lists = await fetchRelationLists(this.getJson, subjectId);
-    const details = await fetchRelationDetails(this.getJson, this.db, subjectId, lists);
+    const details = await fetchRelationDetails(
+      this.getJson,
+      this.db,
+      { id: subjectId, type },
+      lists
+    );
     return { lists, details };
   }
 

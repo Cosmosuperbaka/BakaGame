@@ -121,7 +121,7 @@ export class CEECharacterRepository implements CEEDataProvider {
    * 发现并导入新条目（每日维护调用）。
    *
    * 数据集是构建产物，两份 dump 之间新出的作品不会自己出现 —— 没有这一步，
-   * 搜索永远搜不到新番。判据与全量构建一致：没角色也没关联音乐的直接跳过。
+   * 搜索永远搜不到新番。判据与全量构建一致：只收有角色的作品与带关联音乐的动画。
    */
   async discoverNewSubjects(
     base: string,

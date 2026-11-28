@@ -588,6 +588,40 @@ test("被裁掉的候选只拉两张关联清单、不拉作品详情，几天�
   db.close();
 });
 
+test("只挂着音乐的候选看详情类型：动画入库，别的类型（游戏原声等）裁掉且不拉音乐详情", async () => {
+  const musicOnly = (type: number): Record<string, unknown> => ({
+    [`${BASE}/v0/subjects/900001`]: { id: 900001, type, name: "候选", date: "2026-10-01" },
+    [`${BASE}/v0/subjects/900001/characters`]: [],
+    [`${BASE}/v0/subjects/900001/subjects`]: [{ id: 800001, type: 3, relation: "原声集" }],
+    [`${BASE}/v0/subjects/800001`]: { id: 800001, type: 3, name: "原声集" },
+  });
+  const run = async (type: number) => {
+    const db = makeDb();
+    const calls: string[] = [];
+    const payloads = musicOnly(type);
+    const fetcher = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = requestUrlText(input);
+      if (init?.method === "POST") return Response.json({ data: [{ id: 900001 }], total: 1 });
+      calls.push(url);
+      const body = payloads[url];
+      return body === undefined ? new Response(null, { status: 404 }) : Response.json(body);
+    });
+    const result = await discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0 });
+    const rows = countRows(db);
+    db.close();
+    return { result, rows, calls };
+  };
+
+  const anime = await run(2);
+  expect(anime.result).toMatchObject({ added: 1, skipped: 0 });
+  expect(anime.rows).toMatchObject({ subjects: 1, music: 1 });
+
+  const game = await run(4);
+  expect(game.result).toMatchObject({ added: 0, skipped: 1 });
+  expect(game.rows).toMatchObject({ subjects: 0, music: 0 });
+  expect(game.calls).not.toContain(`${BASE}/v0/subjects/800001`);
+});
+
 test("之前被裁掉的作品补上角色后照常入库，入库后立即回调并交出编号", async () => {
   const db = makeDb();
   const DAY = 24 * 60 * 60 * 1_000;
