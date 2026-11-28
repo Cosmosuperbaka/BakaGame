@@ -51,9 +51,6 @@ overrides:
   # Storybook 的组件文档插件钉 glob 13（连带 minimatch 10），两者都有拒绝服务类公告；只在故事构建时
   # 扫本仓库组件，输入不受外部控制。插件只用 globSync，14 版接口与引擎范围不变。Storybook 换掉它后可删除。
   "@joshwooding/vite-plugin-react-docgen-typescript>glob": "^14.0.6"
-  # sonarjs lint 插件最新版仍钉 minimatch 10（同一条拒绝服务公告），只匹配本仓库的文件路径；
-  # 11 版导出面不变，lint 全量通过。插件跟上后可删除。
-  "eslint-plugin-sonarjs>minimatch": "^11.0.5"
   # parse5 的代理对解码缺陷（连续两个低位代理让解析抛未捕获异常）只在 8.1.1 修复，7.x 没有回补。
   # 网易云 API 包在模块加载时就引入 jsdom 24（易盾 token 注册），后者声明 parse5 ^7；
   # jsdom 自己在 27.0.1 这个补丁版把 parse5 从 7 换到 8，解析器胶水代码与 24 逐字相同，
