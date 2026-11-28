@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { BangumiSearchIndex } from "../src/infrastructure/BangumiSearchIndex";
+import { CharacterIdScan } from "../src/infrastructure/DiscoveryIdScan";
 import { discoverNewSubjects } from "../src/infrastructure/SubjectDiscovery";
 import { infoboxToWikitext } from "../src/infrastructure/BangumiApiTypes";
 import { requestBodyText, requestUrlText } from "./RequestFixtures";
@@ -854,5 +855,77 @@ test("编号扫描遇到限流原地重试，抓取失败就停在失败处，�
   const third = await run();
   expect(third.scan).toMatchObject({ from: 101, cursor: 104, checked: 3, added: 1, stopped: null });
   expect(third.addedIds).toEqual([103]);
+  db.close();
+});
+
+test("角色编号扫描：老作品顺着新角色补上关联，库外作品按新条目导入，拿不到的裁掉", async () => {
+  const db = makeDb();
+  // 基线里的老番 50 带角色 10；角色 15 是库里已有的最大编号（扫描目标）。
+  insertSubject(db, 50, "2001-04-01");
+  db.query("INSERT INTO characters VALUES (10,1,'老主角','','?','[]','',0,0)").run();
+  db.query("INSERT INTO characters VALUES (15,1,'别处的角色','','?','[]','',0,0)").run();
+  db.query("INSERT INTO character_subject_relations VALUES (10,50,1,0)").run();
+  new CharacterIdScan(db).save(10);
+  const { fetcher, state } = makeScanFetcher({
+    [`${BASE}/v0/characters/11/subjects`]: [{ id: 50, type: 2 }],
+    [`${BASE}/v0/subjects/50/characters`]: [
+      { id: 10, name: "老主角", type: 1, relation: "主角" },
+      { id: 11, name: "新配角", type: 1, relation: "配角" },
+      { id: 12, name: "又一个新配角", type: 1, relation: "配角" },
+    ],
+    [`${BASE}/v0/subjects/50/subjects`]: [],
+    [`${BASE}/v0/characters/11`]: { id: 11, name: "新配角", stat: {} },
+    [`${BASE}/v0/characters/12`]: { id: 12, name: "又一个新配角", stat: {} },
+    // 角色 14 挂在一部库外的老游戏和一部匿名拿不到的条目上。
+    [`${BASE}/v0/characters/14/subjects`]: [
+      { id: 900, type: 4 },
+      { id: 901, type: 4 },
+    ],
+    [`${BASE}/v0/subjects/900`]: { id: 900, type: 4, name: "老游戏", date: "2012-02-23" },
+    [`${BASE}/v0/subjects/900/characters`]: [
+      { id: 14, name: "游戏主角", type: 1, relation: "主角" },
+    ],
+    [`${BASE}/v0/subjects/900/subjects`]: [],
+    [`${BASE}/v0/characters/14`]: { id: 14, name: "游戏主角", stat: {} },
+  });
+  state.statuses = { [`${BASE}/v0/characters/13/subjects`]: [500] };
+  const run = () => discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0 });
+
+  // 第一次：11 补上老番的两个新角色（12 随之入库，不再单独回源）；13 抓取失败，停在 12。
+  const first = await run();
+  expect(first.characterScan).toEqual({
+    from: 10,
+    cursor: 12,
+    target: 15,
+    checked: 1,
+    added: 0,
+    synced: 1,
+    characters: 2,
+    stopped: "角色 13 抓取失败",
+  });
+  expect(first.failures).toEqual([{ id: 13, message: expect.stringContaining("角色扫描") }]);
+  expect(
+    db
+      .query(
+        "SELECT character_id FROM character_subject_relations WHERE subject_id = 50 ORDER BY 1"
+      )
+      .all()
+  ).toEqual([{ character_id: 10 }, { character_id: 11 }, { character_id: 12 }]);
+  expect(state.calls).not.toContain(`${BASE}/v0/characters/12/subjects`);
+
+  // 第二次从 12 接着扫：13 上游不存在；14 带出库外老游戏 900 入库，901 拿不到被裁；15 已在库里。
+  state.calls.length = 0;
+  const second = await run();
+  expect(second.characterScan).toMatchObject({
+    from: 12,
+    cursor: 15,
+    checked: 2,
+    added: 1,
+    synced: 0,
+    stopped: null,
+  });
+  expect(second.addedIds).toEqual([900]);
+  expect(db.query("SELECT id FROM subjects WHERE id IN (900, 901)").all()).toEqual([{ id: 900 }]);
+  expect(state.calls).not.toContain(`${BASE}/v0/characters/15/subjects`);
   db.close();
 });

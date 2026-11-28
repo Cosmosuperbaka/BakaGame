@@ -264,13 +264,18 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
       // 刚入库的作品是这一刻从上游拿全的：登记为已刷新，免得刷新轮次又整条回源一遍。
       onImported: (subjectId) => updater?.markImported([subjectId]),
     });
-    const { scan } = result;
+    const { scan, characterScan } = result;
     const summary =
       `窗口自 ${result.window}，候选 ${result.candidates}，入库 ${result.added}，` +
       `跳过 ${result.skipped}（其中近几天查过 ${result.deferred}），失败 ${result.failed}` +
       (scan
         ? `；编号扫描 ${scan.from} → ${scan.cursor}（目标 ${scan.target}），` +
           `查 ${scan.checked}，入库 ${scan.added}${scan.stopped ? `，${scan.stopped}` : ""}`
+        : "") +
+      (characterScan
+        ? `；角色扫描 ${characterScan.from} → ${characterScan.cursor}（目标 ${characterScan.target}），` +
+          `查 ${characterScan.checked}，补关联 ${characterScan.synced} 部（新角色 ${characterScan.characters}），` +
+          `入库 ${characterScan.added}${characterScan.stopped ? `，${characterScan.stopped}` : ""}`
         : "");
     // 失败样本带上作品编号与原因：只有计数的话，运维看到「失败 3」无从下手。
     const sample = [

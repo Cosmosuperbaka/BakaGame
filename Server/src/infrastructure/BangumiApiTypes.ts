@@ -38,6 +38,12 @@ export interface ApiCharacter {
   stat?: { comments?: number; collects?: number };
 }
 
+/** 角色出场的作品（`/v0/characters/{id}/subjects`）：只用来顺藤摸瓜找作品。 */
+export interface ApiCharacterSubject {
+  id?: number;
+  type?: number;
+}
+
 /** 作品的关联条目（`/v0/subjects/{id}/subjects`）。 */
 export interface ApiRelation {
   id?: number;
