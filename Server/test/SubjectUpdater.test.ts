@@ -354,7 +354,10 @@ test("失败退避：指数后推，退避一过下一轮就重试，成功清�
     expect(state().next_at).toBe(T0 + 1_000 + HOUR);
     // 失败不算刷新：新条目从未成功过，refreshed_at 不能被写成「刚刷新」。
     expect(state().refreshed_at).toBe(0);
-    expect(warnings.some((message) => message.includes("刷新失败"))).toBe(true);
+    // 逐条失败只进摘要：写出摘要时带上计数与失败样本。
+    expect(warnings).toHaveLength(0);
+    updater.flushReport();
+    expect(warnings).toEqual([expect.stringMatching(/刷新失败 1.*作品 5：HTTP 500/)]);
 
     // 退避期内（30 分钟后）不该重复打扰。
     const { calls: earlyCalls, fetcher: earlyFetcher } = upstream(() => ({
@@ -457,6 +460,30 @@ test("玩家按需刷新同样遵守退避：失败条目在退避期内不会�
     viewer.requestRefresh(8);
     await viewer.runRound();
     expect(again.calls).toHaveLength(0);
+    db.close();
+  });
+});
+
+test("上游 404 的条目按长周期再问，不走小时级退避，也不算刷新失败", async () => {
+  const T0 = 100 * DAY;
+  await withTemp(async (directory) => {
+    const db = dataset(directory, [{ id: 9, heat: 10 }]);
+    const { fetcher } = upstream(() => ({ status: 404, body: {} }));
+    const warnings: string[] = [];
+    const updater = new SubjectUpdater({
+      db,
+      base: "https://api.bgm.tv",
+      fetcher,
+      logger: { warn: (message) => warnings.push(message) },
+      now: () => T0,
+      sleep: () => Promise.resolve(),
+    });
+    expect(await updater.refresh(9)).toBe(false);
+    expect(
+      db.query("SELECT failures, next_at FROM bangumi_refresh WHERE subject_id = 9").get()
+    ).toEqual({ failures: 0, next_at: T0 + 30 * DAY });
+    updater.flushReport();
+    expect(warnings).toHaveLength(0);
     db.close();
   });
 });
@@ -792,6 +819,7 @@ test("封面写入图床失败不影响刷新结果，但会留下一条告警",
       sleep: () => Promise.resolve(),
     });
     expect(await updater.refresh(12)).toBe(true);
+    updater.flushReport();
     expect(warnings.some((message) => message.includes("R2 通道不可用"))).toBe(true);
     db.close();
   });

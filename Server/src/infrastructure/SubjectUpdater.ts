@@ -33,6 +33,7 @@ import {
   type RefreshTier,
 } from "./updater/RefreshPlanner";
 import type { SubjectUpdaterLogger } from "./updater/UpdaterLogger";
+import { UpdaterReport } from "./updater/UpdaterReport";
 import {
   readDatasetStatus,
   type BangumiDatasetStatus,
@@ -47,8 +48,11 @@ const MAX_ERROR_SUMMARY = 200;
 const DEFAULT_ROUND_DELAY_MS = 60_000;
 /** 按需队列上限：异常流量下不能让内存无限涨。 */
 const MANUAL_QUEUE_LIMIT = 512;
-/** 命中 nsfw 的条目：数据集构建期就是剔除 nsfw 的，上游翻脸时至少别再碰它。 */
-const NSFW_RETRY_MS = 30 * DAY_MS;
+/**
+ * 长期不必再问的条目（上游标为 nsfw、或已 404）：数据集构建期就剔除了 nsfw，上游删条目也不会
+ * 很快恢复。按普通失败退避的话，封顶一周后每周都会再撞一次。
+ */
+const LONG_RETRY_MS = 30 * DAY_MS;
 /** 单次回源超时。 */
 const UPSTREAM_TIMEOUT_MS = 8_000;
 
@@ -109,6 +113,7 @@ export class SubjectUpdater {
   private readonly roundDelayMs: number;
   private readonly upstream: BangumiUpstream;
   private readonly logger?: SubjectUpdaterLogger;
+  private readonly report: UpdaterReport;
   private readonly now: () => number;
 
   private players = 0;
@@ -141,13 +146,17 @@ export class SubjectUpdater {
       });
     this.logger = options.logger;
     this.now = options.now ?? Date.now;
+    this.report = new UpdaterReport(this.now, this.logger);
     this.planner = new RefreshPlanner(
       this.db,
       this.now,
       options.tiers ?? DEFAULT_REFRESH_TIERS,
       this.roundLimit
     );
-    this.indexQueue = new IndexQueue(this.db, this.search, this.logger);
+    // 索引同步失败也进摘要：搜索服务故障时每轮都会失败，逐条告警会刷屏。
+    this.indexQueue = new IndexQueue(this.db, this.search, {
+      warn: (message) => this.report.problem("indexFailed", message),
+    });
     this.ensureSchema();
   }
 
@@ -211,6 +220,12 @@ export class SubjectUpdater {
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    this.report.flush(true);
+  }
+
+  /** 立刻写出当前积攒的运行摘要（停机与测试用；平时按间隔自动写）。 */
+  flushReport(): void {
+    this.report.flush(true);
   }
 
   private schedule(delay: number): void {
@@ -230,13 +245,13 @@ export class SubjectUpdater {
     try {
       const refreshed = await this.runRound();
       this.lastRound = { at: this.now(), refreshed, error: null };
-      if (refreshed)
-        this.logger?.info?.(`作品刷新：本轮 ${refreshed} 条（速率 ${this.rate.toFixed(1)} req/s）`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.lastRound = { at: this.now(), refreshed: 0, error: redactError(message) };
+      // 整轮失败是循环自身出了问题（读库、索引之外的异常），不并进摘要，立刻告警。
       this.logger?.warn?.(`作品刷新轮次失败：${message}`);
     }
+    this.report.flush();
     this.schedule(this.roundDelayMs);
   }
 
@@ -294,13 +309,19 @@ export class SubjectUpdater {
         timeoutMs: UPSTREAM_TIMEOUT_MS,
         priority: "background",
       });
+      // 上游已无此条目（删除或合并）：不是瞬时故障，按长周期再问，不走小时级退避。
+      if (response.status === 404) {
+        this.report.count("gone");
+        this.planner.markFailed(subjectId, tier, 0, now + LONG_RETRY_MS);
+        return false;
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const subject = (await response.json()) as ApiSubject;
       // nsfw 守卫：数据集构建期就剔除了 nsfw 条目，上游一旦把某条翻成 nsfw，
       // 这里绝不把它写进来 —— 只记状态、长期不再尝试。
       if (subject.nsfw) {
-        this.logger?.warn?.(`作品 ${subjectId} 上游标记 nsfw，跳过本次更新`);
-        this.planner.markFailed(subjectId, tier, 0, now + NSFW_RETRY_MS);
+        this.report.count("nsfw");
+        this.planner.markFailed(subjectId, tier, 0, now + LONG_RETRY_MS);
         return false;
       }
       ok = this.applySubject(subjectId, subject, now);
@@ -308,15 +329,18 @@ export class SubjectUpdater {
     } catch (error) {
       // 上游限流是全局状态，不是这个条目的错：不记失败、不推退避，条目留在到期集合里下轮再来。
       if (isAppError(error) && error.code === "BANGUMI_RATE_LIMITED") {
-        this.logger?.info?.(`作品 ${subjectId} 因上游限流本次未刷新`);
+        this.report.count("rateLimited");
         return false;
       }
-      this.logger?.warn?.(
-        `作品 ${subjectId} 刷新失败：${error instanceof Error ? error.message : String(error)}`
+      this.report.problem(
+        "failed",
+        `作品 ${subjectId}：${error instanceof Error ? error.message : String(error)}`
       );
     }
-    if (ok) this.planner.markRefreshed(subjectId, now, tier);
-    else {
+    if (ok) {
+      this.report.count("refreshed");
+      this.planner.markRefreshed(subjectId, now, tier);
+    } else {
       const failures = this.planner.failuresOf(subjectId) + 1;
       this.planner.markFailed(subjectId, tier, failures, now + this.planner.backoffFor(failures));
     }
@@ -397,7 +421,8 @@ export class SubjectUpdater {
       await this.images.put(path, bytes, "image/avif");
     } catch (error) {
       // 缺一张图不是可用性问题：下轮刷新会再试。但要留一笔：R2 通道断了在这条路径上否则完全不可见。
-      this.logger?.warn?.(
+      this.report.problem(
+        "imageFailed",
         `封面写入图床失败：${error instanceof Error ? error.message : String(error)}`
       );
     }
