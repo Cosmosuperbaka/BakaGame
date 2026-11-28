@@ -503,8 +503,9 @@ describe("四个调用方共用一个上游部件", () => {
     ).rejects.toMatchObject({ code: "BANGUMI_RATE_LIMITED" });
 
     const db = new Database(":memory:");
-    // 发现只需要知道库里有哪些编号；空库也是一个合法的数据集。
+    // 发现只需要知道库里有哪些作品与角色编号；空库也是一个合法的数据集。
     db.exec("CREATE TABLE subjects (id INTEGER PRIMARY KEY, date TEXT NOT NULL)");
+    db.exec("CREATE TABLE characters (id INTEGER PRIMARY KEY)");
     const result = await discoverNewSubjects({
       db,
       base: "https://api.invalid",

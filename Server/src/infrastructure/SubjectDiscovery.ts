@@ -5,9 +5,13 @@ import {
 } from "../config/Constants";
 import { isAppError } from "../domain/Errors";
 import type { BangumiSearchIndex } from "./BangumiSearchIndex";
-import { subjectColumnsFromApi, type ApiSubject } from "./BangumiApiTypes";
+import {
+  subjectColumnsFromApi,
+  type ApiCharacterSubject,
+  type ApiSubject,
+} from "./BangumiApiTypes";
 import { BangumiUpstream } from "./BangumiUpstream";
-import { DiscoveryIdScan } from "./DiscoveryIdScan";
+import { CharacterIdScan, DiscoveryIdScan, type IdCursor } from "./DiscoveryIdScan";
 import {
   fetchRelationDetails,
   fetchRelationLists,
@@ -29,9 +33,13 @@ import {
  * 搜索结果最多翻到第 1000 条，一个窗口里全类型加起来远超这个数，所以按作品类型分开查，
  * 单类仍超上限时再按日期二分，直到每段都能取全。
  *
- * 首播窗口之外还有一条补漏的路：**按条目编号往上扫新建条目**。补录的老番、老游戏首播日期
- * 早于窗口，窗口永远搜不到它们；编号按建档顺序递增，扫一遍新编号就能补上（进度见
- * `DiscoveryIdScan`）。窗口里已经处理过的编号不重复回源。
+ * 首播窗口之外还有两条补漏的路：
+ * - **按条目编号往上扫新建条目**。补录的老番、老游戏首播日期早于窗口，窗口永远搜不到它们；
+ *   编号按建档顺序递增，扫一遍新编号就能补上（进度见 `DiscoveryIdScan`）。
+ * - **按角色编号往上扫新建角色**。新角色约三分之一挂在老作品上：库里的老作品不在更新器核对
+ *   关联的窗口里，库外没有角色的老条目也不在上面两条路的范围里。顺着新角色的作品列表，库里有的
+ *   补关联，库里没有的按新条目导入（进度见 `CharacterIdScan`）。
+ * 本次已经处理过的作品不重复回源。
  *
  * **裁剪规则同样适用**：没有角色关联、也不是带关联音乐的动画的条目直接跳过 —— 与全量构建
  * 的判据保持一致（见 `hasRelationMaterial`），否则库里会慢慢长出一批永远用不到的条目。被裁掉的
@@ -80,6 +88,8 @@ export interface DiscoveryResult {
   indexError: string | null;
   /** 编号扫描；还没有足够早的前沿观测（部署后头几天）时为 null。入库数同时计入 `added`。 */
   scan: IdScanResult | null;
+  /** 角色编号扫描；库里还没有角色时为 null。入库数同时计入 `added`。 */
+  characterScan: CharacterScanResult | null;
 }
 
 export interface IdScanResult {
@@ -94,6 +104,13 @@ export interface IdScanResult {
   added: number;
   /** 没扫到目标就停下的原因；扫完或到了单次上限为 null。 */
   stopped: string | null;
+}
+
+export interface CharacterScanResult extends IdScanResult {
+  /** 库里已有、顺着新角色补了关联的作品数。 */
+  synced: number;
+  /** 补关联时新写入的角色数（随新作品入库的不算在内）。 */
+  characters: number;
 }
 
 /** 失败样本只留前若干条：上游整体故障时几百条同样的原因没有信息量。 */
@@ -127,8 +144,8 @@ const PRUNED_RECHECK_MS = 3 * DAY_MS;
 /** 查过的记录保留多久：远超发现窗口的旧记录已经不会再成为候选。 */
 const CHECK_RETENTION_MS = 90 * DAY_MS;
 /**
- * 编号扫描单次最多推进多少个编号：上游每天新建约一千条（多为书籍单册），留出追积压的余量。
- * 每个编号约两次请求；真正的硬上限仍是整次发现的总时间预算。
+ * 编号扫描单次最多回源多少个编号（库里已有、本次处理过的不算）：上游每天新建约一千个条目、
+ * 两三百个角色，留出追积压的余量。真正的硬上限仍是整次发现的总时间预算。
  */
 const MAX_SCAN_PER_RUN = 3_000;
 
@@ -164,6 +181,7 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
     failures: [],
     indexError: null,
     scan: null,
+    characterScan: null,
   };
   const idScan = new DiscoveryIdScan(db, now);
   // 窗口结果里的最大编号就是此刻已经存在的条目：记作前沿，几天后编号扫描追到这里。
@@ -185,11 +203,17 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
       });
   };
   const insertedCharacterIds: number[] = [];
+  // 窗口里出现过的编号（无论结果）都不在扫描里重复回源：失败的留给明天的窗口重试。
+  const handled = new Set(candidates);
+  const pause = () => (pauseMs > 0 ? sleep(pauseMs) : Promise.resolve());
   /** 回源导入一个作品；被裁掉返回 false，抓取失败抛出。 */
   const importOne = async (subjectId: number): Promise<boolean> => {
-    if (pauseMs > 0) await sleep(pauseMs);
+    await pause();
     const characterIds = await importSubject(context, db, checks, subjectId);
+    // 抓取失败（含限流）不算处理过：原地重试或下次再来时不能被当成已处理跳过。
+    handled.add(subjectId);
     if (!characterIds) return false;
+    known.add(subjectId);
     result.added += 1;
     result.addedIds.push(subjectId);
     insertedCharacterIds.push(...characterIds);
@@ -219,11 +243,21 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
     }
   }
 
-  // 窗口里出现过的编号（无论结果）都不在扫描里重复回源：失败的留给明天的窗口重试。
-  const handled = new Set(candidates);
   result.scan = await scanByIds(idScan, {
+    label: "编号",
     budget: context.budget,
     skip: (id) => known.has(id) || recentlyChecked.has(id) || handled.has(id),
+    visit: importOne,
+    fail,
+  });
+  result.characterScan = await scanCharacters({
+    context,
+    db,
+    known,
+    handled,
+    recentlyChecked,
+    insertedCharacterIds,
+    pause,
     importOne,
     fail,
   });
@@ -236,29 +270,31 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
   return result;
 }
 
-/** 编号扫描用到的、本次发现共享的预算与操作（跳过判定、导入、记失败）。 */
+/** 编号扫描用到的、本次发现共享的预算与操作（跳过判定、回源处理、记失败）。 */
 interface ScanRun {
+  /** 停下原因里怎么称呼这个编号（作品编号 / 角色）。 */
+  label: string;
   budget: AbortSignal;
   skip: (id: number) => boolean;
-  importOne: (id: number) => Promise<boolean>;
+  /** 回源处理一个编号；有作品入库时返回 true，抓取失败抛出。 */
+  visit: (id: number) => Promise<boolean>;
   fail: (id: number, error: unknown) => void;
 }
 
 const BUDGET_EXHAUSTED = "总时间预算用尽";
 
 /**
- * 按编号往上扫新建条目，追到前沿目标或单次上限为止。游标只越过处理完的编号：抓取失败就停在
+ * 按编号往上扫新建的条目或角色，追到目标或单次上限为止。游标只越过处理完的编号：抓取失败就停在
  * 失败处，下次从这里接着扫；遇到限流原地重试（上游部件会先等冷却）；预算用尽也停在原处。
  */
-async function scanByIds(idScan: DiscoveryIdScan, run: ScanRun): Promise<IdScanResult | null> {
+async function scanByIds(idScan: IdCursor, run: ScanRun): Promise<IdScanResult | null> {
   const target = idScan.target();
   if (target === null) return null;
   const from = idScan.cursor(target);
-  const end = Math.min(target, from + MAX_SCAN_PER_RUN);
   const scan: IdScanResult = { from, cursor: from, target, checked: 0, added: 0, stopped: null };
   try {
     let id = from + 1;
-    while (id <= end && !scan.stopped) {
+    while (id <= target && scan.checked < MAX_SCAN_PER_RUN && !scan.stopped) {
       const step = await scanOne(run, scan, id);
       if (step === "advance") {
         scan.cursor = id;
@@ -280,7 +316,7 @@ async function scanOne(
   if (run.budget.aborted) return BUDGET_EXHAUSTED;
   if (run.skip(id)) return "advance";
   try {
-    const added = await run.importOne(id);
+    const added = await run.visit(id);
     scan.checked += 1;
     if (added) scan.added += 1;
     return "advance";
@@ -288,8 +324,89 @@ async function scanOne(
     if (isAppError(error) && error.code === "BANGUMI_RATE_LIMITED") return "retry";
     if (run.budget.aborted) return BUDGET_EXHAUSTED;
     run.fail(id, error);
-    return `编号 ${id} 抓取失败`;
+    return `${run.label} ${id} 抓取失败`;
   }
+}
+
+/** 一次发现里各阶段共享的状态：已知作品、本次处理过与近几天查过的候选、导入与记失败。 */
+interface DiscoveryRun {
+  context: FetchContext;
+  db: Database;
+  known: Set<number>;
+  handled: Set<number>;
+  recentlyChecked: Set<number>;
+  insertedCharacterIds: number[];
+  pause: () => Promise<void>;
+  importOne: (subjectId: number) => Promise<boolean>;
+  fail: (id: number, error: unknown) => void;
+}
+
+/** 按角色编号往上扫库里还没有的角色（见文件头注释）。 */
+async function scanCharacters(run: DiscoveryRun): Promise<CharacterScanResult | null> {
+  const counts = { synced: 0, characters: 0 };
+  const synced = new Set<number>();
+  const hasCharacter = run.db.query("SELECT 1 FROM characters WHERE id = ?");
+  const scan = await scanByIds(new CharacterIdScan(run.db), {
+    label: "角色",
+    budget: run.context.budget,
+    // 补关联会顺带写进同一作品的其他新角色，所以逐个现查，不预先取集合。
+    skip: (id) => hasCharacter.get(id) !== null,
+    visit: (id) => visitCharacter(run, synced, counts, id),
+    fail: (id, error) =>
+      run.fail(id, `角色扫描：${error instanceof Error ? error.message : String(error)}`),
+  });
+  return scan && { ...scan, ...counts };
+}
+
+/**
+ * 处理一个新角色：顺着它的作品列表，库里已有的作品补关联，库里没有的按新条目导入。
+ * 作品列表会列出匿名拿不到的条目，只能当线索：入库仍走作品导入的全套判定，拿不到就裁掉。
+ */
+async function visitCharacter(
+  run: DiscoveryRun,
+  synced: Set<number>,
+  counts: { synced: number; characters: number },
+  characterId: number
+): Promise<boolean> {
+  await run.pause();
+  const rows = await jsonFetcher(run.context)<ApiCharacterSubject[]>(
+    `/v0/characters/${characterId}/subjects`
+  );
+  const subjectIds = new Set(
+    (Array.isArray(rows) ? rows : [])
+      .map((row) => Number(row.id))
+      .filter((id) => Number.isInteger(id) && id > 0)
+  );
+  let added = false;
+  for (const subjectId of subjectIds) {
+    if (run.known.has(subjectId)) {
+      if (synced.has(subjectId)) continue;
+      const characterIds = await syncRelations(run.context, run.db, subjectId);
+      synced.add(subjectId);
+      counts.synced += 1;
+      counts.characters += characterIds.length;
+      run.insertedCharacterIds.push(...characterIds);
+    } else if (!run.handled.has(subjectId) && !run.recentlyChecked.has(subjectId)) {
+      added = (await run.importOne(subjectId)) || added;
+    }
+  }
+  return added;
+}
+
+/** 库里已有的作品补上新加的角色与（动画的）关联音乐：只增不删，与更新器核对关联同一套。 */
+async function syncRelations(
+  context: FetchContext,
+  db: Database,
+  subjectId: number
+): Promise<number[]> {
+  const getJson = jsonFetcher(context);
+  const row = db
+    .query<{ type: number }, [number]>("SELECT type FROM subjects WHERE id = ?")
+    .get(subjectId);
+  const lists = await fetchRelationLists(getJson, subjectId);
+  const subject = { id: subjectId, type: Number(row?.type ?? 0) };
+  const details = await fetchRelationDetails(getJson, db, subject, lists);
+  return db.transaction(() => writeRelations(db, subjectId, lists, details).insertedCharacterIds)();
 }
 
 /** 每个出站请求的时限与优先级：自身超时与整体预算任一触发都中止；发现是后台任务，冷却期内等待。 */

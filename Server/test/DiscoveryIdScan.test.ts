@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { DiscoveryIdScan } from "../src/infrastructure/DiscoveryIdScan";
+import { CharacterIdScan, DiscoveryIdScan } from "../src/infrastructure/DiscoveryIdScan";
 
 const DAY = 24 * 60 * 60 * 1_000;
 
@@ -55,4 +55,28 @@ test("目标取几天前观测到的最大前沿，太新的观测不算", () =>
   now += 3 * DAY;
   expect(scan.target()).toBe(800);
   db.close();
+});
+
+test("角色扫描：目标取库里最大角色编号；首次从基线连续区末端起扫，库很稀时从目标起扫", () => {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE characters (id INTEGER PRIMARY KEY)");
+  const scan = new CharacterIdScan(db);
+  expect(scan.target()).toBeNull();
+
+  // 基线：1~3999 连续；之后只零星补进来几个（更新器与发现写的近期作品角色）。
+  const insert = db.query("INSERT INTO characters VALUES (?)");
+  for (let id = 1; id < 4_000; id += 1) insert.run(id);
+  for (const id of [4_200, 5_100, 6_300]) insert.run(id);
+  expect(scan.target()).toBe(6_300);
+  expect(scan.cursor(6_300)).toBe(3_999);
+
+  scan.save(5_000);
+  expect(scan.cursor(6_300)).toBe(5_000);
+
+  const sparse = new Database(":memory:");
+  sparse.exec("CREATE TABLE characters (id INTEGER PRIMARY KEY)");
+  for (const id of [10, 700_001]) sparse.query("INSERT INTO characters VALUES (?)").run(id);
+  expect(new CharacterIdScan(sparse).cursor(700_001)).toBe(700_001);
+  db.close();
+  sparse.close();
 });

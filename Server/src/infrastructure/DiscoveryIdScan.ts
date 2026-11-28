@@ -24,17 +24,46 @@ const BACKFILL_MARGIN_MS = 60 * DAY_MS;
 /** 首次扫描最多回补多少个编号（上游每天新建约一千条）：基线异常时不至于从头扫全站。 */
 const MAX_BACKFILL_IDS = 100_000;
 const CURSOR_KEY = "id_scan_cursor";
+const CHARACTER_CURSOR_KEY = "character_scan_cursor";
+/**
+ * 角色扫描首次回补的上限（上游每天新建两三百个角色）：基线之后建的角色要补，再往前就是基线本身。
+ */
+const MAX_CHARACTER_BACKFILL_IDS = 50_000;
+/** 一千个编号里库中至少有这么多个角色，才算进了基线的连续区（基线之后补进来的角色很稀）。 */
+const DENSE_BUCKET_MIN = 900;
 
 const ymd = (time: number) => new Date(time).toISOString().slice(0, 10);
 
-export class DiscoveryIdScan {
+/** 编号扫描的进度存取：追到哪个编号、从哪里接着扫。 */
+export interface IdCursor {
+  target(): number | null;
+  cursor(target: number): number;
+  save(cursor: number): void;
+}
+
+const ensureStateTable = (db: Database) =>
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS bangumi_discovery_state (key TEXT PRIMARY KEY, value INTEGER NOT NULL)"
+  );
+
+const readState = (db: Database, key: string): number | null => {
+  const row = db
+    .query<{ value: number }, [string]>("SELECT value FROM bangumi_discovery_state WHERE key = ?")
+    .get(key);
+  return row ? Number(row.value) : null;
+};
+
+const writeState = (db: Database, key: string, value: number) =>
+  db
+    .query("INSERT OR REPLACE INTO bangumi_discovery_state (key, value) VALUES (?,?)")
+    .run(key, value);
+
+export class DiscoveryIdScan implements IdCursor {
   constructor(
     private readonly db: Database,
     private readonly now: () => number
   ) {
-    db.exec(
-      "CREATE TABLE IF NOT EXISTS bangumi_discovery_state (key TEXT PRIMARY KEY, value INTEGER NOT NULL)"
-    );
+    ensureStateTable(db);
     db.exec(
       "CREATE TABLE IF NOT EXISTS bangumi_discovery_frontiers (observed_at INTEGER PRIMARY KEY, max_id INTEGER NOT NULL)"
     );
@@ -68,18 +97,14 @@ export class DiscoveryIdScan {
    * 推算不出（库是空的）就从本次目标起扫，不回补。
    */
   cursor(target: number): number {
-    const row = this.db
-      .query<{ value: number }, [string]>("SELECT value FROM bangumi_discovery_state WHERE key = ?")
-      .get(CURSOR_KEY);
-    if (row) return Number(row.value);
+    const stored = readState(this.db, CURSOR_KEY);
+    if (stored !== null) return stored;
     const start = this.initialCursor();
     return start > 0 ? Math.max(start, target - MAX_BACKFILL_IDS) : target;
   }
 
   save(cursor: number): void {
-    this.db
-      .query("INSERT OR REPLACE INTO bangumi_discovery_state (key, value) VALUES (?,?)")
-      .run(CURSOR_KEY, cursor);
+    writeState(this.db, CURSOR_KEY, cursor);
   }
 
   private initialCursor(): number {
@@ -104,5 +129,46 @@ export class DiscoveryIdScan {
       )
       .get();
     return row?.first ?? this.now();
+  }
+}
+
+/**
+ * 新角色的编号扫描进度：角色编号同样按建档顺序递增，往上扫一遍新建角色，就能顺着它找到
+ * 「入库之后才补角色」的作品——老作品不在更新器核对关联的窗口里，没有角色的老条目也不在
+ * 首播窗口与作品编号扫描的范围里。
+ *
+ * 目标取库里最大的角色编号：近期作品的新角色由更新器与发现及时写进库里，它就是不发请求能拿到的
+ * 前沿。扫描只看库里还没有的角色，已在库里的编号不回源。
+ */
+export class CharacterIdScan implements IdCursor {
+  constructor(private readonly db: Database) {
+    ensureStateTable(db);
+  }
+
+  target(): number | null {
+    const row = this.db
+      .query<{ target: number | null }, []>("SELECT max(id) AS target FROM characters")
+      .get();
+    return row?.target ?? null;
+  }
+
+  /**
+   * 已扫过的最大编号。首次使用时从基线连续区的末端起扫：基线是整份 dump，编号几乎连续；之后
+   * 由更新器与发现补进来的角色很稀。回补跨度内找不到连续区（库很小，或基线太老）就从目标起扫。
+   */
+  cursor(target: number): number {
+    const stored = readState(this.db, CHARACTER_CURSOR_KEY);
+    if (stored !== null) return stored;
+    const row = this.db
+      .query<{ start: number | null }, [number, number]>(
+        "SELECT max(last) AS start FROM (SELECT max(id) AS last, count(*) AS n FROM characters" +
+          " WHERE id > ? GROUP BY id / 1000) WHERE n >= ?"
+      )
+      .get(target - MAX_CHARACTER_BACKFILL_IDS, DENSE_BUCKET_MIN);
+    return row?.start ?? target;
+  }
+
+  save(cursor: number): void {
+    writeState(this.db, CHARACTER_CURSOR_KEY, cursor);
   }
 }
