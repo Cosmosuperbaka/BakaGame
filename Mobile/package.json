@@ -19,5 +19,9 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.0"
+  },
+  "//overrides": "plist 只在 Capacitor CLI 与 native-run 的 iOS 路径上用到，3.x 有递归失控公告（修在 5.0.1），上游仍声明 ^3。5.x 只发 ESM，靠 Node 22.12 起的 require(esm) 加载，命名导出与 3.x 一致。上游跟上后可删除。",
+  "overrides": {
+    "plist": "^5.1.2"
   }
 }
