@@ -109,13 +109,18 @@ test("排位题库的成员与随机出题能抽到的角色完全一致", async
 test("铺开大题库时周期性让出事件循环，数据线程不会对其他请求失声", async () => {
   const { repository, dbPath } = createRepository();
   const fixture = new Database(dbPath);
-  for (let index = 0; index < 180; index += 1) {
-    const id = 5_000 + index;
-    fixture
-      .query("INSERT INTO characters VALUES (?,1,?,?,'?','[]','',0,?)")
-      .run(id, `大题库${index}`, `大题库${index}`, index);
-    fixture.query("INSERT INTO character_subject_relations VALUES (?,20,1,?)").run(id, 10 + index);
-  }
+  // 一个事务里写完：逐条自动提交在文件库上每条都要落盘，CI 磁盘慢时光铺数据就超过用例时限。
+  fixture.transaction(() => {
+    for (let index = 0; index < 180; index += 1) {
+      const id = 5_000 + index;
+      fixture
+        .query("INSERT INTO characters VALUES (?,1,?,?,'?','[]','',0,?)")
+        .run(id, `大题库${index}`, `大题库${index}`, index);
+      fixture
+        .query("INSERT INTO character_subject_relations VALUES (?,20,1,?)")
+        .run(id, 10 + index);
+    }
+  })();
   fixture.close();
   try {
     let done = false;
