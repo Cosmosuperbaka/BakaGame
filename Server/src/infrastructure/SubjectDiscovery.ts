@@ -12,6 +12,7 @@ import {
   fetchRelationDetails,
   fetchRelationLists,
   hasRelationMaterial,
+  mayHaveRelationMaterial,
   writeRelations,
   type FetchJson,
   type RelationDetails,
@@ -32,9 +33,9 @@ import {
  * 早于窗口，窗口永远搜不到它们；编号按建档顺序递增，扫一遍新编号就能补上（进度见
  * `DiscoveryIdScan`）。窗口里已经处理过的编号不重复回源。
  *
- * **裁剪规则同样适用**：既没有角色关联、也没有关联音乐的条目直接跳过 —— 与全量构建
- * 的判据保持一致，否则库里会慢慢长出一批永远用不到的条目。被裁掉的候选几天后再查一次
- * （角色常在开播前后才补上），不必每天都重查一遍。
+ * **裁剪规则同样适用**：没有角色关联、也不是带关联音乐的动画的条目直接跳过 —— 与全量构建
+ * 的判据保持一致（见 `hasRelationMaterial`），否则库里会慢慢长出一批永远用不到的条目。被裁掉的
+ * 候选几天后再查一次（角色常在开播前后才补上），不必每天都重查一遍。
  */
 
 export interface DiscoveryOptions {
@@ -425,6 +426,7 @@ class CheckLog {
  * 若边抓边写，作品行先落库后角色抓取失败，它就会永远被当成「已有」而跳过，残缺且不可自愈。
  *
  * 先拉两张关联清单再决定要不要拉作品详情：多数候选会被裁掉，省下的是每条一次请求。
+ * 只挂着音乐、没有角色的候选要看了详情里的类型才知道留不留（只留动画）。
  * 返回新写入的角色编号；被裁掉的返回 null。
  */
 async function importSubject(
@@ -435,17 +437,18 @@ async function importSubject(
 ): Promise<number[] | null> {
   const getJson = jsonFetcher(context);
   const lists = await fetchRelationLists(getJson, subjectId);
-  if (!hasRelationMaterial(lists)) {
+  if (!mayHaveRelationMaterial(lists)) {
     checks.pruned(subjectId);
     return null;
   }
   const subject = await getJson<ApiSubject>(`/v0/subjects/${subjectId}`);
+  const type = Number(subject?.type ?? 0);
   // 合规：匿名拿到的条目 nsfw 恒为 false，这里再挡一道，防止上游行为变化。
-  if (!subject || subject.nsfw) {
+  if (!subject || subject.nsfw || !hasRelationMaterial(lists, type)) {
     checks.pruned(subjectId);
     return null;
   }
-  const details = await fetchRelationDetails(getJson, db, subjectId, lists);
+  const details = await fetchRelationDetails(getJson, db, { id: subjectId, type }, lists);
   return db.transaction(() => {
     const written = writeSubject(db, subjectId, subject, lists, details);
     checks.imported(subjectId);

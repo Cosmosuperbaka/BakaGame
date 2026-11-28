@@ -50,6 +50,8 @@ const MUSIC_KINDS: Record<number, string> = {
   3006: "image",
 };
 const MUSIC_SUBJECT_TYPE = 3;
+/** 只有动画的关联音乐有人读（猜歌只出动画题），其余类型的音乐关联不回源、不入库。 */
+const ANIME_SUBJECT_TYPE = 2;
 
 /** 作品的两张关联清单（角色、关联条目），各一次请求。 */
 export interface RelationLists {
@@ -100,9 +102,22 @@ const musicIdsOf = (lists: RelationLists): number[] => [
   ),
 ];
 
-/** 裁剪判据（与全量构建一致）：既没有角色、也没有关联音乐的作品不入库。 */
-export const hasRelationMaterial = (lists: RelationLists): boolean =>
-  lists.characterRows.length > 0 || musicIdsOf(lists).length > 0;
+const keepsMusic = (subjectType: number): boolean => subjectType === ANIME_SUBJECT_TYPE;
+
+/**
+ * 裁剪判据（与全量构建一致）：有角色关联的作品，或带关联音乐的动画，才入库。
+ * 别的类型只挂着音乐（游戏原声、广播剧 CD…）而没有角色时，两边都用不上：猜歌只读动画，
+ * CEE 只经由角色读作品。
+ */
+export const hasRelationMaterial = (lists: RelationLists, subjectType: number): boolean =>
+  lists.characterRows.length > 0 || (keepsMusic(subjectType) && musicIdsOf(lists).length > 0);
+
+/**
+ * 只看两张清单时的预判：作品类型要等详情才知道，这里先按「可能是动画」放行带音乐的，
+ * 两样都没有的直接裁掉，省下一次详情请求。
+ */
+export const mayHaveRelationMaterial = (lists: RelationLists): boolean =>
+  hasRelationMaterial(lists, ANIME_SUBJECT_TYPE);
 
 const hasCharacter = (db: Database, characterId: number): boolean =>
   db.query("SELECT 1 FROM characters WHERE id=?").get(characterId) !== null;
@@ -115,14 +130,16 @@ const hasMusicLink = (db: Database, subjectId: number, musicId: number): boolean
 /**
  * 并发抓取缺失的详情（并发窗口受限）：作品常有数十个角色，串行会拖到天亮。
  * 只抓库里还没有的角色、该作品还没关联的音乐——更新器反复核对同一部作品时不重复拉详情。
+ * 音乐只给动画抓（见 `hasRelationMaterial`）：没抓详情的音乐，写库时也不会落关联。
  * 任何一个失败都整体抛出；等其余任务落定再抛，避免失败之后还有请求在占用额度。
  */
 export async function fetchRelationDetails(
   getJson: FetchJson,
   db: Database,
-  subjectId: number,
+  subject: { id: number; type: number },
   lists: RelationLists
 ): Promise<RelationDetails> {
+  const subjectId = subject.id;
   const queue = new PQueue({ concurrency: BANGUMI_DISCOVERY_CONCURRENCY });
   const characterDetails = new Map<number, ApiCharacter>();
   const musicDetails = new Map<number, ApiSubject | null>();
@@ -140,7 +157,7 @@ export async function fetchRelationDetails(
       })
     );
   }
-  for (const musicId of musicIdsOf(lists)) {
+  for (const musicId of keepsMusic(subject.type) ? musicIdsOf(lists) : []) {
     if (hasMusicLink(db, subjectId, musicId)) continue;
     jobs.push(
       queue.add(async () => {

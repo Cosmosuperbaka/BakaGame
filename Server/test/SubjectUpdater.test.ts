@@ -969,6 +969,37 @@ test("近期作品刷新时补上上游新加的角色与主题曲，新角色�
   });
 });
 
+test("非动画作品核对关联时只补角色，不拉也不写关联音乐（只有动画的曲目有人读）", async () => {
+  await withTemp(async (directory) => {
+    const db = withRelationTables(dataset(directory, [{ id: 61, heat: 10 }]));
+    seedAiring(db);
+    // 库里的类型是裁剪依据：上游详情里的类型不参与判断。
+    db.query("UPDATE subjects SET type = 4 WHERE id = 61").run();
+    const payloads = airingPayloads();
+    const { calls, fetcher } = upstream((url) =>
+      url in payloads ? { body: payloads[url] } : { status: 404 }
+    );
+    const { index } = searchStub();
+    const updater = new SubjectUpdater({
+      db,
+      base: API,
+      search: index,
+      fetcher,
+      logger: { info: () => {} },
+      now: () => NOW_2026,
+      sleep: () => Promise.resolve(),
+    });
+
+    expect(await updater.refresh(61)).toBe(true);
+    expect(calls.map((call) => call.url)).not.toContain(`${API}/v0/subjects/801`);
+    expect(db.query("SELECT count(*) AS n FROM character_subject_relations").get()).toEqual({
+      n: 2,
+    });
+    expect(db.query("SELECT count(*) AS n FROM subject_music_relations").get()).toEqual({ n: 0 });
+    db.close();
+  });
+});
+
 test("老作品刷新时不核对关联，只拉作品详情", async () => {
   await withTemp(async (directory) => {
     const db = withRelationTables(dataset(directory, [{ id: 62, heat: 10 }]));
