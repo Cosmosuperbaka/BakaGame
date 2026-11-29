@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +19,8 @@ import { gzipSync } from "node:zlib";
  * 把部署工作流里内嵌的那段脚本放进沙箱真正执行一遍：docker、git、sudo 等换成记账的假命令，
  * 仓库目录换成临时目录。语法检查只能证明脚本能被解析；「容器已退出」「依赖不符」「重启后起不来」
  * 这些分支在真实发布里一年碰不到几次，不执行就没有任何东西守着它们。
- * 锁本体上传是部署之前单独的一步，这里也把它的脚本原样执行，两步之间只靠暂存区里那个文件交接。
+ * 锁本体上传与依赖准备是部署之前单独的两步，这里也把它们的脚本原样执行，步骤之间只靠暂存区与挂载树里的文件交接。
+ * 依赖树用一个标记文件代表「装的是哪套版本」：假 docker 的版本核对读它，换树就是真的在沙箱里改名目录。
  */
 
 const NEW_REV = "a".repeat(40);
@@ -40,10 +42,18 @@ const stepScript = async (name: string): Promise<string> => {
   return script.replaceAll("\r", "");
 };
 
-const innerDeployScript = async (): Promise<string> =>
-  (await stepScript("Deploy via SSH"))
-    .split("<<'BAKA_DEPLOY_EOF'\n")[1]
-    .split("\nBAKA_DEPLOY_EOF")[0];
+const innerScript = async (name: string, marker: string): Promise<string> =>
+  (await stepScript(name)).split(`<<'${marker}'\n`)[1].split(`\n${marker}`)[0];
+
+const marker = (dir: string): string | null =>
+  existsSync(`${dir}/.flow-version`) ? readFileSync(`${dir}/.flow-version`, "utf8").trim() : null;
+
+/** 获验修订的 Server/package.json：装依赖时只取它的 overrides。 */
+const TARGET_MANIFEST = `${JSON.stringify({
+  name: "server",
+  dependencies: { elysia: "1.4.30" },
+  overrides: { "follow-redirects": ">=1.16.2" },
+})}\n`;
 
 const OLD_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.29"}}}}\n`;
 const NEW_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}}}}\n`;
@@ -55,8 +65,12 @@ interface Scenario {
   head: string;
   /** 探针依次返回的结果；用完之后一律算通过。 */
   probes: ("ok" | "fail")[];
-  /** 依赖核对的结果。 */
+  /** 容器里现有依赖树的版本核对结果。 */
   pins: "ok" | "bad";
+  /** 先跑一遍依赖准备那一步（需要 lock）：npm ci 与导入冒烟各自的结果；runs 为连跑几次。 */
+  prepare?: { install: "ok" | "fail"; smoke?: "ok" | "fail"; runs?: number };
+  /** 上一次换依赖时换下来的旧树：标记为获验版本（new）或更早的版本（old）。 */
+  previousTree?: "new" | "old";
   /** 本轮的锁本体：上传的内容，以及挂载树里原本有没有锁。不填 = 本轮锁本体没送达。 */
   lock?: { uploaded: "verified" | "corrupt"; hadPrevious: boolean };
 }
@@ -71,39 +85,105 @@ echo "git $*" >> "$FLOW_STATE/calls"
 case "$1" in
   rev-parse) cat "$FLOW_STATE/head" ;;
   reset) echo "$3" > "$FLOW_STATE/head" ;;
+  show)
+    case "$2" in
+      *:Server/package.json) cat "$FLOW_STATE/target-package.json" ;;
+      *:Server/.npmrc) echo "legacy-peer-deps=true" ;;
+      *) echo "假 git 不认识的 show：$2" >&2; exit 95 ;;
+    esac
+    ;;
   *) : ;;
 esac
 `,
   docker: `#!/usr/bin/env bash
+# 容器里的 /app 就是挂载树 Server/：路径照这个关系映射回沙箱。
+map() {
+  case "$1" in
+    /app) echo "$FLOW_REPO/Server" ;;
+    /app/*) echo "$FLOW_REPO/Server/\${1#/app/}" ;;
+    *) echo "$1" ;;
+  esac
+}
 case "$1" in
   ps) echo BakaGame ;;
   inspect) cat "$FLOW_STATE/running" ;;
   start) echo "docker start" >> "$FLOW_STATE/calls"; echo true > "$FLOW_STATE/running" ;;
-  restart) echo "docker restart" >> "$FLOW_STATE/calls"; echo true > "$FLOW_STATE/running" ;;
+  restart)
+    echo "docker restart" >> "$FLOW_STATE/calls"
+    echo true > "$FLOW_STATE/running"
+    # 记下重启那一刻挂着的是哪套依赖：只重启一次、而且是换好之后才重启。
+    echo "restart with $(cat "$FLOW_REPO/Server/node_modules/.flow-version" 2>/dev/null)" >> "$FLOW_STATE/calls"
+    ;;
   logs) printf '%s\\n' '12:00:00 INFO 聊天 玩家小明说了一句话' '12:00:01 ERROR 启停 进程起不来了' ;;
   exec)
-    kind=$(head -n 1)
-    echo "docker exec $kind" >> "$FLOW_STATE/calls"
-    case "$kind" in
-      *release*)
-        commit=""
-        while [ "$#" -gt 0 ]; do
-          if [ "$1" = "-" ]; then commit="$2"; break; fi
-          shift
-        done
-        printf '{"revision":"%s"}\\n' "$commit"
+    shift
+    workdir=/app
+    modules=/app/node_modules
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        -i) shift ;;
+        -u) shift 2 ;;
+        -w) workdir="$2"; shift 2 ;;
+        -e)
+          case "$2" in NPM_MODULES=*) modules="\${2#NPM_MODULES=}" ;; esac
+          shift 2
+          ;;
+        *) break ;;
+      esac
+    done
+    shift # 容器名
+    if [ "$1" = timeout ]; then shift 2; fi
+    case "$1" in
+      mkdir)
+        shift
+        args=()
+        for a in "$@"; do args+=("$(map "$a")"); done
+        mkdir "\${args[@]}"
         ;;
-      *notify*) exit 0 ;;
-      *pins*) [ "$(cat "$FLOW_STATE/pins")" = ok ] ;;
-      *probe*)
-        next=$(head -n 1 "$FLOW_STATE/probes" 2>/dev/null || true)
-        if [ -n "$next" ]; then
-          tail -n +2 "$FLOW_STATE/probes" > "$FLOW_STATE/probes.rest"
-          mv -f "$FLOW_STATE/probes.rest" "$FLOW_STATE/probes"
-        fi
-        [ "$next" != fail ]
+      node) (cd "$(map "$workdir")" && "$@") ;;
+      npm)
+        case "$2" in
+          config) echo "https://registry.example.com/" ;;
+          ci)
+            echo "docker exec npm ci $*" >> "$FLOW_STATE/calls"
+            [ "$(cat "$FLOW_STATE/install")" = ok ] || exit 1
+            mkdir -p "$(map "$workdir")/node_modules/.bin"
+            echo new > "$(map "$workdir")/node_modules/.flow-version"
+            ;;
+          *) echo "假 docker 不认识的 npm 子命令：$2" >&2; exit 96 ;;
+        esac
         ;;
-      *) echo "假 docker 不认识的容器内脚本：$kind" >&2; exit 97 ;;
+      *)
+        # 其余都是「bun 从 stdin 读脚本」：按脚本首行认是哪一个。
+        kind=$(head -n 1)
+        echo "docker exec $kind" >> "$FLOW_STATE/calls"
+        case "$kind" in
+          *release*)
+            commit=""
+            while [ "$#" -gt 0 ]; do
+              if [ "$1" = "-" ]; then commit="$2"; break; fi
+              shift
+            done
+            printf '{"revision":"%s"}\\n' "$commit"
+            ;;
+          *notify*) exit 0 ;;
+          *smoke*) [ "$(cat "$FLOW_STATE/smoke")" = ok ] ;;
+          *pins*)
+            if [ "$(cat "$(map "$modules")/.flow-version" 2>/dev/null)" = new ]; then exit 0; fi
+            echo "❌ 运行时依赖与 CI 获验的 npm 锁不符（$modules）" >&2
+            exit 1
+            ;;
+          *probe*)
+            next=$(head -n 1 "$FLOW_STATE/probes" 2>/dev/null || true)
+            if [ -n "$next" ]; then
+              tail -n +2 "$FLOW_STATE/probes" > "$FLOW_STATE/probes.rest"
+              mv -f "$FLOW_STATE/probes.rest" "$FLOW_STATE/probes"
+            fi
+            [ "$next" != fail ]
+            ;;
+          *) echo "假 docker 不认识的容器内脚本：$kind" >&2; exit 97 ;;
+        esac
+        ;;
     esac
     ;;
   *) echo "假 docker 不认识的子命令：$1" >&2; exit 98 ;;
@@ -139,6 +219,25 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   writeFileSync(`${state}/probes`, scenario.probes.map((result) => `${result}\n`).join(""));
   writeFileSync(`${state}/pins`, `${scenario.pins}\n`);
   writeFileSync(`${state}/calls`, "");
+  writeFileSync(`${state}/install`, `${scenario.prepare?.install ?? "ok"}\n`);
+  writeFileSync(`${state}/smoke`, `${scenario.prepare?.smoke ?? "ok"}\n`);
+  writeFileSync(`${state}/target-package.json`, TARGET_MANIFEST);
+  // 容器里现有的那棵依赖树：标记写它装的是哪套版本，bun 是锁外手工补进去的。
+  const modules = `${repo}/Server/node_modules`;
+  mkdirSync(`${modules}/bun/bin`, { recursive: true });
+  mkdirSync(`${modules}/@oven/bun-linux-x64`, { recursive: true });
+  mkdirSync(`${modules}/.bin`, { recursive: true });
+  writeFileSync(`${modules}/bun/package.json`, `{"name":"bun"}\n`);
+  writeFileSync(`${modules}/@oven/bun-linux-x64/package.json`, `{"name":"@oven/bun-linux-x64"}\n`);
+  symlinkSync("../bun/bin/bun.exe", `${modules}/.bin/bun`);
+  writeFileSync(`${modules}/.flow-version`, scenario.pins === "ok" ? "new\n" : "old\n");
+  if (scenario.previousTree) {
+    mkdirSync(`${repo}/Server/.node_modules.deploy-prev/bun`, { recursive: true });
+    writeFileSync(
+      `${repo}/Server/.node_modules.deploy-prev/.flow-version`,
+      `${scenario.previousTree}\n`
+    );
+  }
   if (scenario.lock?.hadPrevious ?? true)
     writeFileSync(`${repo}/Server/package-lock.json`, OLD_LOCK);
   for (const [name, body] of Object.entries(STUBS)) {
@@ -152,6 +251,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     ...inherited,
     [pathKey]: `${bin}${path.delimiter}${inherited[pathKey] ?? ""}`,
     FLOW_STATE: state,
+    FLOW_REPO: repo,
   };
   // 锁的 sha 永远是获验那份的；「corrupt」上传的是别的内容，部署脚本要认出来。
   const lockSha = scenario.lock ? createHash("sha256").update(NEW_LOCK).digest("hex") : "";
@@ -174,7 +274,36 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     uploadOutput = `${upload.stdout}${upload.stderr}`;
     if (upload.status !== 0) throw new Error(`锁本体上传脚本失败：${uploadOutput}`);
   }
-  const script = (await innerDeployScript()).replaceAll("/BakaGame", repo);
+  let prepareOutput = "";
+  const prepareCodes: (number | null)[] = [];
+  if (scenario.prepare) {
+    writeFileSync(
+      `${root}/prepare.sh`,
+      (await innerScript("Prepare the runtime dependencies", "BAKA_DEPS_EOF")).replaceAll(
+        "/BakaGame",
+        repo
+      )
+    );
+    for (let i = 0; i < (scenario.prepare.runs ?? 1); i += 1) {
+      const prepare = spawnSync("bash", [`${root}/prepare.sh`], {
+        encoding: "utf8",
+        timeout: 60_000,
+        env: {
+          ...baseEnv,
+          DEPLOY_REV: NEW_REV,
+          NPM_LOCK_SHA: lockSha,
+          NPM_PINS: pins,
+          NPM_PIN_VERIFY_B64: Buffer.from("// pins\n").toString("base64"),
+        },
+      });
+      prepareOutput += `${prepare.stdout}${prepare.stderr}`;
+      prepareCodes.push(prepare.status);
+    }
+  }
+  const script = (await innerScript("Deploy via SSH", "BAKA_DEPLOY_EOF")).replaceAll(
+    "/BakaGame",
+    repo
+  );
   writeFileSync(`${root}/deploy.sh`, script);
   const run = spawnSync("bash", [`${root}/deploy.sh`], {
     encoding: "utf8",
@@ -194,12 +323,26 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   const lockFile = `${repo}/Server/package-lock.json`;
   return {
     code: run.status,
-    output: `${uploadOutput}${run.stdout}${run.stderr}`,
+    output: `${uploadOutput}${prepareOutput}${run.stdout}${run.stderr}`,
+    prepareOutput,
+    prepareCodes,
     calls: read(`${state}/calls`).split("\n").filter(Boolean),
     head: read(`${state}/head`),
     release: read(`${repo}/Server/build/release.json`),
     lock: existsSync(lockFile) ? readFileSync(lockFile, "utf8") : null,
     stashLeft: existsSync(`${repo}/.deploy-stash`),
+    /** 挂载树里线上那棵依赖树、换下来的旧树与备好的新树各自装的是哪套版本（null = 不存在）。 */
+    tree: {
+      current: marker(`${repo}/Server/node_modules`),
+      previous: marker(`${repo}/Server/.node_modules.deploy-prev`),
+      next: marker(`${repo}/Server/.deps-next-${lockSha.slice(0, 12)}/node_modules`),
+    },
+    nextDirLeft: lockSha !== "" && existsSync(`${repo}/Server/.deps-next-${lockSha.slice(0, 12)}`),
+    nextManifest: (() => {
+      const file = `${repo}/Server/.deps-next-${lockSha.slice(0, 12)}/package.json`;
+      return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as unknown) : null;
+    })(),
+    hasBun: (dir: string) => existsSync(`${repo}/Server/${dir}/bun/package.json`),
     verifiedLockKept: existsSync(`${repo}/.deploy-stash/npm-lock.verified.json`)
       ? readFileSync(`${repo}/.deploy-stash/npm-lock.verified.json`, "utf8")
       : null,
@@ -374,5 +517,188 @@ describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
     expect(count(run.calls, "docker restart")).toBe(0);
     expect(run.lock).toBe(OLD_LOCK);
     expect(run.verifiedLockKept).toBeNull();
+  }, 120_000);
+});
+
+describe("直接依赖有变化：部署前一步按获验锁备好新树，部署在重启前换上", () => {
+  const LOCK = { uploaded: "verified", hadPrevious: true } as const;
+
+  test("装好、核对通过：换上新树后只重启一次，旧树留作回退，临时目录清掉", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: ["ok"],
+      pins: "bad",
+      lock: LOCK,
+      prepare: { install: "ok" },
+    });
+    expect(run.prepareCodes).toEqual([0]);
+    expect(run.prepareOutput).toContain("新依赖树已就绪");
+    expect(run.output).toContain("部署成功");
+    expect(run.code).toBe(0);
+    expect(run.head).toBe(NEW_REV);
+    // 只重启一次，而且重启那一刻挂的已经是新树。
+    expect(count(run.calls, "docker restart")).toBe(1);
+    expect(run.calls).toContain("restart with new");
+    expect(run.tree).toEqual({ current: "new", previous: "old", next: null });
+    expect(run.nextDirLeft).toBe(false);
+    // 锁外的 bun 从旧树补进新树，容器靠它起进程。
+    expect(run.hasBun("node_modules")).toBe(true);
+    // 用运行用户、带镜像源跑的是 npm ci（只装锁里那一棵），不是 npm install。
+    const install = run.calls.filter((line) => line.startsWith("docker exec npm ci"));
+    expect(install).toHaveLength(1);
+    expect(install[0]).toContain("--ignore-scripts");
+    expect(install[0]).toContain("--registry=https://registry.example.com/");
+    // 预告在换树之前，换树紧挨着重启。
+    const order = run.calls.filter(
+      (line) => line.startsWith("docker") && !line.startsWith("docker exec npm")
+    );
+    expect(order.slice(order.indexOf("docker exec // release"))).toEqual([
+      "docker exec // release",
+      "docker exec // pins",
+      "docker exec // pins",
+      "docker exec // notify",
+      "docker restart",
+      "docker exec // probe",
+      "docker exec // pins",
+    ]);
+  }, 120_000);
+
+  test("准备那一步的清单：锁根条目的直接依赖加获验修订的 overrides", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: [],
+      pins: "bad",
+      lock: LOCK,
+      prepare: { install: "ok", smoke: "fail" },
+    });
+    expect(run.nextManifest).toEqual({
+      private: true,
+      dependencies: { elysia: "1.4.30" },
+      overrides: { "follow-redirects": ">=1.16.2" },
+    });
+  }, 120_000);
+
+  test("现有依赖已一致：准备那一步什么都不装", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: ["ok"],
+      pins: "ok",
+      lock: LOCK,
+      prepare: { install: "ok" },
+    });
+    expect(run.prepareCodes).toEqual([0]);
+    expect(run.prepareOutput).toContain("无需准备");
+    expect(run.calls.some((line) => line.startsWith("docker exec npm ci"))).toBe(false);
+    expect(run.code).toBe(0);
+    expect(run.tree).toEqual({ current: "new", previous: null, next: null });
+  }, 120_000);
+
+  for (const failure of ["install", "smoke"] as const)
+    test(`${failure === "install" ? "npm ci 失败" : "导入冒烟不过"}：不写就绪标记，部署照旧在重启前中止`, async () => {
+      const run = await runDeploy({
+        running: true,
+        head: OLD_REV,
+        probes: [],
+        pins: "bad",
+        lock: LOCK,
+        prepare: failure === "install" ? { install: "fail" } : { install: "ok", smoke: "fail" },
+      });
+      expect(run.prepareCodes).toEqual([1]);
+      expect(run.code).toBe(1);
+      expect(run.output).toContain("线上进程未重启");
+      expect(count(run.calls, "docker restart")).toBe(0);
+      expect(count(run.calls, "docker exec // notify")).toBe(0);
+      expect(run.head).toBe(OLD_REV);
+      expect(run.lock).toBe(OLD_LOCK);
+      expect(run.tree.current).toBe("old");
+    }, 120_000);
+
+  test("换上新树后起不来：代码、锁与依赖一起换回，再拉起一次", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: ["fail", "ok"],
+      pins: "bad",
+      lock: LOCK,
+      prepare: { install: "ok" },
+    });
+    expect(run.code).toBe(1);
+    expect(run.output).toContain("运行时依赖已换回");
+    expect(run.output).toContain("已自动回到上一修订并恢复服务");
+    expect(run.calls.filter((line) => line.startsWith("restart with"))).toEqual([
+      "restart with new",
+      "restart with old",
+    ]);
+    expect(run.head).toBe(OLD_REV);
+    expect(run.lock).toBe(OLD_LOCK);
+    // 新树放回临时目录：排除原因后重跑可以直接复用。
+    expect(run.tree).toEqual({ current: "old", previous: null, next: "new" });
+  }, 120_000);
+
+  test("同一枚锁准备两次：第二次复用备好的树，不再下载", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: ["ok"],
+      pins: "bad",
+      lock: LOCK,
+      prepare: { install: "ok", runs: 2 },
+    });
+    expect(run.prepareCodes).toEqual([0, 0]);
+    expect(run.prepareOutput).toContain("复用");
+    expect(run.calls.filter((line) => line.startsWith("docker exec npm ci"))).toHaveLength(1);
+    expect(run.code).toBe(0);
+    expect(run.tree.current).toBe("new");
+  }, 120_000);
+
+  test("回滚到旧修订：上一次换下来的旧树正好对得上，改名复用不下载", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: ["ok"],
+      pins: "bad",
+      lock: LOCK,
+      prepare: { install: "ok" },
+      previousTree: "new",
+    });
+    expect(run.prepareOutput).toContain("改名复用");
+    expect(run.calls.some((line) => line.startsWith("docker exec npm ci"))).toBe(false);
+    expect(run.code).toBe(0);
+    expect(run.tree).toEqual({ current: "new", previous: "old", next: null });
+  }, 120_000);
+
+  test("换下来的旧树对不上本轮：先清掉再装，不占第三份空间", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: ["ok"],
+      pins: "bad",
+      lock: LOCK,
+      prepare: { install: "ok" },
+      previousTree: "old",
+    });
+    expect(run.prepareOutput).toContain("清理上一次换下来的旧依赖树");
+    expect(run.calls.filter((line) => line.startsWith("docker exec npm ci"))).toHaveLength(1);
+    expect(run.code).toBe(0);
+    expect(run.tree).toEqual({ current: "new", previous: "old", next: null });
+  }, 120_000);
+
+  test("锁本体没有送达：准备那一步不装，部署在重启前中止", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: [],
+      pins: "bad",
+      lock: { uploaded: "corrupt", hadPrevious: true },
+      prepare: { install: "ok" },
+    });
+    expect(run.prepareCodes).toEqual([1]);
+    expect(run.calls.some((line) => line.startsWith("docker exec npm ci"))).toBe(false);
+    expect(run.code).toBe(1);
+    expect(count(run.calls, "docker restart")).toBe(0);
+    expect(run.tree.current).toBe("old");
   }, 120_000);
 });
