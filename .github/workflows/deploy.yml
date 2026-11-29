@@ -110,8 +110,9 @@ jobs:
     # 远端自限到 BUDGET_JOB_S=285s（按两片留，单片时余量更大）；外层 6 分钟 = 285s 远端
     # + ≈45s runner 侧（检出、取制品、暂存、SSH 建连与退出回传）+ ≈30s 余量。
     # 锁本体上传那一步平时一两秒，最坏（连接 10s + 执行 20s）恰好吃掉这 30s 余量。
-    # 改预算任一项都要回来核对这里与 command_timeout。
-    timeout-minutes: 6
+    # 依赖准备那一步（只在有获验锁时跑）另占 5 分钟：连接 10s + 执行 270s + 20s 余量。
+    # 合计 6 + 5 = 11 分钟（交付测试核对）。改预算任一项都要回来核对这里与各步的 command_timeout。
+    timeout-minutes: 11
     if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.deploy == 'true' }}
     steps:
       # 数据分发为**可选**步骤：manifest 提供 dataset 条目时才下发数据 URL，
@@ -204,6 +205,8 @@ jobs:
             echo "NPM_LOCK_SHA=$NPM_LOCK_SHA"
             echo "NPM_PINS=$NPM_PINS"
             echo "NPM_LOCK_B64=$NPM_LOCK_B64"
+            # 依赖准备那一步用的核对脚本取工作流修订的：回滚到旧修订时，旧修订里的版本可能还不认 NPM_MODULES。
+            echo "NPM_PIN_VERIFY_B64=$(base64 -w0 Server/scripts/NpmPinVerify.ts)"
           } >> "$GITHUB_ENV"
 
       - name: Confirm the staged lock survived the environment handoff
@@ -252,6 +255,285 @@ jobs:
             mv -f "$TMP" "$STASH/.npm-lock-$NPM_LOCK_SHA.b64"
             echo "运行时依赖锁本体已上传（${#NPM_LOCK_B64} 字符，sha256 $(printf '%.12s' "$NPM_LOCK_SHA")…）"
 
+      # ---------- 运行时依赖准备（部署之前单独一次 SSH）----------
+      # 生产容器重启不装依赖。直接依赖有变化的获验部署，要先按本轮获验锁把新依赖装好，部署脚本才能在
+      # 重启之前换上它；否则重启前核对不过、本轮中止。这一步就做「装好」：在容器里以运行用户身份
+      # 往挂载树里的临时目录 `.deps-next-<锁 sha 前 12 位>` 执行 npm ci（只装锁里那一棵），
+      # 补上锁外的 bun，再用获验修订的 NpmPinVerify 与导入冒烟核对，全过才写就绪标记。
+      # 它**不碰**线上正在用的 node_modules、不预告、不重启；换上与失败时换回都在部署脚本里，
+      # 和代码一起只重启一次。容器里已经是这套版本时直接跳过；上一次为同一枚锁备好的树、或上一次
+      # 换下来的旧树（回滚到旧修订时）对得上就直接复用，不重新下载。
+      # 失败不拦部署这一步：部署脚本找不到就绪的树，就照旧在重启前核对处安全中止（不预告、不重启）。
+      # 单独一步、自带预算：安装要几十秒到几分钟，不挤占部署脚本 285s 的远端预算；
+      # 下面 BUDGET_PREP_* 之和必须落在 command_timeout 之内（交付测试核对），作业信封为它另留 5 分钟。
+      - name: Prepare the runtime dependencies
+        if: ${{ env.NPM_LOCK_B64 != '' }}
+        continue-on-error: true
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        env:
+          DEPLOY_REV: ${{ needs.gate.outputs.revision }}
+        with:
+          envs: DEPLOY_REV,NPM_LOCK_SHA,NPM_PINS,NPM_PIN_VERIFY_B64
+          host: ${{ secrets.DEPLOY_HOST }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          username: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
+          key: ${{ secrets.DEPLOY_KEY }}
+          passphrase: ${{ secrets.DEPLOY_PASSPHRASE || secrets.DEPLOY_KEY_PASSPHRASE || '' }}
+          timeout: 10s
+          command_timeout: 270s
+          script_stop: false
+          script: |
+            set -euo pipefail
+            # 与部署那一步同样落成临时文件再交给 bash 执行，脚本不经 stdin，不会被其中的命令读走。
+            PREP_SH=$(mktemp /tmp/bakagame-deps.XXXXXX.sh)
+            trap 'rm -f "$PREP_SH"' EXIT
+            cat > "$PREP_SH" <<'BAKA_DEPS_EOF'
+            set -euo pipefail
+            if [ -n "${BASH_VERSION:-}" ]; then
+              set -E
+              trap 'echo "❌ 依赖准备脚本第 ${LINENO} 行执行失败：$BASH_COMMAND"' ERR
+            fi
+            [[ "${DEPLOY_REV:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "❌ DEPLOY_REV 形态不对"; exit 1; }
+            [[ "${NPM_LOCK_SHA:-}" =~ ^[0-9a-f]{64}$ ]] || { echo "❌ NPM_LOCK_SHA 形态不对"; exit 1; }
+            [[ "${NPM_PINS:-}" =~ ^[@A-Za-z0-9._/,+-]+$ ]] || { echo "❌ NPM_PINS 形态不对"; exit 1; }
+            [[ "${NPM_PIN_VERIFY_B64:-}" =~ ^[A-Za-z0-9+/=]+$ ]] || { echo "❌ 没有收到版本核对脚本"; exit 1; }
+
+            # ---------- 时间预算（秒；之和 ≤ command_timeout 270s，交付测试核对）----------
+            BUDGET_PREP_FETCH_S=20     # 取获验修订（只取对象，不动工作区）
+            BUDGET_PREP_CHECK_S=15     # 核对现有依赖、清理旧临时树与旧备份
+            BUDGET_PREP_INSTALL_S=180  # 容器内 npm ci（容器里的 timeout 计时，超时就杀掉 npm，不留后台进程）
+            BUDGET_PREP_COPY_S=10      # 补 bun、写清单与标记
+            BUDGET_PREP_VERIFY_S=15    # 新树的版本核对
+            BUDGET_PREP_SMOKE_S=30     # 新树的导入冒烟（容器里的 timeout 计时）
+
+            T0=$(date +%s)
+            say() { echo "[$(( $(date +%s) - T0 ))s] $*"; }
+
+            cd /BakaGame
+            CONTAINER=BakaGame
+            STASH="/BakaGame/.deploy-stash"
+            # 宿主路径 Server/… 就是容器里的 /app/…（同一份挂载）。名字与部署脚本一一对应，改一处要改两处。
+            NEXT_NAME=".deps-next-${NPM_LOCK_SHA:0:12}"
+            NEXT="Server/$NEXT_NAME"
+            NEXT_IN="/app/$NEXT_NAME"
+            PREV_NAME=".node_modules.deploy-prev"
+            # npm 缓存放在挂载树里、跨轮次保留：安装超时后重跑、回滚到旧修订时不必从头下载。
+            CACHE_IN="/app/.deps-cache"
+            # 运行用户：挂载树里的 node_modules 属于它；装依赖不用 root，免得留下进程改不动的文件。
+            RUN_AS="1000:1001"
+            # 导入冒烟跳过的包：两个音乐 API 包在导入时就会初始化上游会话，只核对能解析到。
+            SMOKE_SKIP="@neteasecloudmusicapienhanced/api qqmusic-api-enhanced"
+
+            if [ "$(sudo docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null)" != "true" ]; then
+              echo "⚠️ 容器没在运行，没法在容器里准备依赖；部署脚本会先按本轮修订拉起它，并在验收后核对依赖"
+              exit 0
+            fi
+
+            say "取获验修订 ${DEPLOY_REV:0:12}（只取对象，不动工作区）"
+            timeout "$BUDGET_PREP_FETCH_S" git fetch --no-tags -q origin "$DEPLOY_REV"
+            # 版本核对脚本随工作流下发（只用 node: 内置模块，经 stdin 交给容器里的 bun）。
+            PIN_SCRIPT=$(printf '%s' "$NPM_PIN_VERIFY_B64" | base64 -d)
+
+            # $1 = 容器内 node_modules 根，$2 = 用哪个 bun 跑。
+            pins_match() {
+              printf '%s\n' "$PIN_SCRIPT" | sudo docker exec -i -e "NPM_PINS=$NPM_PINS" -e "NPM_MODULES=$1" "$CONTAINER" \
+                "$2" --no-env-file -
+            }
+
+            # 导入冒烟：每个直接依赖都要解析到新树里，能导入（上面两个音乐包除外），sharp 要真出一张图。
+            # 首行注释是给沙箱测试里的假 docker 认脚本用的，别删。
+            SMOKE_JS=$(cat <<'BAKA_SMOKE_JS'
+            // smoke：运行时依赖导入冒烟
+            const root = process.cwd();
+            const skip = new Set((process.env.SMOKE_SKIP ?? "").split(" ").filter(Boolean));
+            const names = (process.env.NPM_PINS ?? "")
+              .split(",")
+              .map((pin) => pin.trim())
+              .filter(Boolean)
+              .map((pin) => pin.slice(0, pin.lastIndexOf("@")));
+            const failed = [];
+            const resolveIn = (name) => Bun.resolveSync(name, root);
+            for (const name of names) {
+              let file;
+              try {
+                file = resolveIn(name);
+              } catch (error) {
+                failed.push(`${name}: 解析不到（${String(error?.message ?? error)}）`);
+                continue;
+              }
+              if (!file.startsWith(`${root}/node_modules/`)) {
+                failed.push(`${name}: 解析到了新树以外（${file}）`);
+                continue;
+              }
+              if (skip.has(name)) continue;
+              try {
+                await import(file);
+              } catch (error) {
+                failed.push(`${name}: 导入失败（${String(error?.message ?? error)}）`);
+              }
+            }
+            if (names.includes("sharp")) {
+              try {
+                const sharp = (await import(resolveIn("sharp"))).default;
+                const image = { width: 2, height: 2, channels: 3, background: "#000" };
+                await sharp({ create: image }).png().toBuffer();
+              } catch (error) {
+                failed.push(`sharp: 出图失败（${String(error?.message ?? error)}）`);
+              }
+            }
+            if (failed.length > 0) {
+              console.error(`❌ 新依赖树导入冒烟不过（${failed.length} 项）：`);
+              for (const line of failed) console.error(`   - ${line}`);
+              process.exit(1);
+            }
+            console.log(`新依赖树导入冒烟通过：${names.length} 个直接依赖都解析到新树`);
+            BAKA_SMOKE_JS
+            )
+
+            # 核对准备好的树：版本与获验锁一致、导入冒烟通过。用新树自己的 bun 跑，顺带证明 bun 补齐了。
+            verify_next() {
+              say "核对新依赖树的直接依赖版本"
+              pins_match "$NEXT_IN/node_modules" "$NEXT_IN/node_modules/.bin/bun" || return 1
+              say "新依赖树导入冒烟"
+              printf '%s\n' "$SMOKE_JS" | sudo docker exec -i -u "$RUN_AS" -w "$NEXT_IN" \
+                -e "NPM_PINS=$NPM_PINS" -e "SMOKE_SKIP=$SMOKE_SKIP" "$CONTAINER" \
+                timeout "$BUDGET_PREP_SMOKE_S" "$NEXT_IN/node_modules/.bin/bun" --no-env-file - || return 1
+            }
+
+            mark_ready() {
+              printf '%s\n' "$NPM_LOCK_SHA" | sudo tee "$NEXT/.ready" >/dev/null
+              say "✅ 新依赖树已就绪：$NEXT（锁 sha256 ${NPM_LOCK_SHA:0:12}…），部署脚本将在重启前换上"
+            }
+
+            # ---------- 1. 现有依赖已经对得上就什么都不做 ----------
+            say "核对容器里现有的运行时依赖"
+            if CURRENT=$(pins_match /app/node_modules /app/node_modules/.bin/bun 2>&1); then
+              echo "$CURRENT"
+              say "容器里已是本轮获验的依赖版本，无需准备"
+              exit 0
+            fi
+            echo "$CURRENT"
+
+            # 其它锁留下的临时树都是过期的（成功的部署会删掉自己的那棵），只按严格的名字清理。
+            for d in Server/.deps-next-*; do
+              [ -d "$d" ] || continue
+              [ "$d" = "$NEXT" ] && continue
+              if [[ "$d" =~ ^Server/\.deps-next-[0-9a-f]{12}$ ]]; then
+                say "清理过期的临时依赖树 $d"
+                sudo rm -rf -- "$d"
+              fi
+            done
+
+            # ---------- 2. 能复用就复用 ----------
+            # 上一次换依赖时换下来的旧树：回滚到旧修订时它往往正好就是要的那一棵；对不上就是更早的依赖，
+            # 这一轮要换上新树，它不再是能回去的那一棵，先清掉（别留到部署脚本里、在玩家在线时删）。
+            PREV_MATCHES=false
+            if [ -d "Server/$PREV_NAME" ]; then
+              if pins_match "/app/$PREV_NAME" /app/node_modules/.bin/bun >/dev/null 2>&1; then
+                PREV_MATCHES=true
+              else
+                say "清理上一次换下来的旧依赖树（与本轮获验锁不一致）"
+                sudo rm -rf -- "Server/$PREV_NAME"
+              fi
+            fi
+            if [ -d "$NEXT/node_modules" ] && [ "$(cat "$NEXT/.ready" 2>/dev/null || true)" = "$NPM_LOCK_SHA" ]; then
+              say "发现上一次为同一枚锁备好的依赖树，重新核对后复用"
+              if verify_next; then
+                say "✅ 复用 $NEXT"
+                exit 0
+              fi
+              say "上一次备好的树核对不过，重新安装"
+            fi
+            if [ "$PREV_MATCHES" = true ]; then
+              say "上一次换下来的旧依赖树与本轮获验锁一致，改名复用"
+              sudo rm -rf -- "$NEXT"
+              sudo docker exec -u "$RUN_AS" "$CONTAINER" mkdir -p "$NEXT_IN"
+              sudo mv -- "Server/$PREV_NAME" "$NEXT/node_modules"
+              if verify_next; then
+                mark_ready
+                exit 0
+              fi
+              say "旧依赖树核对不过，改为重新安装"
+            fi
+
+            # ---------- 3. 按获验锁装一棵新树 ----------
+            UPLOAD="$STASH/.npm-lock-$NPM_LOCK_SHA.b64"
+            if [ ! -s "$UPLOAD" ]; then
+              echo "❌ 暂存区没有本轮获验锁的上传件，没法装依赖；部署会在重启前核对处中止"
+              exit 1
+            fi
+            WORK=$(mktemp -d /tmp/bakagame-deps-work.XXXXXX)
+            trap 'rm -rf "$WORK"' EXIT
+            base64 -d "$UPLOAD" | gunzip > "$WORK/package-lock.json"
+            if [ "$(sha256sum "$WORK/package-lock.json" | awk '{print $1}')" != "$NPM_LOCK_SHA" ]; then
+              echo "❌ 上传的锁与本轮获验锁的 sha256 不符，不装依赖"
+              exit 1
+            fi
+            # 清单的 overrides 与 .npmrc 取**获验修订**的：挂载树此时还在上一修订。
+            git show "$DEPLOY_REV:Server/package.json" > "$WORK/target-package.json"
+            git show "$DEPLOY_REV:Server/.npmrc" > "$WORK/.npmrc" 2>/dev/null || : > "$WORK/.npmrc"
+
+            sudo rm -rf -- "$NEXT"
+            sudo docker exec -u "$RUN_AS" "$CONTAINER" mkdir -p "$NEXT_IN" "$CACHE_IN"
+            for f in package-lock.json target-package.json .npmrc; do
+              sudo install -m 644 "$WORK/$f" "$NEXT/$f"
+            done
+            # npm ci 要求清单与锁对得上：清单取锁根条目的名字、版本、engines 与直接依赖，加获验修订的
+            # overrides（与 Server/scripts/ExportNpmLock.mjs 产锁时给 npm 的清单同一口径）。
+            sudo docker exec -u "$RUN_AS" -w "$NEXT_IN" "$CONTAINER" node -e '
+              const fs = require("node:fs");
+              const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+              const target = JSON.parse(fs.readFileSync("target-package.json", "utf8"));
+              const root = lock.packages?.[""];
+              if (!root?.dependencies) throw new Error("锁缺少根条目的 dependencies");
+              const manifest = { name: root.name, version: root.version, private: true, engines: root.engines, dependencies: root.dependencies };
+              if (target.overrides && Object.keys(target.overrides).length > 0) manifest.overrides = target.overrides;
+              fs.writeFileSync("package.json", `${JSON.stringify(manifest, null, 2)}\n`);
+            '
+            # 镜像源跟容器里 root 的 npm 配置走：运行用户的 npm 没配源，默认的官方源从生产机连得很慢。
+            REGISTRY=$(sudo docker exec "$CONTAINER" npm config get registry 2>/dev/null | tr -d '\r' || true)
+            INSTALL_ARGS=(ci --no-audit --no-fund --ignore-scripts --loglevel=warn)
+            if [[ "$REGISTRY" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]]; then INSTALL_ARGS+=("--registry=$REGISTRY"); fi
+            say "容器内 npm ci（运行用户，预算 ${BUDGET_PREP_INSTALL_S}s，源 ${REGISTRY:-默认}）"
+            if ! sudo docker exec -u "$RUN_AS" -w "$NEXT_IN" -e "npm_config_cache=$CACHE_IN" "$CONTAINER" \
+              timeout "$BUDGET_PREP_INSTALL_S" npm "${INSTALL_ARGS[@]}"; then
+              echo "❌ npm ci 失败或超时；缓存留在挂载树里，重跑这次部署会快一些"
+              exit 1
+            fi
+            if [ "$(sha256sum "$NEXT/package-lock.json" | awk '{print $1}')" != "$NPM_LOCK_SHA" ]; then
+              echo "❌ 安装后锁被改动过，这棵树不是获验锁那一棵"
+              exit 1
+            fi
+
+            # 锁里没有 bun（它是开发期依赖），容器却靠 node_modules/.bin/bun 起进程：从现有树原样补过来。
+            say "从现有依赖树补上 bun"
+            NM="$NEXT/node_modules"
+            if [ ! -e "$NM/bun/package.json" ]; then
+              [ -d Server/node_modules/bun ] || { echo "❌ 现有依赖树里没有 bun，没法补"; exit 1; }
+              sudo cp -a Server/node_modules/bun "$NM/bun"
+            fi
+            if [ -d Server/node_modules/@oven ]; then
+              sudo mkdir -p "$NM/@oven"
+              for d in Server/node_modules/@oven/*; do
+                [ -e "$d" ] || continue
+                [ -e "$NM/@oven/$(basename "$d")" ] || sudo cp -a "$d" "$NM/@oven/"
+              done
+            fi
+            sudo mkdir -p "$NM/.bin"
+            for b in bun bunx; do
+              if [ -L "Server/node_modules/.bin/$b" ] || [ -e "Server/node_modules/.bin/$b" ]; then
+                sudo cp -P -f "Server/node_modules/.bin/$b" "$NM/.bin/$b"
+              fi
+            done
+
+            if ! verify_next; then
+              echo "❌ 新依赖树核对不过，不写就绪标记；部署会在重启前核对处中止"
+              exit 1
+            fi
+            mark_ready
+            BAKA_DEPS_EOF
+            bash "$PREP_SH"
+
       - name: Deploy via SSH
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
@@ -296,7 +578,7 @@ jobs:
             SPLIT=8
             # ---------- 时间预算（单位秒；本块是部署时长的唯一来源）----------
             # 推导链（最坏路径求和）：
-            #   总用量 = 代码同步 + 数据下载 + 落盘校验 + release 元数据 + 每片滚动 × 实际片数 + 收尾
+            #   总用量 = 代码同步 + 数据下载 + 落盘校验 + release 元数据 + 依赖换上 + 每片滚动 × 实际片数 + 收尾
             #   每片滚动 = 预通知 + 排空 + 容器重启 + 探针（探针取「该时刻剩余预算」，见滚动循环）
             #   下载预算 = 总预算 − 其余各项，再按观察上限 BUDGET_DL_MAX_S 收口（不是拍的常数）
             # 因此片数增加时下载预算自动收缩；合不拢时脚本在下载之前就报错退出，
@@ -309,6 +591,7 @@ jobs:
             BUDGET_SYNC_S=25           # 步骤 1：git fetch + reset（增量常态远小于此，余量给灾备首拉）
             BUDGET_CHECK_S=20          # 步骤 3：逐库 sha256sum（估算，say 的行首秒数即校准来源）
             BUDGET_RELEASE_S=3         # release 元数据：下方 `timeout 3s` 就是它
+            BUDGET_DEPS_S=3            # 依赖换上：核对备好的新树一次 + 两次同盘改名（新树由上一步装好）
             BUDGET_NOTIFY_S=2          # 每片：维护预通知
             BUDGET_DRAIN_S=3           # 每片：下方 sleep 3（客户端排空）
             # 每片：`docker restart` 返回 = 进程自行退出（早于宽限）或宽限到点强杀，再加容器启动回显。
@@ -426,7 +709,7 @@ jobs:
             for c in $CONTAINERS; do SHARDS=$(( SHARDS + 1 )); done
             # 下载预算 = 总预算 − 其余各项（按片数推导）；再由观察上限收口，
             # 单片时也不会让下载独吞整个窗口。
-            DL_DEADLINE=$(( BUDGET_JOB_S - BUDGET_RESERVE_S - BUDGET_SYNC_S - BUDGET_CHECK_S - BUDGET_RELEASE_S - SHARD_S * SHARDS ))
+            DL_DEADLINE=$(( BUDGET_JOB_S - BUDGET_RESERVE_S - BUDGET_SYNC_S - BUDGET_CHECK_S - BUDGET_RELEASE_S - BUDGET_DEPS_S - SHARD_S * SHARDS ))
             if [ "$DL_DEADLINE" -gt "$BUDGET_DL_MAX_S" ]; then DL_DEADLINE=$BUDGET_DL_MAX_S; fi
             if [ "$DL_DEADLINE" -lt 8 ]; then
               echo "❌ 时间预算不闭合：$SHARDS 片 × ${SHARD_S}s 已吃满 ${BUDGET_JOB_S}s（下载余量只剩 ${DL_DEADLINE}s）"
@@ -471,7 +754,8 @@ jobs:
             # ---------- 1b. 运行时依赖锁（审查 F51）----------
             # 把 CI 获验的那一枚 npm 口径锁落到挂载树（容器里的 /app/package-lock.json）。
             # 生产容器重启**不装依赖**（运行环境关掉了启动时安装）：这份锁是往容器里装依赖（npm ci）时唯一的依据，
-            # 重启本身不会让依赖变成锁里的版本，版本对不上由下面的重启前核对拦住。
+            # 重启本身不会让依赖变成锁里的版本。新依赖由上一步「Prepare the runtime dependencies」按同一枚锁
+            # 装进临时树，下面在重启之前换上；没有备好就由重启前核对拦住。
             # 锁本体由上一步单独一次 SSH 上传到暂存区，文件名带 sha256，这里只认对得上本轮 sha 的那一份。
             # 校验和不过、或本轮没有制品时**绝不**写入半成品，只报警告并保留既有锁。
             # 落了新锁就留一份替换前的锁：本轮修订要放回上一修订时，锁跟着一起放回（见 restore_previous_revision）。
@@ -480,6 +764,13 @@ jobs:
             LOCK_PREV="$STASH/.npm-lock.prev.json"
             LOCK_UPLOAD=""
             if [[ "${NPM_LOCK_SHA:-}" =~ ^[0-9a-f]{64}$ ]]; then LOCK_UPLOAD="$STASH/.npm-lock-$NPM_LOCK_SHA.b64"; fi
+            # 上一步备好的新依赖树与换下来的旧树（名字与准备那一步一一对应）。旧树留到下一次换依赖，
+            # 本轮起不来时连同代码一起换回去。
+            DEPS_NEXT=""
+            if [[ "${NPM_LOCK_SHA:-}" =~ ^[0-9a-f]{64}$ ]]; then DEPS_NEXT="Server/.deps-next-${NPM_LOCK_SHA:0:12}"; fi
+            DEPS_PREV="Server/.node_modules.deploy-prev"
+            DEPS_SWAP=false
+            DEPS_SWAPPED=false
             if [ -n "$LOCK_UPLOAD" ] && [ -s "$LOCK_UPLOAD" ]; then
               if command -v base64 >/dev/null 2>&1 && command -v gunzip >/dev/null 2>&1; then
                 LOCK_NEW="$STASH/.npm-lock.json"
@@ -683,9 +974,18 @@ jobs:
             # ---------- 放回上一修订 ----------
             # 本轮修订不满足重启条件、或重启后起不来时，把挂载树与 release 元数据放回上一修订：
             # 进程（或下一次拉起）跑的代码与磁盘上的一致，之后的发布与回退都从干净状态出发。
-            # 没有可回的修订（首次部署，或本轮与上一轮是同一修订）时返回非 0，由调用方说明。
+            # 本轮换过依赖就把旧依赖树一起换回来（新树放回临时目录，重跑时可复用）。
+            # 既没有可回的修订（首次部署，或本轮与上一轮是同一修订）也没换过依赖时返回非 0，由调用方说明。
             restore_previous_revision() {
-              if [ -z "${PREV_REV:-}" ] || [ "$PREV_REV" = "$COMMIT" ]; then return 1; fi
+              local restored=1
+              if [ "$DEPS_SWAPPED" = true ]; then
+                sudo mv -- Server/node_modules "$DEPS_NEXT/node_modules"
+                sudo mv -- "$DEPS_PREV" Server/node_modules
+                DEPS_SWAPPED=false
+                restored=0
+                say "运行时依赖已换回本轮之前的那一棵"
+              fi
+              if [ -z "${PREV_REV:-}" ] || [ "$PREV_REV" = "$COMMIT" ]; then return "$restored"; fi
               git reset --hard "$PREV_REV" >/dev/null
               # 锁不进 Git，reset 不会动它：本轮落过新锁就换回替换前的那份，原本没有锁就删掉。
               if [ "$LOCK_PLACED" = true ]; then
@@ -785,19 +1085,32 @@ jobs:
                 # 新代码可能起不来（新增的包缺失会直接崩）。在这里中止，线上进程原样继续跑；
                 # 重启之后才发现，就只剩停机一条路。落没落下获验锁都一样要核对：锁只是装依赖的依据，
                 # 落到挂载树不等于装进了容器。
+                # 不一致时看上一步有没有按本轮获验锁备好新树：备好且核对通过就在重启前换上，和代码一起只重启一次。
+                # 多片共用一份挂载树：第一片换上之后，后面的片核对自然通过，不会重复换。
                 if [ -n "${NPM_PINS:-}" ]; then
                   say "[$SHARD] 重启之前核对容器内运行时依赖版本与 CI 获验锁一致"
                   if ! sudo docker exec -i -e "NPM_PINS=$NPM_PINS" "$SHARD" \
                     /app/node_modules/.bin/bun --no-env-file - < Server/scripts/NpmPinVerify.ts; then
-                    echo "❌ $SHARD 容器内实装的运行时依赖与本轮获验的 npm 锁不一致，本次发布中止，线上进程未重启"
-                    echo "   容器重启不会装依赖：先在容器里按本轮获验锁装齐上面列出的版本，再重跑本次部署"
-                    # 代码树要放回上一修订，锁也跟着放回；获验锁另留一份在暂存区，装依赖时照它装。
-                    if [ "$LOCK_PLACED" = true ]; then
-                      cp -f Server/package-lock.json "$STASH/npm-lock.verified.json"
-                      say "本轮获验锁另存在部署暂存区 npm-lock.verified.json"
+                    if [ "$LOCK_PLACED" = true ] && [ -n "$DEPS_NEXT" ] && [ -d "$DEPS_NEXT/node_modules" ] \
+                      && [ "$(cat "$DEPS_NEXT/.ready" 2>/dev/null || true)" = "$NPM_LOCK_SHA" ] \
+                      && sudo docker exec -i -e "NPM_PINS=$NPM_PINS" -e "NPM_MODULES=/app/${DEPS_NEXT#Server/}/node_modules" "$SHARD" \
+                        /app/node_modules/.bin/bun --no-env-file - < Server/scripts/NpmPinVerify.ts; then
+                      say "[$SHARD] 上一步已按本轮获验锁备好新依赖树且核对通过，重启前换上"
+                      DEPS_SWAP=true
+                      # 上一次换下来的旧树由准备那一步清掉；还在就是没走那一步，这里补删（玩家仍在线，不计入停机）。
+                      if [ -e "$DEPS_PREV" ]; then sudo rm -rf -- "$DEPS_PREV"; fi
+                    else
+                      echo "❌ $SHARD 容器内实装的运行时依赖与本轮获验的 npm 锁不一致，本次发布中止，线上进程未重启"
+                      echo "   容器重启不会装依赖，上一步「Prepare the runtime dependencies」也没有备好可用的新依赖树（见该步日志）；"
+                      echo "   排除原因后重跑本次部署，或按本轮获验锁在容器里装齐上面列出的版本再重跑"
+                      # 代码树要放回上一修订，锁也跟着放回；获验锁另留一份在暂存区，装依赖时照它装。
+                      if [ "$LOCK_PLACED" = true ]; then
+                        cp -f Server/package-lock.json "$STASH/npm-lock.verified.json"
+                        say "本轮获验锁另存在部署暂存区 npm-lock.verified.json"
+                      fi
+                      if restore_previous_revision; then say "挂载树已放回上一修订 $PREV_REV"; fi
+                      exit 1
                     fi
-                    if restore_previous_revision; then say "挂载树已放回上一修订 $PREV_REV"; fi
-                    exit 1
                   fi
                 fi
                 say "[$SHARD] 向在线玩家广播停机维护通知并摘除就绪流量"
@@ -811,7 +1124,19 @@ jobs:
                 say "[$SHARD] 等待客户端接收通知与平滑退回大厅 (3s)"
                 sleep 3
 
-                say "[$SHARD] 重启容器（入口自带依赖同步与环境初始化）"
+                if [ "$DEPS_SWAP" = true ] && [ "$DEPS_SWAPPED" != true ]; then
+                  # 两次同盘改名，紧挨着重启：旧进程挂着新树的窗口只有这一瞬与停机宽限。
+                  # 第二次改名失败就把第一次撤回，线上进程仍挂着原来那棵树。
+                  sudo mv -- Server/node_modules "$DEPS_PREV"
+                  if ! sudo mv -- "$DEPS_NEXT/node_modules" Server/node_modules; then
+                    sudo mv -- "$DEPS_PREV" Server/node_modules
+                    echo "❌ $SHARD 新依赖树换不上，已撤回，本次发布中止且不重启容器"
+                    exit 1
+                  fi
+                  DEPS_SWAPPED=true
+                  say "[$SHARD] 运行时依赖已换成本轮获验锁那一棵（旧树留在 $DEPS_PREV）"
+                fi
+                say "[$SHARD] 重启容器"
                 RESTART_STARTED=true
                 # 必须显式带 -t：默认宽限（10s）小于进程停机预算，容器会在「优雅停机超时」日志写出之前
                 # 被 SIGKILL，退出原因彻底消失。宽限取自预算块，与 Index.ts 的常量保持严格大于关系。
@@ -864,6 +1189,8 @@ jobs:
             done
 
             rm -rf "$STASH"
+            # 备好的新树已换上，临时目录里只剩清单与锁；换下来的旧树留到下一次换依赖时再清。
+            if [ -n "$DEPS_NEXT" ] && [ -d "$DEPS_NEXT" ]; then sudo rm -rf -- "$DEPS_NEXT"; fi
             echo "========================================="
             echo "🎉 BakaGame 后端部署成功：$COMMIT（总耗时 $(elapsed)s）"
             echo "========================================="

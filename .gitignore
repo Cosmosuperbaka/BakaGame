@@ -114,3 +114,8 @@ Server/tasks/
 /.mimosa
 /.qoder
 /.claude
+
+# 生产挂载树里部署作业产生的依赖目录（获验锁装出的临时树、npm 缓存、换下来的旧树），见 deploy.yml
+/Server/.deps-next-*/
+/Server/.deps-cache/
+/Server/.node_modules.deploy-prev/

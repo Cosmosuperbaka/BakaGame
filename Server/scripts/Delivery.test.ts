@@ -23,6 +23,7 @@ import { stage as stageNpmLock, DEFAULT_MAX_B64_CHARS } from "./StageNpmLock.mjs
 /** 部署作业里带内嵌脚本的有两步，按步骤名定位，不按「第一个带 script 的」。 */
 const DEPLOY_STEP = "Deploy via SSH";
 const UPLOAD_STEP = "Upload the npm runtime lock";
+const PREPARE_STEP = "Prepare the runtime dependencies";
 
 const repository = "Cosmosuperbaka/BakaGame";
 const run = {
@@ -574,24 +575,42 @@ test("部署预算块的求和与作业硬超时自洽（审查 F59）", async (
     constant("BUDGET_DL_MAX_S") +
     constant("BUDGET_CHECK_S") +
     constant("BUDGET_RELEASE_S") +
+    constant("BUDGET_DEPS_S") +
     shardS * 2 +
     constant("BUDGET_RESERVE_S");
   const jobS = constant("BUDGET_JOB_S");
   const timeoutMinutes = workflow.jobs.deploy["timeout-minutes"];
   expect(timeoutMinutes, "deploy job 必须保留硬超时").toBeNumber();
   expect(worst, `最坏路径 ${worst}s 必须落在远端预算 ${jobS}s 内`).toBeLessThanOrEqual(jobS);
-  expect(jobS, "远端预算必须落在作业硬超时信封内").toBeLessThanOrEqual((timeoutMinutes ?? 0) * 60);
-  // 部署那一步的 command_timeout 必须与作业信封同一分钟数，否则两处会各自漂移。
-  expect(deployStep?.with?.command_timeout, "SSH 部署步骤必须保留 command_timeout").toBe(
-    `${timeoutMinutes}m`
+  // 部署那一步的 command_timeout 是作业信封里属于它的那一份（远端预算 + runner 侧开销），
+  // 依赖准备那一步另占固定 5 分钟；作业硬超时 = 两者之和，否则几处会各自漂移。
+  const deployMinutes = Number(/^(\d+)m$/.exec(deployStep?.with?.command_timeout ?? "")?.[1]);
+  expect(deployMinutes, "SSH 部署步骤必须保留以分钟计的 command_timeout").toBeGreaterThan(0);
+  expect(jobS, "远端预算必须落在部署那一步的信封内").toBeLessThanOrEqual(deployMinutes * 60);
+  const PREPARE_ENVELOPE_MINUTES = 5;
+  expect(timeoutMinutes, "作业硬超时 = 部署信封 + 依赖准备信封").toBe(
+    deployMinutes + PREPARE_ENVELOPE_MINUTES
   );
+  // 依赖准备：脚本内各段预算之和 ≤ command_timeout，连接超时与余量一起落在它那 5 分钟里。
+  const prepare = workflow.jobs.deploy.steps.find((step) => step.name === PREPARE_STEP);
+  const prepareScript = prepare?.with?.script;
+  if (typeof prepareScript !== "string") throw new Error("未找到依赖准备脚本");
+  const prepareTimeout = Number(/^(\d+)s$/.exec(prepare?.with?.command_timeout ?? "")?.[1]);
+  expect(prepareTimeout, "依赖准备步骤必须以秒计 command_timeout").toBeGreaterThan(0);
+  const prepareBudget = [...prepareScript.matchAll(/^\s*BUDGET_PREP_\w+=(\d+)(?:\s|$)/gm)].reduce(
+    (sum, match) => sum + Number(match[1]),
+    0
+  );
+  expect(prepareBudget, "依赖准备脚本要声明各段预算").toBeGreaterThan(0);
+  expect(prepareBudget).toBeLessThanOrEqual(prepareTimeout);
+  expect(prepareTimeout + 10).toBeLessThanOrEqual(PREPARE_ENVELOPE_MINUTES * 60);
   // 锁本体上传是信封里另一次 SSH：必须自带短超时，卡住时不能把远端部署脚本挤出信封。
   const upload = workflow.jobs.deploy.steps.find((step) => step.name === UPLOAD_STEP);
   expect(upload?.with?.command_timeout, "锁上传步骤必须自带短超时").toMatch(/^\d+s$/);
   expect(Number.parseInt(upload?.with?.command_timeout ?? "", 10)).toBeLessThanOrEqual(30);
   // 下载余量由预算块推导，不再是与总时长脱钩的独立常数。
   expect(script).toContain("DL_DEADLINE=$(( BUDGET_JOB_S");
-  expect(script).toContain("- SHARD_S * SHARDS ))");
+  expect(script).toContain("- BUDGET_DEPS_S - SHARD_S * SHARDS ))");
   // 单片部署：清点列表只留主容器。CEE 片已下线，写回去会让脚本去滚动一个不存在的容器；
   // 若将来重新拆片，应当同时在服务器上重建容器，而不是只改这一行。
   expect(script).toContain("for c in BakaGame; do");
@@ -679,6 +698,15 @@ test("npm 运行时锁只做搬运与校验，不重新解析（审查 F51）", 
   expect(DEFAULT_MAX_B64_CHARS + Buffer.byteLength(uploadScript) + 512).toBeLessThan(ARG_MAX_BYTES);
   const deployScript = steps.find((step) => step.name === DEPLOY_STEP)?.with?.script ?? "";
   expect(Buffer.byteLength(deployScript) + 16 * 1024).toBeLessThan(ARG_MAX_BYTES);
+  // 依赖准备不带锁本体（从暂存区读上传件），只带 pins 这类小变量。
+  expect(envsOf(PREPARE_STEP)).not.toContain("NPM_LOCK_B64");
+  const prepareIndex = steps.findIndex((step) => step.name === PREPARE_STEP);
+  expect(prepareIndex, "依赖准备在锁上传之后").toBeGreaterThan(uploadIndex);
+  expect(prepareIndex, "依赖准备在部署之前").toBeLessThan(
+    steps.findIndex((step) => step.name === DEPLOY_STEP)
+  );
+  const prepareScript = steps[prepareIndex]?.with?.script ?? "";
+  expect(Buffer.byteLength(prepareScript) + 16 * 1024).toBeLessThan(ARG_MAX_BYTES);
 });
 
 test("维护通知只向合成回环发送 Bearer，缺 token/拒绝均失败且不回显凭据", async () => {
@@ -834,6 +862,15 @@ test("部署内嵌 Bash 仅语法检查，不执行发布命令", async () => {
     ?.script;
   if (typeof uploadScript !== "string")
     throw new Error("deploy.yml 的 deploy job 中未找到锁上传脚本");
+  const prepareScript = workflow.jobs.deploy.steps.find((step) => step.name === PREPARE_STEP)?.with
+    ?.script;
+  if (typeof prepareScript !== "string")
+    throw new Error("deploy.yml 的 deploy job 中未找到依赖准备脚本");
+  for (const input of [
+    prepareScript,
+    prepareScript.split("<<'BAKA_DEPS_EOF'\n")[1].split("\nBAKA_DEPS_EOF")[0],
+  ])
+    execFileSync("bash", ["-n"], { input, encoding: "utf-8", timeout: 5_000, stdio: "pipe" });
   execFileSync("bash", ["-n"], {
     input: uploadScript,
     encoding: "utf-8",
