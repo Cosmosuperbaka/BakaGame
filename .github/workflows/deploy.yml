@@ -469,8 +469,9 @@ jobs:
             say "已对齐至 $COMMIT"
 
             # ---------- 1b. 运行时依赖锁（审查 F51）----------
-            # 把 CI 获验的那一枚 npm 口径锁落到挂载树（容器里的 /app/package-lock.json），
-            # 入口的 npm 安装据此只装获验过的版本；后续改 npm ci 也消费同一份。
+            # 把 CI 获验的那一枚 npm 口径锁落到挂载树（容器里的 /app/package-lock.json）。
+            # 生产容器重启**不装依赖**（运行环境关掉了启动时安装）：这份锁是往容器里装依赖（npm ci）时唯一的依据，
+            # 重启本身不会让依赖变成锁里的版本，版本对不上由下面的重启前核对拦住。
             # 锁本体由上一步单独一次 SSH 上传到暂存区，文件名带 sha256，这里只认对得上本轮 sha 的那一份。
             # 校验和不过、或本轮没有制品时**绝不**写入半成品，只报警告并保留既有锁。
             # 落了新锁就留一份替换前的锁：本轮修订要放回上一修订时，锁跟着一起放回（见 restore_previous_revision）。
@@ -491,7 +492,7 @@ jobs:
                   fi
                   mv -f "$LOCK_NEW" Server/package-lock.json
                   LOCK_PLACED=true
-                  say "容器运行时依赖锁已就位（CI 制品，sha256 ${LOCK_GOT:0:12}…），重启时由入口按它安装"
+                  say "容器运行时依赖锁已就位（CI 制品，sha256 ${LOCK_GOT:0:12}…）"
                 else
                   echo "⚠️ 上传的依赖锁校验不过（期望 $NPM_LOCK_SHA，实得 ${LOCK_GOT:-无}），保留挂载树里已有的锁，只做容器内版本核对"
                 fi
@@ -780,19 +781,21 @@ jobs:
               if [ "$SHARD_REVIVED" = true ]; then
                 say "[$SHARD] 本轮已从停机状态拉起，跳过停机预告、排空与重启"
               else
-                # 先核对、后重启：本轮没能落下获验锁时，重启后的入口装不出获验那套依赖，
-                # 现有安装与获验版本不一致的话新代码可能起不来。在这里中止，线上进程原样继续跑；
-                # 重启之后才发现，就只剩停机一条路。
-                # 落了获验锁时，依赖正要由这次重启的入口按新锁装上，重启前的旧安装必然对不上，
-                # 核对只能放到探针之后；装不上、起不来就走下面的回到上一修订（锁一并放回）。
-                if [ "$LOCK_PLACED" = true ]; then
-                  say "[$SHARD] 本轮已落下获验锁，运行时依赖随这次重启按锁安装，重启后再核对版本"
-                elif [ -n "${NPM_PINS:-}" ]; then
+                # 先核对、后重启：容器重启不装依赖，重启后跑的仍是现在这套安装。它与获验版本不一致时，
+                # 新代码可能起不来（新增的包缺失会直接崩）。在这里中止，线上进程原样继续跑；
+                # 重启之后才发现，就只剩停机一条路。落没落下获验锁都一样要核对：锁只是装依赖的依据，
+                # 落到挂载树不等于装进了容器。
+                if [ -n "${NPM_PINS:-}" ]; then
                   say "[$SHARD] 重启之前核对容器内运行时依赖版本与 CI 获验锁一致"
                   if ! sudo docker exec -i -e "NPM_PINS=$NPM_PINS" "$SHARD" \
                     /app/node_modules/.bin/bun --no-env-file - < Server/scripts/NpmPinVerify.ts; then
                     echo "❌ $SHARD 容器内实装的运行时依赖与本轮获验的 npm 锁不一致，本次发布中止，线上进程未重启"
-                    echo "   先在容器里装齐上面列出的版本，再重跑本次部署"
+                    echo "   容器重启不会装依赖：先在容器里按本轮获验锁装齐上面列出的版本，再重跑本次部署"
+                    # 代码树要放回上一修订，锁也跟着放回；获验锁另留一份在暂存区，装依赖时照它装。
+                    if [ "$LOCK_PLACED" = true ]; then
+                      cp -f Server/package-lock.json "$STASH/npm-lock.verified.json"
+                      say "本轮获验锁另存在部署暂存区 npm-lock.verified.json"
+                    fi
                     if restore_previous_revision; then say "挂载树已放回上一修订 $PREV_REV"; fi
                     exit 1
                   fi
@@ -847,7 +850,7 @@ jobs:
                 exit 1
               fi
               say "[$SHARD] 业务就绪检查通过"
-              # 依赖版本核对必须在探针之后：入口的安装是异步的，探针全绿才说明进程真正起过一轮。
+              # 探针之后再核对一次：确认重启起来的进程用的就是重启前核对过的那套依赖。
               if [ -n "${NPM_PINS:-}" ]; then
                 say "[$SHARD] 核对容器内运行时依赖版本与 CI 获验锁一致"
                 if ! sudo docker exec -i -e "NPM_PINS=$NPM_PINS" "$SHARD" \
