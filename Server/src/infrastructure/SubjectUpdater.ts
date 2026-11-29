@@ -66,9 +66,15 @@ const UPSTREAM_TIMEOUT_MS = 8_000;
 /**
  * 首播在这个时长之内（以及尚未首播、日期未定）的作品，刷新时一并核对角色与主题曲。
  * 当季番往往先建条目，开播前后才陆续补角色与 OP/ED；只刷作品字段的话，入库那一刻缺的就永远缺着。
- * 老作品的关联早已稳定，不必每次多发两个请求。
  */
 const RELATION_SYNC_WINDOW_MS = 180 * DAY_MS;
+/**
+ * 老动画隔多久核对一次关联：曲目在基线之后仍会陆续补上（老角色也偶尔被关联过来），猜歌只读
+ * 动画的曲目，所以只给动画核对，每部每个周期多两个请求。老作品后补的新角色另由新条目发现的
+ * 角色编号扫描补上，其余类型的老作品不在这里核对。
+ */
+const OLD_ANIME_RELATION_SYNC_MS = 30 * DAY_MS;
+const ANIME_SUBJECT_TYPE = 2;
 
 /** 可跨线程传递的更新器参数（只含可结构化克隆的值）。 */
 export interface SubjectUpdaterInit {
@@ -196,6 +202,10 @@ export class SubjectUpdater {
         character_id INTEGER PRIMARY KEY,
         queued_at INTEGER NOT NULL,
         attempts INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS bangumi_relation_sync (
+        subject_id INTEGER PRIMARY KEY,
+        synced_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS bangumi_maintenance_runs (
         task TEXT PRIMARY KEY,
@@ -392,8 +402,9 @@ export class SubjectUpdater {
   }
 
   /**
-   * 近期作品（且确实在库里）才核对关联，窗口见 `RELATION_SYNC_WINDOW_MS`。要核对时返回库里的
-   * 作品类型（类型是裁剪依据，以库为准，决定要不要补音乐），不核对返回 null。
+   * 这次刷新要不要核对关联（只核对确实在库里的作品）：近期作品每次都核对，窗口见
+   * `RELATION_SYNC_WINDOW_MS`；老动画距上次核对满 `OLD_ANIME_RELATION_SYNC_MS` 才核对；其余不核对。
+   * 要核对时返回库里的作品类型（类型是裁剪依据，以库为准，决定要不要补音乐），不核对返回 null。
    */
   private relationSyncType(subjectId: number, subject: ApiSubject, now: number): number | null {
     const row = this.db
@@ -407,7 +418,16 @@ export class SubjectUpdater {
     const aired = date ? Date.parse(date) : Number.NaN;
     // 日期未定或认不出的形态按「近期」处理：多两个请求，好过漏掉一部新番。
     const recent = !Number.isFinite(aired) || aired >= now - RELATION_SYNC_WINDOW_MS;
-    return recent ? Number(row.type) : null;
+    const type = Number(row.type);
+    if (recent) return type;
+    if (type !== ANIME_SUBJECT_TYPE) return null;
+    // 没有核对记录（上线前入库的作品）按到期处理：首轮多出的请求同样受限速时隙约束。
+    const last = this.db
+      .query<{ synced_at: number }, [number]>(
+        "SELECT synced_at FROM bangumi_relation_sync WHERE subject_id = ?"
+      )
+      .get(subjectId);
+    return !last || Number(last.synced_at) <= now - OLD_ANIME_RELATION_SYNC_MS ? type : null;
   }
 
   private async fetchRelations(
@@ -431,6 +451,9 @@ export class SubjectUpdater {
     now: number
   ): void {
     const written = writeRelations(this.db, subjectId, relations.lists, relations.details);
+    this.db
+      .query("INSERT OR REPLACE INTO bangumi_relation_sync (subject_id, synced_at) VALUES (?,?)")
+      .run(subjectId, now);
     this.report.count("relationSynced");
     this.report.count("characters", written.insertedCharacterIds.length);
     this.report.count("characterLinks", written.characterLinks);
