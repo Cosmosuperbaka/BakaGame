@@ -169,7 +169,8 @@ test("三层分位：热度前 20% 两天一刷、中间 30% 一周、其余一�
     const seed = db.query("INSERT INTO bangumi_refresh VALUES (?,?,?,?,?)");
     for (let i = 1; i <= 10; i += 1) seed.run(i, 0, base - 3 * DAY, 0, 0);
     expect(await updater.runRound()).toBe(2);
-    expect(calls.map((call) => call.url)).toEqual([
+    // 夹具里都是老动画，首次刷新还会核对一次关联；这里只看刷的是哪几部。
+    expect(detailUrls(calls)).toEqual([
       "https://api.bgm.tv/v0/subjects/1",
       "https://api.bgm.tv/v0/subjects/2",
     ]);
@@ -1000,19 +1001,43 @@ test("非动画作品核对关联时只补角色，不拉也不写关联音乐�
   });
 });
 
-test("老作品刷新时不核对关联，只拉作品详情", async () => {
+test("老动画隔一个月核对一次关联，其余类型的老作品只拉作品详情", async () => {
   await withTemp(async (directory) => {
-    const db = withRelationTables(dataset(directory, [{ id: 62, heat: 10 }]));
-    const { calls, fetcher } = upstream(() => ({ body: { name: "老番", date: "2019-04-01" } }));
+    const db = withRelationTables(
+      dataset(directory, [
+        { id: 62, heat: 10 },
+        { id: 63, heat: 10 },
+      ])
+    );
+    db.query("UPDATE subjects SET type = 4 WHERE id = 63").run();
+    const { calls, fetcher } = upstream(() => ({ body: { name: "老作品", date: "2019-04-01" } }));
+    let now = NOW_2026;
     const updater = new SubjectUpdater({
       db,
       base: API,
       fetcher,
-      now: () => NOW_2026,
+      now: () => now,
       sleep: () => Promise.resolve(),
     });
-    expect(await updater.refresh(62)).toBe(true);
-    expect(calls.map((call) => call.url)).toEqual([`${API}/v0/subjects/62`]);
+    const urlsOf = async (id: number) => {
+      calls.length = 0;
+      expect(await updater.refresh(id)).toBe(true);
+      return calls.map((call) => call.url).sort();
+    };
+    const withLists = [
+      `${API}/v0/subjects/62`,
+      `${API}/v0/subjects/62/characters`,
+      `${API}/v0/subjects/62/subjects`,
+    ];
+
+    // 上线前入库、没有核对记录的老动画按到期处理；老游戏不核对。
+    expect(await urlsOf(62)).toEqual(withLists);
+    expect(await urlsOf(63)).toEqual([`${API}/v0/subjects/63`]);
+    // 一个月之内再刷只拉作品详情，满一个月再核对。
+    now += 29 * DAY;
+    expect(await urlsOf(62)).toEqual([`${API}/v0/subjects/62`]);
+    now += DAY;
+    expect(await urlsOf(62)).toEqual(withLists);
     db.close();
   });
 });
