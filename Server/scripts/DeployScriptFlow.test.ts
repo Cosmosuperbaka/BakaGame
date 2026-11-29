@@ -57,8 +57,6 @@ interface Scenario {
   probes: ("ok" | "fail")[];
   /** 依赖核对的结果。 */
   pins: "ok" | "bad";
-  /** 重启之后依赖核对的结果（入口按挂载树里的锁重装过）；不填则与重启前相同。 */
-  pinsAfterRestart?: "ok" | "bad";
   /** 本轮的锁本体：上传的内容，以及挂载树里原本有没有锁。不填 = 本轮锁本体没送达。 */
   lock?: { uploaded: "verified" | "corrupt"; hadPrevious: boolean };
 }
@@ -81,10 +79,7 @@ case "$1" in
   ps) echo BakaGame ;;
   inspect) cat "$FLOW_STATE/running" ;;
   start) echo "docker start" >> "$FLOW_STATE/calls"; echo true > "$FLOW_STATE/running" ;;
-  restart)
-    echo "docker restart" >> "$FLOW_STATE/calls"; echo true > "$FLOW_STATE/running"
-    if [ -f "$FLOW_STATE/pins-after-restart" ]; then cp -f "$FLOW_STATE/pins-after-restart" "$FLOW_STATE/pins"; fi
-    ;;
+  restart) echo "docker restart" >> "$FLOW_STATE/calls"; echo true > "$FLOW_STATE/running" ;;
   logs) printf '%s\\n' '12:00:00 INFO 聊天 玩家小明说了一句话' '12:00:01 ERROR 启停 进程起不来了' ;;
   exec)
     kind=$(head -n 1)
@@ -143,8 +138,6 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   writeFileSync(`${state}/running`, `${String(scenario.running)}\n`);
   writeFileSync(`${state}/probes`, scenario.probes.map((result) => `${result}\n`).join(""));
   writeFileSync(`${state}/pins`, `${scenario.pins}\n`);
-  if (scenario.pinsAfterRestart)
-    writeFileSync(`${state}/pins-after-restart`, `${scenario.pinsAfterRestart}\n`);
   writeFileSync(`${state}/calls`, "");
   if (scenario.lock?.hadPrevious ?? true)
     writeFileSync(`${repo}/Server/package-lock.json`, OLD_LOCK);
@@ -207,6 +200,9 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     release: read(`${repo}/Server/build/release.json`),
     lock: existsSync(lockFile) ? readFileSync(lockFile, "utf8") : null,
     stashLeft: existsSync(`${repo}/.deploy-stash`),
+    verifiedLockKept: existsSync(`${repo}/.deploy-stash/npm-lock.verified.json`)
+      ? readFileSync(`${repo}/.deploy-stash/npm-lock.verified.json`, "utf8")
+      : null,
   };
 };
 
@@ -294,14 +290,13 @@ describe("部署脚本在沙箱里真正执行", () => {
 });
 
 describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
-  test("锁送达：落到挂载树，重启前不拿旧安装比，重启后按新锁核对通过", async () => {
-    // 直接依赖升级时，重启前容器里必然还是旧版本：在那里核对，任何升级都发布不出去。
+  // 生产容器重启不装依赖，假 docker 的重启也不改依赖核对的结果：锁落到挂载树不等于装进了容器。
+  test("锁送达、依赖已装好：锁落到挂载树，重启前后两次核对都通过", async () => {
     const run = await runDeploy({
       running: true,
       head: OLD_REV,
       probes: ["ok"],
-      pins: "bad",
-      pinsAfterRestart: "ok",
+      pins: "ok",
       lock: { uploaded: "verified", hadPrevious: true },
     });
     expect(run.output).toContain("运行时依赖锁本体已上传");
@@ -310,6 +305,7 @@ describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
     expect(run.lock).toBe(NEW_LOCK);
     expect(run.calls.filter((line) => line.startsWith("docker"))).toEqual([
       "docker exec // release",
+      "docker exec // pins",
       "docker exec // notify",
       "docker restart",
       "docker exec // probe",
@@ -319,13 +315,30 @@ describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
     expect(run.stashLeft).toBe(false);
   }, 120_000);
 
+  test("锁送达但依赖没装：重启之前中止，代码树与锁放回上一修订，获验锁另存一份", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: [],
+      pins: "bad",
+      lock: { uploaded: "verified", hadPrevious: true },
+    });
+    expect(run.code).toBe(1);
+    expect(run.output).toContain("线上进程未重启");
+    expect(run.output).toContain("容器重启不会装依赖");
+    expect(count(run.calls, "docker restart")).toBe(0);
+    expect(count(run.calls, "docker exec // notify")).toBe(0);
+    expect(run.head).toBe(OLD_REV);
+    expect(run.lock).toBe(OLD_LOCK);
+    expect(run.verifiedLockKept).toBe(NEW_LOCK);
+  }, 120_000);
+
   test("锁送达但重启后起不来：代码树与锁一起放回上一修订", async () => {
     const run = await runDeploy({
       running: true,
       head: OLD_REV,
       probes: ["fail", "ok"],
-      pins: "bad",
-      pinsAfterRestart: "ok",
+      pins: "ok",
       lock: { uploaded: "verified", hadPrevious: true },
     });
     expect(run.code).toBe(1);
@@ -334,7 +347,7 @@ describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
     expect(run.lock).toBe(OLD_LOCK);
   }, 120_000);
 
-  test("原本没有锁、落锁后起不来：回退时把新锁删掉，回到按区间解析的旧状态", async () => {
+  test("原本没有锁、落锁后起不来：回退时把新锁删掉，回到原来的状态", async () => {
     const run = await runDeploy({
       running: true,
       head: OLD_REV,
@@ -347,7 +360,7 @@ describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
     expect(run.lock).toBeNull();
   }, 120_000);
 
-  test("上传件内容与 sha 对不上：不落锁，退回重启前核对", async () => {
+  test("上传件内容与 sha 对不上：不落锁，仍按重启前核对中止", async () => {
     const run = await runDeploy({
       running: true,
       head: OLD_REV,
@@ -360,5 +373,6 @@ describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
     expect(run.output).toContain("线上进程未重启");
     expect(count(run.calls, "docker restart")).toBe(0);
     expect(run.lock).toBe(OLD_LOCK);
+    expect(run.verifiedLockKept).toBeNull();
   }, 120_000);
 });
