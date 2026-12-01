@@ -1352,7 +1352,7 @@ jobs:
             const latest = deploys.workflow_runs[0];
             const rollbackTag = `rollback-of-${context.sha}`;
             if (passed) {
-              if (fast && latest?.event === 'push' && latest.head_sha === context.sha && latest.conclusion === 'success') {
+              if (fast && await gate.completedFastDeploy(github, repo, latest, context.sha)) {
                 core.info('本修订的快速部署已成功');
               } else {
                 await dispatch(context.runId, 'verified');
