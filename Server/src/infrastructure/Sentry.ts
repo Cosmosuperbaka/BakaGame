@@ -1,3 +1,4 @@
+import { unescape as decodeQueryKey } from "node:querystring";
 import * as Sentry from "@sentry/bun";
 import type { Event } from "@sentry/bun";
 import type { AppEnv } from "../config/Env";
@@ -114,11 +115,7 @@ export const redactLogText = (text: string): string =>
 const normalizePropertyKey = (key: string): string =>
   key.toLowerCase().split(".").at(-1)!.replace(/[_-]/g, "");
 
-/**
- * 查询串形态的凭据键：`?ticket=…` 这类「键名在 URL 里、值紧跟到下一个分隔符」的写法
- * 不会被上面的赋值正则覆盖（前缀是 `?` 与 `&` 而不是 `:` 或 `=` 两侧的空格），
- * 因此单独按参数对清洗。URL 采集来自 SDK 自动埋点，不经过任何业务代码，只能在这里拦。
- */
+/** SDK 自动采集 URL 和裸查询串，按解码后的参数名识别凭据。 */
 const SENSITIVE_QUERY_KEYS = new Set([
   ...SENSITIVE_KEYS,
   ...FULL_MASK_KEYS,
@@ -126,12 +123,12 @@ const SENSITIVE_QUERY_KEYS = new Set([
   "refreshtoken",
 ]);
 
-const QUERY_PAIR_PATTERN = /([?&])([A-Za-z0-9_.%[\]-]+)=([^&;\s"'\\]*)/g;
+const QUERY_PAIR_PATTERN = /(^|[?&])([A-Za-z0-9_.%[\]-]+)=([^&;\s"'\\]*)/g;
 
 /** 逐参数清洗 URL 或请求目标里的凭据值；非敏感参数原样保留（含 `&` 分隔结构）。 */
 export const redactUrlQuery = (value: string): string =>
   value.replace(QUERY_PAIR_PATTERN, (pair, prefix: string, rawKey: string) =>
-    SENSITIVE_QUERY_KEYS.has(normalizePropertyKey(decodeURIComponent(rawKey)))
+    SENSITIVE_QUERY_KEYS.has(normalizePropertyKey(decodeQueryKey(rawKey)))
       ? `${prefix}${rawKey}=***[REDACTED]`
       : pair
   );

@@ -499,6 +499,18 @@ describe("一次性建连凭据 ticket 不进任何采集出口", () => {
     expect(redactUrlQuery("https://example.invalid/readyz")).toBe("https://example.invalid/readyz");
   });
 
+  it.each([
+    [`%74icket=${TICKET}&page=1`, "%74icket=***[REDACTED]&page=1"],
+    [`page=1&bad%=1&%74icket=${TICKET}`, "page=1&bad%=1&%74icket=***[REDACTED]"],
+  ])("beforeSend 按解码后的键清洗裸查询串 %s", async (query, expected) => {
+    const options = captureInitOptions();
+    const event = await options.beforeSend!(
+      { type: undefined, request: { query_string: query } },
+      {}
+    );
+    expect(event?.request?.query_string).toBe(expected);
+  });
+
   it("beforeSend 重写 request 的整串 URL 与查询串，span 与 metric 出口同样清洗", async () => {
     const options = captureInitOptions();
 
