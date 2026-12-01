@@ -43,6 +43,7 @@ export {
 } from "./ModelValues";
 export { GAME_IDS, SERVER_SHUTDOWN_MESSAGE } from "./Protocol";
 export { SITE_PAGE_ENTRIES } from "./SitePages";
+export { SENTRY_TUNNEL_PATH } from "./Telemetry";
 export {
   CEE_SETTING_BOUNDS,
   SONG_SUBJECT_LIMIT_BOUNDS,

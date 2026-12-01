@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 import { captureServerMessage, countServerMetric } from "../../infrastructure/Sentry";
+import { SENTRY_TUNNEL_PATH } from "../../shared/Telemetry";
 import { ThreeTierRateLimiter } from "../../infrastructure/RateLimiter";
 import type { EventLogger } from "../../infrastructure/EventLogger";
 import { httpError, rateLimitHeaders, traceIdOf, type HttpErrorBody } from "../HttpErrorEnvelope";
@@ -456,7 +457,7 @@ export const sentryTunnelRoutes = ({
   const policy: SentryTunnelPolicy = { allowedProjects: allowedSet, allowedHosts: allowedHostSet };
 
   return new Elysia({ name: "sentry-tunnel" }).use(requestContext).post(
-    "/api/monitoring/sentry",
+    SENTRY_TUNNEL_PATH,
     async ({ request, set, peerIp, clientIp }) => {
       // 失败出口只有一处：状态码与错误码由校验环节决定，信封形状统一由 HttpErrorEnvelope 产出。
       const traceId = traceIdOf(set.headers);

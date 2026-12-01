@@ -107,6 +107,31 @@ describe("Sentry (服务端异常监控托管与优雅排空)", () => {
     expect(options.environment).toBe(DEFAULT_DEPLOYMENT_ENVIRONMENT);
   });
 
+  it("只过滤隧道成功转发的 HTTP 服务端事务，保留失败与未知结果", async () => {
+    const send = captureInitOptions().beforeSendTransaction!;
+    const tunnel = "POST /api/monitoring/sentry";
+    const submit = (name: string, op: string, status?: number) =>
+      send(
+        {
+          type: "transaction",
+          transaction: name,
+          contexts: {
+            trace: { op, span_id: "1234567890abcdef", trace_id: "0123456789abcdef".repeat(2) },
+            response: { status_code: status },
+          },
+        },
+        {}
+      );
+    expect(await submit(tunnel, "http.server", 200)).toBeNull();
+    for (const status of [undefined, 400, 429, 502])
+      expect(await submit(tunnel, "http.server", status)).toMatchObject({ transaction: tunnel });
+    for (const [name, op] of [
+      ["POST /api/business", "http.server"],
+      [tunnel, "bakagame.operation"],
+    ])
+      expect(await submit(name, op, 200)).toMatchObject({ transaction: name });
+  });
+
   describe("未初始化状态的空操作防护", () => {
     it("未初始化时 captureServerException 静默跳过", () => {
       const captureSpy = spyOn(Sentry, "captureException").mockImplementation(() => "");

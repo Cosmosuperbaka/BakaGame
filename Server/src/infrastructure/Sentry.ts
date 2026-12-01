@@ -7,6 +7,7 @@ import {
   DEFAULT_SENTRY_TRACES_SAMPLE_RATE,
 } from "../config/env/Observability";
 import { AppError } from "../domain/Errors";
+import { SENTRY_TUNNEL_PATH } from "../shared/Telemetry";
 import { resolveServerRelease } from "./Release";
 
 const SENSITIVE_KEYS = new Set([
@@ -394,6 +395,16 @@ export const initServerSentry = (env: AppEnv): void => {
     beforeSendSpan: redactSpanJson,
     // 事务事件由请求数据集成补入 request.url 与 query_string，不经 beforeSend，必须单独洗。
     beforeSendTransaction(event) {
+      // 隧道成功率与耗时已有操作指标，SDK 自动生成的成功转发事务不再占用业务追踪配额。
+      const status = event.contexts?.response?.status_code;
+      if (
+        event.transaction === `POST ${SENTRY_TUNNEL_PATH}` &&
+        event.contexts?.trace?.op === "http.server" &&
+        status !== undefined &&
+        status >= 200 &&
+        status < 300
+      )
+        return null;
       redactTransactionEvent(event);
       return event;
     },
