@@ -106,9 +106,7 @@ export const createDatabase = (url: string, options: CreateDatabaseOptions = {})
       } catch (error) {
         if (attempt >= attempts) throw error;
         options.onRetry?.({ attempt, error });
-        await new Promise((resolveRetry) =>
-          setTimeout(resolveRetry, CONNECT_RETRY_BASE_DELAY_MS * attempt)
-        );
+        await Bun.sleep(CONNECT_RETRY_BASE_DELAY_MS * attempt);
       }
     }
   };
@@ -139,7 +137,7 @@ export const createDatabase = (url: string, options: CreateDatabaseOptions = {})
             retryTimer = undefined;
             if (!closed && failedAt !== undefined) attempt();
           }, cooldownMs);
-          retryTimer.unref?.();
+          retryTimer.unref();
         }
       }
     );
@@ -171,7 +169,7 @@ export const createDatabase = (url: string, options: CreateDatabaseOptions = {})
           },
           Math.max(0, cooldownMs - (Date.now() - failedAt))
         );
-        retryTimer.unref?.();
+        retryTimer.unref();
       }
     },
     ping: async () => {
