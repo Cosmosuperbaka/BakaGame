@@ -191,6 +191,31 @@ esac
 `,
 };
 
+const runScript = (file: string, bin: string, env: NodeJS.ProcessEnv, timeout: number) => {
+  // 由 Bash 把宿主目录转换成自己的路径，再用冒号分隔 PATH，避免 Windows 的盘符和分号进入查找路径。
+  const launch = `
+set -e
+bin=$(cd -- "$1" && pwd -P)
+export PATH="$bin:$PATH"
+script=$2
+shift 2
+for name; do
+  if [ "$(type -P "$name")" != "$bin/$name" ]; then
+    echo "部署夹具命令未生效：$name" >&2
+    exit 99
+  fi
+done
+set --
+source "$script"
+`;
+  const requiredStubs = process.platform === "win32" ? ["git", "docker", "sudo"] : [];
+  return spawnSync("bash", ["-c", launch, "deploy-flow", bin, file, ...requiredStubs], {
+    encoding: "utf8",
+    timeout,
+    env,
+  });
+};
+
 const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   const root = mkdtempSync(path.join(tmpdir(), "deploy-flow-")).replaceAll("\\", "/");
   sandboxes.push(root);
@@ -229,7 +254,11 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   mkdirSync(`${modules}/.bin`, { recursive: true });
   writeFileSync(`${modules}/bun/package.json`, `{"name":"bun"}\n`);
   writeFileSync(`${modules}/@oven/bun-linux-x64/package.json`, `{"name":"@oven/bun-linux-x64"}\n`);
-  symlinkSync("../bun/bin/bun.exe", `${modules}/.bin/bun`);
+  // Git Bash 的 cp 可能需要 Windows 的原生符号链接权限。Windows 用本地启动文件模拟入口，
+  // Linux CI 仍走生产 .bin 的相对链接路径，目标也实际存在。
+  writeFileSync(`${modules}/bun/bin/bun`, "fixture bun\n");
+  if (process.platform === "win32") writeFileSync(`${modules}/.bin/bun`, "fixture bun\n");
+  else symlinkSync("../bun/bin/bun", `${modules}/.bin/bun`);
   writeFileSync(`${modules}/.flow-version`, scenario.pins === "ok" ? "new\n" : "old\n");
   if (scenario.previousTree) {
     mkdirSync(`${repo}/Server/.node_modules.deploy-prev/bun`, { recursive: true });
@@ -244,12 +273,8 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     writeFileSync(`${bin}/${name}`, body);
     chmodSync(`${bin}/${name}`, 0o755);
   }
-  // 假命令目录排在搜索路径最前面。键名在各平台大小写不同，就地找出来再改写。
-  const inherited: Record<string, string | undefined> = { ...process.env };
-  const pathKey = Object.keys(inherited).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
   const baseEnv = {
-    ...inherited,
-    [pathKey]: `${bin}${path.delimiter}${inherited[pathKey] ?? ""}`,
+    ...process.env,
     FLOW_STATE: state,
     FLOW_REPO: repo,
   };
@@ -262,15 +287,16 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       `${root}/upload.sh`,
       (await stepScript("Upload the npm runtime lock")).replaceAll("/BakaGame", repo)
     );
-    const upload = spawnSync("bash", [`${root}/upload.sh`], {
-      encoding: "utf8",
-      timeout: 30_000,
-      env: {
+    const upload = runScript(
+      `${root}/upload.sh`,
+      bin,
+      {
         ...baseEnv,
         NPM_LOCK_B64: gzipSync(Buffer.from(body, "utf8")).toString("base64"),
         NPM_LOCK_SHA: lockSha,
       },
-    });
+      30_000
+    );
     uploadOutput = `${upload.stdout}${upload.stderr}`;
     if (upload.status !== 0) throw new Error(`锁本体上传脚本失败：${uploadOutput}`);
   }
@@ -285,17 +311,18 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       )
     );
     for (let i = 0; i < (scenario.prepare.runs ?? 1); i += 1) {
-      const prepare = spawnSync("bash", [`${root}/prepare.sh`], {
-        encoding: "utf8",
-        timeout: 60_000,
-        env: {
+      const prepare = runScript(
+        `${root}/prepare.sh`,
+        bin,
+        {
           ...baseEnv,
           DEPLOY_REV: NEW_REV,
           NPM_LOCK_SHA: lockSha,
           NPM_PINS: pins,
           NPM_PIN_VERIFY_B64: Buffer.from("// pins\n").toString("base64"),
         },
-      });
+        60_000
+      );
       prepareOutput += `${prepare.stdout}${prepare.stderr}`;
       prepareCodes.push(prepare.status);
     }
@@ -305,10 +332,10 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     repo
   );
   writeFileSync(`${root}/deploy.sh`, script);
-  const run = spawnSync("bash", [`${root}/deploy.sh`], {
-    encoding: "utf8",
-    timeout: 60_000,
-    env: {
+  const run = runScript(
+    `${root}/deploy.sh`,
+    bin,
+    {
       ...baseEnv,
       DEPLOY_REV: NEW_REV,
       VERIFIED_RUN_ID: "1",
@@ -318,7 +345,8 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       BG_DATA_SIZE: "",
       NPM_LOCK_SHA: lockSha,
     },
-  });
+    60_000
+  );
   const read = (file: string) => readFileSync(file, "utf8").trim();
   const lockFile = `${repo}/Server/package-lock.json`;
   return {
