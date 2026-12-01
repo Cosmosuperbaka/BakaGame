@@ -143,6 +143,22 @@ describe("控制台日志渲染", () => {
     expect(output[1]).toMatch(/重复\s*=2/);
   });
 
+  test("切换消息时只把合并次数记在原消息上", () => {
+    const output: string[] = [];
+    const sink = new ConsoleLogSink({ output: (line) => output.push(line), color: false });
+    const entry = { createdAt, level: "warn" as const, scope: "系统", message: "连接重试" };
+    sink.write(entry);
+    sink.write({ ...entry, createdAt: createdAt + 100 });
+    sink.write({ ...entry, createdAt: createdAt + 200 });
+    sink.write({ ...entry, createdAt: createdAt + 300, level: "info", message: "连接恢复" });
+
+    expect(output).toHaveLength(3);
+    expect(output[1]).toContain("连接重试");
+    expect(output[1]).toMatch(/重复\s*=2/);
+    expect(output[2]).toContain("连接恢复");
+    expect(output[2]).not.toContain("重复");
+  });
+
   test("生命周期分割线带标题且可关闭颜色", () => {
     const output: string[] = [];
     const sink = new ConsoleLogSink({
