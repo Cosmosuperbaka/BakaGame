@@ -632,7 +632,6 @@ test("npm 运行时锁只做搬运与校验，不重新解析（审查 F51）", 
   const result = stageNpmLock(good, DEFAULT_MAX_B64_CHARS);
   expect(result.lockSha256).toMatch(/^[0-9a-f]{64}$/);
   expect(result.pins).toBe("elysia@1.4.30");
-  expect(result.skipped).toBe("none");
   // 制品必须能原样还原：部署侧只认这一枚锁，不再产生第二套真相。
   expect(gunzipSync(Buffer.from(result.blob as string, "base64")).toString("utf8")).toBe(good);
   // 区间而非精确版本 = CI 侧 ExportNpmLock 的产物口径被破坏，必须失败而不是悄悄放过。
@@ -660,11 +659,7 @@ test("npm 运行时锁只做搬运与校验，不重新解析（审查 F51）", 
       })
     )
   ).toThrow(/resolved/);
-  // 超限只跳过锁本体，pins 仍然可用（部署侧退化为版本核对 + 明确警告）。
-  const tight = stageNpmLock(good, 32);
-  expect(tight.blob).toBeNull();
-  expect(tight.skipped).toBe("oversize");
-  expect(tight.pins).toBe("elysia@1.4.30");
+  expect(() => stageNpmLock(good, 32)).toThrow(/超出传递上限/);
 
   // 部署作业必须真的消费制品：取 → 暂存 → 落到挂载树 → 容器内核对，缺一环都算回退。
   const workflow = Bun.YAML.parse(

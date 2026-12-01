@@ -9,12 +9,11 @@
  * 作业下发。因此不存在第二套真相：锁的内容完全由 CI 决定。
  *
  * 下发体积有上限（见 `DEFAULT_MAX_B64_CHARS`）：锁本体经 SSH 调用搬运，单条环境变量有硬边界。
- * 超限时只下发「直接依赖的精确版本清单」（pins，字节量级为 KB），部署脚本据此核对线上实装版本；
- * 锁本身则不回退到浮动解析以外的任何来源。
+ * 超限时中止获验部署。
  *
  * 用法：node Server/scripts/StageNpmLock.mjs <lock.json> <outDir> [--max-b64-chars N]
  * 输出：stdout 一行 JSON —— { lockSha256, b64Chars, blob, pins, skipped }
- * 退出码：0 成功（含「过大而跳过 blob」）；1 输入不合口径。
+ * 退出码：0 成功；1 输入不合口径或超限。
  */
 
 import { gzipSync } from "node:zlib";
@@ -28,8 +27,6 @@ import { fileURLToPath } from "node:url";
  * 不与部署脚本挤在同一条远端命令里。真正的硬边界是 Linux 单个参数与单条环境变量各自不超过
  * 128 KiB（MAX_ARG_STRLEN）：远端 shell 以 `-c` 收到整段命令，命令里的 `export` 行又会进入
  * 之后每个子进程的环境。上限因此取在 128 KiB 之下、为上传脚本自身与变量名留出余量。
- * 超过上限就不下发锁本体，改为只下发直接依赖的精确版本清单（KB 级），部署脚本据此核对实装版本，
- * 并把「本轮没有锁」写进日志；这种轮次里直接依赖有变化的发布会在重启前中止。
  */
 export const DEFAULT_MAX_B64_CHARS = 120_000;
 
@@ -69,11 +66,11 @@ export const stage = (lockText, maxB64Chars = DEFAULT_MAX_B64_CHARS) => {
   const bytes = Buffer.from(lockText, "utf8");
   const lockSha256 = createHash("sha256").update(bytes).digest("hex");
   const blob = gzipSync(bytes, { level: 9 }).toString("base64");
+  if (blob.length > maxB64Chars) throw new Error("获验锁超出传递上限");
   return {
     lockSha256,
     b64Chars: blob.length,
-    blob: blob.length > maxB64Chars ? null : blob,
-    skipped: blob.length > maxB64Chars ? "oversize" : "none",
+    blob,
     pins: pins.join(","),
     aliases,
     jsonBytes: bytes.length,
@@ -100,7 +97,7 @@ const main = () => {
   mkdirSync(resolve(outDir), { recursive: true });
   writeFileSync(resolve(outDir, "npm-lock.sha256"), `${result.lockSha256}\n`, "utf8");
   writeFileSync(resolve(outDir, "npm-pins.txt"), result.pins, "utf8");
-  if (result.blob) writeFileSync(resolve(outDir, "npm-lock.b64"), result.blob, "utf8");
+  writeFileSync(resolve(outDir, "npm-lock.b64"), result.blob, "utf8");
   if (result.aliases.length > 0)
     console.error(`⚠️ 跳过别名依赖（不纳入版本核对）：${result.aliases.join(", ")}`);
   // 摘要不回显 blob 本体：几百 KB 的 base64 进日志只会淹没真正的部署输出。

@@ -58,3 +58,20 @@ test("裁决作业只在 main 推送且 Server CI 真跑过时运行，并能派
   assert.match(script, /createWorkflowDispatch\(\{[^}]*workflow_id: 'deploy\.yml'/);
   assert.match(script, /rollback-of-/);
 });
+
+test("获验依赖锁的导出、上传、下载与远端准备失败会阻断部署", () => {
+  const required = (steps, name) => {
+    const step = steps.find((entry) => entry.name === name);
+    assert.ok(step);
+    assert.equal(step["continue-on-error"], undefined);
+    return step;
+  };
+  required(job("server").steps, "Export the npm-compatible runtime lock");
+  const upload = required(job("server").steps, "Upload npm runtime lock");
+  assert.equal(upload.if, undefined);
+  assert.equal(upload.with["if-no-files-found"], "error");
+  const steps = deployWorkflow.jobs.deploy.steps;
+  required(steps, "Fetch the verified npm runtime lock");
+  required(steps, "Upload the npm runtime lock");
+  required(steps, "Prepare the runtime dependencies");
+});

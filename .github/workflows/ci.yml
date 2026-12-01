@@ -216,19 +216,15 @@ jobs:
       # 生产运行时依赖由 npm 安装（见 Server/.npmrc），而 CI 的解析权威是根 pnpm-lock.yaml，
       # 两条路径并存时线上装到的可能与获验那套不同。这一步用 CI 已解析出的直接依赖版本喂
       # npm 自己生成一份可 `npm ci` 的锁，作为构件供镜像构建消费（见 Agents/Deployment.md §8）。
-      # 不阻断作业：注册表抖动不该把部署门禁（Server CI 恰好一次成功）染红，漂移由警告暴露。
       - name: Export the npm-compatible runtime lock
-        continue-on-error: true
         run: node Server/scripts/ExportNpmLock.mjs --out Server/build/server-npm-lock.json
 
       - name: Upload npm runtime lock
-        if: ${{ hashFiles('Server/build/server-npm-lock.json') != '' }}
-        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: server-npm-lock
           path: Server/build/server-npm-lock.json
-          retention-days: 14
+          if-no-files-found: error
 
       - name: Upload server coverage
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

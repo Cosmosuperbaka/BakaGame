@@ -160,7 +160,7 @@ jobs:
       # Server/scripts/ExportNpmLock.mjs 产出唯一一枚 npm 口径锁（server-npm-lock 制品），
       # 下面三步只**消费**它：取制品 → 校验口径并压成可经环境变量搬运的形态 → 落到挂载树，
       # 让入口的 npm 安装（以及任何后续 npm ci）只认这一份锁。部署侧不重新解析任何东西，
-      # 因此不存在第二套真相。取不到制品时明确回退并留警告，不静默假装已锁定。
+      # 获验部署必须拿到整份制品。
       - name: Check out the workflow revision (for the staging script)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -171,7 +171,6 @@ jobs:
       - name: Fetch the verified npm runtime lock
         id: npmlock
         if: ${{ needs.gate.outputs.mode == 'verified' }}
-        continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: server-npm-lock
@@ -190,17 +189,12 @@ jobs:
             echo "快速部署：依赖清单未变，容器沿用挂载树里已有的 package-lock.json。"
             exit 0
           fi
-          if [ ! -s "$LOCK" ]; then
-            echo "⚠️ 未取到本轮 CI 的 server-npm-lock 制品（缺失、过期或该 CI run 未产出）。"
-            echo "⚠️ 回退：容器将沿用挂载树里已有的 package-lock.json；没有则按 package.json 区间浮动解析。"
-            exit 0
-          fi
+          [ -s "$LOCK" ] || { echo "缺少本轮 CI 获验锁，停止部署"; exit 1; }
           SUMMARY=$(node Server/scripts/StageNpmLock.mjs "$LOCK" npm-lock-stage)
           echo "$SUMMARY"
           NPM_LOCK_SHA=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).lockSha256)' "$SUMMARY")
           NPM_PINS=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).pins)' "$SUMMARY")
-          NPM_LOCK_B64=""
-          if [ -s npm-lock-stage/npm-lock.b64 ]; then NPM_LOCK_B64=$(cat npm-lock-stage/npm-lock.b64); fi
+          NPM_LOCK_B64=$(cat npm-lock-stage/npm-lock.b64)
           {
             echo "NPM_LOCK_SHA=$NPM_LOCK_SHA"
             echo "NPM_PINS=$NPM_PINS"
@@ -216,20 +210,17 @@ jobs:
           WANT=$(wc -c < npm-lock-stage/npm-lock.b64 | tr -d '[:space:]')
           GOT=${#NPM_LOCK_B64}
           if [ "$GOT" != "$WANT" ]; then
-            echo "⚠️ 锁本体经环境变量传递后长度不符（期望 $WANT，实际 $GOT），本轮不下发锁本体；"
-            echo "⚠️ 仍保留版本核对（pins）与挂载树里的既有锁。"
-            echo "NPM_LOCK_B64=" >> "$GITHUB_ENV"
+            echo "锁本体传递长度不符，停止部署"
+            exit 1
           fi
 
       # 锁本体单独走一次 SSH：drone-ssh 把 envs 写成 export 行、与脚本拼成一条远端命令，
       # 远端 shell 以 `-c` 收下，单个参数不得超过 128 KiB。部署脚本本身就有几十 KB，
       # 和锁挤在一条命令里，锁一长整次部署就起不来；分开后这一步只带锁这一个大变量。
-      # 失败不拦部署：部署脚本找不到上传件就按「锁本体未下发」处理，直接依赖有变化时在重启前中止。
       # 连接与执行各自限时：这一步只写一个几十 KB 的文件，平时一两秒；
       # 卡住时最多吃掉作业信封里的 30s，不挤占远端部署脚本的预算。
       - name: Upload the npm runtime lock
         if: ${{ env.NPM_LOCK_B64 != '' }}
-        continue-on-error: true
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
           envs: NPM_LOCK_B64,NPM_LOCK_SHA
@@ -263,12 +254,10 @@ jobs:
       # 它**不碰**线上正在用的 node_modules、不预告、不重启；换上与失败时换回都在部署脚本里，
       # 和代码一起只重启一次。容器里已经是这套版本时直接跳过；上一次为同一枚锁备好的树、或上一次
       # 换下来的旧树（回滚到旧修订时）对得上就直接复用，不重新下载。
-      # 失败不拦部署这一步：部署脚本找不到就绪的树，就照旧在重启前核对处安全中止（不预告、不重启）。
       # 单独一步、自带预算：安装要几十秒到几分钟，不挤占部署脚本 285s 的远端预算；
       # 下面 BUDGET_PREP_* 之和必须落在 command_timeout 之内（交付测试核对），作业信封为它另留 5 分钟。
       - name: Prepare the runtime dependencies
         if: ${{ env.NPM_LOCK_B64 != '' }}
-        continue-on-error: true
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
           DEPLOY_REV: ${{ needs.gate.outputs.revision }}
@@ -811,36 +800,22 @@ jobs:
             DEPS_PREV="Server/.node_modules.deploy-prev"
             DEPS_SWAP=false
             DEPS_SWAPPED=false
-            if [ -n "$LOCK_UPLOAD" ] && [ -s "$LOCK_UPLOAD" ]; then
-              if command -v base64 >/dev/null 2>&1 && command -v gunzip >/dev/null 2>&1; then
-                LOCK_NEW="$STASH/.npm-lock.json"
-                base64 -d "$LOCK_UPLOAD" 2>/dev/null | gunzip > "$LOCK_NEW" 2>/dev/null || true
-                LOCK_GOT=$(sha256sum "$LOCK_NEW" 2>/dev/null | awk '{print $1}' || true)
-                if [ "$LOCK_GOT" = "$NPM_LOCK_SHA" ] && grep -Eq '"lockfileVersion":[[:space:]]*3' "$LOCK_NEW"; then
-                  if [ -f Server/package-lock.json ]; then
-                    cp -f Server/package-lock.json "$LOCK_PREV"
-                    LOCK_HAD_PREV=true
-                  fi
-                  mv -f "$LOCK_NEW" Server/package-lock.json
-                  LOCK_PLACED=true
-                  say "容器运行时依赖锁已就位（CI 制品，sha256 ${LOCK_GOT:0:12}…）"
-                else
-                  echo "⚠️ 上传的依赖锁校验不过（期望 $NPM_LOCK_SHA，实得 ${LOCK_GOT:-无}），保留挂载树里已有的锁，只做容器内版本核对"
-                fi
-                rm -f "$LOCK_NEW"
-              else
-                echo "⚠️ 生产机缺少 base64/gunzip，本轮不落锁本体，只做容器内版本核对"
+            if [ -n "$LOCK_UPLOAD" ]; then
+              LOCK_NEW="$STASH/.npm-lock.json"
+              base64 -d "$LOCK_UPLOAD" | gunzip > "$LOCK_NEW"
+              LOCK_GOT=$(sha256sum "$LOCK_NEW" | awk '{print $1}')
+              if [ "$LOCK_GOT" != "$NPM_LOCK_SHA" ]; then
+                echo "上传的依赖锁校验不过，停止部署"
+                exit 1
               fi
+              if [ -f Server/package-lock.json ]; then
+                cp -f Server/package-lock.json "$LOCK_PREV"
+                LOCK_HAD_PREV=true
+              fi
+              mv -f "$LOCK_NEW" Server/package-lock.json
+              LOCK_PLACED=true
               rm -f "$LOCK_UPLOAD"
-            elif [ -n "${NPM_PINS:-}" ]; then
-              say "⚠️ 本轮锁本体没有送达（过大或上传失败），只做容器内版本核对"
-            else
-              if [ -s Server/package-lock.json ]; then
-                STALE_LOCK_SHA=$(sha256sum Server/package-lock.json | awk '{print $1}')
-                say "⚠️ 无 CI 依赖锁制品，沿用挂载树里的既有锁（sha256 ${STALE_LOCK_SHA:0:12}…，mtime $(date -r Server/package-lock.json +%FT%T)）——可能来自更早一轮"
-              else
-                say "⚠️ 无 CI 依赖锁制品且没有既有锁：容器将按 package.json 区间浮动解析运行时依赖"
-              fi
+              say "获验运行时依赖锁已就位"
             fi
 
             # reset 后工作区里不应再有数据库文件（数据已不进 Git）。
@@ -1193,6 +1168,11 @@ jobs:
               fi
             done
 
+            if [ "$LOCK_PLACED" = true ]; then
+              mkdir -p .deploy-locks
+              cp Server/package-lock.json ".deploy-locks/$COMMIT.json.tmp"
+              mv -f ".deploy-locks/$COMMIT.json.tmp" ".deploy-locks/$COMMIT.json"
+            fi
             rm -rf "$STASH"
             # 备好的新树已换上，临时目录里只剩清单与锁；换下来的旧树留到下一次换依赖时再清。
             if [ -n "$DEPS_NEXT" ] && [ -d "$DEPS_NEXT" ]; then sudo rm -rf -- "$DEPS_NEXT"; fi
