@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
+import { applyPatch, type Operation } from "fast-json-patch";
 
 import { ConnectionRegistry } from "../src/application/ConnectionRegistry";
 import { LOBBY_MERGE_WINDOW_MS, LobbyFanout } from "../src/application/LobbyFanout";
 import {
   WHOISFAKER_LOBBY_ROOMS_EVENT,
   WHOISFAKER_PHASES,
+  type StateSyncPayload,
   type WhoIsFakerRoomSummary,
 } from "../src/shared/Index";
 import { createAck } from "../src/transport/Packets";
@@ -119,25 +121,39 @@ test("6Mbps 可以承载 150 人 CEE 的高频状态与私有猜测同步", asyn
   });
   let networkNow = 0,
     measuredBytes = 0,
-    patchCount = 0,
-    fullCount = 0;
+    patchCount = 0;
   const meter = (client: ReturnType<typeof h.connect>) => {
     const encoder = new StateSyncEncoder({ now: () => networkNow });
+    const views = new Map<string, { state: object; revision: number }>();
+    const calibrations: Array<{ event: string; payload: StateSyncPayload<object> }> = [];
     const count = (payload: unknown, calibration = false) => {
       for (const packet of encoder.encode(payload, { calibration })) {
         measuredBytes += websocketFrameBytes(wireBytes(packet));
-        const sync = (decodeFrame(packet) as { payload?: { mode?: string } }).payload;
-        if (sync?.mode === "patch") patchCount++;
-        if (sync?.mode === "full") fullCount++;
+        const frame = decodeFrame(packet) as { event: string; payload?: StateSyncPayload<object> };
+        if (frame.event !== "cee.room.snapshot" && frame.event !== "cee.game.privateState")
+          continue;
+        const sync = frame.payload;
+        if (!sync) throw new Error(`缺少状态帧：${frame.event}`);
+        if (calibration) calibrations.push({ event: frame.event, payload: sync });
+        else if (sync.mode === "full") views.set(frame.event, sync);
+        else {
+          const current = views.get(frame.event);
+          if (!current || current.revision !== sync.baseRevision)
+            throw new Error(`补丁没有对应基线：${frame.event}`);
+          const state = applyPatch(current.state, sync.operations as Operation[], true).newDocument;
+          views.set(frame.event, { state, revision: sync.revision });
+          patchCount++;
+        }
       }
     };
     client.record.send = (payload) => count(payload);
     client.record.resetStateSync = () => encoder.reset();
     client.record.sendStateSyncCalibration = (payload) => count(payload, true);
+    return { views, calibrations };
   };
   try {
     const host = h.connect("容量房主");
-    meter(host);
+    const observers = [meter(host)];
     await h.send(host, "cee.room.create", {
       source: "native",
       roomId: "1234",
@@ -149,7 +165,7 @@ test("6Mbps 可以承载 150 人 CEE 的高频状态与私有猜测同步", asyn
     const players = [host];
     for (let index = 1; index < TARGET_PLAYERS; index++) {
       const player = h.connect(`玩家${index}`);
-      meter(player);
+      observers.push(meter(player));
       players.push(player);
       await h.send(player, "cee.room.join", { userName: `玩家${index}` });
     }
@@ -158,7 +174,6 @@ test("6Mbps 可以承载 150 人 CEE 的高频状态与私有猜测同步", asyn
     await h.send(host, "cee.game.start", {});
     measuredBytes = 0;
     patchCount = 0;
-    fullCount = 0;
     for (let mutation = 0; mutation < MUTATIONS_PER_SECOND * TEST_DURATION_SECONDS; mutation++) {
       const player = players[mutation % players.length];
       const message = {
@@ -174,14 +189,30 @@ test("6Mbps 可以承载 150 人 CEE 的高频状态与私有猜测同步", asyn
         websocketFrameBytes(utf8Bytes(createAck(message, result)));
       networkNow += 1000 / MUTATIONS_PER_SECOND;
     }
-    // 两条生产状态通道在60秒处均须全量校准，无变更的私有通道也不得缺失。
-    networkNow = 60_001;
+    // 活跃时的全量回退可能重置某个连接的校准时钟。空等完整周期，让两个状态流都到期，
+    // 再把这一次无业务变化的全量重发计进测量窗口的流量。
+    networkNow += 60_001;
     h.service.runHousekeeping();
     const bitsPerSecond = (measuredBytes * TRANSPORT_OVERHEAD_RATIO * 8) / TEST_DURATION_SECONDS;
     console.info(`150 人 CEE 猜测容量估算: ${(bitsPerSecond / 1_000_000).toFixed(2)} Mbps`);
     expect(patchCount).toBeGreaterThan(0);
-    expect(fullCount).toBeGreaterThanOrEqual(TARGET_PLAYERS);
     expect(bitsPerSecond).toBeLessThanOrEqual(TARGET_BITS_PER_SECOND);
+    const playerIds = players.map((player) => player.id);
+    for (const [index, { views, calibrations }] of observers.entries()) {
+      const snapshot = views.get("cee.room.snapshot");
+      const privateState = views.get("cee.game.privateState");
+      if (!snapshot || !privateState) throw new Error(`第 ${index + 1} 条连接缺少最终状态`);
+      expect(snapshot.state).toMatchObject({
+        roomId: "1234",
+        phase: "guessing",
+        players: playerIds.map((id) => ({ id })),
+      });
+      expect(privateState.state).toMatchObject({ playerId: playerIds[index] });
+      expect(calibrations).toEqual([
+        { event: "cee.room.snapshot", payload: { ...snapshot, mode: "full" } },
+        { event: "cee.game.privateState", payload: { ...privateState, mode: "full" } },
+      ]);
+    }
   } finally {
     h.service.close();
   }
