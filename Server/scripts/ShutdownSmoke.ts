@@ -2,33 +2,37 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ShutdownRooms } from "./fixtures/ShutdownRooms";
 import { availablePort, isolatedEnvironment } from "./IsolatedServer";
 
 /** 真实 Index/Provider/SQLite/HTTP/WS，临时存储、合成维护 token、硬拒绝主动网络出口。 */
 const directory = await mkdtemp(path.join(tmpdir(), "bakagame-shutdown-"));
 const port = await availablePort();
-const owner = crypto.randomUUID();
 const token = crypto.randomUUID();
 const baseUrl = `http://127.0.0.1:${port}`;
-const environment = {
-  ...isolatedEnvironment(process.env, port, directory, owner),
-  MAINTENANCE_TOKEN: token,
-};
-const child = Bun.spawn(
-  [
-    process.execPath,
-    "--no-env-file",
-    "--preload",
-    path.join(import.meta.dir, "fixtures/ShutdownSmokePreload.ts"),
-    path.resolve(import.meta.dir, "../src/Index.ts"),
-  ],
-  {
-    cwd: directory,
-    env: environment,
-    stdout: "pipe",
-    stderr: "pipe",
-  }
-);
+function launch() {
+  const owner = crypto.randomUUID();
+  const environment = {
+    ...isolatedEnvironment(process.env, port, directory, owner),
+    MAINTENANCE_TOKEN: token,
+  };
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "--preload",
+      path.join(import.meta.dir, "fixtures/ShutdownSmokePreload.ts"),
+      path.resolve(import.meta.dir, "../src/Index.ts"),
+    ],
+    {
+      cwd: directory,
+      env: environment,
+      stdout: "pipe",
+      stderr: "pipe",
+    }
+  );
+  return { child, stdout: tail(child.stdout), stderr: tail(child.stderr), owner };
+}
 // 持续排空并保留有界尾日志，避免管道反压；这些日志不包含维护 token。
 async function tail(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader();
@@ -40,8 +44,8 @@ async function tail(stream: ReadableStream<Uint8Array>): Promise<string> {
     text = (text + decoder.decode(result.value)).slice(-32_768);
   }
 }
-const stdout = tail(child.stdout);
-const stderr = tail(child.stderr);
+let current = launch();
+const rooms = new ShutdownRooms(baseUrl);
 const sockets: WebSocket[] = [];
 let timedOut = false;
 /**
@@ -66,11 +70,15 @@ async function readShutdownBudget(): Promise<{ bufferMs: number; budgetMs: numbe
 const { bufferMs: shutdownBufferMs, budgetMs: shutdownBudgetMs } = await readShutdownBudget();
 const deadline = setTimeout(() => {
   timedOut = true;
-  if (child.exitCode === null) child.kill("SIGKILL");
+  if (current.child.exitCode === null) current.child.kill("SIGKILL");
 }, shutdownBudgetMs + 13_000);
 
 async function request(endpoint: string, options?: RequestInit): Promise<Response> {
-  return fetch(`${baseUrl}${endpoint}`, { ...options, signal: AbortSignal.timeout(2_000) });
+  return fetch(`${baseUrl}${endpoint}`, {
+    ...options,
+    proxy: false,
+    signal: AbortSignal.timeout(2_000),
+  });
 }
 
 async function subscribe(endpoint: string, requestType: string) {
@@ -145,7 +153,8 @@ async function subscribe(endpoint: string, requestType: string) {
   };
 }
 
-try {
+async function readyProcess() {
+  const { child, owner } = current;
   const readyDeadline = Date.now() + 15_000;
   for (;;) {
     if (child.exitCode !== null) throw new Error(`自有进程提前退出 (${child.exitCode})`);
@@ -164,6 +173,12 @@ try {
   const ready = await request("/readyz");
   assert.equal(ready.status, 200);
   assert.equal(((await ready.json()) as { ready: boolean }).ready, true);
+}
+
+try {
+  const { child, stdout, stderr, owner } = current;
+  await readyProcess();
+  const created = await rooms.create();
   const subscriptions = [];
   for (const [endpoint, type] of [
     ["/api/whoisfaker/ws", "lobby.subscribeRooms"],
@@ -222,6 +237,18 @@ try {
   assert.equal(output.split("服务已完成优雅停机").length - 1, 1);
   assert.equal(output.includes("优雅停机步骤失败"), false, output);
   assert.equal(output.includes("优雅停机超时"), false, output);
+  clearTimeout(deadline);
+  await rooms.close();
+  current = launch();
+  await readyProcess();
+  await rooms.verifyRestored(created);
+  // 此进程异常终止，不再保存；旧快照已经被消费，第三个进程不能再恢复它。
+  current.child.kill("SIGKILL");
+  await current.child.exited;
+  await rooms.close();
+  current = launch();
+  await readyProcess();
+  await rooms.verifyConsumed();
   console.log(
     JSON.stringify({
       ok: true,
@@ -231,6 +258,7 @@ try {
       initialReadiness: 200,
       preNotifyReadiness: 503,
       livenessAfterPreNotify: 200,
+      restoredAndConsumedRooms: created.length,
       subscriptions: 3,
       notifications: subscriptions.map((subscription) => subscription.notifications),
       shutdownStarted: 1,
@@ -243,12 +271,15 @@ try {
     })
   );
 } catch (error) {
+  const { child, stdout, stderr } = current;
   if (child.exitCode === null) child.kill("SIGKILL");
   await child.exited;
   console.error(`${await stdout}\n${await stderr}`);
   throw error;
 } finally {
   clearTimeout(deadline);
+  const { child } = current;
+  await rooms.close();
   for (const socket of sockets) socket.close();
   if (child.exitCode === null) child.kill("SIGKILL");
   await child.exited;
