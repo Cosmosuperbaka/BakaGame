@@ -364,15 +364,16 @@ const rememberUnavailable = (
 ): Record<string, number> => {
   const next = records ?? {};
   for (const [key, at] of Object.entries(next)) {
-    if (now - at >= UNAVAILABLE_SONG_TTL_MS) delete next[key];
+    if (key === id || now - at >= UNAVAILABLE_SONG_TTL_MS) delete next[key];
   }
-  // 重新记的条目挪到最后：对象键按插入序遍历，封顶时最早记下的先丢。
-  delete next[id];
+  const entries = Object.entries(next);
+  if (entries.length >= MAX_UNAVAILABLE_SONG_RECORDS) {
+    entries.sort((a, b) => a[1] - b[1]);
+    for (const [key] of entries.slice(0, entries.length - MAX_UNAVAILABLE_SONG_RECORDS + 1)) {
+      delete next[key];
+    }
+  }
   next[id] = now;
-  const overflow = Object.keys(next).length - MAX_UNAVAILABLE_SONG_RECORDS;
-  if (overflow > 0) {
-    for (const key of Object.keys(next).slice(0, overflow)) delete next[key];
-  }
   return next;
 };
 
