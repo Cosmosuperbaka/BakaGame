@@ -1,3 +1,5 @@
+import { numberValue, parseFlags } from "./Arguments";
+import { quantiles } from "./Measurements";
 import { createRoom, GameKind, MIN_SEATS, RoomDiagnostics, RoomHandle } from "./Rooms";
 
 /**
@@ -73,42 +75,6 @@ const emptyCounters = (): Counters => ({
   ignored: 0,
 });
 
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
-const parseArgs = (argv: string[]): Record<string, string> => {
-  const out: Record<string, string> = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index]!;
-    if (!token.startsWith("--")) continue;
-    const next = argv[index + 1];
-    if (next === undefined || next.startsWith("--")) out[token.slice(2)] = "true";
-    else {
-      out[token.slice(2)] = next;
-      index += 1;
-    }
-  }
-  return out;
-};
-
-const percentile = (sorted: readonly number[], ratio: number): number =>
-  sorted.length === 0
-    ? 0
-    : sorted[Math.min(sorted.length - 1, Math.ceil(ratio * sorted.length) - 1)]!;
-
-const summarize = (samples: number[]): WorkerResult["latency"] => {
-  const sorted = [...samples].sort((a, b) => a - b);
-  return {
-    count: sorted.length,
-    p50: Math.round(percentile(sorted, 0.5) * 10) / 10,
-    p95: Math.round(percentile(sorted, 0.95) * 10) / 10,
-    p99: Math.round(percentile(sorted, 0.99) * 10) / 10,
-    max: Math.round((sorted[sorted.length - 1] ?? 0) * 10) / 10,
-  };
-};
-
 /** 蓄水池抽样把跨连接样本压到固定条数，保证一行 stdout 也放得下。 */
 const reservoir = (values: number[], size: number): number[] => {
   if (values.length <= size) return values;
@@ -164,7 +130,7 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerResult> {
   // 房间逐个铺开：同一刻建立几十个房间会把握手本身算进压力里。
   await Promise.all(
     handles.map(async (handle, index) => {
-      await sleep(Math.round((options.staggerMs * index) / Math.max(1, handles.length)));
+      await Bun.sleep(Math.round((options.staggerMs * index) / Math.max(1, handles.length)));
       try {
         await handle.start();
         roomsStarted += 1;
@@ -176,10 +142,10 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerResult> {
     })
   );
 
-  await sleep(options.warmupMs);
+  await Bun.sleep(options.warmupMs);
   for (const handle of handles) for (const socket of handle.sockets) socket.beginWindow();
   const windowStartAt = Date.now();
-  await sleep(options.measureMs);
+  await Bun.sleep(options.measureMs);
   const windowEndAt = Date.now();
 
   const { counters, samples } = collect(handles);
@@ -199,7 +165,7 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerResult> {
     windowEndAt,
     windowMs,
     counters,
-    latency: summarize(samples),
+    latency: quantiles(samples),
     samples: reservoir(samples, 512).map((value) => Math.round(value * 10) / 10),
     failures: Object.fromEntries(diagnostics.failures),
     notes: diagnostics.notes.slice(0, 8),
@@ -214,25 +180,19 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerResult> {
 }
 
 if (import.meta.main) {
-  const args = parseArgs(process.argv.slice(2));
-  const readNumber = (key: string, fallback: number): number => {
-    const raw = args[key];
-    if (raw === undefined) return fallback;
-    const value = Number(raw);
-    return Number.isFinite(value) ? value : fallback;
-  };
+  const args = parseFlags(process.argv.slice(2));
   const game = (args.game ?? "faker") as GameKind;
   const options: WorkerOptions = {
     wsUrl: args["ws-url"] ?? "ws://127.0.0.1:4850",
     game,
-    rooms: readNumber("rooms", 1),
-    seats: readNumber("seats", MIN_SEATS[game]),
-    pace: readNumber("pace", 1),
-    roomIdBase: readNumber("room-base", 2000),
+    rooms: numberValue(args.rooms, 1),
+    seats: numberValue(args.seats, MIN_SEATS[game]),
+    pace: numberValue(args.pace, 1),
+    roomIdBase: numberValue(args["room-base"], 2000),
     namePrefix: args["name-prefix"] ?? "LT",
-    staggerMs: readNumber("stagger", 2_000),
-    warmupMs: readNumber("warmup", 20_000),
-    measureMs: readNumber("measure", 30_000),
+    staggerMs: numberValue(args.stagger, 2_000),
+    warmupMs: numberValue(args.warmup, 20_000),
+    measureMs: numberValue(args.measure, 30_000),
   };
   const result = await runWorker(options);
   // 单行输出：主控按行前缀取结果，其余行走日志。

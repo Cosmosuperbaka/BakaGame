@@ -1,3 +1,5 @@
+import { numberValue, parseFlags } from "./Arguments";
+import { quantiles } from "./Measurements";
 import http from "node:http";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -92,27 +94,6 @@ interface RunConfig {
   cpuProf: boolean;
 }
 
-const parseFlags = (argv: string[]): Record<string, string> => {
-  const out: Record<string, string> = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index]!;
-    if (!token.startsWith("--")) continue;
-    const next = argv[index + 1];
-    if (next === undefined || next.startsWith("--")) out[token.slice(2)] = "true";
-    else {
-      out[token.slice(2)] = next;
-      index += 1;
-    }
-  }
-  return out;
-};
-
-const num = (raw: string | undefined, fallback: number): number => {
-  if (raw === undefined) return fallback;
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : fallback;
-};
-
 /** `faker=34,song=33,cee=33` → 归一化比例；缺省项为 0。 */
 const parseRatioMap = (
   raw: string | undefined,
@@ -130,22 +111,6 @@ const parseRatioMap = (
   const total = GAMES.reduce((sum, game) => sum + out[game], 0);
   if (total <= 0) return fallback;
   return { faker: out.faker / total, song: out.song / total, cee: out.cee / total };
-};
-
-const percentile = (sorted: readonly number[], ratio: number): number =>
-  sorted.length === 0
-    ? 0
-    : sorted[Math.min(sorted.length - 1, Math.ceil(ratio * sorted.length) - 1)]!;
-
-const quantiles = (values: number[]) => {
-  const sorted = [...values].sort((a, b) => a - b);
-  return {
-    count: sorted.length,
-    p50: Math.round(percentile(sorted, 0.5) * 10) / 10,
-    p95: Math.round(percentile(sorted, 0.95) * 10) / 10,
-    p99: Math.round(percentile(sorted, 0.99) * 10) / 10,
-    max: Math.round((sorted[sorted.length - 1] ?? 0) * 10) / 10,
-  };
 };
 
 /** 走 node:http 而不是 fetch：本机代理变量会让回环请求出现假超时。 */
@@ -633,7 +598,7 @@ const runStep = async (
   const seconds = windowMs / 1_000;
   const wireMbps =
     ((bytesSent + bytesReceived) * TRANSPORT_OVERHEAD_RATIO * 8) / seconds / 1_000_000;
-  const lag = samples.flatMap((sample) => sample.lag);
+  const lag = quantiles(samples.flatMap((sample) => sample.lag));
 
   const record: StepRecord = {
     index,
@@ -663,9 +628,9 @@ const runStep = async (
       cores: Math.round(cores * 100) / 100,
       rssMb: Math.round(Math.max(...samples.map((sample) => sample.rssBytes)) / 1_048_576),
       heapMb: Math.round(Math.max(...samples.map((sample) => sample.heapUsedBytes)) / 1_048_576),
-      lagP50Ms: quantiles(lag).p50,
-      lagP95Ms: quantiles(lag).p95,
-      lagMaxMs: quantiles(lag).max,
+      lagP50Ms: lag.p50,
+      lagP95Ms: lag.p95,
+      lagMaxMs: lag.max,
       samples: samples.length,
     },
     generator: {
@@ -729,11 +694,11 @@ const saturationReason = (
 };
 
 const buildConfig = (args: Record<string, string>): RunConfig => {
-  const shards = Math.max(1, Math.round(num(args.shards, 1)));
+  const shards = Math.max(1, Math.round(numberValue(args.shards, 1)));
   // 绑核集合是被测那一侧全部进程共用的：8 核 4 分片 = 每片 2 核，CPU 触顶判定要按每片算。
   const cpusPerTarget = cpusetSize(args["target-cpuset"] ?? "") / shards;
   const mode = (args.mode ?? "ramp") as RunConfig["mode"];
-  const fatSeats = num(args["fat-seats"], 150);
+  const fatSeats = numberValue(args["fat-seats"], 150);
   const defaultMix: Record<GameKind, number> =
     mode === "fat" ? { faker: 1, song: 0, cee: 0 } : { faker: 1 / 3, song: 1 / 3, cee: 1 / 3 };
   return {
@@ -743,31 +708,34 @@ const buildConfig = (args: Record<string, string>): RunConfig => {
     shards,
     mix: parseRatioMap(args.mix, defaultMix),
     seats: {
-      faker: num(args["seats-faker"], mode === "fat" ? fatSeats : 8),
-      song: num(args["seats-song"], mode === "fat" ? fatSeats : 6),
-      cee: num(args["seats-cee"], mode === "fat" ? fatSeats : 6),
+      faker: numberValue(args["seats-faker"], mode === "fat" ? fatSeats : 8),
+      song: numberValue(args["seats-song"], mode === "fat" ? fatSeats : 6),
+      cee: numberValue(args["seats-cee"], mode === "fat" ? fatSeats : 6),
     },
-    pace: num(args.pace, mode === "fat" ? 1.6 : 1),
-    players: num(args.players, mode === "fat" ? 150 : mode === "cap" ? 48 : 48),
-    growth: num(args.growth, 1.6),
-    maxPlayers: num(args["max-players"], mode === "fat" ? 150 : 6_000),
-    maxSteps: num(args["max-steps"], mode === "fat" ? 99 : 14),
-    warmupMs: num(args.warmup, 15_000),
-    measureMs: num(args.measure, 25_000),
-    playersPerWorker: num(args["players-per-worker"], 96),
-    maxWorkers: num(args["max-workers"], Math.max(1, Math.min(16, os.availableParallelism() - 2))),
-    mbps: num(args.mbps, 6),
+    pace: numberValue(args.pace, mode === "fat" ? 1.6 : 1),
+    players: numberValue(args.players, mode === "fat" ? 150 : mode === "cap" ? 48 : 48),
+    growth: numberValue(args.growth, 1.6),
+    maxPlayers: numberValue(args["max-players"], mode === "fat" ? 150 : 6_000),
+    maxSteps: numberValue(args["max-steps"], mode === "fat" ? 99 : 14),
+    warmupMs: numberValue(args.warmup, 15_000),
+    measureMs: numberValue(args.measure, 25_000),
+    playersPerWorker: numberValue(args["players-per-worker"], 96),
+    maxWorkers: numberValue(
+      args["max-workers"],
+      Math.max(1, Math.min(16, os.availableParallelism() - 2))
+    ),
+    mbps: numberValue(args.mbps, 6),
     paceSweep: (args["pace-sweep"] ?? "1,1.6,2.4,4")
       .split(",")
       .map((value) => Number(value))
       .filter((value) => value > 0),
-    fatSeats: num(args["fat-seats"], 150),
+    fatSeats: numberValue(args["fat-seats"], 150),
     cpusPerTarget,
     targetCpuset: args["target-cpuset"] ?? "",
     workerCpuset: args["worker-cpuset"] ?? "",
-    latencyP95BudgetMs: num(args["max-ack-p95"], 500),
-    lagP95BudgetMs: num(args["max-lag-p95"], 100),
-    errorRateBudget: num(args["max-error-rate"], 0.01),
+    latencyP95BudgetMs: numberValue(args["max-ack-p95"], 500),
+    lagP95BudgetMs: numberValue(args["max-lag-p95"], 100),
+    errorRateBudget: numberValue(args["max-error-rate"], 0.01),
     outDir: args.out ?? path.resolve(import.meta.dir, "../../tasks/loadtest"),
     keepTargetLogs: args["keep-target-logs"] === "true",
     cpuProf: args["cpu-prof"] === "true",
