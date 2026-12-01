@@ -60,6 +60,7 @@ export interface CEERankedStore {
   state: CEERankedState | null;
   profile: CEERankedProfile | null;
   profileLoading: boolean;
+  profileFailed: boolean;
   /** 正在往前翻更早的战绩。 */
   historyLoading: boolean;
   leaderboard: CEERankedLeaderboard | null;
@@ -147,9 +148,12 @@ async function fetchProfile(refresh: boolean): Promise<void> {
   useCEERankedStore.setState({ profileLoading: true });
   try {
     const profile = await ws.send("cee.ranked.profile", {});
-    if (ownsQuery(generation, epoch)) useCEERankedStore.setState({ profile });
+    if (ownsQuery(generation, epoch)) useCEERankedStore.setState({ profile, profileFailed: false });
   } catch (error) {
-    if (ownsQuery(generation, epoch)) reportFailure(error);
+    if (ownsQuery(generation, epoch)) {
+      useCEERankedStore.setState({ profileFailed: true });
+      reportFailure(error);
+    }
   } finally {
     if (ownsQuery(generation, epoch)) {
       useCEERankedStore.setState({ profileLoading: false });
@@ -291,6 +295,7 @@ export const useCEERankedStore = create<CEERankedStore>((set, get) => {
     state: null,
     profile: null,
     profileLoading: false,
+    profileFailed: false,
     historyLoading: false,
     leaderboard: null,
     leaderboardLoading: false,
@@ -331,6 +336,7 @@ export const useCEERankedStore = create<CEERankedStore>((set, get) => {
           // 换号后再进页面不能短暂显示上一个账号的战绩与榜单。
           profile: null,
           profileLoading: false,
+          profileFailed: false,
           leaderboard: null,
           pending: {},
           historyLoading: false,
@@ -435,6 +441,7 @@ useAccountStore.subscribe((state, previous) => {
   useCEERankedStore.setState({
     profile: null,
     profileLoading: false,
+    profileFailed: false,
     leaderboard: null,
     leaderboardLoading: false,
     historyLoading: false,

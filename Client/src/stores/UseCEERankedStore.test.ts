@@ -223,6 +223,7 @@ beforeEach(() => {
     state: null,
     profile: null,
     profileLoading: false,
+    profileFailed: false,
     historyLoading: false,
     leaderboard: null,
     leaderboardLoading: false,
@@ -663,6 +664,17 @@ describe("排位命令", () => {
     await running;
     expect(useCEERankedStore.getState().profile).toEqual(profileFixture);
     expect(useCEERankedStore.getState().profileLoading).toBe(false);
+  });
+
+  it("资料请求失败后保留失败态，下一次成功清除并落档", async () => {
+    socket.send.mockRejectedValueOnce(new Error("读取失败")).mockResolvedValueOnce(profileFixture);
+    await useCEERankedStore.getState().loadProfile();
+    expect(useCEERankedStore.getState()).toMatchObject({ profile: null, profileFailed: true });
+    await useCEERankedStore.getState().loadProfile();
+    expect(useCEERankedStore.getState()).toMatchObject({
+      profile: profileFixture,
+      profileFailed: false,
+    });
   });
 
   it("同时发起的档案加载只发一条请求，回包前加载态不提前消失", async () => {

@@ -196,6 +196,7 @@ function ClientRequiredHint({ id }: { id: string }) {
  */
 export function CEERankedHome({
   profile,
+  profileRetry,
   state,
   placementTotal,
   pending,
@@ -209,6 +210,7 @@ export function CEERankedHome({
   clientRequired = false,
 }: {
   profile: CEERankedProfile | null;
+  profileRetry?: { loading: boolean; retry: () => void };
   state: Extract<CEERankedState, { status: "idle" | "queued" }>;
   placementTotal: number;
   pending: { queue?: boolean; cancel?: boolean; playBot?: boolean };
@@ -241,6 +243,20 @@ export function CEERankedHome({
             placementTotal={placementTotal}
             rank={leaderboard?.self?.rank ?? null}
           />
+        ) : profileRetry ? (
+          <div className="space-y-2">
+            <p role="status" className="text-sm text-muted-foreground">
+              暂时读不到排位资料
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={profileRetry.loading}
+              onClick={profileRetry.retry}
+            >
+              重试读取资料
+            </Button>
+          </div>
         ) : (
           <div
             className="h-28 motion-safe:animate-breathe rounded-md bg-muted"
@@ -342,12 +358,18 @@ export function CEERankedHome({
             </TabsTrigger>
           </TabsList>
           <TabsContent value="history">
-            <CEERankedHistory
-              entries={profile?.recent ?? null}
-              hasMore={profile?.recentHasMore ?? false}
-              loading={historyLoading}
-              onLoadMore={onLoadMoreHistory}
-            />
+            {profileRetry ? (
+              <p className="py-3 text-sm text-muted-foreground">
+                排位资料加载失败，暂时无法显示战绩。
+              </p>
+            ) : (
+              <CEERankedHistory
+                entries={profile?.recent ?? null}
+                hasMore={profile?.recentHasMore ?? false}
+                loading={historyLoading}
+                onLoadMore={onLoadMoreHistory}
+              />
+            )}
           </TabsContent>
           <TabsContent value="leaderboard" className="py-3">
             <CEERankedLeaderboardPanel leaderboard={leaderboard} />
