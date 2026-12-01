@@ -1,0 +1,138 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const formats = {
+  windows: ["x64.exe", "application/octet-stream"],
+  android: ["release.apk", "application/vnd.android.package-archive"],
+  macos: ["universal.dmg", "application/x-apple-diskimage"],
+};
+const immutable = "public, max-age=31536000, immutable";
+const revalidate = "public, max-age=0, must-revalidate";
+const plain = "text/plain; charset=utf-8";
+const updater = "universal.app.tar.gz";
+
+function release(platform, version) {
+  if (!Object.hasOwn(formats, platform) || !/^\d+(?:\.\d+){1,3}$/.test(version)) {
+    throw new Error("安装包平台或版本无效");
+  }
+  const [suffix, type] = formats[platform];
+  const versioned = `BakaGame-${version}-${suffix}`;
+  return {
+    suffix,
+    type,
+    versioned,
+    archive: `releases/${platform}/${version}/batch.tar`,
+    done: `releases/${platform}/${version}/complete`,
+  };
+}
+
+export function needsPublish(store, platform, version) {
+  const { done, archive, versioned, suffix } = release(platform, version);
+  if (store.has(done)) return false;
+  // 旧流程没有批次归档。保留已经发布的不可变对象与配套别名。
+  if (!store.has(archive) && store.has(versioned)) return false;
+  const current = `BakaGame-latest-${suffix}.version`;
+  if (store.has(current)) {
+    const latest = store.text(current).trim();
+    if (!/^\d+(?:\.\d+){1,3}$/.test(latest)) throw new Error("已发布版本旁文件无效");
+    if (latest.localeCompare(version, "en", { numeric: true }) > 0) return false;
+  }
+  return true;
+}
+
+export function publishInstaller(store, platform, version, installer, updateFile) {
+  if (!needsPublish(store, platform, version)) return "complete";
+  const { suffix, type, archive, done } = release(platform, version);
+  const dir = mkdtempSync(path.join(tmpdir(), "installer-release-"));
+  const local = (name) => path.join(dir, name);
+  try {
+    if (store.has(archive)) {
+      store.download(archive, local("batch.tar"));
+      execFileSync("tar", ["-xf", local("batch.tar"), "-C", dir]);
+    } else {
+      const members = ["installer"];
+      copyFileSync(installer, local("installer"));
+      const signed = platform === "windows" ? installer : updateFile;
+      if (signed && existsSync(`${signed}.sig`)) {
+        copyFileSync(`${signed}.sig`, local("signature"));
+        members.push("signature");
+        if (platform === "macos") {
+          copyFileSync(signed, local("updater"));
+          members.push("updater");
+        }
+      }
+      execFileSync("tar", ["-cf", local("batch.tar"), "-C", dir, ...members]);
+      store.put(local("batch.tar"), archive, "application/x-tar", "private, no-store");
+    }
+
+    const signed = existsSync(local("signature"));
+    const files = [["installer", suffix, type]];
+    if (signed && platform === "macos") files.push(["updater", updater, "application/gzip"]);
+    const signedSuffix = platform === "macos" ? updater : suffix;
+    if (signed) files.push(["signature", `${signedSuffix}.sig`, plain]);
+
+    for (const [name, extension, mime] of files) {
+      const key = `BakaGame-${version}-${extension}`;
+      if (!store.has(key)) store.put(local(name), key, mime, immutable);
+    }
+    for (const [name, extension, mime] of files) {
+      store.put(local(name), `BakaGame-latest-${extension}`, mime, revalidate);
+    }
+    if (!signed && platform !== "android") store.remove(`BakaGame-latest-${signedSuffix}.sig`);
+    writeFileSync(local("version"), `${version}\n`);
+    if (signed && platform === "macos") {
+      store.put(local("version"), `BakaGame-latest-${updater}.version`, plain, revalidate);
+    }
+    store.put(local("version"), `BakaGame-latest-${suffix}.version`, plain, revalidate);
+    store.put(local("version"), done, plain, immutable);
+    store.remove(archive);
+    return signed ? "signed" : "unsigned";
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function objectStore() {
+  const endpoint = ["--endpoint-url", process.env.R2_S3_ENDPOINT];
+  const uri = (key) => `s3://${process.env.R2_BUCKET}/${key}`;
+  const aws = (...args) => execFileSync("aws", [...endpoint, ...args], { encoding: "utf8" });
+  return {
+    has(key) {
+      const result = spawnSync(
+        "aws",
+        [...endpoint, "s3api", "head-object", "--bucket", process.env.R2_BUCKET, "--key", key],
+        { encoding: "utf8" }
+      );
+      if (result.status === 0) return true;
+      if (/\(404\)|\(NotFound\)|\(NoSuchKey\)/.test(result.stderr ?? "")) return false;
+      throw result.error ?? new Error(result.stderr);
+    },
+    text: (key) => aws("s3", "cp", uri(key), "-"),
+    download: (key, dest) => aws("s3", "cp", uri(key), dest, "--only-show-errors"),
+    put: (src, key, mime, cache) =>
+      aws(
+        "s3",
+        "cp",
+        src,
+        uri(key),
+        "--content-type",
+        mime,
+        "--cache-control",
+        cache,
+        "--only-show-errors"
+      ),
+    remove: (key) => aws("s3api", "delete-object", "--bucket", process.env.R2_BUCKET, "--key", key),
+  };
+}
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  const [command, platform, version, installer, updateFile] = process.argv.slice(2);
+  const store = objectStore();
+  if (command === "plan") console.log(needsPublish(store, platform, version));
+  else if (command === "publish")
+    console.log(publishInstaller(store, platform, version, installer, updateFile));
+  else throw new Error("未知发布命令");
+}

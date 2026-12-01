@@ -2,18 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readRepoFile, stepsOf } from "./support/Workflow.mjs";
 
-/**
- * 客户端发布步骤的两条性质（ci.yml 的 client-publish 与 macos-publish）：
- *
- * 1. 按版本幂等：同一版本只发一次。只改 ci.yml 或只改前端的提交也会重跑壳作业，重打出来的是
- *    同版本号的另一份构建；覆盖长缓存的版本化对象会让 CDN 里的包与签名对不上。macOS 在计划作业里
- *    判重，Windows 与安卓在上传步骤开头判重，判重必须排在任何上传之前。
- * 2. 发布完预热 CDN：别名、签名与版本旁文件各请求一次，服务端的首次探测才不会撞冷缓存。
- *    预热失败只能打警告，绝不能让发布失败；地址取服务端配置里的下载地址默认值，常量改名会让
- *    预热静默失效，所以这里也核对名字。
- *
- * 只核对脚本原文里的结构关系，脚本本身的行为靠发布时的日志与人工演练（假 aws / curl）确认。
- */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { needsPublish, publishInstaller } from "../../../scripts/PublishInstaller.mjs";
 
 const runOf = (job, name) => {
   const found = stepsOf(job).find((entry) => entry.name === name);
@@ -26,12 +18,6 @@ const stepOf = (job, name) => {
   return found;
 };
 
-/** [作业, 步骤, 判重用的版本化对象] */
-const ONCE_PER_VERSION = [
-  ["client-publish", "Publish Windows installer", "BakaGame-$version-x64.exe"],
-  ["client-publish", "Publish Android APK", "BakaGame-$version-release.apk"],
-];
-
 /** [作业, 步骤, 预热地址所在的环境变量] */
 const WARMED = [
   ["client-publish", "Publish Windows installer", ["PUBLIC_URL"]],
@@ -39,29 +25,96 @@ const WARMED = [
   ["macos-publish", "Publish macOS installer and updater package", ["DMG_URL", "UPDATER_URL"]],
 ];
 
-test("Windows 与安卓按版本幂等：先查版本化对象，在桶里就整步跳过", () => {
-  for (const [job, name, key] of ONCE_PER_VERSION) {
-    const run = runOf(job, name);
-    const check = run.indexOf(`if exists "${key}"; then`);
-    assert.ok(check >= 0, `${name} 没有按版本化对象 ${key} 判重`);
-    const firstUpload = run.indexOf(" s3 cp ");
-    assert.ok(firstUpload > check, `${name} 的判重必须排在第一次上传之前`);
-    assert.match(
-      run.slice(check),
-      /^if exists "[^"]+"; then\n\s*echo "::notice::[^\n]*"\n\s*exit 0\n\s*fi\n/,
-      `${name} 判重命中后要整步退出（不传包、不动别名与旁文件）`
-    );
-    assert.ok(
-      run.includes(`"s3://$R2_BUCKET/${key}"`),
-      `${name} 判重的对象与上传的版本化对象不是同一个`
-    );
-    assert.match(run, /s3api head-object/);
-  }
-});
+const platformCases = [
+  ["windows", "x64.exe", true],
+  ["windows", "x64.exe", false],
+  ["android", "release.apk", false],
+  ["macos", "universal.dmg", true],
+  ["macos", "universal.dmg", false],
+];
 
-test("macOS 的判重仍在计划作业里，按 dmg 判", () => {
-  const run = runOf("macos-release-plan", "Decide whether this version needs publishing");
-  assert.match(run, /if exists "BakaGame-\$version-universal\.dmg"; then/);
+function memoryStore(failAt) {
+  const objects = new Map();
+  const writes = [];
+  function record(key) {
+    writes.push(key);
+    if (key === failAt && writes.filter((item) => item === key).length === 1)
+      throw new Error("中断写入");
+  }
+  return {
+    objects,
+    writes,
+    has: (key) => objects.has(key),
+    text: (key) => objects.get(key).toString(),
+    download: (key, dest) => writeFileSync(dest, objects.get(key)),
+    put(src, key) {
+      record(key);
+      objects.set(key, readFileSync(src));
+    },
+    remove(key) {
+      record(key);
+      objects.delete(key);
+    },
+  };
+}
+
+for (const [platform, suffix, signed] of platformCases) {
+  test(`${platform} ${signed ? "签名" : "普通"}批次各写入点中断后用最初字节补齐`, (t) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "publish-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const installer = path.join(dir, "app");
+    const updater = path.join(dir, "updater");
+    const signature = platform === "windows" ? installer + ".sig" : updater + ".sig";
+    function build(contents, sign) {
+      writeFileSync(installer, contents + "安装包");
+      writeFileSync(updater, contents + "更新包");
+      if (sign) writeFileSync(signature, contents + "签名");
+      else rmSync(signature, { force: true });
+    }
+    function publish(store) {
+      return publishInstaller(store, platform, "1.2.0", installer, updater);
+    }
+    const normal = memoryStore();
+    build("原", signed);
+    const result = publish(normal);
+    assert.equal(result, signed ? "signed" : "unsigned");
+    assert.equal(normal.text(`BakaGame-latest-${suffix}`), "原安装包");
+    assert.equal(normal.text(`BakaGame-latest-${suffix}.version`), "1.2.0\n");
+    if (signed) {
+      const signedSuffix = platform === "windows" ? suffix : "universal.app.tar.gz";
+      assert.equal(normal.text(`BakaGame-latest-${signedSuffix}.sig`), "原签名");
+    }
+    assert.equal(needsPublish(normal, platform, "1.2.0"), false);
+    for (const key of normal.writes.slice(1, -1)) {
+      const interrupted = memoryStore(key);
+      build("原", signed);
+      assert.throws(() => publish(interrupted), /中断写入/);
+      const before = new Map(interrupted.objects);
+      build("新", !signed);
+      assert.equal(publish(interrupted), result);
+      assert.deepEqual(interrupted.objects, normal.objects);
+      for (const name of before.keys()) {
+        if (name.startsWith("BakaGame-1.2.0-"))
+          assert.equal(interrupted.writes.filter((item) => item === name).length, 1);
+      }
+      assert.equal(publish(interrupted), "complete");
+    }
+    const legacy = memoryStore();
+    legacy.objects.set(`BakaGame-1.2.0-${suffix}`, Buffer.from("旧流程发布"));
+    assert.equal(publish(legacy), "complete");
+    assert.deepEqual(legacy.writes, []);
+    const newer = memoryStore();
+    newer.objects.set(`BakaGame-latest-${suffix}.version`, Buffer.from("1.10.0"));
+    assert.equal(publish(newer), "complete");
+    assert.deepEqual(newer.writes, []);
+  });
+}
+
+test("macOS 构建计划与发布共用完整批次判据", () => {
+  assert.match(
+    runOf("macos-release-plan", "Decide whether this version needs publishing"),
+    /PublishInstaller.mjs plan macos/
+  );
 });
 
 test("三端发布完都预热 CDN：排在写版本旁文件之后，失败只警告", () => {
@@ -74,14 +127,8 @@ test("三端发布完都预热 CDN：排在写版本旁文件之后，失败只�
       `${name} 的预热失败必须只警告`
     );
     assert.match(run, /\[ -n "\$base" \] \|\| \{ echo "::warning::[^"]*"; return 0; \}/);
-    const sidecars = [...run.matchAll(/BakaGame-latest-[^"\s]*\.version"/g)];
-    assert.ok(sidecars.length > 0, `${name} 没有写版本旁文件`);
-    const firstWarm = run.search(/^\s*warm "\$/m);
-    assert.ok(firstWarm > 0, `${name} 没有调用预热`);
-    assert.ok(
-      firstWarm > sidecars[0].index,
-      `${name} 的预热要排在写版本旁文件之后：先预热会把旧版本缓存进 CDN`
-    );
+    assert.ok(run.indexOf("PublishInstaller.mjs publish") >= 0);
+    assert.ok(run.search(/^\s*warm "\$/m) > run.indexOf("PublishInstaller.mjs publish"));
     const env = stepOf(job, name).env ?? {};
     for (const variable of vars) {
       assert.match(
@@ -97,9 +144,9 @@ test("三端发布完都预热 CDN：排在写版本旁文件之后，失败只�
 test("预热地址取自服务端的下载地址默认值，常量名对得上", () => {
   const defaults = readRepoFile("Server/src/config/env/ClientChannel.ts");
   for (const job of ["client-publish", "macos-publish"]) {
-    const checkout = stepOf(job, "Checkout public download addresses");
-    assert.equal(checkout.with?.["sparse-checkout"], "Server/src/config/env/ClientChannel.ts");
-    assert.equal(checkout["continue-on-error"], true, "检出失败不能拖垮发布");
+    const checkout = stepOf(job, "Checkout installer publisher and public download addresses");
+    assert.match(checkout.with["sparse-checkout"], /Server\/src\/config\/env\/ClientChannel.ts/);
+    assert.match(checkout.with["sparse-checkout"], /scripts\/PublishInstaller.mjs/);
     const run = runOf(job, "Read public download addresses");
     const names = [...run.matchAll(/url_of (DEFAULT_[A-Z_]+_URL)/g)].map((match) => match[1]);
     assert.ok(names.length >= 2, `${job} 读地址那一步没有点名任何常量`);
