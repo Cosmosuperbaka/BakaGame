@@ -193,6 +193,7 @@ jobs:
           DEPLOY_MODE: ${{ needs.gate.outputs.mode }}
         run: |
           set -euo pipefail
+          echo "DEPLOY_POLICY_B64=$(base64 -w0 Server/scripts/DeploymentPolicy.sh)" >> "$GITHUB_ENV"
           LOCK=npm-lock/server-npm-lock.json
           if [ ! -s "$LOCK" ] && [ "$DEPLOY_MODE" = "fast" ]; then
             echo "快速部署：依赖清单未变，容器沿用挂载树里已有的 package-lock.json。"
@@ -270,8 +271,10 @@ jobs:
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
           DEPLOY_REV: ${{ needs.gate.outputs.revision }}
+          DEPLOY_INTENT: ${{ needs.gate.outputs.intent }}
+          EXPECTED_REV: ${{ needs.gate.outputs.expected }}
         with:
-          envs: DEPLOY_REV,NPM_LOCK_SHA,NPM_PINS,NPM_PIN_VERIFY_B64
+          envs: DEPLOY_REV,NPM_LOCK_SHA,NPM_PINS,NPM_PIN_VERIFY_B64,DEPLOY_INTENT,EXPECTED_REV,DEPLOY_POLICY_B64
           host: ${{ secrets.DEPLOY_HOST }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
           username: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
@@ -329,6 +332,7 @@ jobs:
 
             say "取获验修订 ${DEPLOY_REV:0:12}（只取对象，不动工作区）"
             timeout "$BUDGET_PREP_FETCH_S" git fetch --no-tags -q origin "$DEPLOY_REV"
+            source <(printf '%s' "${DEPLOY_POLICY_B64:?}" | base64 -d)
             # 版本核对脚本随工作流下发（只用 node: 内置模块，经 stdin 交给容器里的 bun）。
             PIN_SCRIPT=$(printf '%s' "$NPM_PIN_VERIFY_B64" | base64 -d)
 
@@ -542,7 +546,7 @@ jobs:
           DEPLOY_INTENT: ${{ needs.gate.outputs.intent }}
           EXPECTED_REV: ${{ needs.gate.outputs.expected }}
         with:
-          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_SHA,NPM_PINS,DEPLOY_INTENT,EXPECTED_REV
+          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_SHA,NPM_PINS,DEPLOY_INTENT,EXPECTED_REV,DEPLOY_POLICY_B64
           host: ${{ secrets.DEPLOY_HOST }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
           username: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
@@ -786,32 +790,7 @@ jobs:
 
             say "拉取远端代码"
             git fetch --no-tags origin "$REF"
-            ACCEPTED=$(git rev-parse --verify -q refs/deploy/accepted || true)
-            CURRENT=$(git rev-parse HEAD)
-            case "$DEPLOY_INTENT" in
-              fast)
-                if [ -z "$ACCEPTED" ] || [ "$ACCEPTED" != "$EXPECTED_REV" ] || [ "$CURRENT" != "$ACCEPTED" ]; then
-                  echo "上次验收修订与本次推送基线不一致，等待获验部署"
-                  exit 1
-                fi ;;
-              verified)
-                BASE=${ACCEPTED:-$CURRENT}
-                if [ "$ACCEPTED" = "$DEPLOY_REV" ] && [ "$CURRENT" = "$ACCEPTED" ]; then
-                  say "目标已验收，跳过重复部署"
-                  exit 0
-                fi
-                if ! git merge-base --is-ancestor "$BASE" "$DEPLOY_REV"; then
-                  say "目标不是当前验收修订的后继，跳过过期裁决"
-                  exit 0
-                fi ;;
-              rollback)
-                if [ -z "$ACCEPTED" ] || [ "$ACCEPTED" != "$EXPECTED_REV" ]; then
-                  say "失败修订已不在线，跳过过期回滚"
-                  exit 0
-                fi ;;
-              manual) ;;
-              *) echo "未知的部署意图"; exit 1 ;;
-            esac
+            source <(printf '%s' "${DEPLOY_POLICY_B64:?}" | base64 -d)
             PREV_REV=${ACCEPTED:-$CURRENT}
             git reset --hard "$DEPLOY_REV" >/dev/null
             COMMIT=$(git rev-parse HEAD)

@@ -294,6 +294,14 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   }
   const baseEnv = {
     ...process.env,
+    DEPLOY_INTENT: scenario.intent ?? "manual",
+    EXPECTED_REV: scenario.expected ?? "",
+    DEPLOY_POLICY_B64: Buffer.from(
+      (await Bun.file(path.join(import.meta.dir, "DeploymentPolicy.sh")).text()).replaceAll(
+        "\r",
+        ""
+      )
+    ).toString("base64"),
     FLOW_STATE: state,
     FLOW_REPO: repo,
   };
@@ -358,8 +366,6 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       ...baseEnv,
       DEPLOY_REV: NEW_REV,
       VERIFIED_RUN_ID: "1",
-      DEPLOY_INTENT: scenario.intent ?? "manual",
-      EXPECTED_REV: scenario.expected ?? "",
       NPM_PINS: pins,
       BG_DATA_URL: "",
       BG_DATA_SHA: "",
@@ -637,6 +643,24 @@ describe("直接依赖有变化：部署前一步按获验锁备好新树，部�
       expect(run.installedDigest).toBe(createHash("sha256").update(expected).digest("hex"));
       expect(run.lock).toBe(expected);
     }
+  }, 120_000);
+
+  test("过期获验裁决在准备之前退出，保留上一次换下的树", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: [],
+      pins: "bad",
+      intent: "verified",
+      stale: true,
+      previousTree: "old",
+      prepare: { install: "ok" },
+      lock: LOCK,
+    });
+    expect(run.prepareCodes).toEqual([0]);
+    expect(run.code).toBe(0);
+    expect(run.tree.previous).toBe("old");
+    expect(run.calls.some((line) => line.startsWith("docker exec npm ci"))).toBe(false);
   }, 120_000);
 
   test("装好、核对通过：换上新树后只重启一次，旧树留作回退，临时目录清掉", async () => {
