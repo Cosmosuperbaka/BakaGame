@@ -405,7 +405,9 @@ export const auditEntrySchema = z.object({
  *   `base` / `signedIn` / `adminOnly` 一致；`test/RpcOpenapi.test.ts` 用真实路由核对，写错即红。
  */
 export type RpcAuth = "public" | "session" | "admin";
-const op = (description: string, auth: RpcAuth) => oc.meta({ description, auth });
+export type RpcBusinessStatus = 401 | 403 | 404 | 409;
+const op = (description: string, auth: RpcAuth, ...businessStatuses: RpcBusinessStatus[]) =>
+  oc.meta({ description, auth, businessStatuses });
 
 const adminContract = {
   users: {
@@ -419,12 +421,13 @@ const adminContract = {
         })
       )
       .output(paged(adminUserSchema)),
-    get: op("账号详情：资料、最近对局与反馈数。", "admin")
+    get: op("账号详情：资料、最近对局与反馈数。", "admin", 404)
       .input(z.object({ userId }))
       .output(adminUserDetailSchema),
     ban: op(
       "封禁账号并吊销全部会话；`expiresInHours` 缺省为永久。不能封禁自己或其他管理员。",
-      "admin"
+      "admin",
+      404
     )
       .input(
         z.object({
@@ -439,24 +442,26 @@ const adminContract = {
         })
       )
       .output(adminUserSchema),
-    unban: op("解除封禁，会话不恢复（登录时按封禁状态判定）。", "admin")
+    unban: op("解除封禁，会话不恢复（登录时按封禁状态判定）。", "admin", 404)
       .input(z.object({ userId }))
       .output(adminUserSchema),
-    setRole: op("切换 `user` / `admin` 角色。", "admin")
+    setRole: op("切换 `user` / `admin` 角色。", "admin", 404)
       .input(z.object({ userId, role: z.enum(ACCOUNT_ROLES) }))
       .output(adminUserSchema),
-    revokeSessions: op("吊销该账号的全部会话（强制下线），不改资料与封禁状态。", "admin")
+    revokeSessions: op("吊销该账号的全部会话（强制下线），不改资料与封禁状态。", "admin", 404)
       .input(z.object({ userId }))
       .output(z.object({ ok: z.literal(true) })),
     grantBadge: op(
       "给账号授予贡献者徽章；重复授予保持一枚。主理人与先行者由系统自动授予，不能手动授予。",
-      "admin"
+      "admin",
+      404
     )
       .input(z.object({ userId, badge: badgeKindSchema }))
       .output(z.object({ ok: z.literal(true) })),
     revokeBadge: op(
       "撤销账号的贡献者徽章；未授予时同样返回成功。主理人与先行者不能手动撤销。",
-      "admin"
+      "admin",
+      404
     )
       .input(z.object({ userId, badge: badgeKindSchema }))
       .output(z.object({ ok: z.literal(true) })),
@@ -510,7 +515,8 @@ const adminContract = {
       .output(adminStatusEventSchema),
     update: op(
       "更新状态事件：改标题、正文、影响组件或时间，改状态推进处理进度（事件改为已恢复、维护改为已完成时自动补上结束时刻，改回进行中则清空）。",
-      "admin"
+      "admin",
+      404
     )
       .input(
         z.object({
@@ -532,7 +538,7 @@ const adminContract = {
         })
       )
       .output(adminStatusEventSchema),
-    remove: op("删除一条状态事件（误发或不再展示）；删除前会留审计。", "admin")
+    remove: op("删除一条状态事件（误发或不再展示）；删除前会留审计。", "admin", 404)
       .input(z.object({ id: z.number().int().min(1) }))
       .output(z.object({ ok: z.literal(true) })),
   },
@@ -547,10 +553,10 @@ const adminContract = {
         })
       )
       .output(paged(adminFeedbackSchema)),
-    get: op("读取单条反馈详情，含全部回复与提交时的 user-agent。", "admin")
+    get: op("读取单条反馈详情，含全部回复与提交时的 user-agent。", "admin", 404)
       .input(z.object({ id: z.string().min(1).max(36) }))
       .output(adminFeedbackDetailSchema),
-    reply: op("回复反馈；用户侧出现未读，待处理的反馈随之转为处理中。", "admin")
+    reply: op("回复反馈；用户侧出现未读，待处理的反馈随之转为处理中。", "admin", 404)
       .input(
         z.object({
           id: z.string().min(1).max(36),
@@ -558,7 +564,7 @@ const adminContract = {
         })
       )
       .output(adminFeedbackDetailSchema),
-    setStatus: op("更新反馈状态。", "admin")
+    setStatus: op("更新反馈状态。", "admin", 404)
       .input(z.object({ id: z.string().min(1).max(36), status: feedbackStatusSchema }))
       .output(adminFeedbackSchema),
   },
@@ -582,7 +588,11 @@ const adminContract = {
     )
       .input(z.object({ id: z.string().min(1).max(36) }))
       .output(adminAntiCheatAggregateSchema),
-    setStatus: op("标记一条复核条目的处置结果（`cleared` 放行 / `actioned` 已处置）。", "admin")
+    setStatus: op(
+      "标记一条复核条目的处置结果（`cleared` 放行 / `actioned` 已处置）。",
+      "admin",
+      404
+    )
       .input(z.object({ id: z.string().min(1).max(36), status: antiCheatReviewStatusSchema }))
       .output(z.object({ ok: z.literal(true) })),
   },
@@ -590,10 +600,10 @@ const adminContract = {
     list: op("列出实时房间（进程内全量，不分页）；那个游戏只含增强房。", "admin")
       .input(z.object({ game: recordedGameSchema.optional() }))
       .output(z.array(adminRoomSchema)),
-    close: op("关闭指定房间，房内玩家收到关闭原因。", "admin")
+    close: op("关闭指定房间，房内玩家收到关闭原因。", "admin", 404)
       .input(z.object({ game: recordedGameSchema, roomId: z.string().min(1).max(32) }))
       .output(z.object({ ok: z.literal(true) })),
-    kick: op("把玩家踢出房间；玩家不在该房间时报 `PLAYER_NOT_FOUND`。", "admin")
+    kick: op("把玩家踢出房间；玩家不在该房间时报 `PLAYER_NOT_FOUND`。", "admin", 404)
       .input(
         z.object({
           game: recordedGameSchema,
@@ -614,7 +624,7 @@ const adminContract = {
         })
       )
       .output(paged(gameRecordItemSchema)),
-    get: op("对局详情：逐回合得分与全房合并时间线。", "admin")
+    get: op("对局详情：逐回合得分与全房合并时间线。", "admin", 404)
       .input(z.object({ id: z.string().min(1).max(36) }))
       .output(gameRecordDetailSchema),
   },
@@ -662,7 +672,8 @@ export const apiContract = {
   account: {
     requestLoginCode: op(
       "发送登录验证码。`registered` 让登录弹窗区分登录与注册：未注册的号须在提交验证码时一并填写账号昵称。",
-      "public"
+      "public",
+      403
     )
       .input(z.object({ qqNumber }))
       .output(
@@ -678,7 +689,8 @@ export const apiContract = {
     updateProfile: op(
       "修改账号资料：QQ 号公开开关与账号昵称。昵称经统一清洗与敏感词检测，与当前昵称相同视为未修改；" +
         "距上次改名不足冷却期时回 `NAME_CHANGE_COOLDOWN`，文案带可再次修改的时间。",
-      "session"
+      "session",
+      409
     )
       .input(
         z.object({
@@ -689,13 +701,15 @@ export const apiContract = {
       .output(accountProfileSchema),
     equipBadge: op(
       "佩戴自己已获得的一枚徽章；传 `null` 取消佩戴。只能选自己已获得的徽章。",
-      "session"
+      "session",
+      403
     )
       .input(z.object({ badge: badgeKindSchema.nullable() }))
       .output(accountProfileSchema),
     publicProfile: op(
       "别人看到的资料卡与身份徽章：QQ 号仅在本人公开时出现；徽章按用户 ID 单独查询，不进房间快照。",
-      "public"
+      "public",
+      404
     )
       .input(z.object({ userId: z.string().min(1).max(64) }))
       .output(publicProfileSchema),
@@ -717,7 +731,8 @@ export const apiContract = {
   feedback: {
     create: op(
       "提交站内反馈；登录用户关联账号，游客按匿名提交。服务端一并记下请求的 user-agent。",
-      "public"
+      "public",
+      401
     )
       .input(
         z.object({
@@ -731,7 +746,7 @@ export const apiContract = {
     listMine: op("列出本人提交的反馈与未读回复数。", "session").output(
       z.object({ items: z.array(feedbackSummarySchema), unread: z.number().int() })
     ),
-    get: op("读取反馈详情，并把晚于本人上次查看的管理员回复标记为已读。", "session")
+    get: op("读取反馈详情，并把晚于本人上次查看的管理员回复标记为已读。", "session", 404)
       .input(z.object({ id: z.string().min(1).max(36) }))
       .output(feedbackDetailSchema),
   },
