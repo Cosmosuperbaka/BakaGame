@@ -117,6 +117,31 @@ test("macOS 构建计划与发布共用完整批次判据", () => {
   );
 });
 
+test("两轮都在切换别名时中断，旧轮重试不能覆盖新轮的下载", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "publish-overlap-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const installer = path.join(dir, "installer");
+  const alias = "BakaGame-latest-x64.exe";
+  const store = memoryStore();
+  const put = store.put;
+  let interrupted = true;
+  store.put = (src, key) => {
+    if (interrupted && key === alias + ".version") throw new Error("中断写入");
+    put(src, key);
+  };
+  const publish = (version) => publishInstaller(store, "windows", version, installer);
+  for (const version of ["1.2.0", "1.3.0"]) {
+    writeFileSync(installer, version);
+    assert.throws(() => publish(version), /中断写入/);
+    assert.equal(store.text(alias), version);
+  }
+  interrupted = false;
+  assert.equal(publish("1.2.0"), "complete");
+  assert.equal(store.text(alias), "1.3.0");
+  assert.equal(publish("1.3.0"), "unsigned");
+  assert.equal(store.text(alias + ".version").trim(), "1.3.0");
+});
+
 test("三端发布完都预热 CDN：排在写版本旁文件之后，失败只警告", () => {
   for (const [job, name, vars] of WARMED) {
     const run = runOf(job, name);

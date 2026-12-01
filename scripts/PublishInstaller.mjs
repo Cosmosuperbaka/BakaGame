@@ -26,16 +26,18 @@ function release(platform, version) {
     versioned,
     archive: `releases/${platform}/${version}/batch.tar`,
     done: `releases/${platform}/${version}/complete`,
+    publishingVersion: `releases/${platform}/publishing.version`,
   };
 }
 
 export function needsPublish(store, platform, version) {
-  const { done, archive, versioned, suffix } = release(platform, version);
+  const { done, archive, versioned, suffix, publishingVersion } = release(platform, version);
   if (store.has(done)) return false;
   // 旧流程没有批次归档。保留已经发布的不可变对象与配套别名。
   if (!store.has(archive) && store.has(versioned)) return false;
-  const current = `BakaGame-latest-${suffix}.version`;
-  if (store.has(current)) {
+  // 版本旁文件最后才更新。中断时，别名可能已属于另一份正在发布的批次。
+  for (const current of [publishingVersion, `BakaGame-latest-${suffix}.version`]) {
+    if (!store.has(current)) continue;
     const latest = store.text(current).trim();
     if (!/^\d+(?:\.\d+){1,3}$/.test(latest)) throw new Error("已发布版本旁文件无效");
     if (latest.localeCompare(version, "en", { numeric: true }) > 0) return false;
@@ -45,7 +47,7 @@ export function needsPublish(store, platform, version) {
 
 export function publishInstaller(store, platform, version, installer, updateFile) {
   if (!needsPublish(store, platform, version)) return "complete";
-  const { suffix, type, archive, done } = release(platform, version);
+  const { suffix, type, archive, done, publishingVersion } = release(platform, version);
   const dir = mkdtempSync(path.join(tmpdir(), "installer-release-"));
   const local = (name) => path.join(dir, name);
   try {
@@ -74,15 +76,16 @@ export function publishInstaller(store, platform, version, installer, updateFile
     const signedSuffix = platform === "macos" ? updater : suffix;
     if (signed) files.push(["signature", `${signedSuffix}.sig`, plain]);
 
+    writeFileSync(local("version"), `${version}\n`);
     for (const [name, extension, mime] of files) {
       const key = `BakaGame-${version}-${extension}`;
       if (!store.has(key)) store.put(local(name), key, mime, immutable);
     }
+    store.put(local("version"), publishingVersion, plain, "private, no-store");
     for (const [name, extension, mime] of files) {
       store.put(local(name), `BakaGame-latest-${extension}`, mime, revalidate);
     }
     if (!signed && platform !== "android") store.remove(`BakaGame-latest-${signedSuffix}.sig`);
-    writeFileSync(local("version"), `${version}\n`);
     if (signed && platform === "macos") {
       store.put(local("version"), `BakaGame-latest-${updater}.version`, plain, revalidate);
     }
