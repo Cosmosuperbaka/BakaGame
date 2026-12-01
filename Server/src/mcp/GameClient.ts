@@ -680,6 +680,30 @@ export class AgentGameClient {
       });
   }
 
+  private applyStateFrame(
+    game: GameId,
+    session: GameSession,
+    field: "snapshot" | "privateState",
+    payload: unknown
+  ): void {
+    const version = field === "snapshot" ? "snapshotRevision" : "privateRevision";
+    // 原始快照没有版本，下一次差量必须先建立带版本的全量基线。
+    const result =
+      isRecord(payload) && !("mode" in payload) && "roomId" in payload
+        ? { state: payload, revision: undefined }
+        : consumeStateSync(session[field] ?? null, session[version], payload);
+    if (!isRecord(result.state)) {
+      this.resync(game, session);
+      return;
+    }
+    if (field === "snapshot" && session.chatView) {
+      session.chatView = mergeChat(session.chatView, result.state.chat);
+    }
+    session[field] = result.state;
+    session[version] = result.revision;
+    this.bumpState(session);
+  }
+
   private applySessionEvent(
     session: GameSession,
     game: GameId,
@@ -693,23 +717,12 @@ export class AgentGameClient {
       return;
     }
     if (event === meta.snapshot || event === meta.privateState) {
-      const field = event === meta.snapshot ? "snapshot" : "privateState";
-      const version = field === "snapshot" ? "snapshotRevision" : "privateRevision";
-      // 原始快照没有版本，下一次差量必须先建立带版本的全量基线。
-      const result =
-        isRecord(payload) && !("mode" in payload) && "roomId" in payload
-          ? { state: payload, revision: undefined }
-          : consumeStateSync(session[field] ?? null, session[version], payload);
-      if (!isRecord(result.state)) {
-        this.resync(game, session);
-        return;
-      }
-      if (field === "snapshot" && session.chatView) {
-        session.chatView = mergeChat(result.state.chat, session.chatView);
-      }
-      session[field] = result.state;
-      session[version] = result.revision;
-      this.bumpState(session);
+      this.applyStateFrame(
+        game,
+        session,
+        event === meta.snapshot ? "snapshot" : "privateState",
+        payload
+      );
       return;
     }
     const ended: readonly string[] = Object.values(SEAT_END_EVENTS[game]);

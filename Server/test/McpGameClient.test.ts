@@ -590,6 +590,16 @@ describe("MCP 游戏客户端（真实 WebSocket）", () => {
     expect(chat).toHaveLength(200);
     expect(chat.at(-1)).toMatchObject({ id: "m204", text: "改写最后一条" });
     expect(chat[0]).toMatchObject({ id: "m5" });
+    socket.push("song.room.snapshot", {
+      mode: "patch",
+      revision: 2,
+      baseRevision: 1,
+      operations: [
+        { op: "add", path: "/chat/0", value: { id: "m204", text: "快照校准", createdAt: 204 } },
+      ],
+    });
+    await until("带版本快照没有更新同一条消息", () => chatOf().at(-1)?.text === "快照校准");
+    expect(chatOf()).toHaveLength(200);
   });
 
   test("没有快照时收到房间关闭帧不会凭空造出快照", async () => {
