@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { StatusHistoryStore } from "../src/infrastructure/StatusHistoryStore";
-import { StatusSampleStore } from "../src/infrastructure/StatusSampleStore";
+import { sampleBucketOf, StatusSampleStore } from "../src/infrastructure/StatusSampleStore";
 import { createDrizzleStub, rowOf, schema } from "./DrizzleStub";
 import {
   PUBLIC_STATUS_COMPONENT_IDS,
+  PUBLIC_STATUS_SAMPLE_RETENTION_MS,
   type PublicStatusComponentId,
   type PublicStatusHistoryEntry,
   type PublicStatusLevel,
@@ -44,6 +45,30 @@ const snapOf = (
 });
 
 describe("状态账本的落库失败", () => {
+  test("实时格写回后按本环境和保留边界限批清理；失败可重试", async () => {
+    const stub = createDrizzleStub().reject(2, new Error("清理超时"));
+    const store = new StatusSampleStore({
+      environment: "test",
+      database: stub.database,
+      now: () => NOW,
+    });
+    store.record(snapOf(NOW, 100));
+    await expect(store.flush()).rejects.toMatchObject({ cause: { message: "清理超时" } });
+    await store.flush();
+    const deletes = stub.queries.filter((query) => query.statement.startsWith("delete"));
+    expect(deletes).toHaveLength(2);
+    for (const query of deletes) {
+      expect(query.statement).toMatch(
+        /delete from `status_sample` where .*environment` = \? and .*bucket` < \?\) limit \?/
+      );
+      expect(query.params).toEqual([
+        "test",
+        sampleBucketOf(NOW - PUBLIC_STATUS_SAMPLE_RETENTION_MS),
+        expect.any(Number),
+      ]);
+      expect(Number(query.params[2])).toBeGreaterThan(0);
+    }
+  });
   test("读取失败抛给调用方告警，而不是静默成空历史", async () => {
     const stub = createDrizzleStub().reject(0, new Error("连接被拒"));
     const store = new StatusHistoryStore({ environment: "production", database: stub.database });
@@ -80,7 +105,8 @@ describe("状态账本的落库失败", () => {
     samples.record(snapshotAt(NOW, "operational"));
     await expect(samples.flush()).rejects.toMatchObject({ cause: { message: "写入超时" } });
     await samples.flush();
-    expect(writeStub.queries).toHaveLength(3);
+    expect(writeStub.queries).toHaveLength(4);
+    expect(writeStub.queryAt(3).statement).toContain("delete from `status_sample`");
   });
 });
 
@@ -317,8 +343,8 @@ describe("账本加载与启动期记录的竞争", () => {
         paused.release();
         await Promise.all([periodic, shutdown]);
       }
-      expect(stub.queryAt(1).params[3]).toBe(1);
-      expect(stub.queryAt(2).params[3]).toBe(2);
+      const writes = stub.queries.filter((query) => query.statement.startsWith("insert"));
+      expect(writes.map((query) => query.params[3])).toEqual([1, 2]);
     }
   );
 

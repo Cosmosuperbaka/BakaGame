@@ -1,5 +1,5 @@
 import { StatusLedgerWriter } from "./StatusLedgerWriter";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import {
   PUBLIC_STATUS_COMPONENT_IDS,
   PUBLIC_STATUS_REALTIME_WINDOW_MS,
@@ -21,6 +21,9 @@ import {
   type StatusCount,
 } from "./StatusCounts";
 import { statusSample } from "./db/Schema";
+
+/** 每次写回只回收一批旧桶，已有积压时也不会一次占用长事务。 */
+const SAMPLE_PRUNE_BATCH = 500;
 
 /** 格子起点对齐采样间隔：与时钟漂移无关，同一格永远同一起点。 */
 export const sampleBucketOf = (time: number): number =>
@@ -155,6 +158,12 @@ export class StatusSampleStore {
           latencyCount: sql`values(${statusSample.latencyCount})`,
         },
       });
+    const cutoff = sampleBucketOf(this.now() - PUBLIC_STATUS_SAMPLE_RETENTION_MS);
+    await db
+      .delete(statusSample)
+      .where(and(eq(statusSample.environment, this.environment), lt(statusSample.bucket, cutoff)))
+      .limit(SAMPLE_PRUNE_BATCH);
+    this.prune(cutoff);
   }
 
   /** 生成实时窗口内的条带：只回有样本的格子，页面按窗口边界补空格。 */
