@@ -21,14 +21,16 @@ type Story = StoryObj<typeof meta>;
 
 /**
  * 静态 Storybook 没有后端：只桩站点配置这一个接口，其余请求照常放行。
- * 返回值在全开的基础上叠加 `patch`，故事结束时还原 fetch 与配置缓存。
+ * 返回值在全开的基础上叠加 `patch`；`null` 模拟接口不可用，故事结束时还原 fetch 与配置缓存。
  */
-function stubSiteFeatures(patch: Partial<SiteFeatures> = {}): () => void {
+function stubSiteFeatures(patch: Partial<SiteFeatures> | null = {}): () => void {
   resetSiteFeaturesForTest();
   const original = window.fetch.bind(window);
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
-    if (!url.includes("/api/site/config")) return original(input, init);
+    if (new URL(url, window.location.href).pathname !== "/api/site/config")
+      return original(input, init);
+    if (patch === null) return new Response(null, { status: 404 });
     return new Response(JSON.stringify({ ...OPEN_SITE_FEATURES, ...patch }), {
       headers: { "content-type": "application/json" },
     });
@@ -39,7 +41,7 @@ function stubSiteFeatures(patch: Partial<SiteFeatures> = {}): () => void {
   };
 }
 
-export const Default: Story = { name: "默认" };
+export const Default: Story = { name: "默认", beforeEach: () => stubSiteFeatures(null) };
 
 /**
  * 已登录且有未读回复：顶栏的账号入口换成头像，头像与反馈各带一枚红点。

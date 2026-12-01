@@ -175,7 +175,13 @@ async function inspectStory(browser, baseUrl, story) {
     });
     page.on("pageerror", (error) => issues.push(`页面异常：${error.message}`));
     page.on("console", (message) => {
-      if (message.type() === "error") issues.push(`控制台报错：${message.text()}`);
+      if (message.type() !== "error") return;
+      const text = `控制台报错：${message.text()}`;
+      issues.push(
+        message.text().startsWith("Failed to load resource:")
+          ? { text, resourceUrl: message.location().url }
+          : text
+      );
     });
     const globals = encodeURIComponent("scheme:light;motion:off");
     const url = `${baseUrl}/iframe.html?viewMode=story&id=${encodeURIComponent(story.id)}&globals=${globals}`;
@@ -195,22 +201,32 @@ async function inspectStory(browser, baseUrl, story) {
   return { story, issues };
 }
 
-/** 豁免按「故事编号 + 报错文本片段」双条件命中，只放过登记过的那一条报错。 */
-function partition(issues, storyId) {
+/** 豁免还要命中浏览器报告的准确资源 URL，避免笼统的 404 吞掉同一故事的其他报错。 */
+function partition(issues, storyId, baseUrl) {
   const exempted = [];
   const blocking = [];
   for (const issue of issues) {
-    const hit = EXEMPTIONS.find((entry) => entry.id === storyId && issue.includes(entry.fragment));
-    if (hit) exempted.push({ issue, reason: hit.reason });
-    else blocking.push(issue);
+    const text = typeof issue === "string" ? issue : issue.text;
+    const hit = EXEMPTIONS.find(
+      (entry) =>
+        entry.id === storyId &&
+        typeof issue !== "string" &&
+        issue.resourceUrl === new URL(entry.resource, baseUrl).href &&
+        text.includes(entry.fragment)
+    );
+    if (hit) exempted.push({ issue: text, reason: hit.reason });
+    else
+      blocking.push(
+        typeof issue === "string" || !issue.resourceUrl ? text : `${text}（${issue.resourceUrl}）`
+      );
   }
   return { exempted, blocking };
 }
 
 function assertExemptionsUsable() {
   for (const entry of EXEMPTIONS) {
-    if (!entry.id || !entry.fragment || !entry.reason)
-      throw new Error("豁免清单每条都要有故事编号、报错文本片段与理由，不许整类静音");
+    if (!entry.id || !entry.resource || !entry.fragment || !entry.reason)
+      throw new Error("豁免清单每条都要有故事编号、资源地址、报错文本片段与理由");
   }
 }
 
@@ -235,13 +251,15 @@ async function main() {
   const failures = [];
   let exemptedCount = 0;
   try {
-    browser = await chromium.launch();
+    browser = await chromium.launch({
+      channel: process.platform === "win32" ? "msedge" : undefined,
+    });
     const queue = [...stories];
     await Promise.all(
       Array.from({ length: workers }, async () => {
         for (let story = queue.shift(); story; story = queue.shift()) {
           const { issues } = await inspectStory(browser, baseUrl, story);
-          const { exempted, blocking } = partition(issues, story.id);
+          const { exempted, blocking } = partition(issues, story.id, baseUrl);
           exemptedCount += exempted.length;
           if (blocking.length) {
             failures.push({ story, blocking });
