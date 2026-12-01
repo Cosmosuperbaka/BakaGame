@@ -51,7 +51,7 @@ describe("状态账本的落库失败", () => {
   });
 
   test("写库失败先抛出，下一轮 flush 不靠新样本也会把同一批账重写", async () => {
-    const stub = createDrizzleStub().reject(0, new Error("写入超时"));
+    const stub = createDrizzleStub().reject(1, new Error("写入超时"));
     const store = new StatusHistoryStore({
       environment: "production",
       database: stub.database,
@@ -61,8 +61,8 @@ describe("状态账本的落库失败", () => {
     await expect(store.flush()).rejects.toMatchObject({ cause: { message: "写入超时" } });
 
     await store.flush();
-    expect(stub.queries).toHaveLength(2);
-    expect(stub.queryAt(1).statement).toContain("insert into `status_daily`");
+    expect(stub.queries).toHaveLength(3);
+    expect(stub.queryAt(2).statement).toContain("insert into `status_daily`");
   });
 
   test("实时样本账本同口径：读写失败都抛出，失败的那批键留待重试", async () => {
@@ -71,7 +71,7 @@ describe("状态账本的落库失败", () => {
       new StatusSampleStore({ environment: "production", database: readStub.database }).load()
     ).rejects.toMatchObject({ cause: { message: "连接被拒" } });
 
-    const writeStub = createDrizzleStub().reject(0, new Error("写入超时"));
+    const writeStub = createDrizzleStub().reject(1, new Error("写入超时"));
     const samples = new StatusSampleStore({
       environment: "production",
       database: writeStub.database,
@@ -80,7 +80,7 @@ describe("状态账本的落库失败", () => {
     samples.record(snapshotAt(NOW, "operational"));
     await expect(samples.flush()).rejects.toMatchObject({ cause: { message: "写入超时" } });
     await samples.flush();
-    expect(writeStub.queries).toHaveLength(2);
+    expect(writeStub.queries).toHaveLength(3);
   });
 });
 
@@ -235,7 +235,7 @@ describe("状态历史账本", () => {
     store.record(snapOf(NOW, 200));
     await store.flush();
 
-    const query = stub.queryAt(0);
+    const query = stub.queryAt(1);
     expect(query.statement).toContain("insert into `status_daily`");
     expect(query.statement).toContain("`latency_sum`");
     expect(query.statement).toContain("`latency_count`");
@@ -281,6 +281,46 @@ describe("账本加载与启动期记录的竞争", () => {
     });
     return { ready, release };
   };
+
+  test.each([StatusHistoryStore, StatusSampleStore])(
+    "停机 flush 等在途写完成，再持久化新累计",
+    async (Store) => {
+      const stub = createDrizzleStub();
+      const entered = deferredReady();
+      const paused = deferredReady();
+      let first = true;
+      const store = new Store({
+        environment: "test",
+        now: () => NOW,
+        database: {
+          ...stub.database,
+          client: async () => {
+            if (first) {
+              first = false;
+              entered.release();
+              await paused.ready;
+            }
+            return stub.database.client();
+          },
+        },
+      });
+      store.record(snapOf(NOW, 100));
+      const periodic = store.flush();
+      await entered.ready;
+      store.record(snapOf(NOW, 200));
+      const shutdown = store.flush();
+      await Bun.sleep(0);
+      try {
+        expect(stub.queries).toHaveLength(1);
+        expect(stub.queryAt(0).statement).toContain("select");
+      } finally {
+        paused.release();
+        await Promise.all([periodic, shutdown]);
+      }
+      expect(stub.queryAt(1).params[3]).toBe(1);
+      expect(stub.queryAt(2).params[3]).toBe(2);
+    }
+  );
 
   test("日格账本：load 与加载期间已记的样本求和，而不是整格覆盖", async () => {
     const { ready, release } = deferredReady();

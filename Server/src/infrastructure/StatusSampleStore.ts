@@ -1,3 +1,4 @@
+import { StatusLedgerWriter } from "./StatusLedgerWriter";
 import { and, eq, gte, sql } from "drizzle-orm";
 import {
   PUBLIC_STATUS_COMPONENT_IDS,
@@ -45,18 +46,20 @@ export interface StatusSampleStoreOptions {
  */
 export class StatusSampleStore {
   private readonly environment: string;
-  private readonly database?: Database;
+  private readonly writer?: StatusLedgerWriter;
   private readonly now: () => number;
   /** componentId → 格子起点（UTC 毫秒）→ 累计。 */
   private readonly buckets = new Map<PublicStatusComponentId, Map<number, StatusCount>>();
-  private readonly dirty = new Set<string>();
-  private loading: Promise<void> | undefined;
-  private loaded = false;
-  private loadFailed = false;
 
   constructor(options: StatusSampleStoreOptions) {
     this.environment = options.environment;
-    this.database = options.database;
+    const database = options.database;
+    if (database) {
+      this.writer = new StatusLedgerWriter(
+        () => this.readLedger(database),
+        (keys) => this.writeLedger(database, keys)
+      );
+    }
     this.now = options.now ?? Date.now;
     for (const id of PUBLIC_STATUS_COMPONENT_IDS) this.buckets.set(id, new Map());
   }
@@ -67,24 +70,10 @@ export class StatusSampleStore {
    * 口径与日格账本一致。
    */
   async load(): Promise<void> {
-    if (!this.database || this.loaded) return;
-    this.loading ??= this.readLedger()
-      .then(() => {
-        this.loaded = true;
-        this.loadFailed = false;
-      })
-      .catch((error: unknown) => {
-        this.loadFailed = true;
-        throw error;
-      })
-      .finally(() => {
-        this.loading = undefined;
-      });
-    await this.loading;
+    await this.writer?.load();
   }
 
-  private async readLedger(): Promise<void> {
-    const database = this.database!;
+  private async readLedger(database: Database): Promise<void> {
     const cutoff = sampleBucketOf(this.now() - PUBLIC_STATUS_SAMPLE_RETENTION_MS);
     await database.ready;
     const rows = await database.db
@@ -117,17 +106,16 @@ export class StatusSampleStore {
       const count = bucket.get(start) ?? emptyCount();
       addSample(count, component.level, component.latencyMs);
       bucket.set(start, count);
-      this.dirty.add(`${component.id}|${start}`);
+      this.writer?.mark(`${component.id}|${start}`);
     }
   }
 
   /** 把格子累计写回库；没有数据库或没有新账时直接返回。写失败时这批键放回待写集合再抛出，下一轮重试。 */
   async flush(): Promise<void> {
-    if (!this.database) return;
-    // 写回的是绝对值：历史还没读回来就写会覆盖库里的旧账，口径同日格账本。
-    if (this.loading) await this.loading.catch(() => undefined);
-    if (this.loadFailed) await this.load();
-    if (this.dirty.size === 0) return;
+    await this.writer?.flush();
+  }
+
+  private async writeLedger(database: Database, keys: ReadonlySet<string>): Promise<void> {
     const values: {
       environment: string;
       componentId: string;
@@ -139,7 +127,7 @@ export class StatusSampleStore {
       latencySum: number;
       latencyCount: number;
     }[] = [];
-    for (const key of this.dirty) {
+    for (const key of keys) {
       const separator = key.lastIndexOf("|");
       const componentId = key.slice(0, separator);
       const bucketStart = Number(key.slice(separator + 1));
@@ -152,28 +140,21 @@ export class StatusSampleStore {
         ...count,
       });
     }
-    const pending = [...this.dirty];
-    this.dirty.clear();
     if (values.length === 0) return;
-    try {
-      const db = await this.database.client();
-      await db
-        .insert(statusSample)
-        .values(values)
-        .onDuplicateKeyUpdate({
-          set: {
-            total: sql`values(${statusSample.total})`,
-            operational: sql`values(${statusSample.operational})`,
-            degraded: sql`values(${statusSample.degraded})`,
-            unknown: sql`values(${statusSample.unknown})`,
-            latencySum: sql`values(${statusSample.latencySum})`,
-            latencyCount: sql`values(${statusSample.latencyCount})`,
-          },
-        });
-    } catch (error) {
-      for (const key of pending) this.dirty.add(key);
-      throw error;
-    }
+    const db = await database.client();
+    await db
+      .insert(statusSample)
+      .values(values)
+      .onDuplicateKeyUpdate({
+        set: {
+          total: sql`values(${statusSample.total})`,
+          operational: sql`values(${statusSample.operational})`,
+          degraded: sql`values(${statusSample.degraded})`,
+          unknown: sql`values(${statusSample.unknown})`,
+          latencySum: sql`values(${statusSample.latencySum})`,
+          latencyCount: sql`values(${statusSample.latencyCount})`,
+        },
+      });
   }
 
   /** 生成实时窗口内的条带：只回有样本的格子，页面按窗口边界补空格。 */
