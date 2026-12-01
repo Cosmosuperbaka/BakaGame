@@ -30,24 +30,33 @@ function release(platform, version) {
   };
 }
 
-export function needsPublish(store, platform, version) {
+function publicationState(store, platform, version) {
   const { done, archive, versioned, suffix, publishingVersion } = release(platform, version);
-  if (store.has(done)) return false;
+  if (store.has(done)) return store.has(archive) ? "cleanup" : "complete";
   // 旧流程没有批次归档。保留已经发布的不可变对象与配套别名。
-  if (!store.has(archive) && store.has(versioned)) return false;
+  if (!store.has(archive) && store.has(versioned)) return "complete";
   // 版本旁文件最后才更新。中断时，别名可能已属于另一份正在发布的批次。
   for (const current of [publishingVersion, `BakaGame-latest-${suffix}.version`]) {
     if (!store.has(current)) continue;
     const latest = store.text(current).trim();
     if (!/^\d+(?:\.\d+){1,3}$/.test(latest)) throw new Error("已发布版本旁文件无效");
-    if (latest.localeCompare(version, "en", { numeric: true }) > 0) return false;
+    if (latest.localeCompare(version, "en", { numeric: true }) > 0) return "complete";
   }
-  return true;
+  return "publish";
+}
+
+export function needsPublish(store, platform, version) {
+  return publicationState(store, platform, version) !== "complete";
 }
 
 export function publishInstaller(store, platform, version, installer, updateFile) {
-  if (!needsPublish(store, platform, version)) return "complete";
+  const state = publicationState(store, platform, version);
+  if (state === "complete") return "complete";
   const { suffix, type, archive, done, publishingVersion } = release(platform, version);
+  if (state === "cleanup") {
+    store.remove(archive);
+    return "complete";
+  }
   const dir = mkdtempSync(path.join(tmpdir(), "installer-release-"));
   const local = (name) => path.join(dir, name);
   try {

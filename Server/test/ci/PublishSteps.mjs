@@ -85,6 +85,20 @@ for (const [platform, suffix, signed] of platformCases) {
       assert.equal(normal.text(`BakaGame-latest-${signedSuffix}.sig`), "原签名");
     }
     assert.equal(needsPublish(normal, platform, "1.2.0"), false);
+    const archive = `releases/${platform}/1.2.0/batch.tar`;
+    const cleanup = memoryStore();
+    const remove = cleanup.remove;
+    cleanup.remove = (key) => {
+      if (key === archive) throw new Error("归档清理中断");
+      remove(key);
+    };
+    assert.throws(() => publish(cleanup), /归档清理中断/);
+    assert.equal(needsPublish(cleanup, platform, "1.2.0"), true);
+    cleanup.remove = remove;
+    const writes = cleanup.writes.length;
+    assert.equal(publish(cleanup), "complete");
+    assert.deepEqual(cleanup.writes.slice(writes), [archive]);
+    assert.deepEqual(cleanup.objects, normal.objects);
     for (const key of normal.writes.slice(1, -1)) {
       const interrupted = memoryStore(key);
       build("原", signed);
