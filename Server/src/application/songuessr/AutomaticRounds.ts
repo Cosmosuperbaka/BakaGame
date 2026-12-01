@@ -550,7 +550,8 @@ export const resolveArtistFilterSongs = async (
   ctx: SonGuessrContext,
   room: SonGuessrRoomRecord,
   cookie: MusicCookieInput | undefined,
-  filters: SongAutoFilters
+  filters: SongAutoFilters,
+  playlistSongs?: readonly SongSearchResult[]
 ): Promise<SongSearchResult[]> => {
   const provider = ctx.options.musicProvider;
   const getArtistSongs = provider.getArtistSongs?.bind(provider);
@@ -561,6 +562,7 @@ export const resolveArtistFilterSongs = async (
       : "netease"
     : undefined;
   const searchArtists = provider.searchArtists?.bind(provider);
+  const platforms = playlistSongs && new Set(playlistSongs.map((song) => songPlatformOf(song.id)));
   const options = musicSearchOptions(ctx, room);
   // 查同名歌手时把歌单平台排到偏好首位：聚合结果会按名字去重，若仍按房间默认偏好，
   // 「网易云歌单 + QQ 歌手」在两边都有账号时只会留下网易云条目，QQ ID 根本拿不到。
@@ -571,8 +573,17 @@ export const resolveArtistFilterSongs = async (
   const perArtist = await Promise.all(
     filters.artists.map(async (artist) => {
       const artistPlatform = songPlatformOf(artist.id);
-      const primary = await onMusicPlatform(artistPlatform, getArtistSongs(artist.id, cookie));
-      if (!playlistPlatform || !searchArtists || artistPlatform === playlistPlatform) {
+      // 交集按歌曲 ID（含平台）匹配，歌单里没有这个平台时不必等待其歌手曲库。
+      const primary =
+        !platforms || platforms.has(artistPlatform)
+          ? await onMusicPlatform(artistPlatform, getArtistSongs(artist.id, cookie))
+          : [];
+      if (
+        !playlistPlatform ||
+        !searchArtists ||
+        artistPlatform === playlistPlatform ||
+        (platforms && !platforms.has(playlistPlatform))
+      ) {
         return primary;
       }
       const match = (await searchArtists(artist.name, 10, cookie, lookupOptions)).find(
@@ -627,7 +638,7 @@ export const collectAutomaticCandidates = async (
     );
   }
   if (filters.artists.length > 0) {
-    sets.push(await resolveArtistFilterSongs(ctx, room, cookie, filters));
+    sets.push(await resolveArtistFilterSongs(ctx, room, cookie, filters, sets[0]));
   }
   if (sets.length === 0) {
     if (!ctx.options.musicProvider.getPlaylistSongs) {
