@@ -362,9 +362,11 @@ const ACTIONS: Record<SitePageCommand["action"], ActionRunner> = {
   click: async (command, context) => {
     const element = targetOf(command);
     assertLinkAllowed(element);
-    await approach(element, "click", context);
-    // 点击之前取：点完按钮会换成「正在播放」的状态图标，标记跟着消失。
     const audioClip = agentAudioClipFor(element);
+    await approach(element, "click", context);
+    // 展示点击期间可能换回合。片段和按钮都仍有效才点击，不能让旧操作取得新回合的音频。
+    if (audioClip !== agentAudioClipFor(element) || (audioClip && !isOperable(element)))
+      return refuse("播放片段已变化，请查看最新画面");
     pressElement(element);
     return audioClip ? { audioClip } : undefined;
   },

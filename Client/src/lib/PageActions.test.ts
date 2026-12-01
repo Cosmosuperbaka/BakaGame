@@ -75,6 +75,35 @@ describe("Agent 动作", () => {
     expect(await run({ action: "click", control: "song.play" })).toEqual({ id: "1", ok: true });
   });
 
+  it.each([true, false])("等待展示点击时换回合即停止（替换控件：%s）", async (replace) => {
+    const markup = `<button data-agent-control="song.play" data-agent-audio="">播放片段</button>`;
+    mount(markup);
+    const oldButton = document.querySelector("button")!;
+    const clicked = vi.fn();
+    oldButton.addEventListener("click", clicked);
+    const clip = { src: "/api/songuessr/audio/1234/OLD", startTime: 1000, endTime: 6000 };
+    const unregister = registerAgentAudioClip(clip);
+
+    const pending = runPageCommand(
+      { id: "1", action: "click", control: "song.play" },
+      { navigate, signal: controller.signal }
+    );
+    expect(getAgentFocus()?.element).toBe(oldButton);
+    if (replace) mount(markup);
+    unregister();
+    const clearNext = registerAgentAudioClip({ ...clip, src: "/api/songuessr/audio/1234/NEXT" });
+
+    try {
+      await vi.runAllTimersAsync();
+      const result = await pending;
+      expect(result).toMatchObject({ ok: false, error: "播放片段已变化，请查看最新画面" });
+      expect(result.audioClip).toBeUndefined();
+      expect(clicked).not.toHaveBeenCalled();
+    } finally {
+      clearNext();
+    }
+  });
+
   it("屏幕外的目标先滚入视野再移动焦点", async () => {
     mount(`<button data-agent-control="far">远处</button>`);
     const button = document.querySelector("button")!;
