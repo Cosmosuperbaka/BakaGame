@@ -18,7 +18,7 @@ export async function raceWithTimeout<T>(
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     }, timeoutMs);
-    (timer as { unref?: () => void }).unref?.();
+    timer.unref();
   });
   void task.catch(() => {});
   try {

@@ -139,7 +139,7 @@ export class FileLogSink implements LogSink {
       this.drain();
     }, this.flushIntervalMs);
     // 缓冲里的记录不该拖住进程退出：正常退出走 flush/close，不靠这个定时器。
-    this.timer.unref?.();
+    this.timer.unref();
   }
 
   private cancelTimer(): void {

@@ -217,7 +217,7 @@ export class BangumiDataWorkerClient {
         this.stableTimer = setTimeout(() => {
           this.restarts = 0;
         }, this.recovery.stableMs);
-        this.stableTimer.unref?.();
+        this.stableTimer.unref();
       },
       (error: unknown) => {
         // 线程已被替换说明是崩溃导致的拒绝，恢复由 handleCrash 负责。
