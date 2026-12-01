@@ -203,6 +203,18 @@ describe("其他版本也算对：古典乐同一作品", () => {
     expected: boolean;
   }> = [
     {
+      name: "同一部奏鸣曲的第二乐章与第一乐章，作品内编号也为二",
+      guess: song("netease:1", "Beethoven Piano Sonata Op.27 No.2: II. Allegretto", "乐手甲"),
+      answer: song("netease:2", "Beethoven Piano Sonata Op.27 No.2: I. Adagio", "乐手乙"),
+      expected: false,
+    },
+    {
+      name: "作品内编号与乐章号互换",
+      guess: song("netease:1", "Beethoven Piano Sonata Op.27 No.2: I. Adagio", "乐手甲"),
+      answer: song("netease:2", "Beethoven Piano Sonata Op.27 No.1: II. Allegro", "乐手乙"),
+      expected: false,
+    },
+    {
       name: "同调同体裁的另一首夜曲（Op.55 No.2）",
       guess: song("netease:473315919", "Nocturne No.16 in E flat Op.55 No.2", "Claudio Arrau", {
         aliases: ["降E大调第2号夜曲，作品 55"],
