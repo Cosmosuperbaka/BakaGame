@@ -255,9 +255,14 @@ export const UnseenArrival: Story = {
     // 挂载与内容撑高都会排一次下一帧的贴底：它不看玩家有没有已经上翻，晚到的那一帧会把刚翻上去的区域拽回底部，
     // 此时再来消息就是「在底部」，不会出提示。机器忙时这一帧可能晚到，所以不按固定时长等，
     // 而是每翻一次就让几帧过完，确认真的停在顶部才往下走，被拽回就再翻。
-    await waitFor(() =>
-      expect(region.scrollHeight - region.scrollTop - region.clientHeight).toBeLessThanOrEqual(1)
-    );
+    const lastMessage = canvas.getByText(HISTORY.at(-1)!.text);
+    // 两个矩形使用同一坐标系，直接确认末条消息已完整进入视口。
+    await waitFor(async () => {
+      const viewport = region.getBoundingClientRect();
+      const last = lastMessage.getBoundingClientRect();
+      await expect(last.top).toBeGreaterThanOrEqual(viewport.top);
+      await expect(last.bottom).toBeLessThanOrEqual(viewport.bottom);
+    });
     await waitFor(async () => {
       region.scrollTop = 0;
       for (let frame = 0; frame < 3; frame += 1) await nextFrame();
