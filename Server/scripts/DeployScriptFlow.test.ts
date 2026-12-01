@@ -223,6 +223,41 @@ source "$script"
   });
 };
 
+const seedRuntimeTrees = (repo: string, scenario: Scenario): string => {
+  // 容器里现有的那棵依赖树：标记写它装的是哪套版本，bun 是锁外手工补进去的。
+  const modules = `${repo}/Server/node_modules`;
+  mkdirSync(`${modules}/bun/bin`, { recursive: true });
+  mkdirSync(`${modules}/@oven/bun-linux-x64`, { recursive: true });
+  mkdirSync(`${modules}/.bin`, { recursive: true });
+  writeFileSync(`${modules}/bun/package.json`, `{"name":"bun"}\n`);
+  writeFileSync(`${modules}/@oven/bun-linux-x64/package.json`, `{"name":"@oven/bun-linux-x64"}\n`);
+  // Git Bash 的 cp 可能需要 Windows 的原生符号链接权限。Windows 用本地启动文件模拟入口，
+  // Linux CI 仍走生产 .bin 的相对链接路径，目标也实际存在。
+  writeFileSync(`${modules}/bun/bin/bun`, "fixture bun\n");
+  if (process.platform === "win32") writeFileSync(`${modules}/.bin/bun`, "fixture bun\n");
+  else symlinkSync("../bun/bin/bun", `${modules}/.bin/bun`);
+  writeFileSync(`${modules}/.flow-version`, scenario.pins === "ok" ? "new\n" : "old\n");
+  const hash = (lock: string) => createHash("sha256").update(lock).digest("hex");
+  writeFileSync(
+    `${modules}/.deploy-lock-sha256`,
+    hash(scenario.pins === "ok" && !scenario.transitiveChange ? NEW_LOCK : OLD_LOCK)
+  );
+  if (scenario.previousTree) {
+    mkdirSync(`${repo}/Server/.node_modules.deploy-prev/bun`, { recursive: true });
+    writeFileSync(
+      `${repo}/Server/.node_modules.deploy-prev/.deploy-lock-sha256`,
+      hash(scenario.previousTree === "new" ? NEW_LOCK : OLD_LOCK)
+    );
+    writeFileSync(
+      `${repo}/Server/.node_modules.deploy-prev/.flow-version`,
+      `${scenario.previousTree}\n`
+    );
+  }
+  if (scenario.lock?.hadPrevious ?? true)
+    writeFileSync(`${repo}/Server/package-lock.json`, OLD_LOCK);
+  return modules;
+};
+
 const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   const root = mkdtempSync(path.join(tmpdir(), "deploy-flow-")).replaceAll("\\", "/");
   sandboxes.push(root);
@@ -257,37 +292,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   writeFileSync(`${state}/install`, `${scenario.prepare?.install ?? "ok"}\n`);
   writeFileSync(`${state}/smoke`, `${scenario.prepare?.smoke ?? "ok"}\n`);
   writeFileSync(`${state}/target-package.json`, TARGET_MANIFEST);
-  // 容器里现有的那棵依赖树：标记写它装的是哪套版本，bun 是锁外手工补进去的。
-  const modules = `${repo}/Server/node_modules`;
-  mkdirSync(`${modules}/bun/bin`, { recursive: true });
-  mkdirSync(`${modules}/@oven/bun-linux-x64`, { recursive: true });
-  mkdirSync(`${modules}/.bin`, { recursive: true });
-  writeFileSync(`${modules}/bun/package.json`, `{"name":"bun"}\n`);
-  writeFileSync(`${modules}/@oven/bun-linux-x64/package.json`, `{"name":"@oven/bun-linux-x64"}\n`);
-  // Git Bash 的 cp 可能需要 Windows 的原生符号链接权限。Windows 用本地启动文件模拟入口，
-  // Linux CI 仍走生产 .bin 的相对链接路径，目标也实际存在。
-  writeFileSync(`${modules}/bun/bin/bun`, "fixture bun\n");
-  if (process.platform === "win32") writeFileSync(`${modules}/.bin/bun`, "fixture bun\n");
-  else symlinkSync("../bun/bin/bun", `${modules}/.bin/bun`);
-  writeFileSync(`${modules}/.flow-version`, scenario.pins === "ok" ? "new\n" : "old\n");
-  const hash = (lock: string) => createHash("sha256").update(lock).digest("hex");
-  writeFileSync(
-    `${modules}/.deploy-lock-sha256`,
-    hash(scenario.pins === "ok" && !scenario.transitiveChange ? NEW_LOCK : OLD_LOCK)
-  );
-  if (scenario.previousTree) {
-    mkdirSync(`${repo}/Server/.node_modules.deploy-prev/bun`, { recursive: true });
-    writeFileSync(
-      `${repo}/Server/.node_modules.deploy-prev/.deploy-lock-sha256`,
-      hash(scenario.previousTree === "new" ? NEW_LOCK : OLD_LOCK)
-    );
-    writeFileSync(
-      `${repo}/Server/.node_modules.deploy-prev/.flow-version`,
-      `${scenario.previousTree}\n`
-    );
-  }
-  if (scenario.lock?.hadPrevious ?? true)
-    writeFileSync(`${repo}/Server/package-lock.json`, OLD_LOCK);
+  const modules = seedRuntimeTrees(repo, scenario);
   for (const [name, body] of Object.entries(STUBS)) {
     writeFileSync(`${bin}/${name}`, body);
     chmodSync(`${bin}/${name}`, 0o755);
