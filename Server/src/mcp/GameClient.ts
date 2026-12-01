@@ -744,6 +744,7 @@ export class AgentGameClient {
     session.privateRevision = undefined;
     session.chatView = undefined;
     this.seats.delete(game);
+    this.ui.clearSeat(game);
     this.bumpState(session);
   }
 

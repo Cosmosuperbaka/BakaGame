@@ -544,6 +544,20 @@ describe("MCP 游戏客户端（真实 WebSocket）", () => {
     expect(socket.inbound.filter((m) => m.type === game + ".room.join")).toHaveLength(2);
   });
 
+  test("同号重进后草稿和音频就绪仅在新席位重置", async () => {
+    const { client } = await harness();
+    await client.join("song", "1234");
+    const previous = client.ui.state("song");
+    previous.drafts["chat.input"] = "旧席位草稿";
+    previous.audioReadyRound = 1;
+    const other = client.ui.state("faker");
+    await client.leave("song");
+    await client.join("song", "1234");
+    expect(client.ui.state("song").drafts).toEqual({});
+    expect(client.ui.state("song").audioReadyRound).toBeUndefined();
+    expect(client.ui.state("faker")).toBe(other);
+  });
+
   test("聊天增量按 id 合并并截断到窗口上限", async () => {
     const { socket, client } = await harness();
     await client.create("song", "1234", {

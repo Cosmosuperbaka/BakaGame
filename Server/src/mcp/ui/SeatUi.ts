@@ -67,6 +67,10 @@ export class SeatUi {
     this.pacing = options.pacing !== false;
   }
 
+  clearSeat(game: GameId): void {
+    this.states.delete(game);
+  }
+
   state(game: GameId): UiState {
     let state = this.states.get(game);
     if (!state) {
