@@ -12,6 +12,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
 import { EXEMPTIONS } from "./storybook-health-exemptions.mjs";
+import { restrictStoryNetwork } from "./storybook-network.mjs";
 
 const { values: options } = parseArgs({
   options: {
@@ -165,14 +166,7 @@ async function inspectStory(browser, baseUrl, story) {
   const issues = [];
   try {
     const page = await context.newPage();
-    // 故事只允许访问本机资源：外网请求既让结果不可复现，也不该在门禁里真发出去。
-    await page.route("**/*", (route) => {
-      const { hostname } = new URL(route.request().url());
-      return ["127.0.0.1", "localhost"].includes(hostname) ||
-        route.request().url().startsWith("data:")
-        ? route.continue()
-        : route.abort();
-    });
+    await restrictStoryNetwork(page);
     page.on("pageerror", (error) => issues.push(`页面异常：${error.message}`));
     page.on("console", (message) => {
       if (message.type() !== "error") return;
