@@ -179,18 +179,30 @@ export class CEEOriginalService {
       revoke(this.ctx, session, "已离开房间", false);
       return {};
     }
+    // 公开资料图片与房间状态无关；一张冷图不能挡住玩家操作，热图也无需等前一张图。
+    if (message.type === "cee.character.image" || message.type === "cee.subject.image") {
+      this.assertCurrentConnection(session, connectionId);
+      const image = await this.executeInRoom(session, message);
+      this.assertCurrentConnection(session, connectionId);
+      this.assertRoomConnected(session);
+      return image;
+    }
     const task = session.queue.then(() => {
-      if (
-        session.connectionId !== connectionId ||
-        this.byConnection.get(connectionId) !== session ||
-        !this.connections.has(connectionId)
-      ) {
-        throw new AppError("CEE_ROUND_CHANGED", "操作连接已变化，请重新操作");
-      }
+      this.assertCurrentConnection(session, connectionId);
       return this.executeInRoom(session, message);
     });
     session.queue = task.catch(() => undefined);
     return task;
+  }
+
+  private assertCurrentConnection(session: CEEOriginalSession, connectionId: string): void {
+    if (
+      session.connectionId !== connectionId ||
+      this.byConnection.get(connectionId) !== session ||
+      !this.connections.has(connectionId)
+    ) {
+      throw new AppError("CEE_ROUND_CHANGED", "操作连接已变化，请重新操作");
+    }
   }
 
   private requireConnection(connectionId: string): ConnectionRecord {
@@ -252,8 +264,7 @@ export class CEEOriginalService {
     session: CEEOriginalSession,
     message: CEERoomClientMessage
   ): Promise<unknown> {
-    if (!session.confirmed || session.revoked || !session.socket.connected)
-      throw new AppError("CEE_ORIGINAL_DISCONNECTED", "原版连接已中断，请重新加入");
+    this.assertRoomConnected(session);
     const { data } = this.options;
     const send = (event: string, payload: Record<string, unknown> = {}) =>
       this.sendToRoom(session, event, payload);
@@ -565,6 +576,10 @@ export class CEEOriginalService {
     const session = this.byConnection.get(id);
     if (!session?.confirmed) throw new AppError("NOT_IN_ROOM", "尚未加入原版房间");
     return session;
+  }
+  private assertRoomConnected(session: CEEOriginalSession): void {
+    if (!session.confirmed || session.revoked || !session.socket.connected)
+      throw new AppError("CEE_ORIGINAL_DISCONNECTED", "原版连接已中断，请重新加入");
   }
   private requireWaiting(session: CEEOriginalSession): void {
     if (session.phase !== "waiting") throw new AppError("INVALID_PHASE", "请在等待阶段修改");
