@@ -62,43 +62,9 @@ export const id3v2Length = (bytes: Uint8Array): number => {
 
 const CONTENT_RANGE = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i;
 
-/**
- * 读响应体，最多读 `limit` 字节就停：上游无视 Range 回 200 整文件时，不能把整首歌都读进内存。
- */
-const readLimited = async (
-  response: Response,
-  skip: number,
-  limit: number
-): Promise<Uint8Array> => {
-  const reader = response.body?.getReader();
-  if (!reader) return new Uint8Array();
-  const parts: Uint8Array[] = [];
-  let skipped = 0;
-  let kept = 0;
-  try {
-    while (kept < limit) {
-      const { done, value } = await reader.read();
-      if (done || !value) break;
-      let chunk = value;
-      if (skipped < skip) {
-        const drop = Math.min(skip - skipped, chunk.length);
-        skipped += drop;
-        chunk = chunk.subarray(drop);
-      }
-      if (chunk.length === 0) continue;
-      const take = chunk.subarray(0, limit - kept);
-      parts.push(take);
-      kept += take.length;
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  return concatBytes(parts);
-};
-
 export interface HttpRangeReaderOptions {
   fetcher: AudioFetcher;
-  /** 不带 Range 支持的上游回 200 时，为了跳到偏移最多愿意读的字节数。 */
+  /** 单个片段允许从所有响应体累计读取的字节数，含跳过的前缀与超读的块尾。 */
   maxStreamBytes: number;
   signal?: AbortSignal;
 }
@@ -109,6 +75,7 @@ export interface HttpRangeReaderOptions {
  */
 export class HttpRangeReader implements RangeReader {
   private total: number | undefined;
+  private received = 0;
 
   constructor(
     private readonly url: string,
@@ -119,8 +86,47 @@ export class HttpRangeReader implements RangeReader {
     return this.total;
   }
 
+  private checkBudget(needed: number): void {
+    if (needed > this.options.maxStreamBytes - this.received)
+      throw new ClipAudioError("截取片段所需读取的音频数据超过上限");
+  }
+
+  /**
+   * 按底层流的整块计费，只保留目标范围；即使只取块的一部分，也已读取整块。
+   */
+  private async readLimited(response: Response, skip: number, limit: number): Promise<Uint8Array> {
+    const reader = response.body?.getReader();
+    if (!reader) return new Uint8Array();
+    const parts: Uint8Array[] = [];
+    let skipped = 0;
+    let kept = 0;
+    try {
+      while (kept < limit) {
+        this.checkBudget(1);
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        this.received += value.byteLength;
+        this.checkBudget(0);
+        let chunk = value;
+        if (skipped < skip) {
+          const drop = Math.min(skip - skipped, chunk.length);
+          skipped += drop;
+          chunk = chunk.subarray(drop);
+        }
+        if (chunk.length === 0) continue;
+        const take = chunk.subarray(0, limit - kept);
+        parts.push(take);
+        kept += take.length;
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+    return concatBytes(parts);
+  }
+
   async read(start: number, end: number): Promise<Uint8Array> {
     if (this.total !== undefined && start >= this.total) return new Uint8Array();
+    this.checkBudget(1);
     const last = this.total === undefined ? end : Math.min(end, this.total - 1);
     const response = await fetchWithGuardedRedirects(this.options.fetcher, this.url, {
       headers: { range: `bytes=${start}-${last}` },
@@ -129,18 +135,35 @@ export class HttpRangeReader implements RangeReader {
     });
     if (response.status === 206) {
       const match = CONTENT_RANGE.exec(response.headers.get("content-range") ?? "");
-      if (match && match[3] !== "*") this.total = Number(match[3]);
-      const from = match ? Number(match[1]) : start;
-      return readLimited(response, Math.max(0, start - from), last - start + 1);
+      const from = Number(match?.[1]);
+      const to = Number(match?.[2]);
+      const total = match?.[3] === "*" ? undefined : Number(match?.[3]);
+      if (
+        from !== start ||
+        !Number.isSafeInteger(to) ||
+        to < from ||
+        to > last ||
+        (total !== undefined &&
+          (!Number.isSafeInteger(total) ||
+            total <= to ||
+            (this.total !== undefined && total !== this.total)))
+      ) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ClipAudioError("音源返回的区间信息不一致，无法截取片段");
+      }
+      if (total !== undefined) this.total = total;
+      return this.readLimited(response, 0, to - from + 1);
     }
     if (response.status === 200) {
       const length = Number(response.headers.get("content-length"));
       if (Number.isFinite(length) && length > 0) this.total = length;
-      if (start > this.options.maxStreamBytes) {
+      if (start >= this.options.maxStreamBytes - this.received) {
         await response.body?.cancel().catch(() => undefined);
-        throw new ClipAudioError("音源不支持按区间读取，片段太靠后无法截取");
+        throw new ClipAudioError("截取片段所需读取的音频数据超过上限");
       }
-      return readLimited(response, start, last - start + 1);
+      const count =
+        this.total === undefined ? last - start + 1 : Math.min(last + 1, this.total) - start;
+      return this.readLimited(response, start, count);
     }
     await response.body?.cancel().catch(() => undefined);
     throw new ClipAudioError(`音源暂时不可用（HTTP ${response.status}），可以先点「重新获取音频」`);
