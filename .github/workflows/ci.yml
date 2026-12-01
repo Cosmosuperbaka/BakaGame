@@ -561,6 +561,7 @@ jobs:
       # 凭据缺任一项时构建照常、只是不产出也不上传 map（见 Client/scripts/vite-plugins/SentrySourcemaps.ts）。
       - name: Build client assets
         env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}

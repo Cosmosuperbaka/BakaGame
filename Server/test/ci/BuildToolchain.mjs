@@ -18,6 +18,15 @@ const read = (...segments) => readRepoFile(...segments);
 // 标量声明（版本号、坐标）仍从原文取，结构性的键走解析后的对象。
 const workflow = workflowText;
 
+test("安卓内嵌页面和热更新构建沿用网页运行时遥测入口", () => {
+  const envOf = (job, step) =>
+    parsedWorkflow.jobs[job].steps.find((item) => item.name === step).env;
+  const web = envOf("client", "Build client");
+  const mobile = envOf("android", "Build client assets");
+  assert.ok(web.VITE_SENTRY_DSN);
+  assert.equal(mobile.VITE_SENTRY_DSN, web.VITE_SENTRY_DSN);
+});
+
 /** 解析失败必须报红：静默返回 undefined 会让断言等于没在检查任何东西。 */
 function declaredVersion(source, pattern, label) {
   const match = pattern.exec(source);
