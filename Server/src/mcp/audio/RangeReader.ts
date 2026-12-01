@@ -161,8 +161,7 @@ export class HttpRangeReader implements RangeReader {
         await response.body?.cancel().catch(() => undefined);
         throw new ClipAudioError("截取片段所需读取的音频数据超过上限");
       }
-      const count =
-        this.total === undefined ? last - start + 1 : Math.min(last + 1, this.total) - start;
+      const count = Math.min(last + 1, this.total ?? Infinity) - start;
       return this.readLimited(response, start, count);
     }
     await response.body?.cancel().catch(() => undefined);
