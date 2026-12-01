@@ -26,7 +26,6 @@ import { ChatPanel } from "@/components/common/ChatPanel";
 import { ChatColumn, RoomShell } from "@/components/common/room/RoomShell";
 import { RoomJoinGate } from "@/components/common/room/RoomJoinGate";
 import { RoomUtilityActions } from "@/components/common/room/RoomUtilityActions";
-import type { WhoIsFakerRole } from "@bakagame/shared";
 import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
 
 export default function WhoIsFakerRoomPage() {
@@ -88,13 +87,11 @@ export default function WhoIsFakerRoomPage() {
   const day = snapshot?.status.day ?? 0;
 
   // 结算后身份公开，与出题人视角合并成一张身份表交给玩家栏。
+  const publicRoles = phase === "gameOver" ? snapshot?.summary?.revealedRoles : undefined;
   const revealedRoles = useMemo(() => {
-    if (snapshot?.status.phase !== "gameOver") return undefined;
-    const roles = new Map<string, WhoIsFakerRole>();
-    for (const entry of snapshot?.summary?.revealedRoles ?? [])
-      roles.set(entry.playerId, entry.role);
-    return roles.size > 0 ? roles : undefined;
-  }, [snapshot?.status.phase, snapshot?.summary?.revealedRoles]);
+    if (!publicRoles?.length) return undefined;
+    return new Map(publicRoles.map((entry) => [entry.playerId, entry.role]));
+  }, [publicRoles]);
 
   const assignedWordText = resolveAssignedWordText(privateState, isSpectator);
 
@@ -129,9 +126,8 @@ export default function WhoIsFakerRoomPage() {
 
   // 聊天在宽屏常驻、窄屏收进抽屉；抽屉关着时攒下的未读数挂在入口上。
   const chatDocked = useMinWidth("xl");
-  const inRoom = Boolean(
-    !joining && !needsName && !needsPassword && snapshot && snapshot.roomId === roomId
-  );
+  const inRoom =
+    !joining && !needsName && !needsPassword && snapshot !== null && snapshot.roomId === roomId;
   const unreadChat = useUnreadCount(inRoom ? chatMessages : undefined, {
     open: chatDocked || openDrawer === "chat",
     selfPlayerId: privateState?.playerId,
@@ -149,7 +145,7 @@ export default function WhoIsFakerRoomPage() {
   );
 
   // 加载中、等待加入，或等用户填名字
-  if (!inRoom || !snapshot) {
+  if (!inRoom) {
     return (
       <RoomJoinGate
         roomId={roomId}
@@ -244,7 +240,7 @@ export default function WhoIsFakerRoomPage() {
           <ChatColumn>
             <ChatPanel
               messages={chatMessages}
-              players={snapshot?.players ?? []}
+              players={snapshot.players}
               myPlayerId={privateState?.playerId}
               onSendMessage={handleSendChatMessage}
               onRepeatMessage={handleSendChatMessage}
@@ -289,7 +285,7 @@ export default function WhoIsFakerRoomPage() {
             content: (
               <ChatPanel
                 messages={chatMessages}
-                players={snapshot?.players ?? []}
+                players={snapshot.players}
                 myPlayerId={privateState?.playerId}
                 onSendMessage={handleSendChatMessage}
                 onRepeatMessage={handleSendChatMessage}
