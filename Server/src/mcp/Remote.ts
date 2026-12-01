@@ -133,15 +133,10 @@ export class RemoteMcpSessions {
     pages?: Pick<PageControlPort, "isControlling">
   ): RemoteSession | undefined {
     this.prune();
-    const own = [...this.sessions.values()]
-      .filter((session) => session.clientKey === clientKey)
-      .sort((left, right) => left.lastUsedAt - right.lastUsedAt);
-    if (own.length >= MAX_SESSIONS_PER_CLIENT) {
-      const oldest = own[0]!;
-      if (this.now() - oldest.lastUsedAt < RECYCLE_IDLE_MS) return undefined;
-      this.close(oldest.id);
-    }
-    if (this.sessions.size >= MAX_SESSIONS && !this.recycleOneIdle(pages)) return undefined;
+    const own = [...this.sessions.values()].filter((session) => session.clientKey === clientKey);
+    if (own.length >= MAX_SESSIONS_PER_CLIENT && !this.recycleOneIdle(own, pages)) return undefined;
+    if (this.sessions.size >= MAX_SESSIONS && !this.recycleOneIdle(this.sessions.values(), pages))
+      return undefined;
     const session: RemoteSession = {
       id: crypto.randomUUID(),
       client: new AgentGameClient({
@@ -163,11 +158,14 @@ export class RemoteMcpSessions {
   }
 
   /** 全表满时回收一个最旧的可回收会话（闲置够久、无座位、无页面租约）；没有则返回 false。 */
-  private recycleOneIdle(pages?: Pick<PageControlPort, "isControlling">): boolean {
+  private recycleOneIdle(
+    candidates: Iterable<RemoteSession>,
+    pages?: Pick<PageControlPort, "isControlling">
+  ): boolean {
     const now = this.now();
     let oldest: RemoteSession | undefined;
-    for (const session of this.sessions.values()) {
-      if (now - session.lastUsedAt < RECYCLE_IDLE_MS) continue;
+    for (const session of candidates) {
+      if (session.queued || now - session.lastUsedAt < RECYCLE_IDLE_MS) continue;
       if (session.client.holdsSeat() || pages?.isControlling(session.id)) continue;
       if (!oldest || session.lastUsedAt < oldest.lastUsedAt) oldest = session;
     }
@@ -225,7 +223,12 @@ export class RemoteMcpSessions {
   get(id: string): RemoteSession | undefined {
     const session = this.sessions.get(id);
     if (!session) return undefined;
-    session.lastUsedAt = this.now();
+    const now = this.now();
+    if (now - session.lastUsedAt > SESSION_IDLE_MS) {
+      this.dispose(session);
+      return undefined;
+    }
+    session.lastUsedAt = now;
     return session;
   }
 
