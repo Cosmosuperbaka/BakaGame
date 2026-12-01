@@ -5,6 +5,7 @@ import type { GameSendCommand } from "@/lib/GameWs";
 import type { SonGuessrCommandMap } from "@/lib/SonGuessrWs";
 import { canDecodeFormat, canDecodeQuality } from "@/lib/SongAudioQuality";
 import { SONG_AUDIO_QUALITY_KEY } from "@/lib/Storage";
+import { notifyPreferencesApplied } from "@/lib/PreferenceBus";
 import { AUDIO_QUALITY_ACK_TIMEOUT_MS, useSongAudioQuality } from "./UseSongAudioQuality";
 
 // jsdom 的 canPlayType 一律回空串：解码能力由各用例自己定。
@@ -210,6 +211,19 @@ describe("useSongAudioQuality", () => {
     act(() => result.current.setPreference("auto"));
     expect(result.current.audioUrl).toBe(TICKET);
     expect(pending).toHaveLength(1);
+  });
+
+  it("云同步换档与手动换档一样，回执返回前保留正在播放的地址", async () => {
+    const { sendCommand, pending } = deferredCommand();
+    const { result } = mount(sendCommand);
+    act(() => {
+      window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "lossless");
+      notifyPreferencesApplied();
+    });
+    expect(result.current.audioUrl).toBe(TICKET);
+    expect(result.current.pending).toBe(false);
+    await act(async () => pending[0]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
+    expect(result.current.audioUrl).toBe(LOSSLESS);
   });
 
   it("下一回合重新要这一档；回合开头没有可放的就等回执", async () => {
