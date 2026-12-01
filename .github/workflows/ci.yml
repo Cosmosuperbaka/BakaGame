@@ -117,6 +117,7 @@ jobs:
               - '.github/workflows/ci.yml'
             # 安卓壳内嵌 Client 构建产物（P3.1），前端一改 APK 内容就变，因此 Client/ 也触发。
             android:
+              - 'Server/src/shared/**'
               - 'Mobile/**'
               - 'Client/**'
               # 与桌面壳共用的 HTTPDNS 解析向量：安卓单测读它，只改它也要重跑安卓单测。
