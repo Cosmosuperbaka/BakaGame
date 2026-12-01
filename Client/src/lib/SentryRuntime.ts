@@ -1,6 +1,7 @@
 // 真实 Sentry SDK 的唯一落点。入口脚本不静态引用它（Replay、Tracing 合计占入口脚本约三成），
 // 由 Sentry.ts 在页面空闲时动态加载；其余代码只经 Sentry.ts 的门面与 driver 接缝使用遥测。
 import * as Sentry from "@sentry/react";
+import { pageTransactionName } from "@/AppRouter";
 import {
   notifyClientTelemetryEgressFailure,
   wrapTelemetryTransport,
@@ -12,7 +13,13 @@ export const createSentryDriver = (): SentrySdkDriver => ({
     Sentry.init({
       ...options,
       integrations: [
-        Sentry.browserTracingIntegration(),
+        Sentry.browserTracingIntegration({
+          beforeStartSpan: (span) => ({
+            ...span,
+            name: pageTransactionName(span.name),
+            attributes: { ...span.attributes, "sentry.source": "route" },
+          }),
+        }),
         Sentry.replayIntegration({ maskAllText: true, blockAllMedia: true }),
         Sentry.consoleLoggingIntegration({ levels: ["error", "warn"] }),
       ],

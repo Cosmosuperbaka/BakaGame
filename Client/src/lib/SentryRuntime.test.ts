@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 const sdk = vi.hoisted(() => ({
   init: vi.fn(),
-  browserTracingIntegration: vi.fn(() => ({ name: "BrowserTracing" })),
+  browserTracingIntegration: vi.fn(
+    (options?: { beforeStartSpan?: (span: { name: string }) => { name: string } }) => ({
+      name: "BrowserTracing",
+      options,
+    })
+  ),
   replayIntegration: vi.fn(() => ({ name: "Replay" })),
   consoleLoggingIntegration: vi.fn(() => ({ name: "ConsoleLogs" })),
 }));
@@ -25,5 +30,16 @@ describe("SentryRuntime 默认 driver", () => {
     ]);
     expect(options.integrations.some((i) => i.name.toLowerCase().includes("profil"))).toBe(false);
     expect(sdk.replayIntegration).toHaveBeenCalledWith({ maskAllText: true, blockAllMedia: true });
+  });
+
+  it("房间、未知页面按路由模板聚合，静态子页仍可区分", () => {
+    createSentryDriver().init({});
+    const normalize = sdk.browserTracingIntegration.mock.lastCall?.[0]?.beforeStartSpan;
+    const name = (path: string) => normalize?.({ name: path }).name;
+    expect(name("/songuessr/room/1234")).toBe("/songuessr/room/:roomId");
+    expect(name("/songuessr/room/5678/")).toBe("/songuessr/room/:roomId");
+    expect(name("/songuessr/solo")).toBe("/songuessr/solo");
+    expect(name("/unlisted/example")).toBe("/*");
+    expect(name("/")).toBe("/");
   });
 });
