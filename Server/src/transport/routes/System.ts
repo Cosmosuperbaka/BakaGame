@@ -5,7 +5,7 @@ import { eachGame, type GameServices } from "../../application/GameRegistry";
 import { resolveDeploymentEnvironment } from "../../config/env/Observability";
 import type { EventLogger } from "../../infrastructure/EventLogger";
 import { ThreeTierRateLimiter } from "../../infrastructure/RateLimiter";
-import { httpError, rateLimitHeaders, traceIdOf } from "../HttpErrorEnvelope";
+import { errorResponse, httpError, rateLimitHeaders, traceIdOf } from "../HttpErrorEnvelope";
 import { requestContext } from "../RequestContext";
 
 export const isPrivateLanHost = (rawHost: string): boolean => {
@@ -56,13 +56,7 @@ export const shutdownRejection = (
   traceId?: string
 ): Response | undefined => {
   if (!isShuttingDown?.()) return undefined;
-  return new Response(
-    JSON.stringify(httpError(SHUTDOWN_REJECT_CODE, SHUTDOWN_REJECT_MESSAGE, traceId)),
-    {
-      status: 503,
-      headers: { "content-type": "application/json" },
-    }
-  );
+  return errorResponse(503, httpError(SHUTDOWN_REJECT_CODE, SHUTDOWN_REJECT_MESSAGE, traceId));
 };
 
 export interface SystemRoutesDependencies {

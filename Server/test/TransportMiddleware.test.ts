@@ -294,6 +294,10 @@ test("操作日志：每一类 HTTP 路由都记一条，未注册路径落固�
     const entryOf = (action: string) =>
       operations.mock.calls.map(([entry]) => entry).find((entry) => entry.action === action);
     expect(entryOf(UNROUTED_HTTP_ACTION)?.errorCode).toBe("NOT_FOUND");
+    expect(entryOf("HTTP POST /api/rpc/*")?.errorCode).toBe("ACCOUNT_DISABLED");
+    expect(entryOf("HTTP GET /api/songuessr/audio/:roomId/:ticket")?.errorCode).toBe(
+      "AUDIO_NOT_FOUND"
+    );
     expect(entryOf("HTTP GET /livez")?.errorCode).toBeUndefined();
   } finally {
     await server.stop();
