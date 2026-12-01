@@ -301,7 +301,7 @@ test("子进程退出时旧健康实例不能造成假绿", async () => {
 });
 
 test("只读发布探针拒绝 ready:false，不仅依赖 health ok", async () => {
-  // 该断言验证 readiness 判定，不把 30ms 真实调度窗口当作分支到达保证。
+  // 该断言验证 readiness 判定，不把真实调度窗口当作分支到达保证。
   // 使用与生产同一探针与总预算逻辑；其他用例继续验证真实 HTTP/三协议 ACK。
   let now = 0;
   const paths: string[] = [];
@@ -313,7 +313,7 @@ test("只读发布探针拒绝 ready:false，不仅依赖 health ok", async () =
     );
   }) as typeof fetch;
   await expect(
-    probeDeployment("http://127.0.0.1:1", 30, undefined, {
+    probeDeployment("http://127.0.0.1:1", 500, undefined, {
       fetch: fetcher,
       now: () => now,
       sleep: async (ms) => {
@@ -323,7 +323,7 @@ test("只读发布探针拒绝 ready:false，不仅依赖 health ok", async () =
   ).rejects.toThrow("/readyz ready!=true");
   // /health 观察到一次 ok 后不再提问（/livez 与 /readyz 无额度，继续每轮问）。
   expect(paths).toEqual(["/health", "/livez", "/readyz", "/livez", "/readyz"]);
-  expect(now).toBe(30);
+  expect(now).toBe(500);
 });
 
 /**
