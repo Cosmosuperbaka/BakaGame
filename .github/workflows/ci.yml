@@ -1440,23 +1440,15 @@ jobs:
             const latest = deploys.workflow_runs[0];
             const rollbackTag = `rollback-of-${context.sha}`;
             if (passed) {
-              if (!fast) {
-                await dispatch(context.runId, 'verified');
-                core.notice('后端检查全过，派发获验部署（本次推送改了依赖或部署链路，推送时未快速部署）');
-              } else if (latest?.display_title?.includes(rollbackTag)) {
-                await dispatch(context.runId, 'rerun-passed');
-                core.notice('本次推送曾因检查失败被回滚，重跑已全过，重新派发部署');
+              if (fast && latest?.event === 'push' && latest.head_sha === context.sha && latest.conclusion === 'success') {
+                core.info('本修订的快速部署已成功');
               } else {
-                core.info('推送时已快速部署，后端检查全过，保持现状');
+                await dispatch(context.runId, 'verified');
               }
               return;
             }
             if (!fast) {
               core.info('推送时未快速部署，检查没过，不部署');
-              return;
-            }
-            if (!latest || latest.event !== 'push' || latest.head_sha !== context.sha) {
-              core.info('之后已有新的部署接手，由那次推送的 CI 决定去留，这里不回滚');
               return;
             }
             const target = await gate.previousVerifiedRun(github, repo, run);

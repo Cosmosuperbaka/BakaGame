@@ -63,6 +63,9 @@ interface Scenario {
   running: boolean;
   notify?: "fail";
   transitiveChange?: boolean;
+  intent?: "fast" | "verified" | "rollback";
+  expected?: string;
+  stale?: boolean;
   /** 挂载树当前所在的修订。 */
   head: string;
   /** 探针依次返回的结果；用完之后一律算通过。 */
@@ -85,7 +88,9 @@ const STUBS: Record<string, string> = {
   git: `#!/usr/bin/env bash
 echo "git $*" >> "$FLOW_STATE/calls"
 case "$1" in
-  rev-parse) cat "$FLOW_STATE/head" ;;
+  rev-parse) if [ "$2" = "--verify" ]; then cat "$FLOW_STATE/accepted"; else cat "$FLOW_STATE/head"; fi ;;
+  update-ref) echo "$3" > "$FLOW_STATE/accepted" ;;
+  merge-base) [ ! -f "$FLOW_STATE/stale" ] ;;
   reset) echo "$3" > "$FLOW_STATE/head" ;;
   show)
     case "$2" in
@@ -241,6 +246,8 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   writeFileSync(`${repo}/Server/scripts/DeploymentNotify.ts`, "// notify\n");
   writeFileSync(`${repo}/Server/scripts/DeploymentProbe.ts`, "// probe\n");
   writeFileSync(`${repo}/Server/scripts/NpmPinVerify.ts`, "// pins\n");
+  writeFileSync(`${state}/accepted`, scenario.head);
+  if (scenario.stale) writeFileSync(`${state}/stale`, "1");
   writeFileSync(`${state}/head`, `${scenario.head}\n`);
   if (scenario.notify) writeFileSync(`${state}/notify-fails`, "1");
   writeFileSync(`${state}/running`, `${String(scenario.running)}\n`);
@@ -351,6 +358,8 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       ...baseEnv,
       DEPLOY_REV: NEW_REV,
       VERIFIED_RUN_ID: "1",
+      DEPLOY_INTENT: scenario.intent ?? "manual",
+      EXPECTED_REV: scenario.expected ?? "",
       NPM_PINS: pins,
       BG_DATA_URL: "",
       BG_DATA_SHA: "",
@@ -369,6 +378,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     prepareCodes,
     calls: read(`${state}/calls`).split("\n").filter(Boolean),
     head: read(`${state}/head`),
+    accepted: read(`${state}/accepted`),
     release: read(`${repo}/Server/build/release.json`),
     lock: existsSync(lockFile) ? readFileSync(lockFile, "utf8") : null,
     stashLeft: existsSync(`${repo}/.deploy-stash`),
@@ -393,6 +403,32 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
 const count = (calls: string[], call: string) => calls.filter((line) => line === call).length;
 
 describe("部署脚本在沙箱里真正执行", () => {
+  test("延迟的依赖推送、后继推送与回滚裁决按已验收修订落地", async () => {
+    const middle = "c".repeat(40);
+    const base = { running: true, head: OLD_REV, pins: "ok", probes: [] } as const;
+    for (const [intent, expected, stale] of [
+      ["fast", middle, false],
+      ["verified", "", true],
+      ["rollback", middle, false],
+    ] as const) {
+      const skipped = await runDeploy({ ...base, probes: [], intent, expected, stale });
+      expect(skipped.code).toBe(intent === "fast" ? 1 : 0);
+      expect(skipped.accepted).toBe(OLD_REV);
+      expect(skipped.head).toBe(OLD_REV);
+      expect(count(skipped.calls, "docker exec // notify")).toBe(0);
+    }
+    const verified = await runDeploy({ ...base, probes: [], intent: "verified" });
+    expect(verified.accepted).toBe(NEW_REV);
+    const fast = await runDeploy({
+      ...base,
+      probes: [],
+      head: middle,
+      intent: "fast",
+      expected: middle,
+    });
+    expect(fast.accepted).toBe(NEW_REV);
+  }, 120_000);
+
   test("预通知失败恢复代码、锁与发布元数据，后续重试仍从已上线修订回滚", async () => {
     const scenario = {
       running: true,

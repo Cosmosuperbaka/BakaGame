@@ -59,6 +59,8 @@ jobs:
       mode: ${{ steps.decide.outputs.mode }}
       revision: ${{ steps.decide.outputs.revision }}
       run_id: ${{ steps.decide.outputs.run_id }}
+      intent: ${{ steps.decide.outputs.intent }}
+      expected: ${{ steps.decide.outputs.expected }}
     steps:
       # 只取门禁脚本，不检出整个仓库：这一步在推送到部署的关键路径上。
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -72,6 +74,7 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           SELECTED_RUN_ID: ${{ inputs.ci_run_id }}
+          DISPATCH_REASON: ${{ inputs.reason }}
         with:
           script: |
             const gate = await import(`${process.env.GITHUB_WORKSPACE}/Server/scripts/DeploymentGate.mjs`);
@@ -84,6 +87,8 @@ jobs:
               }
               core.setOutput('deploy', 'true');
               core.setOutput('mode', 'fast');
+              core.setOutput('intent', 'fast');
+              core.setOutput('expected', context.payload.before);
               core.setOutput('revision', context.sha);
               core.setOutput('run_id', String(context.runId));
               core.info(`快速部署 ${context.sha}，CI 结论由裁决作业跟进`);
@@ -95,6 +100,10 @@ jobs:
             const revision = await gate.verifiedRevisionOfRun(github, context.repo, run);
             core.setOutput('deploy', revision ? 'true' : 'false');
             if (!revision) throw new Error('Selected CI run is not deployable');
+            const reason = process.env.DISPATCH_REASON;
+            const rollback = /^rollback-of-([0-9a-f]{40})$/.exec(reason);
+            core.setOutput('intent', rollback ? 'rollback' : reason === 'verified' ? 'verified' : 'manual');
+            core.setOutput('expected', rollback?.[1] ?? '');
             core.setOutput('mode', 'verified');
             core.setOutput('revision', revision);
             core.setOutput('run_id', raw);
@@ -530,8 +539,10 @@ jobs:
         env:
           DEPLOY_REV: ${{ needs.gate.outputs.revision }}
           VERIFIED_RUN_ID: ${{ needs.gate.outputs.run_id }}
+          DEPLOY_INTENT: ${{ needs.gate.outputs.intent }}
+          EXPECTED_REV: ${{ needs.gate.outputs.expected }}
         with:
-          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_SHA,NPM_PINS
+          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_SHA,NPM_PINS,DEPLOY_INTENT,EXPECTED_REV
           host: ${{ secrets.DEPLOY_HOST }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
           username: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
@@ -774,9 +785,34 @@ jobs:
             done
 
             say "拉取远端代码"
-            # 本轮修订起不来或不满足重启条件时要放回去的修订；仓库还没有提交时为空。
-            PREV_REV=$(git rev-parse HEAD 2>/dev/null || true)
             git fetch --no-tags origin "$REF"
+            ACCEPTED=$(git rev-parse --verify -q refs/deploy/accepted || true)
+            CURRENT=$(git rev-parse HEAD)
+            case "$DEPLOY_INTENT" in
+              fast)
+                if [ -z "$ACCEPTED" ] || [ "$ACCEPTED" != "$EXPECTED_REV" ] || [ "$CURRENT" != "$ACCEPTED" ]; then
+                  echo "上次验收修订与本次推送基线不一致，等待获验部署"
+                  exit 1
+                fi ;;
+              verified)
+                BASE=${ACCEPTED:-$CURRENT}
+                if [ "$ACCEPTED" = "$DEPLOY_REV" ] && [ "$CURRENT" = "$ACCEPTED" ]; then
+                  say "目标已验收，跳过重复部署"
+                  exit 0
+                fi
+                if ! git merge-base --is-ancestor "$BASE" "$DEPLOY_REV"; then
+                  say "目标不是当前验收修订的后继，跳过过期裁决"
+                  exit 0
+                fi ;;
+              rollback)
+                if [ -z "$ACCEPTED" ] || [ "$ACCEPTED" != "$EXPECTED_REV" ]; then
+                  say "失败修订已不在线，跳过过期回滚"
+                  exit 0
+                fi ;;
+              manual) ;;
+              *) echo "未知的部署意图"; exit 1 ;;
+            esac
+            PREV_REV=${ACCEPTED:-$CURRENT}
             git reset --hard "$DEPLOY_REV" >/dev/null
             COMMIT=$(git rev-parse HEAD)
             [ "$COMMIT" = "$DEPLOY_REV" ] || exit 1
@@ -1185,6 +1221,7 @@ jobs:
             # 备好的新树已换上，临时目录里只剩清单与锁；换下来的旧树留到下一次换依赖时再清。
             if [ -n "$DEPS_NEXT" ] && [ -d "$DEPS_NEXT" ]; then sudo rm -rf -- "$DEPS_NEXT"; fi
             echo "========================================="
+            git update-ref refs/deploy/accepted "$COMMIT"
             echo "🎉 BakaGame 后端部署成功：$COMMIT（总耗时 $(elapsed)s）"
             echo "========================================="
             BAKA_DEPLOY_EOF
