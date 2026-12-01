@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyStateSync, type AgentGameClient } from "../src/mcp/GameClient";
+import type { AgentGameClient } from "../src/mcp/GameClient";
 import { TOOLS } from "../src/mcp/Tools";
 
 const serverRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -255,23 +255,6 @@ test("stdio 写限流按 Agent 与游戏计数：每次换房号拿不到新额�
     void stderrPromise;
   }
 }, 30_000);
-
-test("状态同步 full / patch 都能落到公开快照", () => {
-  const { state: full } = applyStateSync(undefined, {
-    mode: "full",
-    revision: 1,
-    state: { roomId: "1", players: [{ id: "p1", name: "A", score: 1 }] },
-  });
-  expect(full).toMatchObject({ roomId: "1" });
-
-  const { state: patched } = applyStateSync(full, {
-    mode: "patch",
-    baseRevision: 1,
-    revision: 2,
-    operations: [{ op: "replace", path: "/players/0/score", value: 2 }],
-  });
-  expect((patched?.players as Array<{ score: number }>)[0]?.score).toBe(2);
-});
 
 test("create_room 把房主规则参数交给游戏客户端", async () => {
   const calls: unknown[] = [];

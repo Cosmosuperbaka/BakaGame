@@ -1,6 +1,6 @@
 import { applyPatch, type Operation } from "fast-json-patch";
-import type { StatePatchOperation, StateSyncPayload } from "@bakagame/shared";
-import { isRecord } from "@bakagame/shared/values";
+import type { StatePatchOperation, StateSyncPayload } from "./Protocol";
+import { isRecord } from "./Json";
 
 export function isStateSyncPayload<T>(value: unknown): value is StateSyncPayload<T> {
   if (!isRecord(value) || (value.mode !== "full" && value.mode !== "patch")) return false;

@@ -1,4 +1,4 @@
-import { applyPatch } from "fast-json-patch";
+import { consumeStateSync } from "../shared/StateSync";
 import type { SiteFocusPayload } from "../shared/AgentActivity";
 import { isRecord } from "../shared/Json";
 import { mergeChatWindow, type ChatWindowEntry } from "../shared/ChatWindow";
@@ -87,6 +87,9 @@ interface EventWaiter {
  */
 interface GameSession {
   rooms: unknown[];
+  snapshotRevision?: number;
+  privateRevision?: number;
+  chatView?: ChatRecord[];
   snapshot?: Record<string, unknown>;
   privateState?: Record<string, unknown>;
   roomId?: string;
@@ -123,39 +126,6 @@ export interface AgentGameClientOptions {
   /** 猜歌片段音频的取用端口；缺省按 serverUrl 回源，测试注入假实现。 */
   songClips?: SongClipPort;
 }
-
-/**
- * 把状态同步帧（full / patch）应用成最新公开快照；不认识的形状原样保留。
- * 差量打不上（或没有可叠加的基线）时保留旧状态并要求重新全量同步：旧快照继续被当作最新屏幕读，
- * Agent 会在不知情的情况下基于陈旧状态操作。
- */
-export const applyStateSync = (
-  current: Record<string, unknown> | undefined,
-  payload: unknown
-): { state: Record<string, unknown> | undefined; needsSync: boolean } => {
-  if (!isRecord(payload)) return { state: current, needsSync: false };
-  if (payload.mode === "full" && isRecord(payload.state))
-    return { state: payload.state, needsSync: false };
-  if (payload.mode === "patch" && Array.isArray(payload.operations)) {
-    if (!current) return { state: current, needsSync: true };
-    try {
-      return {
-        state: applyPatch(
-          structuredClone(current),
-          payload.operations as Parameters<typeof applyPatch>[1],
-          false,
-          false,
-          true
-        ).newDocument,
-        needsSync: false,
-      };
-    } catch {
-      return { state: current, needsSync: true };
-    }
-  }
-  // 少数事件直接发原始快照（没有状态同步包装）。
-  return { state: "roomId" in payload ? payload : current, needsSync: false };
-};
 
 type ChatRecord = ChatWindowEntry & Record<string, unknown>;
 /** 快照与推送都是未校验的 JSON：只收有 id 与时间的条目，再按与玩家页面同一份窗口口径续接。 */
@@ -234,7 +204,10 @@ export class AgentGameClient {
   }
 
   currentSnapshot(game: GameId): Record<string, unknown> | undefined {
-    return this.sessions.get(game)?.snapshot;
+    const session = this.sessions.get(game);
+    return session?.chatView && session.snapshot
+      ? { ...session.snapshot, chat: session.chatView }
+      : session?.snapshot;
   }
 
   /** 只返回服务端已经发给这一位玩家的私有状态；绝不含其他座位的私有帧。 */
@@ -330,14 +303,15 @@ export class AgentGameClient {
     session.roomId = typeof ack.roomId === "string" ? ack.roomId : roomId;
     session.sessionToken = typeof ack.sessionToken === "string" ? ack.sessionToken : undefined;
     const privateState = isRecord(ack.privateState) ? ack.privateState : undefined;
-    session.privateState = privateState;
+    if (session.privateRevision === undefined) session.privateState = privateState;
     session.playerId =
       typeof ack.playerId === "string"
         ? ack.playerId
         : typeof privateState?.playerId === "string"
           ? privateState.playerId
           : undefined;
-    if (isRecord(ack.snapshot)) session.snapshot = ack.snapshot;
+    if (session.snapshotRevision === undefined && isRecord(ack.snapshot))
+      session.snapshot = ack.snapshot;
     this.seats.set(game, {
       roomId: session.roomId,
       playerId: session.playerId,
@@ -602,6 +576,8 @@ export class AgentGameClient {
   private async restoreSeat(game: GameId, session: GameSession): Promise<void> {
     const seat = this.seats.get(game);
     if (!seat?.sessionToken) return;
+    session.snapshotRevision = undefined;
+    session.privateRevision = undefined;
     try {
       const ack = (await this.command(
         game,
@@ -617,14 +593,15 @@ export class AgentGameClient {
       session.sessionToken =
         typeof ack.sessionToken === "string" ? ack.sessionToken : seat.sessionToken;
       const privateState = isRecord(ack.privateState) ? ack.privateState : undefined;
-      session.privateState = privateState;
+      if (session.privateRevision === undefined) session.privateState = privateState;
       session.playerId =
         typeof ack.playerId === "string"
           ? ack.playerId
           : typeof privateState?.playerId === "string"
             ? privateState.playerId
             : seat.playerId;
-      if (isRecord(ack.snapshot)) session.snapshot = ack.snapshot;
+      if (session.snapshotRevision === undefined && isRecord(ack.snapshot))
+        session.snapshot = ack.snapshot;
       this.seats.set(game, {
         roomId: session.roomId,
         playerId: session.playerId,
@@ -713,18 +690,24 @@ export class AgentGameClient {
       this.bumpState(session);
       return;
     }
-    if (event === meta.snapshot) {
-      const applied = applyStateSync(session.snapshot, payload);
-      session.snapshot = applied.state;
+    if (event === meta.snapshot || event === meta.privateState) {
+      const field = event === meta.snapshot ? "snapshot" : "privateState";
+      const version = field === "snapshot" ? "snapshotRevision" : "privateRevision";
+      // 原始快照没有版本，下一次差量必须先建立带版本的全量基线。
+      const result =
+        isRecord(payload) && !("mode" in payload) && "roomId" in payload
+          ? { state: payload, revision: undefined }
+          : consumeStateSync(session[field] ?? null, session[version], payload);
+      if (!isRecord(result.state)) {
+        this.resync(game, session);
+        return;
+      }
+      if (field === "snapshot" && session.chatView) {
+        session.chatView = mergeChat(result.state.chat, session.chatView);
+      }
+      session[field] = result.state;
+      session[version] = result.revision;
       this.bumpState(session);
-      if (applied.needsSync) this.resync(game, session);
-      return;
-    }
-    if (event === meta.privateState) {
-      const applied = applyStateSync(session.privateState, payload);
-      session.privateState = applied.state;
-      this.bumpState(session);
-      if (applied.needsSync) this.resync(game, session);
       return;
     }
     if (!session.snapshot) {
@@ -732,10 +715,7 @@ export class AgentGameClient {
       return;
     }
     if (event === "song.chat.message" && isRecord(payload)) {
-      session.snapshot = {
-        ...session.snapshot,
-        chat: mergeChat(session.snapshot.chat, payload.message),
-      };
+      session.chatView = mergeChat(session.chatView ?? session.snapshot.chat, payload.message);
       this.bumpState(session);
     } else {
       this.clearClosedSession(session, game, event);
@@ -757,6 +737,9 @@ export class AgentGameClient {
     session.sessionToken = undefined;
     session.snapshot = undefined;
     session.privateState = undefined;
+    session.snapshotRevision = undefined;
+    session.privateRevision = undefined;
+    session.chatView = undefined;
     this.seats.delete(game);
     this.bumpState(session);
   }

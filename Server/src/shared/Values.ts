@@ -78,3 +78,4 @@ export {
   SITE_SESSION_PROBE_EVENT,
 } from "./TabSessionValues";
 export { ABSTAIN_TARGET_ID } from "./WhoIsFakerValues";
+export { applyStatePatch, consumeStateSync } from "./StateSync";

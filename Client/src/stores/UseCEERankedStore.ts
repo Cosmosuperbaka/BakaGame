@@ -12,7 +12,7 @@ import type {
 } from "@bakagame/shared";
 import * as ws from "@/lib/CEEWs";
 import { createQueryReuseCache, keywordQueryKey, type QueryReuseCache } from "@/lib/QueryReuse";
-import { consumeStateSync } from "@/lib/StateSync";
+import { consumeStateSync } from "@bakagame/shared/values";
 import { isProtocolError } from "@/lib/WebsocketClient";
 import { rankedAntiCheatMessage } from "@/lib/AntiCheatCopy";
 import { useAccountStore } from "./UseAccountStore";
