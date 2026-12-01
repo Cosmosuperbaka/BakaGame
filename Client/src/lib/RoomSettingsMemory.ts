@@ -1,4 +1,5 @@
 import type { GameId } from "@bakagame/shared";
+import { isRecord } from "@bakagame/shared/values";
 import { notifyPreferencesChanged } from "@/lib/PreferenceBus";
 import { loadChunk } from "@/lib/ChunkRecovery";
 import { localStore } from "@/lib/SafeStorage";
@@ -121,9 +122,6 @@ export function saveRoomCreateDefaults(game: RoomGame, defaults: RoomCreateDefau
     ...(defaults.source ? { source: defaults.source } : {}),
   });
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const SONG_QUESTION_KEYS = [
   "questionType",

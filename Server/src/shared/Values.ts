@@ -25,6 +25,7 @@ export {
 export { PAGE_REATTACH_GRACE_MS, SITE_PAGE_ACTIONS, isAgentPagePath } from "./AgentPages";
 export { PIONEER_BADGE_LIMIT, badgeDescriptionOf, badgeLabelOf } from "./Badges";
 export { createDefaultCEESettings } from "./CEEDefaults";
+export { isRecord } from "./Json";
 export {
   CEE_RANKED_PLACEMENT_SERIES,
   CEE_RANKED_SERIES_GAMES,
