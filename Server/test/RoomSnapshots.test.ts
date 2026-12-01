@@ -54,7 +54,7 @@ describe("房间快照编排", () => {
 
     expect(saveRoomSnapshots(targets, 1_000).saved).toEqual({ faker: 1 });
     // 未列入片角色的游戏不写盘，读回时也不会碰它们。
-    expect(snapshotStore.load("cee")).toBeUndefined();
+    expect(snapshotStore.take("cee")).toBeUndefined();
 
     const summary = restoreRoomSnapshots({ ...targets, now: () => 1_000 });
     expect(summary.restored).toEqual({ faker: 1 });
@@ -81,7 +81,7 @@ describe("房间快照编排", () => {
     expect(late.restored).toEqual({});
     expect(faker.calls).toHaveLength(0);
     // 丢弃同样算消费：过期快照不会在下一次启动里卷土重来。
-    expect(snapshotStore.load("faker")).toBeUndefined();
+    expect(snapshotStore.take("faker")).toBeUndefined();
 
     saveRoomSnapshots(targets, 1_000);
     const inTime = restoreRoomSnapshots({

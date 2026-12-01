@@ -89,22 +89,35 @@ export class RoomSnapshotStore {
     }
   }
 
-  /** 读取最近一次快照；无快照、版本不符、文件损坏时返回 undefined。 */
-  load(game: RoomSnapshotGame): LoadedRoomSnapshot | undefined {
+  /** 同事务取出并消费快照，提交失败就不交给游戏恢复。 */
+  take(game: RoomSnapshotGame): LoadedRoomSnapshot | undefined {
     const db = this.database(game);
     if (!db) return undefined;
-    let meta: MetaRow | null;
-    let rows: SnapshotRow[];
+    let snapshot: { meta: MetaRow | null; rows: SnapshotRow[] };
     try {
-      meta = db.query<MetaRow, []>("SELECT version, saved_at FROM snapshot_meta WHERE id=1").get();
-      // 版本先于房间解析判断：跨版本反序列化会在中途抛错，日志里只剩「服务起得来但没房间」。
-      if (!meta || meta.version !== ROOM_SNAPSHOT_VERSION) return undefined;
-      rows = db.query<SnapshotRow, []>("SELECT room_id, payload FROM room_snapshot").all();
+      snapshot = db
+        .transaction(() => {
+          const meta = db
+            .query<MetaRow, []>("SELECT version, saved_at FROM snapshot_meta WHERE id=1")
+            .get();
+          const rows = db
+            .query<SnapshotRow, []>("DELETE FROM room_snapshot RETURNING room_id, payload")
+            .all();
+          return { meta, rows };
+        })
+        .immediate();
     } catch (error) {
       this.markUnavailable(game, error);
       return undefined;
     }
+    const { meta, rows } = snapshot;
     if (!rows.length) return undefined;
+    try {
+      this.scrub(db);
+    } catch (error) {
+      this.logger?.warn("房间快照已消费，清理日志文件失败", { game, error: String(error) });
+    }
+    if (!meta || meta.version !== ROOM_SNAPSHOT_VERSION) return undefined;
 
     const rooms: SnapshottedRoom[] = [];
     for (const row of rows) {
@@ -123,24 +136,6 @@ export class RoomSnapshotStore {
     }
     if (!rooms.length) return undefined;
     return { savedAt: meta.saved_at, rooms };
-  }
-
-  /**
-   * 消费掉一款游戏的快照（删房间行，load 随之返回 undefined）。
-   *
-   * 快照只代表「最后一次优雅停机」时的状态：恢复后若进程再被强杀、OOM 或回滚，
-   * 不经优雅停机就不会写新快照，留着旧行等于把同一份旧状态再恢复一次——已结束的
-   * 对局、已关的房间与旧分数全部复活。
-   */
-  clear(game: RoomSnapshotGame): void {
-    const db = this.database(game);
-    if (!db) return;
-    try {
-      db.exec("DELETE FROM room_snapshot");
-      this.scrub(db);
-    } catch (error) {
-      this.markUnavailable(game, error);
-    }
   }
 
   /**
