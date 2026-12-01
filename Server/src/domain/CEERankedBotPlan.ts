@@ -7,12 +7,12 @@
 // - 计分分：强度分加校准偏差，即估计的真实实力；结算按它算，校准样本按强度分记。
 // 想要的分数超出人机能达到的范围时，强度分与计分分都停在顶（底）上，不再跟着玩家分数走，
 // 玩家分数因此有稳定点，不会靠反复赢碰顶的人机一直涨。
+import { clamp } from "../shared/NumberBounds";
 import {
   CEE_RANKED_BOT_ANCHORS,
   ceeRankedBotLevelOfRating,
   ceeRankedBotRatingOfLevel,
   ceeRankedPersonaOffset,
-  clamp,
   type CEERankedPersona,
 } from "./CEERankedBotProfile";
 import { CEE_RANKED_AIGA_RATING_RANGE } from "./CEERankedBotTiming";

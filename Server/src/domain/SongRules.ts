@@ -1,3 +1,5 @@
+import { clamp } from "../shared/NumberBounds";
+
 /**
  * 猜歌计分（三因子模型）。
  *
@@ -29,9 +31,6 @@ export const SONG_SCORE = {
   /** 无人猜中时出题人的硬扣分。 */
   nobodyCorrect: -2,
 } as const;
-
-const clamp = (min: number, max: number, value: number): number =>
-  Math.min(max, Math.max(min, value));
 
 export interface SongDifficultyInput {
   /** 可作答单元数：出题人、观战队友、人机都不计入分母。 */
@@ -91,9 +90,9 @@ export function computeSongAnswererFactors(input: SongAnswererInput): {
       ? (input.answerableCount - input.rank + 1) / input.answerableCount
       : 0
     : clamp(
+        SONG_SCORE.speedFast - (SONG_SCORE.speedFast - SONG_SCORE.speedSlow) * input.elapsedRatio,
         SONG_SCORE.speedSlow,
-        SONG_SCORE.speedFast,
-        SONG_SCORE.speedFast - (SONG_SCORE.speedFast - SONG_SCORE.speedSlow) * input.elapsedRatio
+        SONG_SCORE.speedFast
       );
   const precision = Math.max(
     SONG_SCORE.minPrecision,

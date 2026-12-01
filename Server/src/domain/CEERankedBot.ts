@@ -1,10 +1,10 @@
 import type { CEECharacterView, CEEFeedback, CEESettings } from "../shared/CEE";
+import { clamp } from "../shared/NumberBounds";
 import {
   CEE_RANKED_AIGA_OPENING_ID,
   CEE_RANKED_AIGA_OPENING_TOP_K,
   CEE_RANKED_AIGA_SIGNATURE_RATE,
   ceeRankedKnownCount,
-  clamp,
   type CEERankedBotStrength,
   type CEERankedPersona,
   type CEERankedPersonaId,

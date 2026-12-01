@@ -34,6 +34,7 @@ export {
 export { CEE_RANKED_SEASONS } from "./CEERankedSeasons";
 export { CLIENT_CHAT_WINDOW, mergeChatWindow } from "./ChatWindow";
 export { GAME_ROUTES, gameOfPath, roomIdOfPath } from "./GameRoutes";
+export { clamp } from "./NumberBounds";
 export {
   isValidRoomId,
   isPermanentRoomError,
