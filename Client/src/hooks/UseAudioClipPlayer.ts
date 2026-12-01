@@ -318,7 +318,7 @@ export function useAudioClipPlayer({
 
       // 加载完成后自动播放；浏览器禁止自动播放时保留小型播放按钮作为后备。
       // 换音质接着放时只在换档前正在放才继续放，放完了的停在「已放完」。
-      if (audioAutoPlayKey.current !== loadKey) {
+      if (carryOver || audioAutoPlayKey.current !== loadKey) {
         audioAutoPlayKey.current = loadKey;
         moveToStart();
         resumePending = false;
@@ -433,6 +433,9 @@ export function useAudioClipPlayer({
           playing: failedWhilePlaying || (!audio.paused && !audio.ended),
           completed: playbackStateRef.current === "completed",
         };
+      } else if (carryOver) {
+        // 新档尚未就绪就离开，下一档仍需从上一次真正播放的位置接手。
+        carryOverRef.current = { ...carryOver, url: currentAudioUrl };
       }
       stopFadeLoop();
       audio.pause();
