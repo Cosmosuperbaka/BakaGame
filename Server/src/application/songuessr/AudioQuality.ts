@@ -112,10 +112,9 @@ export async function audioQuality(
     return { ignored: true };
   }
   const variants = variantsOf(round);
-  // 本回合要过这一档就用记下的结果（null 是「拿不到」，不再打上游）；没要过但别的档降档时拿到过它，也直接用。
-  const requested = variants.byRequest.get(quality);
+  // 本档地址优先。此前要它时可能被降档或拿不到，别的请求后来却拿到了本档。
   let variant: SongAudioVariant | null | undefined =
-    requested !== undefined ? requested : variants.byActual.get(quality);
+    variants.byActual.get(quality) ?? variants.byRequest.get(quality);
   if (variant === undefined) {
     let pending = variants.inFlight.get(quality);
     if (!pending) {
@@ -130,7 +129,8 @@ export async function audioQuality(
       };
       pending.then(settle, settle);
     }
-    variant = await pending;
+    const result = await pending;
+    variant = variants.byActual.get(quality) ?? result;
   }
   if (room.currentRound !== round) return { ignored: true };
   if (!variant) return { unavailable: true };
