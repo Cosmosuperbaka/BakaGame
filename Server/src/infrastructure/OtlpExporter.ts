@@ -335,12 +335,12 @@ export class OtlpExporter {
     return false;
   }
 
-  async sendHeartbeatTrace(): Promise<boolean> {
+  async sendStartupTrace(startedAt: number): Promise<boolean> {
     if (!this.tracesEndpoint) return false;
     const now = this.now();
     this.enqueueSpan({
       name: "server.startup",
-      startTime: now - 50,
+      startTime: startedAt,
       endTime: now,
       status: "OK",
       attributes: {
