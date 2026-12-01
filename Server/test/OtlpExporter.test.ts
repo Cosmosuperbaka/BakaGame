@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import * as Sentry from "../src/infrastructure/Sentry";
 import {
   createOtlpExporter,
   OtlpExporter,
@@ -461,6 +462,7 @@ test("App.ts HTTP 路由在最终响应日志中贯穿 traceId", async () => {
 });
 
 test("OtlpExporter 遇到 503 响应不会清空丢弃日志，保留在缓冲区并在重试成功后排空", async () => {
+  using metric = spyOn(Sentry, "countServerMetric");
   let simulatedStatus = 503;
   let callCount = 0;
   let virtualTime = 1700000000000;
@@ -519,6 +521,7 @@ test("OtlpExporter 遇到 503 响应不会清空丢弃日志，保留在缓冲�
   expect(stats.failureCount).toBe(1);
   expect(stats.consecutiveFailures).toBe(0); // 连续失败清零
   expect(stats.droppedCount).toBe(0);
+  expect(metric.mock.calls).toEqual([["bakagame.otlp.retryable_failure", 1, { signal: "logs" }]]);
 
   await exporter.shutdown();
 });
