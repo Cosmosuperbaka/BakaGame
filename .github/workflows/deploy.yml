@@ -390,13 +390,14 @@ jobs:
             }
 
             mark_ready() {
-              printf '%s\n' "$NPM_LOCK_SHA" | sudo tee "$NEXT/.ready" >/dev/null
+              printf '%s\n' "$NPM_LOCK_SHA" | sudo tee "$NEXT/node_modules/.deploy-lock-sha256" >/dev/null
               say "✅ 新依赖树已就绪：$NEXT（锁 sha256 ${NPM_LOCK_SHA:0:12}…），部署脚本将在重启前换上"
             }
 
             # ---------- 1. 现有依赖已经对得上就什么都不做 ----------
             say "核对容器里现有的运行时依赖"
-            if CURRENT=$(pins_match /app/node_modules /app/node_modules/.bin/bun 2>&1); then
+            if CURRENT=$(pins_match /app/node_modules /app/node_modules/.bin/bun 2>&1) &&
+                [ "$(cat Server/node_modules/.deploy-lock-sha256 2>/dev/null)" = "$NPM_LOCK_SHA" ]; then
               echo "$CURRENT"
               say "容器里已是本轮获验的依赖版本，无需准备"
               exit 0
@@ -418,14 +419,15 @@ jobs:
             # 这一轮要换上新树，它不再是能回去的那一棵，先清掉（别留到部署脚本里、在玩家在线时删）。
             PREV_MATCHES=false
             if [ -d "Server/$PREV_NAME" ]; then
-              if pins_match "/app/$PREV_NAME" /app/node_modules/.bin/bun >/dev/null 2>&1; then
+              if [ "$(cat "Server/$PREV_NAME/.deploy-lock-sha256" 2>/dev/null)" = "$NPM_LOCK_SHA" ] &&
+                  pins_match "/app/$PREV_NAME" /app/node_modules/.bin/bun >/dev/null 2>&1; then
                 PREV_MATCHES=true
               else
                 say "清理上一次换下来的旧依赖树（与本轮获验锁不一致）"
                 sudo rm -rf -- "Server/$PREV_NAME"
               fi
             fi
-            if [ -d "$NEXT/node_modules" ] && [ "$(cat "$NEXT/.ready" 2>/dev/null || true)" = "$NPM_LOCK_SHA" ]; then
+            if [ -d "$NEXT/node_modules" ] && [ "$(cat "$NEXT/node_modules/.deploy-lock-sha256" 2>/dev/null || true)" = "$NPM_LOCK_SHA" ]; then
               say "发现上一次为同一枚锁备好的依赖树，重新核对后复用"
               if verify_next; then
                 say "✅ 复用 $NEXT"
@@ -996,6 +998,10 @@ jobs:
             for c in $CONTAINERS; do
               if [ "$(sudo docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" != "true" ]; then
                 say "[$c] 容器未在运行（上一次发布验收失败留下的），按本轮修订直接拉起"
+                if [ -n "${NPM_LOCK_SHA:-}" ] && [ "$(cat Server/node_modules/.deploy-lock-sha256 2>/dev/null)" != "$NPM_LOCK_SHA" ]; then
+                  echo "停机容器的依赖树与获验锁不一致，须先按锁恢复运行依赖"
+                  exit 1
+                fi
                 RESTART_STARTED=true
                 sudo docker start "$c" >/dev/null
                 REVIVED="$REVIVED $c"
@@ -1071,9 +1077,10 @@ jobs:
                 if [ -n "${NPM_PINS:-}" ]; then
                   say "[$SHARD] 重启之前核对容器内运行时依赖版本与 CI 获验锁一致"
                   if ! sudo docker exec -i -e "NPM_PINS=$NPM_PINS" "$SHARD" \
-                    /app/node_modules/.bin/bun --no-env-file - < Server/scripts/NpmPinVerify.ts; then
+                    /app/node_modules/.bin/bun --no-env-file - < Server/scripts/NpmPinVerify.ts ||
+                      { [ -n "${NPM_LOCK_SHA:-}" ] && [ "$(cat Server/node_modules/.deploy-lock-sha256 2>/dev/null)" != "$NPM_LOCK_SHA" ]; }; then
                     if [ "$LOCK_PLACED" = true ] && [ -n "$DEPS_NEXT" ] && [ -d "$DEPS_NEXT/node_modules" ] \
-                      && [ "$(cat "$DEPS_NEXT/.ready" 2>/dev/null || true)" = "$NPM_LOCK_SHA" ] \
+                      && [ "$(cat "$DEPS_NEXT/node_modules/.deploy-lock-sha256" 2>/dev/null || true)" = "$NPM_LOCK_SHA" ] \
                       && sudo docker exec -i -e "NPM_PINS=$NPM_PINS" -e "NPM_MODULES=/app/${DEPS_NEXT#Server/}/node_modules" "$SHARD" \
                         /app/node_modules/.bin/bun --no-env-file - < Server/scripts/NpmPinVerify.ts; then
                       say "[$SHARD] 上一步已按本轮获验锁备好新依赖树且核对通过，重启前换上"
@@ -1159,7 +1166,8 @@ jobs:
               if [ -n "${NPM_PINS:-}" ]; then
                 say "[$SHARD] 核对容器内运行时依赖版本与 CI 获验锁一致"
                 if ! sudo docker exec -i -e "NPM_PINS=$NPM_PINS" "$SHARD" \
-                  /app/node_modules/.bin/bun --no-env-file - < Server/scripts/NpmPinVerify.ts; then
+                  /app/node_modules/.bin/bun --no-env-file - < Server/scripts/NpmPinVerify.ts ||
+                    { [ -n "${NPM_LOCK_SHA:-}" ] && [ "$(cat Server/node_modules/.deploy-lock-sha256 2>/dev/null)" != "$NPM_LOCK_SHA" ]; }; then
                   echo "❌ $SHARD 容器内实装的运行时依赖与本轮获验的 npm 锁不一致"
                   echo "   容器已重启且业务就绪，不自动回滚；请人工决定处置（详见 Server/scripts/StageNpmLock.mjs 的口径）"
                   container_failure_lines "$SHARD"

@@ -55,13 +55,14 @@ const TARGET_MANIFEST = `${JSON.stringify({
   overrides: { "follow-redirects": ">=1.16.2" },
 })}\n`;
 
-const OLD_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.29"}}}}\n`;
-const NEW_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}}}}\n`;
+const OLD_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}},"node_modules/transitive":{"version":"1.0.0"}}}\n`;
+const NEW_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}},"node_modules/transitive":{"version":"1.0.1"}}}\n`;
 
 interface Scenario {
   /** 发布开始时容器是否在运行。 */
   running: boolean;
   notify?: "fail";
+  transitiveChange?: boolean;
   /** 挂载树当前所在的修订。 */
   head: string;
   /** 探针依次返回的结果；用完之后一律算通过。 */
@@ -262,8 +263,17 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   if (process.platform === "win32") writeFileSync(`${modules}/.bin/bun`, "fixture bun\n");
   else symlinkSync("../bun/bin/bun", `${modules}/.bin/bun`);
   writeFileSync(`${modules}/.flow-version`, scenario.pins === "ok" ? "new\n" : "old\n");
+  const hash = (lock: string) => createHash("sha256").update(lock).digest("hex");
+  writeFileSync(
+    `${modules}/.deploy-lock-sha256`,
+    hash(scenario.pins === "ok" && !scenario.transitiveChange ? NEW_LOCK : OLD_LOCK)
+  );
   if (scenario.previousTree) {
     mkdirSync(`${repo}/Server/.node_modules.deploy-prev/bun`, { recursive: true });
+    writeFileSync(
+      `${repo}/Server/.node_modules.deploy-prev/.deploy-lock-sha256`,
+      hash(scenario.previousTree === "new" ? NEW_LOCK : OLD_LOCK)
+    );
     writeFileSync(
       `${repo}/Server/.node_modules.deploy-prev/.flow-version`,
       `${scenario.previousTree}\n`
@@ -354,6 +364,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   return {
     code: run.status,
     output: `${uploadOutput}${prepareOutput}${run.stdout}${run.stderr}`,
+    installedDigest: read(`${modules}/.deploy-lock-sha256`),
     prepareOutput,
     prepareCodes,
     calls: read(`${state}/calls`).split("\n").filter(Boolean),
@@ -398,7 +409,7 @@ describe("部署脚本在沙箱里真正执行", () => {
     const retry = await runDeploy({ ...scenario, head: failed.head, probes: ["fail", "ok"] });
     expect(retry.head).toBe(OLD_REV);
     expect(retry.output).toContain("已自动回到上一修订并恢复服务");
-  });
+  }, 120_000);
 
   test("正常发布：先核对依赖，再预告、重启、验收，最后再核对一次", async () => {
     const run = await runDeploy({ running: true, head: OLD_REV, probes: ["ok"], pins: "ok" });
@@ -570,6 +581,27 @@ describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
 
 describe("直接依赖有变化：部署前一步按获验锁备好新树，部署在重启前换上", () => {
   const LOCK = { uploaded: "verified", hadPrevious: true } as const;
+
+  test("直接依赖不变但锁内传递版本变化：换树后探针失败恢复旧树与旧锁", async () => {
+    const scenario = {
+      running: true,
+      head: OLD_REV,
+      lock: LOCK,
+      pins: "ok",
+      transitiveChange: true,
+      prepare: { install: "ok" },
+    } as const;
+    for (const [probe, expected] of [
+      ["ok", NEW_LOCK],
+      ["fail", OLD_LOCK],
+    ] as const) {
+      const run = await runDeploy({ ...scenario, probes: [probe, "ok"] });
+      expect(run.calls.filter((line) => line.startsWith("docker exec npm ci"))).toHaveLength(1);
+      expect(run.code).toBe(probe === "ok" ? 0 : 1);
+      expect(run.installedDigest).toBe(createHash("sha256").update(expected).digest("hex"));
+      expect(run.lock).toBe(expected);
+    }
+  }, 120_000);
 
   test("装好、核对通过：换上新树后只重启一次，旧树留作回退，临时目录清掉", async () => {
     const run = await runDeploy({
