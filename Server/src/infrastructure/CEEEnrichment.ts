@@ -5,10 +5,10 @@ import { LRUCache } from "lru-cache";
 import PQueue from "p-queue";
 import { AppError, isAppError } from "../domain/Errors";
 import { rewriteBangumiImageUrl } from "./BangumiImagePaths";
-import { EnrichmentStore, type BangumiEnrichment } from "./EnrichmentStore";
+import { EnrichmentStore, type BangumiEnrichment, type EnrichmentEntity } from "./EnrichmentStore";
 import { BangumiUpstream } from "./BangumiUpstream";
 import type { CEEDirectoryResult, CEEImageSize } from "../shared/CEE";
-import type { CEEDataOptions } from "./CEEData";
+import type { CEEDataOptions, CEEImageLookupMetric } from "./CEEData";
 
 const CharacterResponse = Type.Object({
   name: Type.Optional(Type.String()),
@@ -28,7 +28,6 @@ const DirectoryPage = Type.Object({
   data: Type.Array(Type.Object({ id: Type.Integer({ minimum: 1 }) }), { maxItems: 100 }),
 });
 
-type ImageEntity = "character" | "subject";
 const MISS_TTL_MS = 300_000;
 
 const isHttpUrl = (candidate: string | null | undefined): candidate is string => {
@@ -52,7 +51,7 @@ const isHttpUrl = (candidate: string | null | undefined): candidate is string =>
  */
 function pickImages(
   images: Record<string, string | null> | undefined,
-  entity: ImageEntity
+  entity: EnrichmentEntity
 ): BangumiEnrichment {
   const source = images ?? {};
   const image = [source.large].find(isHttpUrl);
@@ -114,9 +113,11 @@ export class CEEEnrichment {
   readonly upstream: BangumiUpstream;
   private readonly apiBase: string;
   private readonly imageBase: string;
+  private readonly onImageLookup?: CEEDataOptions["onImageLookup"];
   private closed = false;
 
   constructor(options: CEEDataOptions) {
+    this.onImageLookup = options.onImageLookup;
     this.store = options.enrichment ?? new EnrichmentStore(options.enrichmentPath);
     this.ownsStore = !options.enrichment;
     this.db = this.store.db;
@@ -169,7 +170,7 @@ export class CEEEnrichment {
    */
   readImage(
     id: number,
-    entity: ImageEntity = "character",
+    entity: EnrichmentEntity = "character",
     size: CEEImageSize = "large"
   ): string | undefined {
     const payload = this.store.read(entity, id);
@@ -191,28 +192,53 @@ export class CEEEnrichment {
    * 尺寸只决定「这次返回哪一份」：缺失才回源，且一次回源会把两个尺寸都写进去。
    * 所以在途请求按 `实体:编号` 合并即可，不必按尺寸拆成两个上游请求。
    */
-  private resolveImage(
-    entity: ImageEntity,
+  private async resolveImage(
+    entity: EnrichmentEntity,
     id: number,
     size: CEEImageSize,
     load: () => Promise<string | undefined>
   ): Promise<string | undefined> {
-    if (!Number.isSafeInteger(id) || id <= 0 || this.closed) return Promise.resolve(undefined);
+    if (!Number.isSafeInteger(id) || id <= 0 || this.closed) return undefined;
+    const startedAt = performance.now();
+    let source: CEEImageLookupMetric["source"] = "cache";
+    let outcome: CEEImageLookupMetric["outcome"] = "error";
+    try {
+      const lookup = this.lookupImage(entity, id, size, load);
+      source = lookup.source;
+      const image = await lookup.value;
+      outcome = image ? "found" : "empty";
+      return image;
+    } finally {
+      this.onImageLookup?.({ entity, source, outcome, durationMs: performance.now() - startedAt });
+    }
+  }
+
+  private lookupImage(
+    entity: EnrichmentEntity,
+    id: number,
+    size: CEEImageSize,
+    load: () => Promise<string | undefined>
+  ): {
+    source: CEEImageLookupMetric["source"];
+    value: string | undefined | Promise<string | undefined>;
+  } {
     const persisted = this.readImage(id, entity, size);
-    if (persisted) return Promise.resolve(persisted);
+    if (persisted) return { source: "cache", value: persisted };
     const key = `${entity}:${id}`;
-    if (!this.apiBase || (this.misses.get(key) ?? 0) > this.now())
-      return Promise.resolve(undefined);
+    if (!this.apiBase) return { source: "offline", value: undefined };
+    if ((this.misses.get(key) ?? 0) > this.now())
+      return { source: "negative_cache", value: undefined };
     const running = this.inFlight.get(key);
     // 搭别人的便车：那次回源写完后两个尺寸都在表里，这里按自己的尺寸重读。
-    if (running) return running.then(() => this.readImage(id, entity, size));
+    if (running)
+      return { source: "shared", value: running.then(() => this.readImage(id, entity, size)) };
     const request = load().finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, request);
-    return request;
+    return { source: "upstream", value: request };
   }
 
   /** 上游 404 记作缺图（短期负缓存）；其余失败原样抛出，不固化。 */
-  private async fetchEntity(entity: ImageEntity, id: number): Promise<unknown> {
+  private async fetchEntity(entity: EnrichmentEntity, id: number): Promise<unknown> {
     try {
       return await this.request(`/v0/${entity === "character" ? "characters" : "subjects"}/${id}`);
     } catch (error) {

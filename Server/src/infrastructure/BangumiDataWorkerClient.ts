@@ -1,4 +1,5 @@
 import { AppError } from "../domain/Errors";
+import { recordServerMetric } from "./Sentry";
 import type {
   BangumiDataLogFrame,
   BangumiDataReply,
@@ -237,6 +238,15 @@ export class BangumiDataWorkerClient {
   }
 
   private handleFrame(frame: BangumiDataFrame): void {
+    if (frame.type === "imageLookup") {
+      const { entity, source, outcome } = frame;
+      recordServerMetric("bakagame.cee.image_lookup.duration", frame.durationMs, {
+        entity,
+        source,
+        outcome,
+      });
+      return;
+    }
     if (frame.type === "log") {
       this.forwardLog(frame);
       return;

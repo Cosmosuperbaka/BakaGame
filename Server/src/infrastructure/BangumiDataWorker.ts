@@ -2,6 +2,7 @@ import { statSync } from "node:fs";
 import { AppError, isAppError } from "../domain/Errors";
 import { toErrorContext, type BangumiErrorContext } from "./BangumiDataWorkerError";
 import { CEECharacterRepository } from "./CEECharacterRepository";
+import type { CEEImageLookupMetric } from "./CEEData";
 import { CEE_RANKED_AIGA_OPENING_ID } from "../domain/CEERankedBotProfile";
 import { assembleCEERankedOpenings } from "../domain/CEERankedOpeningBook";
 import { LocalBangumiProvider } from "./LocalBangumiProvider";
@@ -36,6 +37,7 @@ export type BangumiDataRequest =
       method: "init";
       /** 猜歌与 CEE 共用的数据集与上游配置，两条链路的选项由本线程派生。 */
       dataset: DatasetInit;
+      observeImageLookups?: boolean;
       tagDiff?: TagDiffOptions;
       imagesDir?: string;
       /** 配上就写 R2（字节上云、本地只留索引）；不配则维持本地分片。 */
@@ -102,8 +104,8 @@ export interface BangumiDataLogFrame {
   error?: BangumiErrorContext;
 }
 
-/** Worker 线程可能发回的所有帧：判别字段是 `type`，回包带 `id`，日志帧不带。 */
-export type BangumiDataFrame = BangumiDataReply | BangumiDataLogFrame;
+export type BangumiDataFrame =
+  BangumiDataReply | BangumiDataLogFrame | ({ type: "imageLookup" } & CEEImageLookupMetric);
 
 /** 角色标签增量的来源与已应用版本的记录位置。 */
 export interface TagDiffOptions {
@@ -188,6 +190,10 @@ const initCeeLink = async (request: InitRequest): Promise<void> => {
     cee = new CEECharacterRepository({
       ...linkOptions(request),
       onBackgroundError: (message, error) => postLog("warn", "cee", message, error),
+      onImageLookup: request.observeImageLookups
+        ? (metric) =>
+            self.postMessage({ type: "imageLookup", ...metric } satisfies BangumiDataFrame)
+        : undefined,
     });
     await cee.initialize();
   } catch (error) {

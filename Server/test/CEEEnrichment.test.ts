@@ -4,7 +4,7 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CEEEnrichment } from "../src/infrastructure/CEEEnrichment";
-import type { CEEDataOptions } from "../src/infrastructure/CEEData";
+import type { CEEDataOptions, CEEImageLookupMetric } from "../src/infrastructure/CEEData";
 import { requestUrlText } from "./RequestFixtures";
 
 const active: CEEEnrichment[] = [];
@@ -29,6 +29,37 @@ afterEach(async () => {
 });
 
 describe("CEE 资料补全异常边界", () => {
+  test("按实际等待路径记录取图耗时，同键并发只计一次主动回源", async () => {
+    const samples: CEEImageLookupMetric[] = [];
+    const replies = [
+      imageResponse(),
+      new Response(null, { status: 404 }),
+      new Response(null, { status: 503 }),
+    ];
+    const enrichment = create({
+      onImageLookup: (metric) => samples.push(metric),
+      fetcher: async () => replies.shift()!,
+    });
+    await Promise.all([enrichment.resolveCharacterImage(1), enrichment.resolveCharacterImage(1)]);
+    await enrichment.resolveCharacterImage(1);
+    await enrichment.resolveSubjectImage(1);
+    await enrichment.resolveSubjectImage(1);
+    await expect(enrichment.resolveSubjectImage(2)).rejects.toMatchObject({
+      code: "CEE_IMPORT_FAILED",
+    });
+    enrichment.db.query("INSERT INTO enrichment VALUES ('subject',3,?,0)").run("{");
+    await expect(enrichment.resolveSubjectImage(3)).rejects.toBeInstanceOf(SyntaxError);
+    expect(samples.map(({ entity, source, outcome }) => [entity, source, outcome]).sort()).toEqual([
+      ["character", "cache", "found"],
+      ["character", "shared", "found"],
+      ["character", "upstream", "found"],
+      ["subject", "cache", "error"],
+      ["subject", "negative_cache", "empty"],
+      ["subject", "upstream", "empty"],
+      ["subject", "upstream", "error"],
+    ]);
+    for (const sample of samples) expect(sample.durationMs).toBeGreaterThanOrEqual(0);
+  });
   test("改名前的旧前缀表就地搬迁，存量补全资料与目录不丢", async () => {
     const path = join(tmpdir(), `cee-legacy-${crypto.randomUUID()}.sqlite`);
     const legacy = new Database(path, { create: true });
