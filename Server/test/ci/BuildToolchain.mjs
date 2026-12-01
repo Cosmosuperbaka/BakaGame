@@ -162,6 +162,16 @@ test("pnpm：版本只有根 packageManager 一个出处，作业不再单独钉
   );
 });
 
+test("根类型检查转发到每个成员实际存在的检查脚本", () => {
+  const root = JSON.parse(read("package.json")).scripts;
+  assert.equal(root.check, "pnpm -r check");
+  for (const directory of ["Client", "Server"]) {
+    const { name, scripts } = JSON.parse(read(directory + "/package.json"));
+    assert.equal(root["check:" + name], "pnpm --filter " + name + " check");
+    assert.ok(scripts.check, directory + " 缺少类型检查入口");
+  }
+});
+
 test("桌面打包 CLI 与 tauri crate 同主次版本", () => {
   const cli = parseVersion(
     declaredVersion(workflow, /TAURI_CLI_VERSION:\s*"([\d.]+)"/, "ci.yml 的 TAURI_CLI_VERSION"),
