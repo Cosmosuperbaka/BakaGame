@@ -1,8 +1,8 @@
+import { FAKER_ROLE_LABELS } from "@bakagame/shared/values";
 import type { Ref } from "react";
 import { motion } from "framer-motion";
 import { PlayerRow as PlayerRowBase, hostActions } from "@/components/common/PlayerRow";
 import { AgentBadge, McpControlledBadge } from "@/components/common/AgentBadge";
-import { ROLE_LABELS } from "@/config/WhoIsFakerPresentation";
 import { tappable } from "@/lib/motion/Feedback";
 import { cn } from "@/lib/Utils";
 import { FakerRoleBadge } from "./FakerRoleBadge";
@@ -12,8 +12,8 @@ import type { PublicPlayerView, WhoIsFakerRole } from "@bakagame/shared";
 export type PlayerMark = "unknown" | WhoIsFakerRole;
 export type PlayerMarks = Record<string, PlayerMark>;
 
-/** 身份选择器上的双字：真实身份沿用 `ROLE_LABELS`，只多一档「未知」 */
-const roleLabels: Record<PlayerMark, string> = { unknown: "未知", ...ROLE_LABELS };
+/** 身份选择器上的双字：真实身份沿用 `FAKER_ROLE_LABELS`，只多一档「未知」 */
+const roleLabels: Record<PlayerMark, string> = { unknown: "未知", ...FAKER_ROLE_LABELS };
 
 /**
  * 身份选择器里被选中的那一档。亮色用状态色实底配配套前景，与浮层分得开。

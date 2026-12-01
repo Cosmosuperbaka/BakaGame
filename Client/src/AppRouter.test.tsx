@@ -156,6 +156,7 @@ describe("玩法路由由登记表生成", () => {
       "/",
       ...GAME_IDS.map((game) => GAME_ROUTES[game].base),
       "/admin",
+      "/replay/:id",
       "/abouts",
       "/status",
       "/animecharguessr",

@@ -1,3 +1,4 @@
+import { FAKER_ROLE_LABELS } from "@bakagame/shared/values";
 import { useCallback } from "react";
 import { Bot, Eye, ListOrdered, Shield, UserCog } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -8,7 +9,7 @@ import {
 } from "@/components/common/room/TestControllerShell";
 import { useWhoIsFakerStore } from "@/stores/UseWhoIsFakerStore";
 import { errorText } from "@/lib/ErrorMessage";
-import { PHASE_LABELS, ROLE_LABELS } from "@/config/WhoIsFakerPresentation";
+import { PHASE_LABELS } from "@/config/WhoIsFakerPresentation";
 import type {
   WhoIsFakerCommand,
   WhoIsFakerPayload,
@@ -155,7 +156,7 @@ export function FakerTestController() {
                     className="px-3"
                     onClick={() => void handleSetRole(r)}
                   >
-                    {ROLE_LABELS[r]}
+                    {FAKER_ROLE_LABELS[r]}
                   </Button>
                 ))}
               </div>

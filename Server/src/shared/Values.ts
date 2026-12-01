@@ -25,6 +25,7 @@ export {
 export { PAGE_REATTACH_GRACE_MS, SITE_PAGE_ACTIONS, isAgentPagePath } from "./AgentPages";
 export { badgeDescriptionOf, badgeLabelOf } from "./Badges";
 export { BANGUMI_MAINTENANCE_LABELS } from "./BangumiMirrorValues";
+export { ceeGuessResultLabel } from "./CEEGuessResult";
 export { createDefaultCEESettings } from "./CEEDefaults";
 export { isRecord } from "./Json";
 export {
@@ -61,6 +62,7 @@ export {
   LYRIC_CLIP_TAIL_MS,
   SONG_CLIP_MIN_MS,
   SONG_QUESTION_TYPE_LABELS,
+  SONG_ATTEMPT_LABELS,
   hasMusicAccount,
   isSongAudioQuality,
   isLyricLineInClip,
@@ -82,6 +84,11 @@ export {
   SITE_SESSION_CLAIM_COMMAND,
   SITE_SESSION_PROBE_EVENT,
 } from "./TabSessionValues";
-export { ABSTAIN_TARGET_ID } from "./WhoIsFakerValues";
+export {
+  ABSTAIN_TARGET_ID,
+  FAKER_ROLE_LABELS,
+  FAKER_WINNER_LABELS,
+  FAKER_REMOVAL_REASON_TEXT,
+} from "./WhoIsFakerValues";
 export { applyStatePatch, consumeStateSync } from "./StateSync";
 export { SEAT_END_EVENTS } from "./Protocol";

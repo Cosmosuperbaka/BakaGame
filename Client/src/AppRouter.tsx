@@ -27,6 +27,7 @@ const routes: RouteObject[] = [
         ],
       })),
       adminRoute,
+      { path: "/replay/:id", lazy: lazyPage(() => import("@/pages/GameReplayPage")) },
       // 关于项目：一张页面五个标签。更新日志、隐私说明、用户条款各有独立路径，其余标签挂在 ?tab= 上；
       // 子路由只用来认路径，页面本身挂在父路由上，切标签不会重新挂载。
       {

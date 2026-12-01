@@ -136,6 +136,9 @@ const createRpcRouter = (
         const userId = await service.currentUserId(context.headers);
         return userId ? service.me(userId) : null;
       }),
+      gameReplay: signedIn.account.gameReplay.handler(({ input, context }) =>
+        userData.gameReplay(context.userId, input.id)
+      ),
       updateProfile: signedIn.account.updateProfile.handler(({ context, input }) =>
         service.updateProfile(context.userId, input)
       ),
@@ -348,6 +351,7 @@ export const accountRoutes = (account: AccountDependencies | undefined, logger: 
     .all(
       `${RPC_BASE_PATH}/*`,
       async ({ request, peerIp, clientIp, set }) => {
+        set.headers["cache-control"] = "no-store";
         const overQuota = rejectOverQuota(clientIp, peerIp, true, traceIdOf(set.headers));
         if (overQuota) return overQuota;
         if (!account || !rpc) return rpcAccountDisabled();

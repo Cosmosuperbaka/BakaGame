@@ -30,6 +30,13 @@ export interface StoredGameRecordDetail extends StoredGameRecord {
   rounds: StoredGameRecordRound[];
 }
 
+export interface GameReplayRepository {
+  getForReplay(
+    id: string,
+    userId: string
+  ): Promise<Pick<StoredGameRecordDetail, "game" | "roomId" | "rounds"> | null>;
+}
+
 export type GameRecordListItem = StoredGameRecord;
 
 export interface GameRecordFilter {
@@ -68,7 +75,16 @@ export interface GameRecordRepository {
 /** UTC 落库时间 → 北京时间自然日；与站点访问统计同一口径。 */
 const beijingDay = beijingDayOf(gameRecord.endedAt);
 
-export class DatabaseGameRecordRepository implements GameRecordRepository {
+const toStoredRound = (round: typeof gameRecordRound.$inferSelect): StoredGameRecordRound => ({
+  number: round.number,
+  startedAt: round.startedAt,
+  endedAt: round.endedAt,
+  players: round.players as GameRecordPlayer[],
+  summary: round.summary as Record<string, unknown>,
+  timeline: round.timeline as GameRecordEvent[],
+});
+
+export class DatabaseGameRecordRepository implements GameRecordRepository, GameReplayRepository {
   constructor(private readonly database: Database) {}
 
   async save(record: StoredGameRecord, round?: StoredGameRecordRound): Promise<void> {
@@ -194,14 +210,30 @@ export class DatabaseGameRecordRepository implements GameRecordRepository {
       startedAt: row.startedAt,
       endedAt: row.endedAt,
       players: (await this.playersOf([id])).get(id) ?? [],
-      rounds: rounds.map((round) => ({
-        number: round.number,
-        startedAt: round.startedAt,
-        endedAt: round.endedAt,
-        players: round.players as GameRecordPlayer[],
-        summary: round.summary as Record<string, unknown>,
-        timeline: round.timeline as GameRecordEvent[],
-      })),
+      rounds: rounds.map(toStoredRound),
+    };
+  }
+
+  async getForReplay(id: string, userId: string) {
+    const db = await this.database.client();
+    // 同一席位可在回合间换账号，累计玩家行不能证明某个回合的参与资格。
+    const rows = await db
+      .select({ game: gameRecord.game, roomId: gameRecord.roomId, round: gameRecordRound })
+      .from(gameRecordRound)
+      .innerJoin(gameRecord, eq(gameRecord.id, gameRecordRound.recordId))
+      .where(
+        and(
+          eq(gameRecordRound.recordId, id),
+          sql`JSON_CONTAINS(${gameRecordRound.players}, JSON_OBJECT('userId', ${userId}))`
+        )
+      )
+      .orderBy(gameRecordRound.number);
+    const first = rows[0];
+    if (!first) return null;
+    return {
+      game: first.game as RecordedGame,
+      roomId: first.roomId,
+      rounds: rows.map(({ round }) => toStoredRound(round)),
     };
   }
 

@@ -28,7 +28,10 @@ import type {
 } from "../src/infrastructure/db/AuditLogRepository";
 import type { BadgeRepository } from "../src/infrastructure/db/BadgeRepository";
 import type { RegistrationRepository } from "../src/infrastructure/db/RegistrationRepository";
-import type { GameRecordRepository } from "../src/infrastructure/db/GameRecordRepository";
+import type {
+  GameRecordRepository,
+  GameReplayRepository,
+} from "../src/infrastructure/db/GameRecordRepository";
 import type { StatusEventRepository } from "../src/infrastructure/db/StatusEventRepository";
 import type {
   FeedbackFilter,
@@ -432,6 +435,7 @@ export const createAccountTestApp = (
     ownerQqNumber?: string;
     now?: () => number;
     gameRecords?: GameRecordRepository;
+    replayRecords?: GameReplayRepository;
     /** 默认只接真实的谁是卧底服务，另两款为空房间桩；各游戏的后台控制口在各自测试里覆盖。 */
     rooms?: Partial<Record<RecordedGame, AdminRoomControl>>;
     sentry?: SentryApiClient;
@@ -505,6 +509,7 @@ export const createAccountTestApp = (
   const sentFeedback: Array<Parameters<FeedbackSink>[0]> = [];
   const sentry = { enabled: true, fail: false };
   const userData = new UserDataService({
+    replayRecords: options.replayRecords ?? { getForReplay: async () => null },
     settings,
     feedback,
     cipher: new SettingCipher(ACCOUNT_TEST_SECRET),

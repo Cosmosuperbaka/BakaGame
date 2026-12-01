@@ -25,6 +25,7 @@ const EXPECTED_OPERATIONS = [
   "site.visit",
   "account.requestLoginCode",
   "account.me",
+  "account.gameReplay",
   "account.updateProfile",
   "account.equipBadge",
   "account.publicProfile",

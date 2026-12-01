@@ -211,6 +211,21 @@ const gameRecordPlayerSchema = z.object({
   name: z.string(),
   score: z.number().int(),
 });
+/** 玩家仅可读取本人参加过的已结算回合；字段白名单与后台记录相互独立。 */
+export const gameReplaySchema = z.object({
+  game: recordedGameSchema,
+  roomId: z.string(),
+  rounds: z.array(
+    z.object({
+      number: z.number().int(),
+      startedAt: z.number().int(),
+      endedAt: z.number().int(),
+      events: z.array(z.object({ at: z.number().int(), title: z.string(), detail: z.string() })),
+      result: z.string(),
+      scores: z.array(z.object({ name: z.string(), score: z.number() })),
+    })
+  ),
+});
 export const gameRecordItemSchema = z.object({
   id: z.string(),
   game: recordedGameSchema,
@@ -688,6 +703,13 @@ export const apiContract = {
       "当前登录资料与身份徽章；未登录返回 `null`（不报 401）。顺带按节流刷新 QQ 头像，每次访问调用一次即可。",
       "public"
     ).output(accountProfileSchema.nullable()),
+    gameReplay: op(
+      "读取本人参与的已结算回合及其关键事件。没有可见回合与记录不存在均返回 404。",
+      "session",
+      404
+    )
+      .input(z.object({ id: z.string().min(1).max(36) }))
+      .output(gameReplaySchema),
     updateProfile: op(
       "修改账号资料：QQ 号公开开关与账号昵称。昵称经统一清洗与敏感词检测，与当前昵称相同视为未修改；" +
         "距上次改名不足冷却期时回 `NAME_CHANGE_COOLDOWN`，文案带可再次修改的时间。",
@@ -771,6 +793,7 @@ export type AdminUser = z.infer<typeof adminUserSchema>;
 export type AdminUserDetail = z.infer<typeof adminUserDetailSchema>;
 export type GameRecordItem = z.infer<typeof gameRecordItemSchema>;
 export type GameRecordDetail = z.infer<typeof gameRecordDetailSchema>;
+export type GameReplay = z.infer<typeof gameReplaySchema>;
 export type AdminFeedback = z.infer<typeof adminFeedbackSchema>;
 export type AdminFeedbackDetail = z.infer<typeof adminFeedbackDetailSchema>;
 export type AdminAntiCheatReview = z.infer<typeof adminAntiCheatReviewSchema>;

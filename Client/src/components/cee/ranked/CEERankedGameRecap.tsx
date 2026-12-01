@@ -1,3 +1,4 @@
+import { ceeGuessResultLabel } from "@bakagame/shared/values";
 import { motion } from "framer-motion";
 import { Check, Lightbulb, X } from "lucide-react";
 import type { CEEGuess, CEERankedGameSummary } from "@bakagame/shared";
@@ -23,7 +24,7 @@ function GuessList({ title, guesses }: { title: string; guesses: CEEGuess[] }) {
         >
           {guesses.map((guess, index) => {
             const Icon = guess.correct ? Check : guess.partial ? Lightbulb : X;
-            const label = guess.correct ? "猜中" : guess.partial ? "命中共同作品" : "未命中";
+            const label = ceeGuessResultLabel(guess.correct, guess.partial);
             return (
               <motion.li
                 key={guess.id}

@@ -228,6 +228,32 @@ describe("对局记录仓储（连接桩）", () => {
     expect(stub.queries).toHaveLength(1);
   });
 
+  test("回放在读取时间线时按当轮账号筛选，不依赖房间累计玩家", async () => {
+    const stub = createDrizzleStub();
+    const repository = new DatabaseGameRecordRepository(stub.database);
+    const row = rowOf(schema.gameRecordRound, {
+      ...round(),
+      recordId: "rec-1",
+      startedAt: stamp(T0),
+      endedAt: stamp(T1),
+      playerCount: 1,
+    });
+    stub.reply([tupleOf("song", "1234", ...row)], []);
+    const replay = await repository.getForReplay("rec-1", "u1");
+    expect(replay).toMatchObject({
+      game: "song",
+      roomId: "1234",
+      rounds: [{ ...round(), startedAt: new Date(T0) }],
+    });
+    const query = stub.queryAt(0);
+    expect(query.statement).toContain(
+      "JSON_CONTAINS(`game_record_round`.`players`, JSON_OBJECT('userId', ?))"
+    );
+    expect(query.statement).toContain("order by `game_record_round`.`round_number`");
+    expect(query.params).toEqual(["rec-1", "u1"]);
+    expect(await repository.getForReplay("rec-1", "u2")).toBeNull();
+  });
+
   test("日活按北京时间切日分组，计数从驱动字符串转成数字", async () => {
     const stub = createDrizzleStub();
     const repository = new DatabaseGameRecordRepository(stub.database);

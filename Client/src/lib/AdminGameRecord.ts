@@ -1,12 +1,15 @@
-import { ABSTAIN_TARGET_ID } from "@bakagame/shared/values";
+import {
+  ABSTAIN_TARGET_ID,
+  FAKER_REMOVAL_REASON_TEXT,
+  FAKER_ROLE_LABELS,
+  FAKER_WINNER_LABELS,
+} from "@bakagame/shared/values";
 import type {
   GameRecordDetail,
   RecordedGameKind,
   RoundWinner,
   WhoIsFakerRole,
 } from "@bakagame/shared";
-import { ROLE_LABELS, WINNER_LABELS } from "@/config/WhoIsFakerPresentation";
-import { REMOVAL_REASON_TEXT } from "@/lib/WhoIsFakerHistory";
 
 /**
  * 把一局的记录翻译成「对局笔录」要显示的内容。
@@ -311,10 +314,10 @@ function nightOf(event: Loose, { names }: EventContext): EntryContent | null {
       idle.push(actor);
       continue;
     }
-    const role = keyIn(action.actorRole, ROLE_LABELS);
+    const role = keyIn(action.actorRole, FAKER_ROLE_LABELS);
     strikes.push({
       actor,
-      role: role && ROLE_LABELS[role],
+      role: role && FAKER_ROLE_LABELS[role],
       target: names.seat(action.targetId),
       backfired: role === "civilian",
     });
@@ -330,11 +333,11 @@ const blankGuessOf = (event: Loose, { names }: EventContext): EntryContent => ({
 });
 
 function removalOf(event: Loose, { names }: EventContext): EntryContent {
-  const reason = keyIn(event.reason, REMOVAL_REASON_TEXT);
+  const reason = keyIn(event.reason, FAKER_REMOVAL_REASON_TEXT);
   return {
     kind: "removal",
     name: names.actor(event),
-    reason: reason ? REMOVAL_REASON_TEXT[reason] : "离场",
+    reason: reason ? FAKER_REMOVAL_REASON_TEXT[reason] : "离场",
   };
 }
 
@@ -563,7 +566,7 @@ function identitiesOf(summary: Loose, names: Names): IdentityView[] {
   const people = listOf(summary.roles).map(recordOf);
   return ROLE_ORDER.map((role) => ({
     role,
-    label: ROLE_LABELS[role],
+    label: FAKER_ROLE_LABELS[role],
     word: word[role] ?? null,
     names: people
       .filter((person) => person.role === role)
@@ -572,12 +575,12 @@ function identitiesOf(summary: Loose, names: Names): IdentityView[] {
 }
 
 function fakerReport(summary: Loose, names: Names): Report {
-  const winner = keyIn(summary.winner, WINNER_LABELS);
+  const winner = keyIn(summary.winner, FAKER_WINNER_LABELS);
   const identities = identitiesOf(summary, names);
   const words = identities.flatMap(({ word }) => (word ? `「${word}」` : []));
   const reason = textOf(summary.reason);
   return {
-    ...titled(winner && WINNER_LABELS[winner], "没有记下谁赢了"),
+    ...titled(winner && FAKER_WINNER_LABELS[winner], "没有记下谁赢了"),
     winner,
     details: sentence([
       words.length ? words.join("对") : null,

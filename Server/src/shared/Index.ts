@@ -29,6 +29,7 @@ export type {
   GameRecordItem,
   GameRecordDetail,
   AdminFeedback,
+  GameReplay,
   AdminFeedbackDetail,
   AntiCheatReviewStatus,
   AdminAntiCheatReview,

@@ -1,10 +1,11 @@
-﻿import { useState } from "react";
+import { FAKER_WINNER_LABELS } from "@bakagame/shared/values";
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { Trophy, BookOpen, History, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
 import { useWhoIsFakerStore } from "@/stores/UseWhoIsFakerStore";
-import { WINNER_LABELS, WINNER_TONE } from "@/config/WhoIsFakerPresentation";
+import { WINNER_TONE } from "@/config/WhoIsFakerPresentation";
 import { headerTappable } from "@/lib/motion/Feedback";
 import { cn } from "@/lib/Utils";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
@@ -94,7 +95,7 @@ export function FakerGameOverPhase() {
     <div className="mx-auto max-w-2xl space-y-5">
       <PhaseHeader
         icon={Trophy}
-        title={WINNER_LABELS[summary.winner]}
+        title={FAKER_WINNER_LABELS[summary.winner]}
         titleClassName={winnerTone}
         iconClassName={winnerTone}
       />

@@ -272,7 +272,7 @@ export const gameRecord = mysqlTable(
   ]
 );
 
-/** 一局中的一回合：摘要 + 关键事件时间线（为回放预留），按回合序号顺序落库。 */
+/** 一局中的一回合：结算摘要与回放事件按回合序号落库。 */
 export const gameRecordRound = mysqlTable(
   "game_record_round",
   {

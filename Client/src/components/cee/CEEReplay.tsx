@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ceeGuessResultLabel } from "@bakagame/shared/values";
+import { useMemo } from "react";
 import { motion } from "framer-motion";
-import { Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
+import { ReplayControls } from "@/components/common/ReplayControls";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Slider } from "@/components/ui/Slider";
+import { useReplayPlayback } from "@/hooks/UseReplayPlayback";
 import { buildReplaySteps, isCeeReplayEnabled, type ReplayRound } from "@/lib/CeeReplay";
 import { readoutSwap } from "@/lib/motion/NamedMoves";
 import { CEECharacterImage } from "./CEECharacterImage";
@@ -21,40 +21,8 @@ const STEP_MS = 1_200;
 export function CEEReplay({ rounds }: { rounds: ReplayRound[] }) {
   const enabled = useMemo(() => isCeeReplayEnabled(), []);
   const steps = useMemo(() => buildReplaySteps(rounds), [rounds]);
-  const [index, setIndex] = useState(0);
-  // 组件按回合挂载（见结算区的 key），新回合结算即从头自动播放。
-  const [playing, setPlaying] = useState(true);
-  const total = steps.length;
-  const atEnd = total > 0 && index >= total - 1;
-  // 停在末条时按钮回到「播放」，再按即重播；不再于 effect 里为「播完」单独写状态。
-  const active = playing && !atEnd;
-
-  useEffect(() => {
-    if (!active) return;
-    const timer = setTimeout(
-      () => setIndex((current) => Math.min(current + 1, total - 1)),
-      STEP_MS
-    );
-    return () => clearTimeout(timer);
-  }, [active, index, total]);
-
-  const jump = useCallback(
-    (next: number) => {
-      setPlaying(false);
-      setIndex(Math.max(0, Math.min(next, total - 1)));
-    },
-    [total]
-  );
-
-  const toggle = useCallback(() => {
-    // 停在结尾时再按播放视为重播。
-    if (index >= total - 1) {
-      setIndex(0);
-      setPlaying(true);
-      return;
-    }
-    setPlaying((current) => !current);
-  }, [index, total]);
+  const playback = useReplayPlayback(enabled ? steps.length : 0, STEP_MS);
+  const { index, total } = playback;
 
   if (!enabled) return null;
 
@@ -97,14 +65,9 @@ export function CEEReplay({ rounds }: { rounds: ReplayRound[] }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{title}</span>
             <span className="text-xs text-muted-foreground">{guess.playerName} 猜</span>
-            {guess.correct ? (
-              <Badge size="sm" variant="matched">
-                猜中
-              </Badge>
-            ) : null}
-            {!guess.correct && guess.partial ? (
-              <Badge size="sm" variant="outline">
-                接近
+            {guess.correct || guess.partial ? (
+              <Badge size="sm" variant={guess.correct ? "matched" : "outline"}>
+                {ceeGuessResultLabel(guess.correct, guess.partial)}
               </Badge>
             ) : null}
           </div>
@@ -120,60 +83,7 @@ export function CEEReplay({ rounds }: { rounds: ReplayRound[] }) {
         </div>
       </motion.div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="outline"
-          aria-label="上一条"
-          disabled={index === 0}
-          onClick={() => jump(index - 1)}
-        >
-          <SkipBack className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="outline"
-          aria-label={active ? "暂停回放" : "播放回放"}
-          onClick={toggle}
-        >
-          {active ? <Pause className="size-4" /> : <Play className="size-4" />}
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="outline"
-          aria-label="下一条"
-          disabled={index >= total - 1}
-          onClick={() => jump(index + 1)}
-        >
-          <SkipForward className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="outline"
-          aria-label="从头重播"
-          onClick={() => {
-            setIndex(0);
-            setPlaying(true);
-          }}
-        >
-          <RotateCcw className="size-4" />
-        </Button>
-        {/* 进度条用站内统一的滑块，原生 range 在暗色下是浏览器默认的灰白轨道 */}
-        <Slider
-          min={0}
-          max={Math.max(0, total - 1)}
-          step={1}
-          value={[index]}
-          aria-label="回放进度"
-          aria-valuetext={`第 ${index + 1} 条，共 ${total} 条`}
-          className="min-w-32 flex-1"
-          onValueChange={([next]) => jump(next ?? 0)}
-        />
-      </div>
+      <ReplayControls playback={playback} />
     </section>
   );
 }

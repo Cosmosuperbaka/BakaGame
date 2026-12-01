@@ -389,7 +389,9 @@ const createAccount = (wiring: AccountWiring) => {
       .catch((error: unknown) => logger.error("管理员引导失败", { error: String(error) }));
   });
   const feedback = new DatabaseFeedbackRepository(database);
+  const gameRecords = new DatabaseGameRecordRepository(database);
   const userData = new UserDataService({
+    replayRecords: gameRecords,
     settings: new DatabaseUserSettingRepository(database),
     feedback,
     cipher: new SettingCipher(env.account.secret),
@@ -401,7 +403,7 @@ const createAccount = (wiring: AccountWiring) => {
   const admin = new AdminService({
     auth,
     feedback,
-    gameRecords: new DatabaseGameRecordRepository(database),
+    gameRecords,
     audit: new DatabaseAuditLogRepository(database),
     reviews,
     rooms,
