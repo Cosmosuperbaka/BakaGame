@@ -516,7 +516,7 @@ test("nsfw 守卫：上游标记 nsfw 的条目不落库且长期不再尝试", 
   });
 });
 
-test("索引同步期间同一条目被重新入队，不会被这批清理抹掉，新内容留待下次同步", async () => {
+test.each(["成功", "失败"] as const)("旧版索引写入%s时保留重新入队的新内容", async (outcome) => {
   await withTemp(async (directory) => {
     const db = dataset(directory, [{ id: 7, heat: 10 }]);
     let version = 1;
@@ -532,6 +532,7 @@ test("索引同步期间同一条目被重新入队，不会被这批清理抹�
           requeued = true;
           version = 2;
           await holder.updater!.refresh(7);
+          if (outcome === "失败") throw new Error("旧文档写入失败");
         }
       },
       toSubjectDocument: (row: Record<string, unknown>) => ({
@@ -550,10 +551,13 @@ test("索引同步期间同一条目被重新入队，不会被这批清理抹�
     });
     holder.updater = updater;
     expect(await updater.refresh(7)).toBe(true);
-    expect(await updater.flushIndex()).toBe(1);
+    db.exec("UPDATE bangumi_index_pending SET attempts = 4 WHERE subject_id = 7");
+    expect(await updater.flushIndex()).toBe(outcome === "成功" ? 1 : 0);
     expect(received).toEqual(["版本1"]);
     // 新内容尚未进索引，队列里必须还留着它。
-    expect(db.query("SELECT count(*) AS n FROM bangumi_index_pending").get()).toEqual({ n: 1 });
+    expect(
+      db.query("SELECT attempts FROM bangumi_index_pending WHERE subject_id = 7").get()
+    ).toEqual({ attempts: 0 });
 
     expect(await updater.flushIndex()).toBe(1);
     expect(received).toEqual(["版本1", "版本2"]);
