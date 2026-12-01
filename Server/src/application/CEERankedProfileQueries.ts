@@ -25,8 +25,7 @@ export class CEERankedProfileQueries {
   private readonly ctx: CEERankedContext;
   /** 排行榜头部缓存；本人名次每次单独算，不进缓存。 */
   private leaderboardCache: {
-    rows: CEERankedLeaderboardRecord[];
-    total: number;
+    head: Promise<[CEERankedLeaderboardRecord[], { total: number }]>;
     at: number;
   } | null = null;
 
@@ -74,14 +73,20 @@ export class CEERankedProfileQueries {
     const now = this.ctx.now();
     let cache = this.leaderboardCache;
     if (!cache || now - cache.at >= LEADERBOARD_TTL_MS) {
-      const [rows, counted] = await Promise.all([
-        store.listLeaderboard(CEE_RANKED_PLACEMENT_SERIES, LEADERBOARD_SIZE),
-        store.countLeaderboard(CEE_RANKED_PLACEMENT_SERIES),
-      ]);
-      cache = { rows, total: counted.total, at: now };
+      cache = {
+        at: now,
+        head: Promise.all([
+          store.listLeaderboard(CEE_RANKED_PLACEMENT_SERIES, LEADERBOARD_SIZE),
+          store.countLeaderboard(CEE_RANKED_PLACEMENT_SERIES),
+        ]),
+      };
       this.leaderboardCache = cache;
     }
-    const entries = cache.rows.map((row, index) => ({
+    const [rows, { total: boardTotal }] = await cache.head.catch((error: unknown) => {
+      if (this.leaderboardCache === cache) this.invalidate();
+      throw error;
+    });
+    const entries = rows.map((row, index) => ({
       rank: index + 1,
       name: row.name,
       rating: displayCEERating(row),
@@ -92,11 +97,11 @@ export class CEERankedProfileQueries {
     }));
     const listed = entries.find((entry) => entry.self);
     if (listed)
-      return { entries, self: { rank: listed.rank, rating: listed.rating }, total: cache.total };
+      return { entries, self: { rank: listed.rank, rating: listed.rating }, total: boardTotal };
     // 榜外的本人现查名次：定级中或没打过不进榜。
     const record = await store.getRating(userId);
     if (!record || record.seriesPlayed < CEE_RANKED_PLACEMENT_SERIES)
-      return { entries, self: null, total: cache.total };
+      return { entries, self: null, total: boardTotal };
     const { above, total } = await store.countLeaderboard(
       CEE_RANKED_PLACEMENT_SERIES,
       record.rating
@@ -104,7 +109,7 @@ export class CEERankedProfileQueries {
     return {
       entries,
       self: { rank: above + 1, rating: displayCEERating(record) },
-      total: Math.max(total, cache.total),
+      total: Math.max(total, boardTotal),
     };
   }
 }
