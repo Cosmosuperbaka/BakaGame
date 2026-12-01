@@ -10,6 +10,7 @@ import { createRoomRuntime, type RoomRuntime } from "./room/RoomRuntime";
 import { SHUTDOWN_TOAST_MS, createToastSlice, type ToastState } from "./room/ToastSlice";
 import { saveSessionToken, getSessionToken, clearSessionToken } from "@/lib/Storage";
 import {
+  SEAT_END_EVENTS,
   isPermanentRoomError,
   mergeChatWindow,
   CLIENT_CHAT_WINDOW,
@@ -169,10 +170,10 @@ export const useWhoIsFakerStore = create<WhoIsFakerGameState>((set, get) => {
       ended: {
         // 房间已在服务端删除，残留的会话令牌只会让下次进房重连一个不存在的房间。
         // 被踢的一方收到的也是这个事件，原因标为 kicked。
-        "room.closed": (payload) =>
+        [SEAT_END_EVENTS.faker.closed]: (payload) =>
           payload.reason === "kicked" ? ROOM_ENDED_TEXT.kicked : ROOM_ENDED_TEXT.closed,
         // 席位已被新标签页接管，本标签页同样必须退回大厅。
-        "session.replaced": ROOM_ENDED_TEXT.replaced,
+        [SEAT_END_EVENTS.faker.replaced]: ROOM_ENDED_TEXT.replaced,
       },
       extra: {
         "game.disconnectDecisionRequested": () =>

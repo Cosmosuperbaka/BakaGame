@@ -3,7 +3,7 @@ import type { SiteFocusPayload } from "../shared/AgentActivity";
 import { isRecord } from "../shared/Json";
 import { mergeChatWindow, type ChatWindowEntry } from "../shared/ChatWindow";
 import { isPermanentRoomError } from "../shared/Model";
-import { GAME_IDS, type GameId } from "../shared/Protocol";
+import { GAME_IDS, SEAT_END_EVENTS, type GameId } from "../shared/Protocol";
 import { SongClipLoader, type SongClipPort } from "./audio/SongClip";
 import { COMMAND_TIMEOUT_MS, LONG_COMMAND_TIMEOUT_MS } from "./Timeouts";
 import { SeatUi } from "./ui/SeatUi";
@@ -138,7 +138,9 @@ const mergeChat = (current: unknown, incoming: unknown): ChatRecord[] =>
   mergeChatWindow(chatRecords(current), chatRecords(incoming));
 
 /** 事件名归属：歌与角色游戏的整张事件表都带前缀，卧底的反过来一条都不带。 */
-export const gameOfEvent = (event: string): GameId => {
+export const gameOfEvent = (event: string, payload?: unknown): GameId => {
+  if (event === SEAT_END_EVENTS.cee.replaced && isRecord(payload) && payload.game === "cee")
+    return "cee";
   if (event.startsWith("song.")) return "song";
   if (event.startsWith("cee.")) return "cee";
   return "faker";
@@ -639,7 +641,7 @@ export class AgentGameClient {
     }
     if (packet.type !== "event" || typeof packet.event !== "string") return;
 
-    const game = gameOfEvent(packet.event);
+    const game = gameOfEvent(packet.event, packet.payload);
     const session = this.sessions.get(game);
     if (session) this.applySessionEvent(session, game, packet.event, packet.payload);
     this.resolveWaiters(packet.event, packet.payload);
@@ -710,21 +712,22 @@ export class AgentGameClient {
       this.bumpState(session);
       return;
     }
-    if (!session.snapshot) {
-      this.clearClosedSession(session, game, event);
+    const ended: readonly string[] = Object.values(SEAT_END_EVENTS[game]);
+    if (ended.includes(event)) {
+      if (
+        isRecord(payload) &&
+        typeof payload.roomId === "string" &&
+        session.roomId &&
+        payload.roomId !== session.roomId
+      )
+        return;
+      this.dropSeat(game, session);
       return;
     }
-    if (event === "song.chat.message" && isRecord(payload)) {
+    if (session.snapshot && event === "song.chat.message" && isRecord(payload)) {
       session.chatView = mergeChat(session.chatView ?? session.snapshot.chat, payload.message);
       this.bumpState(session);
-    } else {
-      this.clearClosedSession(session, game, event);
     }
-  }
-
-  private clearClosedSession(session: GameSession, game: GameId, event: string): void {
-    if (!event.endsWith("room.closed")) return;
-    this.dropSeat(game, session);
   }
 
   /**

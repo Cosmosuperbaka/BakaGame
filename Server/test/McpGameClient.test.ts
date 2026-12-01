@@ -527,6 +527,23 @@ describe("MCP 游戏客户端（真实 WebSocket）", () => {
     expect(client.stateVersion("song")).toBe(before + 1);
   });
 
+  test.each([
+    ["cee", "session.replaced", { game: "cee", roomId: "1234" }],
+    ["cee", "cee.player.kicked", { reason: "已移出" }],
+    ["song", "song.room.kicked", { roomId: "1234" }],
+    ["song", "song.session.replaced", { roomId: "1234" }],
+  ] as const)("终止事件仅清理所属席位 %s %s", async (game, event, payload) => {
+    const { socket, client } = await harness();
+    await client.join("faker", "1234");
+    await client.join(game, "1234");
+    socket.push(event, payload);
+    await until("席位没有清理", () => client.currentRoom(game) === undefined);
+    expect(client.currentRoom("faker")).toBe("1234");
+    expect(client.currentSnapshot(game)).toBeUndefined();
+    await client.join(game, "1234");
+    expect(socket.inbound.filter((m) => m.type === game + ".room.join")).toHaveLength(2);
+  });
+
   test("聊天增量按 id 合并并截断到窗口上限", async () => {
     const { socket, client } = await harness();
     await client.create("song", "1234", {

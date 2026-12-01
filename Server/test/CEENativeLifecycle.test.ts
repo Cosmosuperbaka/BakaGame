@@ -773,7 +773,11 @@ describe("房主改选后的准备态与上线副作用", () => {
     const replacement = h.connect("替换");
     await h.send(replacement, "cee.room.reconnect", { roomId: "1234", sessionToken: host.token! });
     const notice = host.sent.find((packet) => packet.event === "session.replaced");
-    expect(notice?.payload).toEqual({ reason: "此身份已在另一连接恢复" });
+    expect(notice?.payload).toEqual({
+      game: "cee",
+      roomId: "1234",
+      reason: "此身份已在另一连接恢复",
+    });
     expect(host.closed).toEqual([{ code: 4001, reason: "session replaced" }]);
 
     // 空房计时：全员离线后在宽限内回来，计时被清掉，房间不会按旧起点被回收。

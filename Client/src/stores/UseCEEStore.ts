@@ -14,7 +14,12 @@ import type {
   CEESource,
   ServerMessage,
 } from "@bakagame/shared";
-import { isPermanentRoomError, mergeChatWindow, protocolErrorCode } from "@bakagame/shared/values";
+import {
+  SEAT_END_EVENTS,
+  isPermanentRoomError,
+  mergeChatWindow,
+  protocolErrorCode,
+} from "@bakagame/shared/values";
 import * as ws from "@/lib/CEEWs";
 import type { GameSendCommand } from "@/lib/GameWs";
 import {
@@ -203,9 +208,9 @@ export const useCEEStore = create<CEEStore>((set, get) => {
       snapshot: "cee.room.snapshot",
       privateState: "cee.game.privateState",
       ended: {
-        "cee.room.closed": (payload) => reasonedText(payload, ROOM_ENDED_TEXT.closed),
-        "cee.player.kicked": (payload) => reasonedText(payload, ROOM_ENDED_TEXT.kicked),
-        "session.replaced": replacedText,
+        [SEAT_END_EVENTS.cee.closed]: (payload) => reasonedText(payload, ROOM_ENDED_TEXT.closed),
+        [SEAT_END_EVENTS.cee.kicked]: (payload) => reasonedText(payload, ROOM_ENDED_TEXT.kicked),
+        [SEAT_END_EVENTS.cee.replaced]: replacedText,
       },
       extra: {
         "cee.player.spectateResult": (payload) => {

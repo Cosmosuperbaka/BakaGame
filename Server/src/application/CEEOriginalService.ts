@@ -487,7 +487,13 @@ export class CEEOriginalService {
       const previous = this.connections.get(session.connectionId);
       // 旧连接多半已经死了（换页面才会恢复），通知不许抛：顶号失败会把新连接一起挡在门外。
       try {
-        previous?.send(createEvent("session.replaced", { reason: "已在其他页面恢复原版房间" }));
+        previous?.send(
+          createEvent("session.replaced", {
+            game: "cee",
+            roomId,
+            reason: "已在其他页面恢复原版房间",
+          })
+        );
       } catch {
         /* 发不出去就不发，接管照常 */
       }
