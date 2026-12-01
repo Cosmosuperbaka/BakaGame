@@ -659,12 +659,52 @@ jobs:
               done
             }
 
+            # ---------- 放回上一修订 ----------
+            # 本轮修订不满足重启条件、或重启后起不来时，把挂载树与 release 元数据放回上一修订：
+            # 进程（或下一次拉起）跑的代码与磁盘上的一致，之后的发布与回退都从干净状态出发。
+            # 本轮换过依赖就把旧依赖树一起换回来（新树放回临时目录，重跑时可复用）。
+            # 既没有可回的修订（首次部署，或本轮与上一轮是同一修订）也没换过依赖时返回非 0，由调用方说明。
+            restore_previous_revision() {
+              local restored=1
+              if [ "${DEPS_SWAPPED:-false}" = true ]; then
+                sudo mv -- Server/node_modules "$DEPS_NEXT/node_modules"
+                sudo mv -- "$DEPS_PREV" Server/node_modules
+                DEPS_SWAPPED=false
+                restored=0
+                say "运行时依赖已换回本轮之前的那一棵"
+              fi
+              if [ "$PREV_REV" != "$DEPLOY_REV" ]; then
+                git reset --hard "$PREV_REV" >/dev/null
+                restored=0
+              fi
+              # 锁不进 Git，reset 不会动它：本轮落过新锁就换回替换前的那份，原本没有锁就删掉。
+              if [ "${LOCK_PLACED:-false}" = true ]; then
+                if [ "$LOCK_HAD_PREV" = true ]; then
+                  mv -f "$LOCK_PREV" Server/package-lock.json
+                else
+                  rm -f Server/package-lock.json
+                fi
+                LOCK_PLACED=false
+                restored=0
+              fi
+              if [ -n "${PREV_RELEASE_JSON:-}" ]; then
+                PREV_RELEASE_TMP=$(mktemp Server/build/.release.XXXXXX)
+                printf '%s\n' "$PREV_RELEASE_JSON" > "$PREV_RELEASE_TMP"
+                chmod 644 "$PREV_RELEASE_TMP"
+                mv -f "$PREV_RELEASE_TMP" Server/build/release.json
+              elif [ "${PREV_RELEASE_JSON+x}" ]; then
+                rm -f Server/build/release.json
+              fi
+              return "$restored"
+            }
+
             RESTART_STARTED=false
             on_exit() {
               rc=$?
               if [ "$rc" -ne 0 ]; then
                 if [ "$RESTART_STARTED" = false ]; then
                   echo "==> 重启前部署失败（退出码 $rc），恢复本地数据库文件，线上进程未重启"
+                  if [ -n "${PREV_REV:-}" ]; then restore_previous_revision || true; fi
                   restore_cache
                 else
                   echo "==> 重启后验收失败（退出码 $rc），保留现场与暂存数据，需运维恢复"
@@ -971,40 +1011,6 @@ jobs:
                 | grep -E 'ERROR|WARN|error:|Error:|启停|Cannot find|Bun v' | tail -n 30 || true
             }
 
-            # ---------- 放回上一修订 ----------
-            # 本轮修订不满足重启条件、或重启后起不来时，把挂载树与 release 元数据放回上一修订：
-            # 进程（或下一次拉起）跑的代码与磁盘上的一致，之后的发布与回退都从干净状态出发。
-            # 本轮换过依赖就把旧依赖树一起换回来（新树放回临时目录，重跑时可复用）。
-            # 既没有可回的修订（首次部署，或本轮与上一轮是同一修订）也没换过依赖时返回非 0，由调用方说明。
-            restore_previous_revision() {
-              local restored=1
-              if [ "$DEPS_SWAPPED" = true ]; then
-                sudo mv -- Server/node_modules "$DEPS_NEXT/node_modules"
-                sudo mv -- "$DEPS_PREV" Server/node_modules
-                DEPS_SWAPPED=false
-                restored=0
-                say "运行时依赖已换回本轮之前的那一棵"
-              fi
-              if [ -z "${PREV_REV:-}" ] || [ "$PREV_REV" = "$COMMIT" ]; then return "$restored"; fi
-              git reset --hard "$PREV_REV" >/dev/null
-              # 锁不进 Git，reset 不会动它：本轮落过新锁就换回替换前的那份，原本没有锁就删掉。
-              if [ "$LOCK_PLACED" = true ]; then
-                if [ "$LOCK_HAD_PREV" = true ]; then
-                  mv -f "$LOCK_PREV" Server/package-lock.json
-                else
-                  rm -f Server/package-lock.json
-                fi
-                LOCK_PLACED=false
-              fi
-              if [ -n "${PREV_RELEASE_JSON:-}" ]; then
-                PREV_RELEASE_TMP=$(mktemp Server/build/.release.XXXXXX)
-                printf '%s\n' "$PREV_RELEASE_JSON" > "$PREV_RELEASE_TMP"
-                chmod 644 "$PREV_RELEASE_TMP"
-                mv -f "$PREV_RELEASE_TMP" Server/build/release.json
-              fi
-              return 0
-            }
-
             # ---------- 停机容器恢复 ----------
             # 上一次发布若在重启后验收失败，容器会停在已退出状态；而 release 元数据、停机预告与探针
             # 都要在容器里执行。不先拉起来，之后的每一次发布（含回到旧修订）都会卡在下一步，只能人工上机。
@@ -1108,7 +1114,6 @@ jobs:
                         cp -f Server/package-lock.json "$STASH/npm-lock.verified.json"
                         say "本轮获验锁另存在部署暂存区 npm-lock.verified.json"
                       fi
-                      if restore_previous_revision; then say "挂载树已放回上一修订 $PREV_REV"; fi
                       exit 1
                     fi
                   fi

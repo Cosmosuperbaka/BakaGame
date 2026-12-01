@@ -61,6 +61,7 @@ const NEW_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":
 interface Scenario {
   /** 发布开始时容器是否在运行。 */
   running: boolean;
+  notify?: "fail";
   /** 挂载树当前所在的修订。 */
   head: string;
   /** 探针依次返回的结果；用完之后一律算通过。 */
@@ -166,7 +167,7 @@ case "$1" in
             done
             printf '{"revision":"%s"}\\n' "$commit"
             ;;
-          *notify*) exit 0 ;;
+          *notify*) [ ! -f "$FLOW_STATE/notify-fails" ] ;;
           *smoke*) [ "$(cat "$FLOW_STATE/smoke")" = ok ] ;;
           *pins*)
             if [ "$(cat "$(map "$modules")/.flow-version" 2>/dev/null)" = new ]; then exit 0; fi
@@ -240,6 +241,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   writeFileSync(`${repo}/Server/scripts/DeploymentProbe.ts`, "// probe\n");
   writeFileSync(`${repo}/Server/scripts/NpmPinVerify.ts`, "// pins\n");
   writeFileSync(`${state}/head`, `${scenario.head}\n`);
+  if (scenario.notify) writeFileSync(`${state}/notify-fails`, "1");
   writeFileSync(`${state}/running`, `${String(scenario.running)}\n`);
   writeFileSync(`${state}/probes`, scenario.probes.map((result) => `${result}\n`).join(""));
   writeFileSync(`${state}/pins`, `${scenario.pins}\n`);
@@ -380,6 +382,24 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
 const count = (calls: string[], call: string) => calls.filter((line) => line === call).length;
 
 describe("部署脚本在沙箱里真正执行", () => {
+  test("预通知失败恢复代码、锁与发布元数据，后续重试仍从已上线修订回滚", async () => {
+    const scenario = {
+      running: true,
+      head: OLD_REV,
+      pins: "ok",
+      lock: { uploaded: "verified", hadPrevious: true },
+    } as const;
+    const failed = await runDeploy({ ...scenario, probes: [], notify: "fail" });
+    expect(failed.code).toBe(1);
+    expect(count(failed.calls, "docker restart")).toBe(0);
+    expect(failed.head).toBe(OLD_REV);
+    expect(failed.release).toBe(`{"revision":"${OLD_REV}"}`);
+    expect(failed.lock).toBe(OLD_LOCK);
+    const retry = await runDeploy({ ...scenario, head: failed.head, probes: ["fail", "ok"] });
+    expect(retry.head).toBe(OLD_REV);
+    expect(retry.output).toContain("已自动回到上一修订并恢复服务");
+  });
+
   test("正常发布：先核对依赖，再预告、重启、验收，最后再核对一次", async () => {
     const run = await runDeploy({ running: true, head: OLD_REV, probes: ["ok"], pins: "ok" });
     expect(run.output).toContain("部署成功");
