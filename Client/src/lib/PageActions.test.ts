@@ -205,6 +205,37 @@ describe("Agent 动作", () => {
     expect(picked).toHaveBeenCalledTimes(1);
   });
 
+  it("自绘下拉按画面报告的标签选取，忽略选项说明和禁用项", async () => {
+    mount(`<button role="combobox" data-agent-control="quality">播放音质</button>`);
+    const disabled = vi.fn();
+    const selected = vi.fn();
+    document.querySelector("button")!.addEventListener("click", () => {
+      const panel = document.createElement("div");
+      panel.innerHTML = `
+        <div role="option" aria-labelledby="disabled-label" aria-disabled="true">
+          <span id="disabled-label">杜比全景声</span><span>此设备不支持</span>
+        </div>
+        <div role="option" aria-labelledby="lossless-label">
+          <span id="lossless-label">无损</span><span>FLAC</span>
+        </div>
+      `;
+      panel.children[0].addEventListener("click", disabled);
+      panel.children[1].addEventListener("click", () => {
+        selected();
+        panel.remove();
+      });
+      document.body.append(panel);
+    });
+
+    const result = await run({ action: "select", control: "quality", value: "无损" });
+    expect(result.ok).toBe(true);
+    expect(selected).toHaveBeenCalledTimes(1);
+
+    const refused = await run({ action: "select", control: "quality", value: "杜比全景声" });
+    expect(refused).toMatchObject({ ok: false, error: "没有选项：杜比全景声" });
+    expect(disabled).not.toHaveBeenCalled();
+  });
+
   it("滑杆按方向键走到目标值", async () => {
     mount(
       `<div role="slider" tabindex="0" aria-valuenow="2" data-agent-control="rounds">回合</div>`

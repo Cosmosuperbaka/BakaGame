@@ -300,7 +300,10 @@ const pickOption = async (
   pressElement(element);
   await waitForQuiet(context);
   const option = [...document.querySelectorAll<HTMLElement>("[role='option']")].find(
-    (candidate) => candidate.textContent?.trim() === value && isOperable(candidate)
+    (candidate) =>
+      controlLabelOf(candidate) === value &&
+      candidate.getAttribute("aria-disabled") !== "true" &&
+      isOperable(candidate)
   );
   if (!option) {
     pressKey(element, "Escape");
