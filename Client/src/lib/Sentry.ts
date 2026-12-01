@@ -58,13 +58,14 @@ export interface SentrySdkDriver {
 const TELEMETRY_EGRESS_NOTICE_INTERVAL_MS = 60_000;
 let lastEgressFailureNoticeAt = 0;
 
-export const notifyClientTelemetryEgressFailure = (reason: string): void => {
+export const notifyClientTelemetryEgressFailure = (
+  reason: string,
+  warn: (message: string) => void = (message) => console.warn(message)
+): void => {
   const now = Date.now();
   if (now - lastEgressFailureNoticeAt < TELEMETRY_EGRESS_NOTICE_INTERVAL_MS) return;
   lastEgressFailureNoticeAt = now;
-  console.warn(
-    `[Sentry] 遥测出口故障（${reason}）：客户端事件正在丢失，「无事件」不等于「无故障」。`
-  );
+  warn(`[Sentry] 遥测出口故障（${reason}）：客户端事件正在丢失，「无事件」不等于「无故障」。`);
 };
 
 /** 包一层传输：隧道 HTTP ≥400 或请求本身失败时发出可见信号，其余行为原样透传。 */
