@@ -24,7 +24,8 @@ const PLACEMENT_MARGIN_PX = 12;
 class SelectorLyricPlayer extends LyricPlayer {
   constructor() {
     super();
-    this.scrollState.allowScroll = false;
+    // 0.7 的滚动引擎用自己的 AbortController 管理根节点监听。
+    this.scrollEngine.dispose();
   }
 }
 
@@ -93,8 +94,8 @@ export class SongClipLyricScene extends SongLyricSceneBase {
     this.buildRows();
     this.applySelection();
     this.syncTime(true);
-    void this.player.calcLayout(true, true);
-    this.player.update(0);
+    this.snapLayout();
+    this.updatePlayer();
     this.measure();
     this.whenFontsReady();
     this.syncMedia();
@@ -243,7 +244,7 @@ export class SongClipLyricScene extends SongLyricSceneBase {
       else this.player.pause();
     }
     this.syncTime(changed || !playing);
-    this.player.update(0);
+    this.updatePlayer();
     if (playing) this.scheduleFrame();
     else this.cancelTick();
   }
@@ -259,16 +260,17 @@ export class SongClipLyricScene extends SongLyricSceneBase {
 
   protected measure(): void {
     if (this.disposed || !this.lines.length || this.host.clientWidth === 0) return;
-    const { groups, height } = this.groupsHeight();
+    const measurement = this.groupsHeight();
+    const { height } = measurement;
     if (height === 0) return;
     this.element.style.height = `${height}px`;
     // 字体与折行落定、窗口变窄都会改行高；选段不能因此被挤出视野。
     if (this.ready && this.anchored && height !== this.measuredHeight) this.revealSelection(false);
     this.measuredHeight = height;
-    if (this.ready || !this.fontsReady || !this.isLayoutSettled(groups, height)) return;
-    void this.player.calcLayout(true, true);
+    if (this.ready || !this.fontsReady || !this.isLayoutSettled(measurement)) return;
+    this.snapLayout();
     this.syncTime(true);
-    this.player.update(0);
+    this.updatePlayer();
     this.ready = true;
     this.host.dataset.ready = "true";
     this.revealSelection(false);

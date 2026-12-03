@@ -1,0 +1,2 @@
+/* 随猜歌分片加载，同时让全局中的场景覆盖优先于原生样式。 */
+@import "@applemusic-like-lyrics/core/style.css" layer(amll);

@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- 房主动作需要随 PlayerRow 一起被三个游戏消费，拆文件只会让调用点各写一遍。 */
 import { useContext, useEffect, useId, useState, type ReactNode, type Ref } from "react";
-import { AnimatePresence, LayoutGroupContext, motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowUpRightFromCircle, Bot, Crown, Skull, UserX, WifiOff } from "lucide-react";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
@@ -22,6 +22,7 @@ import { headerTappable, tappable } from "@/lib/motion/Feedback";
 import { listItem, playerRelayout, popover } from "@/lib/motion/Choreography";
 import { cn } from "@/lib/Utils";
 import type { PlayerAccount } from "@bakagame/shared";
+import { PlayerListLayoutScope } from "./PlayerListLayoutScope";
 
 /** 玩家行操作浮层里的一个动作。 */
 export interface PlayerRowAction {
@@ -69,7 +70,7 @@ export interface PlayerRowProps {
 }
 
 /** 当前挂着的共享布局行（按布局分组与编号计数）：新行挂载时同号旧行还在退场，说明这是换组而不是新玩家进来。 */
-const mountedLayoutRows = new Map<string, number>();
+const mountedLayoutRows = new Map<string, { layoutId: string; count: number }>();
 
 /**
  * 换组的行：新行从旧行的位置飞过去，全程必须是不透明的同一个对象。
@@ -77,21 +78,31 @@ const mountedLayoutRows = new Map<string, number>();
  * 直接以终态挂载、由布局动画把它从旧位置带过来；飞行期间抬高一层并垫底，压在沿途各行之上，落位后放回。
  */
 function useRowMove(layoutId: string | undefined) {
-  const group = useContext(LayoutGroupContext).id;
+  const group = useContext(PlayerListLayoutScope);
+  const instance = useId();
   const key = layoutId === undefined ? undefined : `${group ?? ""}:${layoutId}`;
-  const [moving, setMoving] = useState(
-    () => key !== undefined && (mountedLayoutRows.get(key) ?? 0) > 0
-  );
+  const [row] = useState(() => {
+    const previous = key === undefined ? undefined : mountedLayoutRows.get(key);
+    return {
+      // Motion 14 可能到下一帧才释放旧投影。只有旧行仍在时才沿用其 layoutId；
+      // 完全退场后重进要用新 ID，避免旧投影把新行的初始透明度盖成终态。
+      layoutId: key === undefined ? undefined : (previous?.layoutId ?? instance),
+      moving: previous !== undefined,
+    };
+  });
+  const [moving, setMoving] = useState(row.moving);
   useEffect(() => {
-    if (key === undefined) return;
-    mountedLayoutRows.set(key, (mountedLayoutRows.get(key) ?? 0) + 1);
+    if (key === undefined || row.layoutId === undefined) return;
+    const current = mountedLayoutRows.get(key);
+    mountedLayoutRows.set(key, { layoutId: row.layoutId, count: (current?.count ?? 0) + 1 });
     return () => {
-      const left = (mountedLayoutRows.get(key) ?? 1) - 1;
-      if (left) mountedLayoutRows.set(key, left);
+      const entry = mountedLayoutRows.get(key);
+      if (!entry) return;
+      if (entry.count > 1) entry.count -= 1;
       else mountedLayoutRows.delete(key);
     };
-  }, [key]);
-  return { moving, landed: () => setMoving(false) };
+  }, [key, row.layoutId]);
+  return { layoutId: row.layoutId, moving, landed: () => setMoving(false) };
 }
 
 /**
@@ -206,7 +217,7 @@ export function PlayerRow({
       animate="animate"
       exit="exit"
       layout="position"
-      layoutId={layoutId}
+      layoutId={move.layoutId}
       layoutCrossfade={false}
       transition={playerRelayout}
       onLayoutAnimationComplete={move.landed}

@@ -11,10 +11,12 @@ const players = vi.hoisted(
       time: number;
       playing: boolean;
       disposed: boolean;
+      scrollEngine: { dispose: ReturnType<typeof vi.fn> };
     }>
 );
 
 vi.mock("@applemusic-like-lyrics/core", () => ({
+  LayoutReason: { ContinuousScroll: "continuous-scroll" },
   LyricPlayer: class {
     lines: LyricLine[] = [];
     time = 0;
@@ -28,7 +30,7 @@ vi.mock("@applemusic-like-lyrics/core", () => ({
     lyricGroupSize = new WeakMap();
     size = [0, 0];
     element = document.createElement("div");
-    scrollState = { allowScroll: true };
+    scrollEngine = { dispose: vi.fn() };
 
     constructor() {
       players.push(this);
@@ -76,9 +78,7 @@ vi.mock("@applemusic-like-lyrics/core", () => ({
       this.playing = true;
     }
 
-    calcLayout() {
-      return Promise.resolve();
-    }
+    calcLayout() {}
 
     update() {}
 
@@ -172,9 +172,7 @@ describe("SongClipLyricSheet", () => {
         onPick={vi.fn()}
       />
     );
-    expect(
-      (players.at(-1) as unknown as { scrollState: { allowScroll: boolean } }).scrollState
-    ).toEqual({ allowScroll: false });
+    expect(players.at(-1)?.scrollEngine.dispose).toHaveBeenCalledOnce();
   });
 
   it("起止行带文字标记，已点的行优先；列表只留一个 Tab 停靠点", () => {

@@ -66,7 +66,7 @@ export class SongLyricScene extends SongLyricSceneBase {
     this.syncMedia();
     const overview = playback === "completed";
     if (overview !== this.overview) this.setOverview(overview);
-    else if (!this.ready) this.align(true);
+    else if (!this.ready) this.align();
   }
 
   private initialTime() {
@@ -102,15 +102,15 @@ export class SongLyricScene extends SongLyricSceneBase {
     if (playing && !this.overview) this.player.setCurrentTime(this.initialTime(), changed);
   }
 
-  private align(force: boolean) {
+  private align() {
     this.player.setAlignAnchor(this.overview ? "top" : "center");
     this.player.setAlignPosition(this.overview ? 0 : this.alignPosition);
     this.player.setCurrentTime(
       this.overview ? (this.lines[0]?.time ?? 0) : this.initialTime(),
       true
     );
-    void this.player.calcLayout(true, force);
-    this.player.update(0);
+    this.snapLayout();
+    this.updatePlayer();
   }
 
   private setOverview(overview: boolean) {
@@ -137,7 +137,7 @@ export class SongLyricScene extends SongLyricSceneBase {
     this.element.style.transform = overview ? `scale(${lyricOverview.scale})` : "none";
     this.player.setEnableBlur(!overview);
     this.syncScrollable();
-    this.align(true);
+    this.align();
     if (!this.ready || this.reducedMotion.matches) return;
     this.animations = elements.map((element, index) =>
       element.animate(
@@ -216,22 +216,23 @@ export class SongLyricScene extends SongLyricSceneBase {
   private onMotionChange = () => {
     if (this.reducedMotion.matches) {
       this.cancelAnimations();
-      this.align(true);
+      this.align();
     }
   };
 
   protected measure(): void {
     if (this.disposed || !this.lines.length || this.host.clientWidth === 0) return;
     // CSS 保证背景行始终占位且关闭 content-visibility 占位尺寸。
-    const { groups, height } = this.groupsHeight();
+    const measurement = this.groupsHeight();
+    const { height } = measurement;
     if (height === 0) return;
     const shown = Math.ceil(height * lyricOverview.scale);
     this.element.style.height = `${height}px`;
     this.host.style.height = `${shown}px`;
     this.fitViewport(height, shown);
     // 必须等内核读到相同的盒模型，再将首帧交给用户。
-    if (!this.ready && this.fontsReady && this.isLayoutSettled(groups, height)) {
-      this.align(true);
+    if (!this.ready && this.fontsReady && this.isLayoutSettled(measurement)) {
+      this.align();
       this.ready = true;
       this.host.dataset.ready = "true";
     }

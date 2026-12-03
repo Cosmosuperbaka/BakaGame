@@ -17,6 +17,7 @@ const players = vi.hoisted(
 );
 
 vi.mock("@applemusic-like-lyrics/core", () => ({
+  LayoutReason: { ContinuousScroll: "continuous-scroll" },
   LyricPlayer: class {
     lines: LyricLine[] = [];
     time = 0;
@@ -56,9 +57,7 @@ vi.mock("@applemusic-like-lyrics/core", () => ({
     resume() {
       this.playing = true;
     }
-    calcLayout() {
-      return Promise.resolve();
-    }
+    calcLayout() {}
     update(delta = 0) {
       this.updates.push(delta);
     }

@@ -1,4 +1,6 @@
-import type { LyricPlayer } from "@applemusic-like-lyrics/core";
+// 两个场景都从猜歌分片加载；内核样式不应成为首屏阻塞资源。
+import "./SongLyricKernel.css";
+import { LayoutReason, type LyricPlayer } from "@applemusic-like-lyrics/core";
 import type { SongLyricLine } from "@bakagame/shared";
 import { MEDIA_CLOCK_EVENTS } from "./SongLyricLines";
 
@@ -83,23 +85,43 @@ export abstract class SongLyricSceneBase {
     });
   }
 
-  /** 与内核 ResizeObserver 使用同一 clientHeight（含翻译、注音、和声及折行）。 */
-  protected groupsHeight(): { groups: LyricPlayer["currentLyricGroups"]; height: number } {
+  /** AMLL 0.7 读未缩放的 borderBoxSize；不能用会把每行分别取整的 clientHeight。 */
+  protected groupsHeight() {
     const groups = this.player.currentLyricGroups;
-    return {
-      groups,
-      height: groups.reduce((total, group) => total + group.element.clientHeight, 0),
-    };
+    // 内核歌词组为 border-box；CSS 已用值包含副行与折行，不受总览 transform 缩放影响。
+    const heights = groups.map(
+      (group) => Number.parseFloat(getComputedStyle(group.element).height) || 0
+    );
+    return { groups, heights, height: heights.reduce((total, value) => total + value, 0) };
   }
 
-  /** 内核读到的盒模型与页面一致，才算排版落定；不按固定帧数猜测就绪。 */
-  protected isLayoutSettled(groups: LyricPlayer["currentLyricGroups"], height: number): boolean {
+  /** 内核已经读到相同的实际盒尺寸才显示，不按固定帧数猜测就绪。 */
+  protected isLayoutSettled({
+    groups,
+    heights,
+    height,
+  }: ReturnType<SongLyricSceneBase["groupsHeight"]>): boolean {
+    // computedStyle 序列化与 ResizeObserver 亚像素精度略有不同。
+    const near = (actual: number | undefined, measured: number) =>
+      actual !== undefined && Math.abs(actual - measured) < 0.05;
     return (
-      this.player.size[1] === height &&
-      groups.every(
-        (group) => this.player.lyricGroupSize.get(group)?.[1] === group.element.clientHeight
+      near(this.player.size[1], height) &&
+      groups.every((group, index) =>
+        near(this.player.lyricGroupSize.get(group)?.[1], heights[index]!)
       )
     );
+  }
+
+  /** 只在隐藏落位或切换已捕获起点时用：AMLL 0.7 的 Seek 仍走弹簧。 */
+  protected snapLayout(): void {
+    // ContinuousScroll 是内核唯一不交错、且立刻落定 Y 轴的布局策略。
+    this.player.calcLayout(LayoutReason.ContinuousScroll);
+  }
+
+  /** 0.7 在根节点还没有实际高度时会把所有行判为视口外，不能在测量前卸载它们。 */
+  protected updatePlayer(delta = 0): void {
+    if (this.player.currentLyricGroups.length && this.player.size[1] === 0) return;
+    this.player.update(delta);
   }
 
   protected cancelTick(): void {
@@ -112,7 +134,7 @@ export abstract class SongLyricSceneBase {
     this.frame = 0;
     if (this.disposed) return;
     this.beforeFrame();
-    this.player.update(this.lastFrame === null ? 0 : time - this.lastFrame);
+    this.updatePlayer(this.lastFrame === null ? 0 : time - this.lastFrame);
     this.lastFrame = time;
     this.scheduleFrame();
   };

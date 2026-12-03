@@ -3,6 +3,7 @@ import { LayoutGroup, motion } from "framer-motion";
 import { ScrollArea } from "@/components/ui/ScrollArea";
 import { playerRelayout } from "@/lib/motion/Choreography";
 import { cn } from "@/lib/Utils";
+import { PlayerListLayoutScope } from "./PlayerListLayoutScope";
 
 /** 玩家行统一行高：头像加首行名字与次行状态刚好，八人以上的房间也能一屏放下 */
 export const PLAYER_ROW_HEIGHT = "min-h-11";
@@ -60,7 +61,12 @@ export function PlayerGroupTitle({
  * 每个实例单独命名，桌面侧栏与窄屏抽屉同时挂载时互不串台。
  */
 export function PlayerListLayout({ children }: { children: ReactNode }) {
-  return <LayoutGroup id={useId()}>{children}</LayoutGroup>;
+  const id = useId();
+  return (
+    <PlayerListLayoutScope.Provider value={id}>
+      <LayoutGroup id={id}>{children}</LayoutGroup>
+    </PlayerListLayoutScope.Provider>
+  );
 }
 
 /**

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicProfile } from "@bakagame/shared";
 import { clearProfileCacheForTest } from "@/lib/ProfileCache";
 import { PlayerRow } from "./PlayerRow";
+import { PlayerListLayout } from "./PlayerListLayout";
 
 const publicProfile = vi.hoisted(() =>
   vi.fn<(input: { userId: string }) => Promise<PublicProfile>>()
@@ -245,6 +246,35 @@ describe("PlayerRow 换组", () => {
     const { rerender } = render(<Groups group="players" />);
     rerender(<Groups group="spectators" />);
     expect(rowShell("旁观")?.style.opacity).toBe("1");
+  });
+
+  it("同一玩家栏里旧行已经卸载，同号玩家回来仍从透明起点入场", () => {
+    function List({ shown }: { shown: boolean }) {
+      return <PlayerListLayout>{shown ? <Groups group="spectators" /> : null}</PlayerListLayout>;
+    }
+    const { rerender } = render(<List shown />);
+    expect(rowShell("旁观")?.style.opacity).toBe("0");
+    rerender(<List shown={false} />);
+    expect(screen.queryByText("海豹")).not.toBeInTheDocument();
+    rerender(<List shown />);
+    expect(rowShell("旁观")?.style.opacity).toBe("0");
+  });
+
+  it("另一份同时挂载的玩家栏不把同号玩家的入场误判为换组", () => {
+    function Lists({ drawer }: { drawer: boolean }) {
+      return (
+        <>
+          <PlayerListLayout>
+            <Groups group="players" />
+          </PlayerListLayout>
+          <PlayerListLayout>{drawer ? <Groups group="spectators" /> : null}</PlayerListLayout>
+        </>
+      );
+    }
+    const { rerender } = render(<Lists drawer={false} />);
+    rerender(<Lists drawer />);
+    const spectators = screen.getAllByRole("region", { name: "旁观" });
+    expect(spectators[1]?.querySelector<HTMLElement>(":scope > div")?.style.opacity).toBe("0");
   });
 
   it("新进来的玩家照常从 listItem 起点入场", () => {

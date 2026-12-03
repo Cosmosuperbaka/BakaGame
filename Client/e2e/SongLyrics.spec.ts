@@ -511,6 +511,25 @@ const timedLines: SongLyricLine[] = lines.map((line) => ({
   ],
 }));
 
+test("总览和非活动选取行只显示原件，不把暗层副本叠到文字上", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await render(page, { lines: timedLines, audioPlaybackState: "idle" });
+  const player = page.locator(".baka-lyric-host");
+  // 0.7 为有逐字时间的主行创建独立的暗层副本；它不应被总览的提亮规则命中。
+  const dim = player.locator('[class*="lyricMainLineDim"]').first();
+  await expect(dim).toBeAttached();
+  await page.evaluate(() => window.lyricsFixture.render({ audioPlaybackState: "completed" }));
+  await expect(player.locator('[class*="lyricMainLineBright"]').first()).toHaveCSS("opacity", "1");
+  await expect(dim).toHaveCSS("opacity", "0");
+
+  await renderSelector(page, { lines: timedLines, range: [35000, 43000], anchorIndex: null });
+  await page.evaluate(() => window.lyricsFixture.time(35500, false));
+  const next = page.getByRole("button", { name: /^0:39\.0 / });
+  await expect(next).not.toHaveAttribute("data-active");
+  await expect(next.locator('[class*="lyricMainLineBright"]')).toHaveCSS("opacity", "1");
+  await expect(next.locator('[class*="lyricMainLineDim"]')).toHaveCSS("opacity", "0");
+});
+
 test("媒体还没真正起播时首句遮罩不前进，起播后对齐媒体时间", async ({ page }) => {
   await render(page, { lines: timedLines, audioPlaybackState: "idle" });
   // 片段起点正好落在首句：play 事件已发出，seek 或缓冲还没结束，媒体时钟停在起点。

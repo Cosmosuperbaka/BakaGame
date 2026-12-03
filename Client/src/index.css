@@ -2,7 +2,6 @@
 @import "@fontsource-variable/lora";
 @import "@fontsource-variable/jetbrains-mono";
 @import "tailwindcss";
-@import "@applemusic-like-lyrics/core/style.css";
 
 /* 中文字体（霞鹜文楷、Noto Serif SC、Noto Sans SC）的 @font-face 在 fonts.css，由 index.html 非阻塞加载。 */
 
@@ -691,7 +690,7 @@ img {
   text-shadow: none !important;
 }
 
-.baka-lyric-player [class*="lyricLineWrapper"] {
+.baka-lyric-player [data-amll-role="line-wrapper"] {
   align-items: center !important;
   text-align: center;
   padding-top: 0.25em;
@@ -741,6 +740,11 @@ img {
   visibility: visible !important;
 }
 
+/* 题目播放器不显示底栏；0.7 给空底栏也保留了一个带 padding 的 wrapper。 */
+.baka-lyric-player [class*="bottomLineWrapper"] {
+  display: none !important;
+}
+
 .baka-lyric-player [class*="interludeDots"] {
   left: 50% !important;
   transform: translateX(-50%) !important;
@@ -773,6 +777,8 @@ img {
 }
 
 .baka-clip-lyric-sheet.amll-lyric-player {
+  /* AMLL 默认拦截纵向手势；选段由外层列表原生滚动。 */
+  touch-action: pan-y;
   position: relative;
   min-height: 0;
   overflow: visible;
@@ -783,7 +789,7 @@ img {
   color: var(--color-muted-foreground);
 }
 
-.baka-clip-lyric-sheet [class*="lyricLineWrapper"] {
+.baka-clip-lyric-sheet [data-amll-role="line-wrapper"] {
   position: relative !important;
   inset: auto !important;
   align-items: stretch !important;
@@ -796,8 +802,8 @@ img {
   text-align: left;
 }
 
-.baka-clip-lyric-sheet [class*="lyricLineWrapper"]:hover,
-.baka-clip-lyric-sheet [class*="lyricLineWrapper"]:active {
+.baka-clip-lyric-sheet [data-amll-role="line-wrapper"]:hover,
+.baka-clip-lyric-sheet [data-amll-role="line-wrapper"]:active {
   background-color: transparent;
 }
 
@@ -837,7 +843,6 @@ img {
   opacity: 1 !important;
 }
 
-.baka-clip-lyric-sheet [class*="bottomLine"],
 .baka-clip-lyric-sheet [class*="interludeDots"] {
   display: none !important;
 }
@@ -954,6 +959,15 @@ img {
   --dark-mask-alpha: 1 !important;
 }
 
+/* AMLL 0.7 的暗层是独立的文字副本。非活动选取行用原件完整显示，不能叠两份字。 */
+.baka-clip-lyric-line:not([data-active="true"]) > [class*="lyricMainLineBright"] {
+  opacity: 1 !important;
+}
+
+.baka-clip-lyric-line:not([data-active="true"]) > [class*="lyricMainLineDim"] {
+  opacity: 0 !important;
+}
+
 .baka-clip-lyric-line[data-word-timed="false"],
 .baka-clip-lyric-line[data-word-timed="false"] * {
   -webkit-mask-image: none !important;
@@ -996,6 +1010,11 @@ img {
 .baka-lyric-player.baka-overview-mode [class*="bgWrapper"] {
   opacity: 1 !important;
   filter: blur(0) !important;
+}
+
+/* 总览仍只显示原件；暗层随过渡淡出，不把第二份字提亮。 */
+.baka-lyric-player.baka-overview-mode [class*="lyricMainLineDim"] {
+  opacity: 0 !important;
 }
 
 .baka-lyric-player.baka-overview-mode span {
