@@ -82,7 +82,7 @@ export interface EnvBangumi {
    */
   bangumiTagDiffUrl?: string;
   /**
-   * 增量基线对不上时回退用的全量标签产物地址；不给就取增量地址同目录的 `id_tags.json`。
+   * 增量基线对不上时回退用的全量标签产物地址；不给就取增量地址同目录的 `id_tags.full.json`，按 diff 中的 SHA-256 校验。
    */
   bangumiTagFullUrl?: string;
   /** Bangumi API 回填缓存（可写）。只读数据集不能落盘，这里存 API 取到的补充字段。 */

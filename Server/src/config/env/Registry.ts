@@ -450,7 +450,9 @@ export const ENV_ENTRIES: EnvEntry[] = [
     layer: "T2",
     documented: true,
     sample: "",
-    note: ["增量基线对不上时回退的全量标签产物地址；不配就取增量地址同目录的 id_tags.json。"],
+    note: [
+      "增量基线对不上时回退的全量标签产物地址；不配就取增量地址同目录的 id_tags.full.json，按 diff 中的 SHA-256 校验。",
+    ],
   },
   {
     name: "MEILISEARCH_URL",

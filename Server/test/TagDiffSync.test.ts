@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -183,6 +184,10 @@ test("每轮结果回报给状态页：已是最新算成功，基线不匹配�
   }
 });
 
+const fullHash = (value: unknown): string =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const sampleFull = { "1": ["蓝发"] };
+
 const withState = (statePath: string, state: unknown) =>
   Bun.write(statePath, JSON.stringify(state));
 
@@ -196,8 +201,13 @@ test("基线不匹配时拉全量重建并写入 targetSha256，下一轮增量�
     const fetcher = fakeFetch(async (input: RequestInfo | URL) => {
       const url = requestUrlText(input);
       calls.push(url);
-      if (url.endsWith("id_tags.json")) return Response.json(full);
-      return Response.json({ baseSha256: "missed", targetSha256: "v3", added: { "9": ["x"] } });
+      if (url.endsWith("id_tags.full.json")) return Response.json(full);
+      return Response.json({
+        baseSha256: "missed",
+        targetSha256: "v3",
+        fullSha256: fullHash(full),
+        counts: { total: 2 },
+      });
     });
     const rebuilt: Array<Array<[number, string[]]>> = [];
     const applied: number[] = [];
@@ -220,7 +230,7 @@ test("基线不匹配时拉全量重建并写入 targetSha256，下一轮增量�
     expect(result.reason).toContain("全量");
     expect(calls).toEqual([
       "https://example.invalid/outputs/id_tags.diff.json",
-      "https://example.invalid/outputs/id_tags.json",
+      "https://example.invalid/outputs/id_tags.full.json",
     ]);
     expect(rebuilt).toEqual([
       [
@@ -261,9 +271,13 @@ test("没有状态文件而 diff 有非空基线时同样走全量，不拿任�
     const applied: number[] = [];
     const fetcher = fakeFetch(async (input: RequestInfo | URL) => {
       const url = requestUrlText(input);
-      return url.endsWith("id_tags.json")
-        ? Response.json({ "1": ["蓝发"] })
-        : Response.json({ baseSha256: "aaa", targetSha256: "bbb" });
+      return url.endsWith("id_tags.full.json")
+        ? Response.json(sampleFull)
+        : Response.json({
+            baseSha256: "aaa",
+            targetSha256: "bbb",
+            fullSha256: fullHash(sampleFull),
+          });
     });
     const result = await syncTagDiff({
       repository: {
@@ -292,8 +306,12 @@ test("显式配置的全量地址优先于由 diff 地址推导的", async () =>
       const url = requestUrlText(input);
       calls.push(url);
       return url.includes("full.example")
-        ? Response.json({ "1": ["蓝发"] })
-        : Response.json({ baseSha256: "aaa", targetSha256: "bbb" });
+        ? Response.json(sampleFull)
+        : Response.json({
+            baseSha256: "aaa",
+            targetSha256: "bbb",
+            fullSha256: fullHash(sampleFull),
+          });
     });
     await syncTagDiff({
       repository: { applyTagChanges: async () => {}, replaceAllTags: async () => {} },
@@ -315,9 +333,13 @@ test("全量产物形状不对时报错且不写状态，基线继续卡着等�
     await withState(statePath, { appliedSha256: "old" });
     const fetcher = fakeFetch(async (input: RequestInfo | URL) => {
       const url = requestUrlText(input);
-      return url.endsWith("id_tags.json")
+      return url.endsWith("id_tags.full.json")
         ? Response.json({ "1": "不是数组" })
-        : Response.json({ baseSha256: "aaa", targetSha256: "bbb" });
+        : Response.json({
+            baseSha256: "aaa",
+            targetSha256: "bbb",
+            fullSha256: fullHash({ "1": "不是数组" }),
+          });
     });
     await expect(
       syncTagDiff({
@@ -328,6 +350,47 @@ test("全量产物形状不对时报错且不写状态，基线继续卡着等�
       })
     ).rejects.toThrow("全量标签");
     expect(readTagDiffState(statePath).appliedSha256).toBe("old");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  ["旧版 diff 未声明哈希", undefined, sampleFull, 1, "缺少有效"],
+  ["CDN 混用不同版、角色数相同", fullHash(sampleFull), { "1": ["紫发"] }, 1, "SHA-256 不匹配"],
+  ["原样全量文件与声明数不符", fullHash(sampleFull), sampleFull, 2, "角色数"],
+] as const)("%s：拒绝回退且不创建状态", async (_label, fullSha256, full, total, error) => {
+  const directory = mkdtempSync(join(tmpdir(), "bakagame-tagdiff-"));
+  try {
+    const statePath = join(directory, "state.json");
+    let writes = 0;
+    const fetcher = fakeFetch(async (input: RequestInfo | URL) =>
+      requestUrlText(input).endsWith("id_tags.full.json")
+        ? Response.json(full)
+        : Response.json({
+            baseSha256: "missed",
+            targetSha256: "next",
+            fullSha256,
+            counts: { total },
+          })
+    );
+    await expect(
+      syncTagDiff({
+        repository: {
+          applyTagChanges: async () => {
+            writes += 1;
+          },
+          replaceAllTags: async () => {
+            writes += 1;
+          },
+        },
+        diffUrl: "https://example.invalid/id_tags.diff.json",
+        statePath,
+        fetcher,
+      })
+    ).rejects.toThrow(error);
+    expect(writes).toBe(0);
+    expect(existsSync(statePath)).toBe(false);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -375,8 +438,12 @@ test("拉取 diff 与全量产物都带超时信号，挂起的上游不会让�
     const fetcher = fakeFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = requestUrlText(input);
       signals.push(init?.signal ?? undefined);
-      if (url.endsWith("id_tags.json")) return Response.json({ "1": ["蓝发"] });
-      return Response.json({ baseSha256: "aaa", targetSha256: "bbb" });
+      if (url.endsWith("id_tags.full.json")) return Response.json(sampleFull);
+      return Response.json({
+        baseSha256: "aaa",
+        targetSha256: "bbb",
+        fullSha256: fullHash(sampleFull),
+      });
     });
     await syncTagDiff({
       repository: { applyTagChanges: async () => {}, replaceAllTags: async () => {} },

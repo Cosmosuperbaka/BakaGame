@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { BANGUMI_TAG_DIFF_TIMEOUT_MS, BANGUMI_TAG_FULL_TIMEOUT_MS } from "../config/Constants";
@@ -12,6 +13,8 @@ export interface TagDiffPayload {
   baseSha256: string | null;
   /** 本次产物的 sha256，应用成功后记下来作为下一轮基线。 */
   targetSha256: string;
+  /** 对应 id_tags.full.json 文件原始字节的 SHA-256，只在全量回退时必需。 */
+  fullSha256?: string;
   counts?: { total?: number; added?: number; changed?: number; removed?: number };
   added?: Record<string, string[]>;
   changed?: Record<string, string[]>;
@@ -137,10 +140,10 @@ export function planTagDiff(payload: TagDiffPayload, appliedSha256: string | und
   };
 }
 
-/** 同目录下的全量产物：上游稳定发布的是 `id_tags.json`，diff 产物才是会变动的那个。 */
+/** 与 diff 同次发布的全量产物；`id_tags.json` 是未合并反馈的源数据。 */
 export function deriveFullTagsUrl(diffUrl: string): string {
   const url = new URL(diffUrl);
-  url.pathname = url.pathname.replace(/[^/]*$/, "id_tags.json");
+  url.pathname = url.pathname.replace(/[^/]*$/, "id_tags.full.json");
   url.search = "";
   return url.toString();
 }
@@ -185,14 +188,14 @@ export async function syncTagDiff(options: {
   repository: TagSyncRepository;
   /** diff 的拉取地址（CCB-TagsCI 的 outputs/id_tags.diff.json）。 */
   diffUrl: string;
-  /** 全量产物地址；缺省取 diff 同目录的 `id_tags.json`。 */
+  /** 全量产物地址；缺省取 diff 同目录的 `id_tags.full.json`。 */
   fullUrl?: string;
   /** 已应用版本的记录文件。 */
   statePath: string;
   fetcher?: typeof fetch;
 }): Promise<TagDiffResult> {
   const fetcher = options.fetcher ?? fetch;
-  const fetchJson = async (url: string, what: string, timeoutMs: number): Promise<unknown> => {
+  const request = async (url: string, what: string, timeoutMs: number): Promise<Response> => {
     const response = await fetcher(url, {
       headers: { Accept: "application/json", "User-Agent": BANGUMI_USER_AGENT },
       // 半开连接或卡住的反代不会自己结束：没有超时，这一轮永不返回，定时链就此断掉。
@@ -200,13 +203,10 @@ export async function syncTagDiff(options: {
     });
     if (!response.ok)
       throw new AppError("BANGUMI_DATA_UNAVAILABLE", `拉取${what}失败：HTTP ${response.status}`);
-    return response.json();
+    return response;
   };
-  const payload = (await fetchJson(
-    options.diffUrl,
-    "标签增量",
-    BANGUMI_TAG_DIFF_TIMEOUT_MS
-  )) as TagDiffPayload;
+  const diffResponse = await request(options.diffUrl, "标签增量", BANGUMI_TAG_DIFF_TIMEOUT_MS);
+  const payload = (await diffResponse.json()) as TagDiffPayload;
   if (!payload?.targetSha256)
     throw new AppError("BANGUMI_DATA_INVALID", "标签增量缺少 targetSha256");
 
@@ -222,13 +222,19 @@ export async function syncTagDiff(options: {
     };
   }
   if (plan.stale) {
-    const entries = parseFullTags(
-      await fetchJson(
-        options.fullUrl ?? deriveFullTagsUrl(options.diffUrl),
-        "全量标签",
-        BANGUMI_TAG_FULL_TIMEOUT_MS
-      )
+    if (!payload.fullSha256 || !/^[0-9a-f]{64}$/.test(payload.fullSha256))
+      throw new AppError("BANGUMI_DATA_INVALID", "标签增量缺少有效的全量标签 SHA-256");
+    const response = await request(
+      options.fullUrl ?? deriveFullTagsUrl(options.diffUrl),
+      "全量标签",
+      BANGUMI_TAG_FULL_TIMEOUT_MS
     );
+    const body = Buffer.from(await response.arrayBuffer());
+    if (createHash("sha256").update(body).digest("hex") !== payload.fullSha256)
+      throw new AppError("BANGUMI_DATA_INVALID", "全量标签 SHA-256 不匹配，保留当前标签版本");
+    const entries = parseFullTags(JSON.parse(body.toString("utf8")) as unknown);
+    if (payload.counts?.total !== undefined && entries.length !== payload.counts.total)
+      throw new AppError("BANGUMI_DATA_INVALID", "全量标签角色数与增量声明不一致");
     await options.repository.replaceAllTags(entries);
     writeTagDiffState(options.statePath, {
       appliedSha256: payload.targetSha256,
