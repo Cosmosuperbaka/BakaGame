@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { agentActivityText } from "@/lib/AgentActivityLabel";
 import { closePageControl } from "@/lib/SiteWs";
 import { agentPace } from "@/lib/motion/NamedMoves";
-import { findControlForFocus } from "@/lib/PageView";
+import { findControlForFocus } from "@/lib/PageControlLookup";
 import {
   clearPageNotice,
   useAgentFocus,

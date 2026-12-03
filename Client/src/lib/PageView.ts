@@ -1,3 +1,10 @@
+import {
+  isHiddenFromHuman,
+  namedControls,
+  isOperable,
+  SENSITIVE_SELECTOR,
+} from "./PageControlLookup";
+export { isOperable, SENSITIVE_SELECTOR } from "./PageControlLookup";
 import type { GameId, SitePageControl, SitePageView } from "@bakagame/shared";
 import { gameOfPath, isAgentPagePath, roomIdOfPath } from "@bakagame/shared/values";
 
@@ -18,22 +25,6 @@ const MAX_LABEL = 80;
 const MAX_OPTIONS = 32;
 
 const CONTROL_ID = /^[A-Za-z0-9_.:-]{1,96}$/;
-
-export const SENSITIVE_SELECTOR = "[data-agent-sensitive]";
-const OFF_LIMITS_SELECTOR = `${SENSITIVE_SELECTOR},[data-agent-layer]`;
-
-const SKIPPED_TAGS = new Set([
-  "SCRIPT",
-  "STYLE",
-  "NOSCRIPT",
-  "TEMPLATE",
-  "AUDIO",
-  "VIDEO",
-  "CANVAS",
-  "IFRAME",
-  "OBJECT",
-  "EMBED",
-]);
 
 const CONTROL_ROLES = [
   "button",
@@ -65,26 +56,6 @@ const clip = (text: string, limit: number): string => {
   const normalized = text.replace(/\s+/g, " ").trim();
   return normalized.length > limit ? normalized.slice(0, limit) : normalized;
 };
-
-/** 屏幕阅读器专用文本：布局上压成一个像素，人类看不到。 */
-const isVisuallyClipped = (element: HTMLElement, style: CSSStyleDeclaration): boolean => {
-  if (style.position !== "absolute") return false;
-  const rect = element.getBoundingClientRect();
-  return rect.width <= 1 && rect.height <= 1;
-};
-
-const isHiddenFromHuman = (element: HTMLElement, style: CSSStyleDeclaration): boolean =>
-  SKIPPED_TAGS.has(element.tagName) ||
-  Boolean(element.hidden) ||
-  element.hasAttribute("inert") ||
-  element.getAttribute("aria-hidden") === "true" ||
-  element.matches(OFF_LIMITS_SELECTOR) ||
-  style.display === "none" ||
-  style.visibility === "hidden" ||
-  style.visibility === "collapse" ||
-  style.opacity === "0" ||
-  (style.filter ?? "").includes("blur") ||
-  isVisuallyClipped(element, style);
 
 const isInViewport = (element: Element): boolean => {
   const rect = element.getBoundingClientRect();
@@ -430,30 +401,6 @@ export const readPageView = (): SitePageView => {
   };
 };
 
-/**
- * 人类此刻能不能操作这个元素：隐藏、敏感区域与接管层都不算。
- * 与读视图共用同一个「对人不可见」判据，沿祖先链逐个核对：视图里没有列出的控件，
- * 即使 Agent 猜中它的语义名也操作不了。
- */
-export const isOperable = (element: HTMLElement): boolean => {
-  if (!element.isConnected) return false;
-  if (
-    typeof element.checkVisibility === "function" &&
-    !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-  ) {
-    return false;
-  }
-  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-    if (isHiddenFromHuman(node, getComputedStyle(node))) return false;
-  }
-  return true;
-};
-
-const namedControls = (id: string): HTMLElement[] =>
-  [...document.querySelectorAll<HTMLElement>("[data-agent-control]")].filter(
-    (element) => element.dataset.agentControl === id
-  );
-
 /** 按 id 找到页面上真正可操作的那一个元素；找不到就是 Agent 看的是旧画面。 */
 export const findPageControl = (id: string): HTMLElement | null => {
   const named = namedControls(id).find(isOperable);
@@ -461,7 +408,3 @@ export const findPageControl = (id: string): HTMLElement | null => {
   const referenced = refTargets.get(id)?.deref();
   return referenced && isOperable(referenced) ? referenced : null;
 };
-
-/** 焦点框用：刷新后只剩语义 id 可用，节点还没渲染出来就返回空，由焦点层继续等。 */
-export const findControlForFocus = (id: string): HTMLElement | null =>
-  namedControls(id).find(isOperable) ?? null;
