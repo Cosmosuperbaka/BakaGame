@@ -1,7 +1,11 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLOUD_SYNC_STORAGE_KEY, getCloudSyncEnabled, setCloudSyncEnabled } from "@/lib/CloudSync";
+import {
+  CLOUD_SYNC_STORAGE_KEY,
+  getCloudSyncEnabled,
+  setCloudSyncEnabled,
+} from "@/lib/CloudSyncPreference";
 import { setPageControl } from "@/stores/UsePageControl";
 import {
   getSoundEnabled,

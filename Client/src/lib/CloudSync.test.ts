@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloudSettings } from "@bakagame/shared";
 
 import type { ApiClient } from "./Api";
+import { readLocalPreferences, startCloudSync } from "./CloudSync";
 import {
   CLOUD_SYNC_STORAGE_KEY,
   getCloudSyncEnabled,
-  readLocalPreferences,
   setCloudSyncEnabled,
-  startCloudSync,
-} from "./CloudSync";
+} from "./CloudSyncPreference";
 import {
   getStoredSongMusicSession,
   saveSongMusicSession,

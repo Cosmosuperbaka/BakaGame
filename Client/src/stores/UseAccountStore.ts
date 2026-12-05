@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { AccountProfile } from "@bakagame/shared";
 import { api, isAccountDisabled, signInWithCode, signOut as requestSignOut } from "@/lib/Api";
-import { signInWithPasskey as requestSignInWithPasskey } from "@/lib/Passkey";
+import { loadChunk } from "@/lib/ChunkRecovery";
 import { captureClientLog } from "@/lib/Sentry";
 import { refreshSocketIdentities } from "@/lib/WebsocketClient";
 
@@ -81,7 +81,8 @@ export const useAccountStore = create<AccountState>((set, get) => ({
   },
 
   signInWithPasskey: async () => {
-    await requestSignInWithPasskey();
+    const { signInWithPasskey } = await loadChunk(() => import("@/lib/Passkey"));
+    await signInWithPasskey();
     await afterSignIn(set);
   },
 

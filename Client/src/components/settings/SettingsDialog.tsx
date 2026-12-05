@@ -15,7 +15,7 @@ import { SettingsSection } from "@/components/common/room/settings/Layout";
 import { SettingSwitchRow } from "@/components/common/room/settings/ChoiceFields";
 import { useCopyFeedback } from "@/hooks/UseCopyFeedback";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/SegmentedControl";
-import { setCloudSyncEnabled, useCloudSyncEnabled } from "@/lib/CloudSync";
+import { setCloudSyncEnabled, useCloudSyncEnabled } from "@/lib/CloudSyncPreference";
 import { mcpEndpoint } from "@/lib/McpConfig";
 import { useSiteLinkConnected } from "@/lib/SiteWs";
 import { usePageControl } from "@/stores/UsePageControl";

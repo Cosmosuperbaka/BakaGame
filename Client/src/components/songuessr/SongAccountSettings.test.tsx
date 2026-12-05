@@ -13,7 +13,7 @@ import type {
 } from "@bakagame/shared";
 import { useSonGuessrStore, type SonGuessrStore } from "@/stores/UseSonGuessrStore";
 import { deferred } from "@/test/Deferred";
-import { setCloudSyncEnabled } from "@/lib/CloudSync";
+import { setCloudSyncEnabled } from "@/lib/CloudSyncPreference";
 import { useAccountStore } from "@/stores/UseAccountStore";
 import { STORY_PROFILE } from "@/stories/fixtures/Account";
 import { SongAccountSettings } from "./SongAccountSettings";
