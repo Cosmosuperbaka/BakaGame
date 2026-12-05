@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AudioLines, Minus, Music2, Plus, RotateCcw, TriangleAlert, X } from "lucide-react";
 import type { SongClipPreview, SongClipRange } from "@bakagame/shared";
-import { isLyricLineInClip, SONG_CLIP_MIN_MS } from "@bakagame/shared/values";
+import { clamp, isLyricLineInClip, SONG_CLIP_MIN_MS } from "@bakagame/shared/values";
 import { Button } from "@/components/ui/Button";
 import { useClipPreviewAudio } from "@/hooks/UseClipPreviewAudio";
 import { readoutSwap } from "@/lib/motion/NamedMoves";
@@ -19,9 +19,7 @@ import { SongClipFooter } from "./SongClipFooter";
 import { SongClipTransport } from "./SongClipTransport";
 import { errorText } from "@/lib/ErrorMessage";
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-/** 触屏上一像素就是近一秒，起止的最后一点靠这里按 0.1 秒对齐。 */
+// 微调步长小于触屏拖动的分辨率，方便精确选择片段边界。
 const FINE_STEP_MS = 100;
 
 interface ClipBoundStepperProps {

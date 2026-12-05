@@ -163,6 +163,8 @@ describe("验证码登录", () => {
             body: JSON.stringify({ email: EMAIL, otp: code, ...body }),
           })
         );
+      const incorrect = await signIn({ otp: code === "000000" ? "111111" : "000000" });
+      expect(await incorrect.json()).toMatchObject({ code: "INVALID_OTP" });
       for (const body of [{}, { name: "  \u200b  " }]) {
         const missing = await signIn(body);
         expect(missing.status).toBe(400);

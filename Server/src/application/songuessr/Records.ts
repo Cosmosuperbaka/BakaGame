@@ -144,6 +144,8 @@ export interface SonGuessrRoomRuntime {
   automaticRoundLoading?: boolean;
   automaticRoundOperation?: symbol;
   manualRoundStarting?: boolean;
+  /** 标识本次手动出题分配，同一席位可在一次异步取歌期间再次获选。 */
+  submitterAssignment?: symbol;
 }
 
 /** 取房间的运行时状态，没有就建一份。只读判断用 `room.runtime?.` 不必建。 */

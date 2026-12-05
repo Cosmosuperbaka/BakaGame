@@ -1,5 +1,6 @@
+import { clamp } from "../shared/NumberBounds";
 import type { CEERankedBotBrain } from "./CEERankedBot";
-import { clamp, type CEERankedTempo } from "./CEERankedBotProfile";
+import type { CEERankedTempo } from "./CEERankedBotProfile";
 
 // 排位人机的思考时长：普通人格按强度档与节奏，爱噶只看她自己的节奏分。
 

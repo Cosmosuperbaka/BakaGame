@@ -11,12 +11,11 @@ import { describeError, type EventLogger } from "../../infrastructure/EventLogge
 import { AUTH_HTTP_PATHS, type Auth } from "../../infrastructure/auth/Auth";
 import { requestContext } from "../RequestContext";
 import {
+  errorResponse,
   httpError,
   rateLimitHeaders,
   rpcError,
   traceIdOf,
-  type HttpErrorBody,
-  type RpcErrorBody,
 } from "../HttpErrorEnvelope";
 import { ACCOUNT_AVATAR_PATH, AUTH_BASE_PATH } from "../../shared/Account";
 import { apiContract } from "../../shared/ApiContract";
@@ -253,27 +252,12 @@ const createRpcRouter = (
   });
 };
 
-/**
- * 这一层的路由返回的是第三方产出（Better Auth handler、oRPC handler、头像流），只能用 `Response`，
- * 所以本文件内自建响应统一走这里：状态码、`content-type` 与限流头一次写清，追踪号由全局
- * `mapResponse` 补到响应头上，体里的 `traceId` 由调用方从 `set.headers` 取。
- */
-const json = (
-  status: number,
-  body: HttpErrorBody | RpcErrorBody,
-  headers?: Record<string, string>
-): Response =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json", ...headers },
-  });
-
 const accountDisabled = (traceId?: string): Response =>
-  json(503, httpError("ACCOUNT_DISABLED", "账号系统未启用", traceId));
+  errorResponse(503, httpError("ACCOUNT_DISABLED", "账号系统未启用", traceId));
 
 /** RPC 前缀按 oRPC 错误编码回停用：客户端据 `code` 识别，不与网关自身的 503 混淆。 */
 const rpcAccountDisabled = (): Response =>
-  json(503, rpcError("ACCOUNT_DISABLED", 503, "账号系统未启用"));
+  errorResponse(503, rpcError("ACCOUNT_DISABLED", 503, "账号系统未启用"));
 
 const AVATAR_SIZES = { "100": 100, "640": 640 } as const;
 
@@ -321,7 +305,7 @@ export const accountRoutes = (account: AccountDependencies | undefined, logger: 
   ): Response | undefined => {
     const verdict = limiter.consume(clientIp, peerIp ?? clientIp);
     if (verdict.allowed) return undefined;
-    return json(
+    return errorResponse(
       429,
       viaRpc
         ? rpcError("RATE_LIMITED", 429, "请求过于频繁，请稍后重试")
@@ -339,7 +323,10 @@ export const accountRoutes = (account: AccountDependencies | undefined, logger: 
         if (!account) return accountDisabled(traceIdOf(set.headers));
         const path = new URL(request.url).pathname.slice(AUTH_BASE_PATH.length);
         if (!AUTH_HTTP_PATHS.has(path)) {
-          return json(404, httpError("NOT_FOUND", "请求资源不存在", traceIdOf(set.headers)));
+          return errorResponse(
+            404,
+            httpError("NOT_FOUND", "请求资源不存在", traceIdOf(set.headers))
+          );
         }
         await account.ready;
         return account.auth.handler(request);
@@ -353,7 +340,7 @@ export const accountRoutes = (account: AccountDependencies | undefined, logger: 
         if (overQuota) return overQuota;
         if (!account || !rpc) return rpcAccountDisabled();
         if (!isJsonRpcRequest(request)) {
-          return json(
+          return errorResponse(
             415,
             rpcError("UNSUPPORTED_MEDIA_TYPE", 415, "请求体必须是 application/json")
           );
@@ -365,7 +352,7 @@ export const accountRoutes = (account: AccountDependencies | undefined, logger: 
         });
         return matched
           ? response
-          : json(404, httpError("NOT_FOUND", "请求资源不存在", traceIdOf(set.headers)));
+          : errorResponse(404, httpError("NOT_FOUND", "请求资源不存在", traceIdOf(set.headers)));
       },
       { parse: "none", detail: { hide: true } }
     )

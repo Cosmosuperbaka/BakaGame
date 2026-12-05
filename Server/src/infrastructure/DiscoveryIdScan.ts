@@ -25,6 +25,7 @@ const BACKFILL_MARGIN_MS = 60 * DAY_MS;
 const MAX_BACKFILL_IDS = 100_000;
 const CURSOR_KEY = "id_scan_cursor";
 const CHARACTER_CURSOR_KEY = "character_scan_cursor";
+const CHARACTER_MULTI_SUBJECT_KEY = "character_scan_multi_subject";
 /**
  * 角色扫描首次回补的上限（上游每天新建两三百个角色）：基线之后建的角色要补，再往前就是基线本身。
  */
@@ -141,8 +142,22 @@ export class DiscoveryIdScan implements IdCursor {
  * 前沿。扫描只看库里还没有的角色，已在库里的编号不回源。
  */
 export class CharacterIdScan implements IdCursor {
+  private multiSubjectId: number | null;
+
   constructor(private readonly db: Database) {
     ensureStateTable(db);
+    this.multiSubjectId = readState(db, CHARACTER_MULTI_SUBJECT_KEY);
+  }
+
+  /** 多作品分别提交；记下开始处理的角色，即使第一部已把角色写入库，重试仍要查完其余作品。 */
+  beginMultiSubject(id: number): void {
+    if (this.multiSubjectId === id) return;
+    writeState(this.db, CHARACTER_MULTI_SUBJECT_KEY, id);
+    this.multiSubjectId = id;
+  }
+
+  isMultiSubjectInProgress(id: number): boolean {
+    return this.multiSubjectId === id;
   }
 
   target(): number | null {
@@ -158,6 +173,10 @@ export class CharacterIdScan implements IdCursor {
    */
   cursor(target: number): number {
     const stored = readState(this.db, CHARACTER_CURSOR_KEY);
+    // 正常完成后游标已越过标记；进程中断时从标记处重查，各作品的写入可重放。
+    if (this.multiSubjectId !== null && (stored === null || stored < this.multiSubjectId)) {
+      return this.multiSubjectId - 1;
+    }
     if (stored !== null) return stored;
     const row = this.db
       .query<{ start: number | null }, [number, number]>(

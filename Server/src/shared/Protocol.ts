@@ -44,6 +44,17 @@ export interface ErrorPacket {
   };
 }
 
+/** 客户端和 MCP 使用同一份退座事件契约。跨玩法同名事件由发送方在载荷标记归属。 */
+export const SEAT_END_EVENTS = {
+  faker: { closed: "room.closed", replaced: "session.replaced" },
+  song: {
+    closed: "song.room.closed",
+    kicked: "song.room.kicked",
+    replaced: "song.session.replaced",
+  },
+  cee: { closed: "cee.room.closed", kicked: "cee.player.kicked", replaced: "session.replaced" },
+} as const satisfies Record<GameId, Record<string, string>>;
+
 export interface EventPacket {
   type: "event";
   event: string;

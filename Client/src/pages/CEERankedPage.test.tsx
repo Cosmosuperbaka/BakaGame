@@ -162,6 +162,35 @@ describe("CEERankedPage", () => {
     expect(retryStatus).toHaveBeenCalledTimes(1);
   });
 
+  it("首次资料读取失败时可在首页重试，成功后恢复分数、战绩与匹配", async () => {
+    installShell();
+    useAccountStore.setState({ status: "signedIn", profile: {} as never });
+    useCEEStore.setState({ connected: true });
+    const loadProfile = vi
+      .fn<() => Promise<void>>()
+      .mockImplementationOnce(async () => {
+        useCEERankedStore.setState({ profileFailed: true });
+      })
+      .mockImplementationOnce(async () => {
+        useCEERankedStore.setState({ profileFailed: false, profile: rankedProfile("rated") });
+      });
+    useCEERankedStore.setState({
+      ready: true,
+      state: RANKED_IDLE_STATE,
+      attach: () => () => {},
+      loadProfile,
+      loadLeaderboard: vi.fn(async () => {}),
+    });
+    renderPage();
+    expect(screen.queryByLabelText("正在读取排位资料")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "开始匹配" })).toBeDisabled();
+    fireEvent.click(await screen.findByRole("button", { name: "重试读取资料" }));
+    expect(await screen.findByText("1532")).toBeInTheDocument();
+    expect(screen.getByLabelText("全部战绩")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "开始匹配" })).toBeEnabled();
+    expect(loadProfile).toHaveBeenCalledTimes(2);
+  });
+
   it("就绪后按状态给出排位首页", () => {
     installShell();
     useAccountStore.setState({ status: "signedIn", profile: {} as never });

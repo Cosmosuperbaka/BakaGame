@@ -113,10 +113,13 @@ jobs:
               - '.github/workflows/ci.yml'
             # 桌面壳加载远程 URL，不内嵌前端产物，只有 Desktop/ 自身改动才需要打包。
             desktop:
+              - 'scripts/PublishInstaller.mjs'
               - 'Desktop/**'
               - '.github/workflows/ci.yml'
             # 安卓壳内嵌 Client 构建产物（P3.1），前端一改 APK 内容就变，因此 Client/ 也触发。
             android:
+              - 'scripts/PublishInstaller.mjs'
+              - 'Server/src/shared/**'
               - 'Mobile/**'
               - 'Client/**'
               # 与桌面壳共用的 HTTPDNS 解析向量：安卓单测读它，只改它也要重跑安卓单测。
@@ -215,19 +218,15 @@ jobs:
       # 生产运行时依赖由 npm 安装（见 Server/.npmrc），而 CI 的解析权威是根 pnpm-lock.yaml，
       # 两条路径并存时线上装到的可能与获验那套不同。这一步用 CI 已解析出的直接依赖版本喂
       # npm 自己生成一份可 `npm ci` 的锁，作为构件供镜像构建消费（见 Agents/Deployment.md §8）。
-      # 不阻断作业：注册表抖动不该把部署门禁（Server CI 恰好一次成功）染红，漂移由警告暴露。
       - name: Export the npm-compatible runtime lock
-        continue-on-error: true
         run: node Server/scripts/ExportNpmLock.mjs --out Server/build/server-npm-lock.json
 
       - name: Upload npm runtime lock
-        if: ${{ hashFiles('Server/build/server-npm-lock.json') != '' }}
-        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: server-npm-lock
           path: Server/build/server-npm-lock.json
-          retention-days: 14
+          if-no-files-found: error
 
       - name: Upload server coverage
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -562,6 +561,7 @@ jobs:
       # 凭据缺任一项时构建照常、只是不产出也不上传 map（见 Client/scripts/vite-plugins/SentrySourcemaps.ts）。
       - name: Build client assets
         env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
@@ -757,14 +757,15 @@ jobs:
         run: aws configure set default.s3.addressing_style path
 
       # CDN 预热要的公开地址只有一处来源：服务端配置里的下载地址默认值（即发布约定），
-      # 这里只稀疏检出那一个文件。读不到就不预热，不影响发布。
-      - name: Checkout public download addresses
+      # 发布脚本和下载地址声明由同一修订稀疏检出。
+      - name: Checkout installer publisher and public download addresses
         if: env.HAS_R2 == 'true'
-        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          sparse-checkout: Server/src/config/env/ClientChannel.ts
+          sparse-checkout: |
+            Server/src/config/env/ClientChannel.ts
+            scripts/PublishInstaller.mjs
           sparse-checkout-cone-mode: false
 
       - name: Read public download addresses
@@ -800,29 +801,17 @@ jobs:
           version="$(basename "$installer" | sed -E 's/^BakaGame_(.+)_x64-setup\.exe$/\1/')"
           echo "installer=$installer" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # 自动更新签名：打包时有私钥才会产出，没有就留空，发布步骤据此处理
-          signature=""
-          [ -f "$installer.sig" ] && signature="$installer.sig"
-          echo "signature=$signature" >> "$GITHUB_OUTPUT"
 
       - name: Publish Windows installer
         if: env.HAS_R2 == 'true' && needs.desktop.result == 'success'
         env:
           installer: ${{ steps.win.outputs.installer }}
           version: ${{ steps.win.outputs.version }}
-          signature: ${{ steps.win.outputs.signature }}
           PUBLIC_URL: ${{ steps.cdn.outputs.windows }}
         run: |
           set -euo pipefail
-          exists() {
-            aws --endpoint-url "$R2_S3_ENDPOINT" s3api head-object \
-              --bucket "$R2_BUCKET" --key "$1" > /dev/null 2>&1
-          }
-          # 同一版本只发一次：版本化安装包已经在桶里就不传、也不动别名与旁文件
-          if exists "BakaGame-$version-x64.exe"; then
-            echo "::notice::Windows $version 已经发布过，不重复发布"
-            exit 0
-          fi
+          batch=$(node scripts/PublishInstaller.mjs publish windows "$version" "$installer")
+          [ "$batch" != complete ] || exit 0
           # CDN 预热：每个地址请求一次，让服务端的首次探测不撞冷缓存；失败只警告，不让发布失败
           warm() {
             local base="$1" suffix
@@ -833,37 +822,7 @@ jobs:
                 || echo "::warning::CDN 预热失败：$base$suffix"
             done
           }
-          aws --endpoint-url "$R2_S3_ENDPOINT" s3 cp "$installer" \
-            "s3://$R2_BUCKET/BakaGame-$version-x64.exe" \
-            --cache-control "public, max-age=31536000, immutable"
-          aws --endpoint-url "$R2_S3_ENDPOINT" s3 cp "$installer" \
-            "s3://$R2_BUCKET/BakaGame-latest-x64.exe" \
-            --cache-control "public, max-age=0, must-revalidate"
-          # 自动更新签名旁文件：服务端的更新清单把它原样交给壳，壳用编进二进制的公钥校验。
-          # 必须排在安装包之后、版本旁文件之前：版本一变，同批的签名已经就位。
-          # 这一版没签名时删掉别名旁的旧签名，免得新包配旧签名（那样壳只会校验失败、反复重试）。
-          if [ -n "$signature" ]; then
-            aws --endpoint-url "$R2_S3_ENDPOINT" s3 cp "$signature" \
-              "s3://$R2_BUCKET/BakaGame-$version-x64.exe.sig" \
-              --content-type "text/plain; charset=utf-8" \
-              --cache-control "public, max-age=31536000, immutable"
-            aws --endpoint-url "$R2_S3_ENDPOINT" s3 cp "$signature" \
-              "s3://$R2_BUCKET/BakaGame-latest-x64.exe.sig" \
-              --content-type "text/plain; charset=utf-8" \
-              --cache-control "public, max-age=0, must-revalidate"
-          else
-            echo "::notice::本次安装包没有自动更新签名，撤下别名旁的旧签名"
-            aws --endpoint-url "$R2_S3_ENDPOINT" s3 rm "s3://$R2_BUCKET/BakaGame-latest-x64.exe.sig" || true
-          fi
-          # 固定别名不带版本号，服务端靠这个旁文件回答「已发布的最新版是多少」。
-          # 必须与安装包同批更新，否则首页软提醒最多会晚一个服务端缓存周期（以 ClientArtifacts 的 TTL 为准）。
-          printf '%s\n' "$version" > "$RUNNER_TEMP/windows-version.txt"
-          aws --endpoint-url "$R2_S3_ENDPOINT" s3 cp "$RUNNER_TEMP/windows-version.txt" \
-            "s3://$R2_BUCKET/BakaGame-latest-x64.exe.version" \
-            --content-type "text/plain; charset=utf-8" \
-            --cache-control "public, max-age=0, must-revalidate"
-          echo "已发布 BakaGame-$version-x64.exe、别名 BakaGame-latest-x64.exe、签名与版本旁文件"
-          if [ -n "$signature" ]; then
+          if [ "$batch" = signed ]; then
             warm "$PUBLIC_URL" "" ".sig" ".version"
           else
             warm "$PUBLIC_URL" "" ".version"
@@ -891,15 +850,8 @@ jobs:
             exit 0
           fi
           version="$(basename "$apk" | sed -E 's/^BakaGame-(.+)-release\.apk$/\1/')"
-          exists() {
-            aws --endpoint-url "$R2_S3_ENDPOINT" s3api head-object \
-              --bucket "$R2_BUCKET" --key "$1" > /dev/null 2>&1
-          }
-          # 同一版本只发一次：只改前端时安卓作业也会重打同版本号的 APK，前端改动由下面的热更新包送达
-          if exists "BakaGame-$version-release.apk"; then
-            echo "::notice::安卓 $version 已经发布过，不重复发布"
-            exit 0
-          fi
+          batch=$(node scripts/PublishInstaller.mjs publish android "$version" "$apk")
+          [ "$batch" != complete ] || exit 0
           # CDN 预热：每个地址请求一次，让服务端的首次探测不撞冷缓存；失败只警告，不让发布失败
           warm() {
             local base="$1" suffix
@@ -910,18 +862,6 @@ jobs:
                 || echo "::warning::CDN 预热失败：$base$suffix"
             done
           }
-          aws --endpoint-url "$R2_S3_ENDPOINT" s3 cp "$apk" \
-            "s3://$R2_BUCKET/BakaGame-$version-release.apk" \
-            --cache-control "public, max-age=31536000, immutable"
-          aws --endpoint-url "$R2_S3_ENDPOINT" s3 cp "$apk" \
-            "s3://$R2_BUCKET/BakaGame-latest-release.apk" \
-            --cache-control "public, max-age=0, must-revalidate"
-          printf '%s\n' "$version" > "$RUNNER_TEMP/android-version.txt"
-          aws --endpoint-url "$R2_S3_ENDPOINT" s3 cp "$RUNNER_TEMP/android-version.txt" \
-            "s3://$R2_BUCKET/BakaGame-latest-release.apk.version" \
-            --content-type "text/plain; charset=utf-8" \
-            --cache-control "public, max-age=0, must-revalidate"
-          echo "已发布 BakaGame-$version-release.apk、别名与版本旁文件"
           warm "$PUBLIC_URL" "" ".version"
 
       # 热更新资源包：先传版本化 zip，最后写清单。顺序反了会让清单短暂指向一个不存在的对象。
@@ -1003,17 +943,8 @@ jobs:
             exit 0
           fi
           aws configure set default.s3.addressing_style path
-          exists() {
-            aws --endpoint-url "$R2_S3_ENDPOINT" s3api head-object \
-              --bucket "$R2_BUCKET" --key "$1" > /dev/null 2>&1
-          }
-          # dmg 每次发布都会传（更新包要有签名私钥才有），用它判断这个版本发过没有
-          if exists "BakaGame-$version-universal.dmg"; then
-            echo "::notice::macOS $version 已经发布过，不重复发布"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+          publish=$(node scripts/PublishInstaller.mjs plan macos "$version")
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   # 通用包（Apple 芯片 + Intel）：有自签名证书就用它签，没有就退回临时签名（ad-hoc），发布不失败。
   # 自签名证书在运行器上默认不受信，codesign 找不到可用身份，所以先导进临时钥匙串并信任它用于代码签名。
@@ -1176,13 +1107,14 @@ jobs:
       PLANNED_VERSION: ${{ needs.macos-release-plan.outputs.version }}
     steps:
       # 与 client-publish 同一来源：CDN 预热的公开地址取服务端配置里的下载地址默认值
-      - name: Checkout public download addresses
+      - name: Checkout installer publisher and public download addresses
         if: env.HAS_R2 == 'true'
-        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          sparse-checkout: Server/src/config/env/ClientChannel.ts
+          sparse-checkout: |
+            Server/src/config/env/ClientChannel.ts
+            scripts/PublishInstaller.mjs
           sparse-checkout-cone-mode: false
 
       - name: Read public download addresses
@@ -1230,33 +1162,11 @@ jobs:
           version="$(basename "$dmg" | sed -E 's/^BakaGame_(.+)_universal\.dmg$/\1/')"
           [ "$version" = "$PLANNED_VERSION" ] || {
             echo "::error::产物版本 $version 与计划版本 $PLANNED_VERSION 不一致"; exit 1; }
-          put() {
-            aws --endpoint-url "$R2_S3_ENDPOINT" s3 cp "$1" "s3://$R2_BUCKET/$2" \
-              --content-type "$3" --cache-control "$4"
-          }
-          immutable="public, max-age=31536000, immutable"
-          revalidate="public, max-age=0, must-revalidate"
-          printf '%s\n' "$version" > "$RUNNER_TEMP/macos-version.txt"
-          put "$dmg" "BakaGame-$version-universal.dmg" "application/x-apple-diskimage" "$immutable"
-          if [ -n "$tarball" ] && [ -f "$tarball.sig" ]; then
-            put "$tarball" "BakaGame-$version-universal.app.tar.gz" "application/gzip" "$immutable"
-            put "$tarball.sig" "BakaGame-$version-universal.app.tar.gz.sig" "text/plain; charset=utf-8" "$immutable"
-          fi
-          put "$dmg" "BakaGame-latest-universal.dmg" "application/x-apple-diskimage" "$revalidate"
-          put "$RUNNER_TEMP/macos-version.txt" "BakaGame-latest-universal.dmg.version" "text/plain; charset=utf-8" "$revalidate"
-          # 自动更新：包排在签名之前，版本旁文件最后写，服务端读到新版本时同批的包与签名已经就位。
-          # 这一版没有带签名的更新包时撤下别名旁的旧签名，免得新版本号配旧包旧签名
-          if [ -n "$tarball" ] && [ -f "$tarball.sig" ]; then
-            put "$tarball" "BakaGame-latest-universal.app.tar.gz" "application/gzip" "$revalidate"
-            put "$tarball.sig" "BakaGame-latest-universal.app.tar.gz.sig" "text/plain; charset=utf-8" "$revalidate"
-            put "$RUNNER_TEMP/macos-version.txt" "BakaGame-latest-universal.app.tar.gz.version" "text/plain; charset=utf-8" "$revalidate"
-            echo "已发布 macOS $version：dmg、更新包、签名与版本旁文件"
-            warm "$DMG_URL" "" ".version"
+          batch=$(node scripts/PublishInstaller.mjs publish macos "$version" "$dmg" "$tarball")
+          [ "$batch" != complete ] || exit 0
+          warm "$DMG_URL" "" ".version"
+          if [ "$batch" = signed ]; then
             warm "$UPDATER_URL" "" ".sig" ".version"
-          else
-            echo "::notice::本次 macOS 没有带签名的更新包，只发布 dmg，撤下别名旁的旧签名"
-            aws --endpoint-url "$R2_S3_ENDPOINT" s3 rm "s3://$R2_BUCKET/BakaGame-latest-universal.app.tar.gz.sig" || true
-            warm "$DMG_URL" "" ".version"
           fi
 
   # 格式门禁：全量触发（任何改动都跑）。它原先挂在 knip 作业里，而 knip 的过滤集合只有
@@ -1443,23 +1353,15 @@ jobs:
             const latest = deploys.workflow_runs[0];
             const rollbackTag = `rollback-of-${context.sha}`;
             if (passed) {
-              if (!fast) {
-                await dispatch(context.runId, 'verified');
-                core.notice('后端检查全过，派发获验部署（本次推送改了依赖或部署链路，推送时未快速部署）');
-              } else if (latest?.display_title?.includes(rollbackTag)) {
-                await dispatch(context.runId, 'rerun-passed');
-                core.notice('本次推送曾因检查失败被回滚，重跑已全过，重新派发部署');
+              if (fast && await gate.completedFastDeploy(github, repo, latest, context.sha)) {
+                core.info('本修订的快速部署已成功');
               } else {
-                core.info('推送时已快速部署，后端检查全过，保持现状');
+                await dispatch(context.runId, 'verified');
               }
               return;
             }
             if (!fast) {
               core.info('推送时未快速部署，检查没过，不部署');
-              return;
-            }
-            if (!latest || latest.event !== 'push' || latest.head_sha !== context.sha) {
-              core.info('之后已有新的部署接手，由那次推送的 CI 决定去留，这里不回滚');
               return;
             }
             const target = await gate.previousVerifiedRun(github, repo, run);

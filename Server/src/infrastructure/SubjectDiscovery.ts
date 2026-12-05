@@ -346,12 +346,13 @@ async function scanCharacters(run: DiscoveryRun): Promise<CharacterScanResult | 
   const counts = { synced: 0, characters: 0 };
   const synced = new Set<number>();
   const hasCharacter = run.db.query("SELECT 1 FROM characters WHERE id = ?");
-  const scan = await scanByIds(new CharacterIdScan(run.db), {
+  const idScan = new CharacterIdScan(run.db);
+  const scan = await scanByIds(idScan, {
     label: "角色",
     budget: run.context.budget,
     // 补关联会顺带写进同一作品的其他新角色，所以逐个现查，不预先取集合。
-    skip: (id) => hasCharacter.get(id) !== null,
-    visit: (id) => visitCharacter(run, synced, counts, id),
+    skip: (id) => !idScan.isMultiSubjectInProgress(id) && hasCharacter.get(id) !== null,
+    visit: (id) => visitCharacter(run, synced, counts, idScan, id),
     fail: (id, error) =>
       run.fail(id, `角色扫描：${error instanceof Error ? error.message : String(error)}`),
   });
@@ -366,6 +367,7 @@ async function visitCharacter(
   run: DiscoveryRun,
   synced: Set<number>,
   counts: { synced: number; characters: number },
+  idScan: CharacterIdScan,
   characterId: number
 ): Promise<boolean> {
   await run.pause();
@@ -377,6 +379,7 @@ async function visitCharacter(
       .map((row) => Number(row.id))
       .filter((id) => Number.isInteger(id) && id > 0)
   );
+  if (subjectIds.size > 1) idScan.beginMultiSubject(characterId);
   let added = false;
   for (const subjectId of subjectIds) {
     if (run.known.has(subjectId)) {

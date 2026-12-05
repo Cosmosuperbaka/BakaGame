@@ -67,7 +67,7 @@ export class IndexQueue {
     this.db
       .query<never, [number, number]>(
         `INSERT INTO ${kind.table} (${kind.key}, queued_at, attempts) VALUES (?,?,0)` +
-          ` ON CONFLICT(${kind.key}) DO UPDATE SET queued_at = max(excluded.queued_at, queued_at + 1)`
+          ` ON CONFLICT(${kind.key}) DO UPDATE SET queued_at = max(excluded.queued_at, queued_at + 1), attempts = 0`
       )
       .run(id, now);
   }
@@ -103,13 +103,14 @@ export class IndexQueue {
       this.logger?.warn?.(
         `${kind.label}索引同步失败：${error instanceof Error ? error.message : String(error)}`
       );
-      const drop = this.db.query(`DELETE FROM ${kind.table} WHERE ${kind.key} = ?`);
-      const bump = this.db.query(`UPDATE ${kind.table} SET attempts = ? WHERE ${kind.key} = ?`);
+      const version = `${kind.key} = ? AND queued_at = ?`;
+      const drop = this.db.query(`DELETE FROM ${kind.table} WHERE ${version}`);
+      const bump = this.db.query(`UPDATE ${kind.table} SET attempts = ? WHERE ${version}`);
       this.db.transaction(() => {
         for (const row of pending) {
           const attempts = Number(row.attempts) + 1;
-          if (attempts >= MAX_INDEX_ATTEMPTS) drop.run(Number(row.id));
-          else bump.run(attempts, Number(row.id));
+          if (attempts >= MAX_INDEX_ATTEMPTS) drop.run(row.id, row.queued_at);
+          else bump.run(attempts, row.id, row.queued_at);
         }
       })();
       return 0;

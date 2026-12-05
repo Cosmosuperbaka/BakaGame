@@ -46,6 +46,7 @@
         "./node_modules/@orpc/contract/dist/index.d.mts"
       ],
       "@orpc/contract/*": ["./node_modules/@orpc/contract/*"],
+      "fast-json-patch": ["./node_modules/fast-json-patch"],
       "zod": ["./node_modules/zod"],
       "zod/*": ["./node_modules/zod/*"],
       "@/*": ["./src/*"]

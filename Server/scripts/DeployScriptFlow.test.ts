@@ -55,12 +55,17 @@ const TARGET_MANIFEST = `${JSON.stringify({
   overrides: { "follow-redirects": ">=1.16.2" },
 })}\n`;
 
-const OLD_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.29"}}}}\n`;
-const NEW_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}}}}\n`;
+const OLD_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}},"node_modules/transitive":{"version":"1.0.0"}}}\n`;
+const NEW_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}},"node_modules/transitive":{"version":"1.0.1"}}}\n`;
 
 interface Scenario {
   /** 发布开始时容器是否在运行。 */
   running: boolean;
+  notify?: "fail";
+  transitiveChange?: boolean;
+  intent?: "fast" | "verified" | "rollback";
+  expected?: string;
+  stale?: boolean;
   /** 挂载树当前所在的修订。 */
   head: string;
   /** 探针依次返回的结果；用完之后一律算通过。 */
@@ -83,7 +88,9 @@ const STUBS: Record<string, string> = {
   git: `#!/usr/bin/env bash
 echo "git $*" >> "$FLOW_STATE/calls"
 case "$1" in
-  rev-parse) cat "$FLOW_STATE/head" ;;
+  rev-parse) if [ "$2" = "--verify" ]; then cat "$FLOW_STATE/accepted"; else cat "$FLOW_STATE/head"; fi ;;
+  update-ref) echo "$3" > "$FLOW_STATE/accepted" ;;
+  merge-base) [ ! -f "$FLOW_STATE/stale" ] ;;
   reset) echo "$3" > "$FLOW_STATE/head" ;;
   show)
     case "$2" in
@@ -166,7 +173,7 @@ case "$1" in
             done
             printf '{"revision":"%s"}\\n' "$commit"
             ;;
-          *notify*) exit 0 ;;
+          *notify*) [ ! -f "$FLOW_STATE/notify-fails" ] ;;
           *smoke*) [ "$(cat "$FLOW_STATE/smoke")" = ok ] ;;
           *pins*)
             if [ "$(cat "$(map "$modules")/.flow-version" 2>/dev/null)" = new ]; then exit 0; fi
@@ -189,6 +196,66 @@ case "$1" in
   *) echo "假 docker 不认识的子命令：$1" >&2; exit 98 ;;
 esac
 `,
+};
+
+const runScript = (file: string, bin: string, env: NodeJS.ProcessEnv, timeout: number) => {
+  // 由 Bash 把宿主目录转换成自己的路径，再用冒号分隔 PATH，避免 Windows 的盘符和分号进入查找路径。
+  const launch = `
+set -e
+bin=$(cd -- "$1" && pwd -P)
+export PATH="$bin:$PATH"
+script=$2
+shift 2
+for name; do
+  if [ "$(type -P "$name")" != "$bin/$name" ]; then
+    echo "部署夹具命令未生效：$name" >&2
+    exit 99
+  fi
+done
+set --
+source "$script"
+`;
+  const requiredStubs = process.platform === "win32" ? ["git", "docker", "sudo"] : [];
+  return spawnSync("bash", ["-c", launch, "deploy-flow", bin, file, ...requiredStubs], {
+    encoding: "utf8",
+    timeout,
+    env,
+  });
+};
+
+const seedRuntimeTrees = (repo: string, scenario: Scenario): string => {
+  // 容器里现有的那棵依赖树：标记写它装的是哪套版本，bun 是锁外手工补进去的。
+  const modules = `${repo}/Server/node_modules`;
+  mkdirSync(`${modules}/bun/bin`, { recursive: true });
+  mkdirSync(`${modules}/@oven/bun-linux-x64`, { recursive: true });
+  mkdirSync(`${modules}/.bin`, { recursive: true });
+  writeFileSync(`${modules}/bun/package.json`, `{"name":"bun"}\n`);
+  writeFileSync(`${modules}/@oven/bun-linux-x64/package.json`, `{"name":"@oven/bun-linux-x64"}\n`);
+  // Git Bash 的 cp 可能需要 Windows 的原生符号链接权限。Windows 用本地启动文件模拟入口，
+  // Linux CI 仍走生产 .bin 的相对链接路径，目标也实际存在。
+  writeFileSync(`${modules}/bun/bin/bun`, "fixture bun\n");
+  if (process.platform === "win32") writeFileSync(`${modules}/.bin/bun`, "fixture bun\n");
+  else symlinkSync("../bun/bin/bun", `${modules}/.bin/bun`);
+  writeFileSync(`${modules}/.flow-version`, scenario.pins === "ok" ? "new\n" : "old\n");
+  const hash = (lock: string) => createHash("sha256").update(lock).digest("hex");
+  writeFileSync(
+    `${modules}/.deploy-lock-sha256`,
+    hash(scenario.pins === "ok" && !scenario.transitiveChange ? NEW_LOCK : OLD_LOCK)
+  );
+  if (scenario.previousTree) {
+    mkdirSync(`${repo}/Server/.node_modules.deploy-prev/bun`, { recursive: true });
+    writeFileSync(
+      `${repo}/Server/.node_modules.deploy-prev/.deploy-lock-sha256`,
+      hash(scenario.previousTree === "new" ? NEW_LOCK : OLD_LOCK)
+    );
+    writeFileSync(
+      `${repo}/Server/.node_modules.deploy-prev/.flow-version`,
+      `${scenario.previousTree}\n`
+    );
+  }
+  if (scenario.lock?.hadPrevious ?? true)
+    writeFileSync(`${repo}/Server/package-lock.json`, OLD_LOCK);
+  return modules;
 };
 
 const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
@@ -214,7 +281,10 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   writeFileSync(`${repo}/Server/scripts/DeploymentNotify.ts`, "// notify\n");
   writeFileSync(`${repo}/Server/scripts/DeploymentProbe.ts`, "// probe\n");
   writeFileSync(`${repo}/Server/scripts/NpmPinVerify.ts`, "// pins\n");
+  writeFileSync(`${state}/accepted`, scenario.head);
+  if (scenario.stale) writeFileSync(`${state}/stale`, "1");
   writeFileSync(`${state}/head`, `${scenario.head}\n`);
+  if (scenario.notify) writeFileSync(`${state}/notify-fails`, "1");
   writeFileSync(`${state}/running`, `${String(scenario.running)}\n`);
   writeFileSync(`${state}/probes`, scenario.probes.map((result) => `${result}\n`).join(""));
   writeFileSync(`${state}/pins`, `${scenario.pins}\n`);
@@ -222,34 +292,21 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   writeFileSync(`${state}/install`, `${scenario.prepare?.install ?? "ok"}\n`);
   writeFileSync(`${state}/smoke`, `${scenario.prepare?.smoke ?? "ok"}\n`);
   writeFileSync(`${state}/target-package.json`, TARGET_MANIFEST);
-  // 容器里现有的那棵依赖树：标记写它装的是哪套版本，bun 是锁外手工补进去的。
-  const modules = `${repo}/Server/node_modules`;
-  mkdirSync(`${modules}/bun/bin`, { recursive: true });
-  mkdirSync(`${modules}/@oven/bun-linux-x64`, { recursive: true });
-  mkdirSync(`${modules}/.bin`, { recursive: true });
-  writeFileSync(`${modules}/bun/package.json`, `{"name":"bun"}\n`);
-  writeFileSync(`${modules}/@oven/bun-linux-x64/package.json`, `{"name":"@oven/bun-linux-x64"}\n`);
-  symlinkSync("../bun/bin/bun.exe", `${modules}/.bin/bun`);
-  writeFileSync(`${modules}/.flow-version`, scenario.pins === "ok" ? "new\n" : "old\n");
-  if (scenario.previousTree) {
-    mkdirSync(`${repo}/Server/.node_modules.deploy-prev/bun`, { recursive: true });
-    writeFileSync(
-      `${repo}/Server/.node_modules.deploy-prev/.flow-version`,
-      `${scenario.previousTree}\n`
-    );
-  }
-  if (scenario.lock?.hadPrevious ?? true)
-    writeFileSync(`${repo}/Server/package-lock.json`, OLD_LOCK);
+  const modules = seedRuntimeTrees(repo, scenario);
   for (const [name, body] of Object.entries(STUBS)) {
     writeFileSync(`${bin}/${name}`, body);
     chmodSync(`${bin}/${name}`, 0o755);
   }
-  // 假命令目录排在搜索路径最前面。键名在各平台大小写不同，就地找出来再改写。
-  const inherited: Record<string, string | undefined> = { ...process.env };
-  const pathKey = Object.keys(inherited).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
   const baseEnv = {
-    ...inherited,
-    [pathKey]: `${bin}${path.delimiter}${inherited[pathKey] ?? ""}`,
+    ...process.env,
+    DEPLOY_INTENT: scenario.intent ?? "manual",
+    EXPECTED_REV: scenario.expected ?? "",
+    DEPLOY_POLICY_B64: Buffer.from(
+      (await Bun.file(path.join(import.meta.dir, "DeploymentPolicy.sh")).text()).replaceAll(
+        "\r",
+        ""
+      )
+    ).toString("base64"),
     FLOW_STATE: state,
     FLOW_REPO: repo,
   };
@@ -262,15 +319,16 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       `${root}/upload.sh`,
       (await stepScript("Upload the npm runtime lock")).replaceAll("/BakaGame", repo)
     );
-    const upload = spawnSync("bash", [`${root}/upload.sh`], {
-      encoding: "utf8",
-      timeout: 30_000,
-      env: {
+    const upload = runScript(
+      `${root}/upload.sh`,
+      bin,
+      {
         ...baseEnv,
         NPM_LOCK_B64: gzipSync(Buffer.from(body, "utf8")).toString("base64"),
         NPM_LOCK_SHA: lockSha,
       },
-    });
+      30_000
+    );
     uploadOutput = `${upload.stdout}${upload.stderr}`;
     if (upload.status !== 0) throw new Error(`锁本体上传脚本失败：${uploadOutput}`);
   }
@@ -285,17 +343,18 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       )
     );
     for (let i = 0; i < (scenario.prepare.runs ?? 1); i += 1) {
-      const prepare = spawnSync("bash", [`${root}/prepare.sh`], {
-        encoding: "utf8",
-        timeout: 60_000,
-        env: {
+      const prepare = runScript(
+        `${root}/prepare.sh`,
+        bin,
+        {
           ...baseEnv,
           DEPLOY_REV: NEW_REV,
           NPM_LOCK_SHA: lockSha,
           NPM_PINS: pins,
           NPM_PIN_VERIFY_B64: Buffer.from("// pins\n").toString("base64"),
         },
-      });
+        60_000
+      );
       prepareOutput += `${prepare.stdout}${prepare.stderr}`;
       prepareCodes.push(prepare.status);
     }
@@ -305,10 +364,10 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     repo
   );
   writeFileSync(`${root}/deploy.sh`, script);
-  const run = spawnSync("bash", [`${root}/deploy.sh`], {
-    encoding: "utf8",
-    timeout: 60_000,
-    env: {
+  const run = runScript(
+    `${root}/deploy.sh`,
+    bin,
+    {
       ...baseEnv,
       DEPLOY_REV: NEW_REV,
       VERIFIED_RUN_ID: "1",
@@ -318,16 +377,19 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       BG_DATA_SIZE: "",
       NPM_LOCK_SHA: lockSha,
     },
-  });
+    60_000
+  );
   const read = (file: string) => readFileSync(file, "utf8").trim();
   const lockFile = `${repo}/Server/package-lock.json`;
   return {
     code: run.status,
     output: `${uploadOutput}${prepareOutput}${run.stdout}${run.stderr}`,
+    installedDigest: read(`${modules}/.deploy-lock-sha256`),
     prepareOutput,
     prepareCodes,
     calls: read(`${state}/calls`).split("\n").filter(Boolean),
     head: read(`${state}/head`),
+    accepted: read(`${state}/accepted`),
     release: read(`${repo}/Server/build/release.json`),
     lock: existsSync(lockFile) ? readFileSync(lockFile, "utf8") : null,
     stashLeft: existsSync(`${repo}/.deploy-stash`),
@@ -352,6 +414,50 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
 const count = (calls: string[], call: string) => calls.filter((line) => line === call).length;
 
 describe("部署脚本在沙箱里真正执行", () => {
+  test("延迟的依赖推送、后继推送与回滚裁决按已验收修订落地", async () => {
+    const middle = "c".repeat(40);
+    const base = { running: true, head: OLD_REV, pins: "ok", probes: [] } as const;
+    for (const [intent, expected, stale] of [
+      ["fast", middle, false],
+      ["verified", "", true],
+      ["rollback", middle, false],
+    ] as const) {
+      const skipped = await runDeploy({ ...base, probes: [], intent, expected, stale });
+      expect(skipped.code).toBe(intent === "fast" ? 1 : 0);
+      expect(skipped.accepted).toBe(OLD_REV);
+      expect(skipped.head).toBe(OLD_REV);
+      expect(count(skipped.calls, "docker exec // notify")).toBe(0);
+    }
+    const verified = await runDeploy({ ...base, probes: [], intent: "verified" });
+    expect(verified.accepted).toBe(NEW_REV);
+    const fast = await runDeploy({
+      ...base,
+      probes: [],
+      head: middle,
+      intent: "fast",
+      expected: middle,
+    });
+    expect(fast.accepted).toBe(NEW_REV);
+  }, 120_000);
+
+  test("预通知失败恢复代码、锁与发布元数据，后续重试仍从已上线修订回滚", async () => {
+    const scenario = {
+      running: true,
+      head: OLD_REV,
+      pins: "ok",
+      lock: { uploaded: "verified", hadPrevious: true },
+    } as const;
+    const failed = await runDeploy({ ...scenario, probes: [], notify: "fail" });
+    expect(failed.code).toBe(1);
+    expect(count(failed.calls, "docker restart")).toBe(0);
+    expect(failed.head).toBe(OLD_REV);
+    expect(failed.release).toBe(`{"revision":"${OLD_REV}"}`);
+    expect(failed.lock).toBe(OLD_LOCK);
+    const retry = await runDeploy({ ...scenario, head: failed.head, probes: ["fail", "ok"] });
+    expect(retry.head).toBe(OLD_REV);
+    expect(retry.output).toContain("已自动回到上一修订并恢复服务");
+  }, 120_000);
+
   test("正常发布：先核对依赖，再预告、重启、验收，最后再核对一次", async () => {
     const run = await runDeploy({ running: true, head: OLD_REV, probes: ["ok"], pins: "ok" });
     expect(run.output).toContain("部署成功");
@@ -522,6 +628,45 @@ describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
 
 describe("直接依赖有变化：部署前一步按获验锁备好新树，部署在重启前换上", () => {
   const LOCK = { uploaded: "verified", hadPrevious: true } as const;
+
+  test("直接依赖不变但锁内传递版本变化：换树后探针失败恢复旧树与旧锁", async () => {
+    const scenario = {
+      running: true,
+      head: OLD_REV,
+      lock: LOCK,
+      pins: "ok",
+      transitiveChange: true,
+      prepare: { install: "ok" },
+    } as const;
+    for (const [probe, expected] of [
+      ["ok", NEW_LOCK],
+      ["fail", OLD_LOCK],
+    ] as const) {
+      const run = await runDeploy({ ...scenario, probes: [probe, "ok"] });
+      expect(run.calls.filter((line) => line.startsWith("docker exec npm ci"))).toHaveLength(1);
+      expect(run.code).toBe(probe === "ok" ? 0 : 1);
+      expect(run.installedDigest).toBe(createHash("sha256").update(expected).digest("hex"));
+      expect(run.lock).toBe(expected);
+    }
+  }, 120_000);
+
+  test("过期获验裁决在准备之前退出，保留上一次换下的树", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      probes: [],
+      pins: "bad",
+      intent: "verified",
+      stale: true,
+      previousTree: "old",
+      prepare: { install: "ok" },
+      lock: LOCK,
+    });
+    expect(run.prepareCodes).toEqual([0]);
+    expect(run.code).toBe(0);
+    expect(run.tree.previous).toBe("old");
+    expect(run.calls.some((line) => line.startsWith("docker exec npm ci"))).toBe(false);
+  }, 120_000);
 
   test("装好、核对通过：换上新树后只重启一次，旧树留作回退，临时目录清掉", async () => {
     const run = await runDeploy({

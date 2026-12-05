@@ -8,6 +8,7 @@ import {
 } from "@/lib/QueryReuse";
 import { permanentRoomErrorMessage, roomIsGone } from "@/lib/PermanentRoomError";
 import {
+  SEAT_END_EVENTS,
   SERVER_SHUTDOWN_MESSAGE,
   isPermanentRoomError,
   mergeChatWindow,
@@ -179,10 +180,10 @@ export const useSonGuessrStore = create<SonGuessrStore>((set, get) => {
       snapshot: "song.room.snapshot",
       privateState: "song.game.privateState",
       ended: {
-        "song.room.closed": ROOM_ENDED_TEXT.closed,
-        "song.room.kicked": ROOM_ENDED_TEXT.kicked,
+        [SEAT_END_EVENTS.song.closed]: ROOM_ENDED_TEXT.closed,
+        [SEAT_END_EVENTS.song.kicked]: ROOM_ENDED_TEXT.kicked,
         "session.replaced": ROOM_ENDED_TEXT.replaced,
-        "song.session.replaced": ROOM_ENDED_TEXT.replaced,
+        [SEAT_END_EVENTS.song.replaced]: ROOM_ENDED_TEXT.replaced,
       },
       extra: {
         "song.auth.session": (payload) => {

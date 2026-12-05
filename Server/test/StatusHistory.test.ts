@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { StatusHistoryStore } from "../src/infrastructure/StatusHistoryStore";
-import { StatusSampleStore } from "../src/infrastructure/StatusSampleStore";
+import { sampleBucketOf, StatusSampleStore } from "../src/infrastructure/StatusSampleStore";
 import { createDrizzleStub, rowOf, schema } from "./DrizzleStub";
 import {
   PUBLIC_STATUS_COMPONENT_IDS,
+  PUBLIC_STATUS_SAMPLE_RETENTION_MS,
   type PublicStatusComponentId,
   type PublicStatusHistoryEntry,
   type PublicStatusLevel,
@@ -44,6 +45,30 @@ const snapOf = (
 });
 
 describe("状态账本的落库失败", () => {
+  test("实时格写回后按本环境和保留边界限批清理；失败可重试", async () => {
+    const stub = createDrizzleStub().reject(2, new Error("清理超时"));
+    const store = new StatusSampleStore({
+      environment: "test",
+      database: stub.database,
+      now: () => NOW,
+    });
+    store.record(snapOf(NOW, 100));
+    await expect(store.flush()).rejects.toMatchObject({ cause: { message: "清理超时" } });
+    await store.flush();
+    const deletes = stub.queries.filter((query) => query.statement.startsWith("delete"));
+    expect(deletes).toHaveLength(2);
+    for (const query of deletes) {
+      expect(query.statement).toMatch(
+        /delete from `status_sample` where .*environment` = \? and .*bucket` < \?\) limit \?/
+      );
+      expect(query.params).toEqual([
+        "test",
+        sampleBucketOf(NOW - PUBLIC_STATUS_SAMPLE_RETENTION_MS),
+        expect.any(Number),
+      ]);
+      expect(Number(query.params[2])).toBeGreaterThan(0);
+    }
+  });
   test("读取失败抛给调用方告警，而不是静默成空历史", async () => {
     const stub = createDrizzleStub().reject(0, new Error("连接被拒"));
     const store = new StatusHistoryStore({ environment: "production", database: stub.database });
@@ -51,7 +76,7 @@ describe("状态账本的落库失败", () => {
   });
 
   test("写库失败先抛出，下一轮 flush 不靠新样本也会把同一批账重写", async () => {
-    const stub = createDrizzleStub().reject(0, new Error("写入超时"));
+    const stub = createDrizzleStub().reject(1, new Error("写入超时"));
     const store = new StatusHistoryStore({
       environment: "production",
       database: stub.database,
@@ -61,8 +86,8 @@ describe("状态账本的落库失败", () => {
     await expect(store.flush()).rejects.toMatchObject({ cause: { message: "写入超时" } });
 
     await store.flush();
-    expect(stub.queries).toHaveLength(2);
-    expect(stub.queryAt(1).statement).toContain("insert into `status_daily`");
+    expect(stub.queries).toHaveLength(3);
+    expect(stub.queryAt(2).statement).toContain("insert into `status_daily`");
   });
 
   test("实时样本账本同口径：读写失败都抛出，失败的那批键留待重试", async () => {
@@ -71,7 +96,7 @@ describe("状态账本的落库失败", () => {
       new StatusSampleStore({ environment: "production", database: readStub.database }).load()
     ).rejects.toMatchObject({ cause: { message: "连接被拒" } });
 
-    const writeStub = createDrizzleStub().reject(0, new Error("写入超时"));
+    const writeStub = createDrizzleStub().reject(1, new Error("写入超时"));
     const samples = new StatusSampleStore({
       environment: "production",
       database: writeStub.database,
@@ -80,7 +105,8 @@ describe("状态账本的落库失败", () => {
     samples.record(snapshotAt(NOW, "operational"));
     await expect(samples.flush()).rejects.toMatchObject({ cause: { message: "写入超时" } });
     await samples.flush();
-    expect(writeStub.queries).toHaveLength(2);
+    expect(writeStub.queries).toHaveLength(4);
+    expect(writeStub.queryAt(3).statement).toContain("delete from `status_sample`");
   });
 });
 
@@ -235,7 +261,7 @@ describe("状态历史账本", () => {
     store.record(snapOf(NOW, 200));
     await store.flush();
 
-    const query = stub.queryAt(0);
+    const query = stub.queryAt(1);
     expect(query.statement).toContain("insert into `status_daily`");
     expect(query.statement).toContain("`latency_sum`");
     expect(query.statement).toContain("`latency_count`");
@@ -281,6 +307,46 @@ describe("账本加载与启动期记录的竞争", () => {
     });
     return { ready, release };
   };
+
+  test.each([StatusHistoryStore, StatusSampleStore])(
+    "停机 flush 等在途写完成，再持久化新累计",
+    async (Store) => {
+      const stub = createDrizzleStub();
+      const entered = deferredReady();
+      const paused = deferredReady();
+      let first = true;
+      const store = new Store({
+        environment: "test",
+        now: () => NOW,
+        database: {
+          ...stub.database,
+          client: async () => {
+            if (first) {
+              first = false;
+              entered.release();
+              await paused.ready;
+            }
+            return stub.database.client();
+          },
+        },
+      });
+      store.record(snapOf(NOW, 100));
+      const periodic = store.flush();
+      await entered.ready;
+      store.record(snapOf(NOW, 200));
+      const shutdown = store.flush();
+      await Bun.sleep(0);
+      try {
+        expect(stub.queries).toHaveLength(1);
+        expect(stub.queryAt(0).statement).toContain("select");
+      } finally {
+        paused.release();
+        await Promise.all([periodic, shutdown]);
+      }
+      const writes = stub.queries.filter((query) => query.statement.startsWith("insert"));
+      expect(writes.map((query) => query.params[3])).toEqual([1, 2]);
+    }
+  );
 
   test("日格账本：load 与加载期间已记的样本求和，而不是整格覆盖", async () => {
     const { ready, release } = deferredReady();

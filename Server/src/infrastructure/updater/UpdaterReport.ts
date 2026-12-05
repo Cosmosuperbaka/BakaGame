@@ -36,6 +36,7 @@ export class UpdaterReport {
   private readonly counts = new Map<UpdaterCounter, number>();
   private samples: string[] = [];
   private windowStartedAt: number;
+  private timer?: ReturnType<typeof setInterval>;
 
   constructor(
     private readonly now: () => number,
@@ -56,10 +57,19 @@ export class UpdaterReport {
     if (this.samples.length < MAX_SAMPLES) this.samples.push(sample);
   }
 
-  /** 到了汇总间隔（或 `force`）就写一条摘要并清零；这段时间什么都没发生则不写。 */
-  flush(force = false): void {
+  start(): void {
+    this.timer = setInterval(() => this.flush(), this.intervalMs);
+    this.timer.unref();
+  }
+
+  stop(): void {
+    clearInterval(this.timer);
+    this.flush();
+  }
+
+  /** 每个窗口只发一次摘要，停机时结清剩余计数。 */
+  flush(): void {
     const now = this.now();
-    if (!force && now - this.windowStartedAt < this.intervalMs) return;
     const parts = (Object.keys(COUNTERS) as UpdaterCounter[])
       .filter((counter) => this.counts.get(counter))
       .map((counter) => `${COUNTERS[counter]} ${this.counts.get(counter)}`);

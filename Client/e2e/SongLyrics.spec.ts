@@ -118,17 +118,19 @@ async function waitUntilStill(page: Page, read: () => Promise<number>) {
   }
 }
 
-const lastLineTop = (page: Page) => () =>
-  page.evaluate(
-    () =>
-      [
-        ...document
-          .querySelector<HTMLElement>(".baka-lyric-host")!
-          .querySelectorAll<HTMLElement>(window.lyricsFixture.selectors.line),
-      ]
-        .at(-1)!
-        .getBoundingClientRect().y
-  );
+function expectLineCentered(page: Page, index: number) {
+  return expect
+    .poll(() =>
+      page.evaluate((index) => {
+        const viewport = document.querySelector<HTMLElement>(".baka-lyric-viewport")!;
+        const center = viewport.getBoundingClientRect().top + viewport.clientHeight / 2;
+        const rows = viewport.querySelectorAll<HTMLElement>(window.lyricsFixture.selectors.line);
+        const line = rows[index].getBoundingClientRect();
+        return Math.abs(line.top + line.height / 2 - center);
+      }, index)
+    )
+    .toBeLessThan(6);
+}
 
 const clipScrollTop = (page: Page) => () =>
   page.getByTestId("song-clip-lyric-scroll").evaluate((element) => element.scrollTop);
@@ -198,10 +200,12 @@ for (const width of [390, 820, 1280]) {
 
 test("结束、缩小下移与快速重播均保持原节点和连续位置", async ({ page }) => {
   await render(page, { lines, audioPlaybackState: "playing" });
-  await page.evaluate(() => window.lyricsFixture.time(62500, true));
-  // 等原生滚动落位，再采集完成前后及动画中间帧。
-  await waitUntilStill(page, lastLineTop(page));
-  const result = await page.evaluate(async () => {
+  const activeIndex = 6;
+  const endTime = lines[activeIndex].endTime - 500;
+  await page.evaluate((time) => window.lyricsFixture.time(time, true), endTime);
+  // 两次坐标相同也可能是原生动画尚未开始；先确认歌词已经滚到当前句。
+  await expectLineCentered(page, activeIndex);
+  const result = await page.evaluate(async (endTime) => {
     const host = document.querySelector<HTMLElement>(".baka-lyric-host")!;
     const player = host.firstElementChild!;
     const groups = [...host.querySelectorAll<HTMLElement>(window.lyricsFixture.selectors.line)];
@@ -211,37 +215,56 @@ test("结束、缩小下移与快速重播均保持原节点和连续位置", as
       height: host.clientHeight,
       scale: new DOMMatrix(getComputedStyle(player).transform).a,
     });
+    const holdMidpoint = () => {
+      const transforms = [player, ...groups]
+        .flatMap((element) => element.getAnimations())
+        .filter(
+          ({ effect }) =>
+            effect instanceof KeyframeEffect &&
+            effect.getKeyframes().some((keyframe) => typeof keyframe.transform === "string")
+        );
+      // 采样真实 WAAPI 变换的中点，不依赖机器在 420ms 内画了几帧。
+      for (const animation of transforms) {
+        animation.pause();
+        animation.currentTime = Number(animation.effect!.getComputedTiming().endTime) / 2;
+      }
+      return transforms;
+    };
     const before = read();
-    window.lyricsFixture.time(62500, false);
+    window.lyricsFixture.time(endTime, false);
     const paused = read();
     window.lyricsFixture.render({ audioPlaybackState: "completed" });
     const start = read();
-    const frames = [];
-    const deadline = performance.now() + 550;
-    while (performance.now() < deadline) {
-      await new Promise(requestAnimationFrame);
-      frames.push(read());
-    }
-    const stable = groups.every((group) => group.isConnected);
-    // 过渡未结束就重播，应从当前屏幕位置反向接续。
+    const transforms = holdMidpoint();
+    const middle = read();
+    for (const animation of transforms) animation.play();
+    await Promise.all(transforms.map((animation) => animation.finished));
+    const end = read();
+
+    // 回到播放的变换确实进行到中点时再次结束，验证反向接续。
     window.lyricsFixture.time(34000, true);
     window.lyricsFixture.render({ audioPlaybackState: "playing" });
-    await new Promise(requestAnimationFrame);
+    holdMidpoint();
     const replayBefore = read();
     window.lyricsFixture.render({ audioPlaybackState: "completed" });
     const replayAfter = read();
-    return { before, paused, start, frames, stable, replayBefore, replayAfter };
-  });
+    const stable = groups.every((group) => group.isConnected);
+    return { before, paused, start, middle, end, stable, replayBefore, replayAfter };
+  }, endTime);
   expect(result.stable).toBe(true);
   expect(result.paused.y).toBeCloseTo(result.before.y, 1);
   expect(result.start.y).toBeCloseTo(result.before.y, 1);
-  expect(result.frames.at(-1)!.y).toBeGreaterThan(result.start.y + 50);
-  // 有中间帧就说明是过渡而不是跳变；能抓到几帧取决于机器帧率，不设门槛。
-  expect(
-    result.frames.filter((frame) => frame.scale > 0.921 && frame.scale < 0.999).length
-  ).toBeGreaterThan(0);
-  expect(new Set(result.frames.map((frame) => frame.height)).size).toBe(1);
+  expect(result.end.y).toBeGreaterThan(result.start.y + 50);
+  expect(result.middle.y).toBeGreaterThan(result.start.y);
+  expect(result.middle.y).toBeLessThan(result.end.y);
+  expect(result.middle.scale).toBeGreaterThan(0.921);
+  expect(result.middle.scale).toBeLessThan(0.999);
+  expect(result.middle.height).toBe(result.start.height);
+  expect(result.end.height).toBe(result.start.height);
+  expect(result.replayBefore.scale).toBeGreaterThan(0.921);
+  expect(result.replayBefore.scale).toBeLessThan(0.999);
   expect(result.replayAfter.y).toBeCloseTo(result.replayBefore.y, 1);
+  expect(result.replayAfter.scale).toBeCloseTo(result.replayBefore.scale, 3);
   await expectOverviewFits(page);
 });
 
@@ -306,18 +329,7 @@ for (const viewport of [
     expect(box!.height).toBeLessThanOrEqual(viewport.height * 0.6);
 
     await page.evaluate(() => window.lyricsFixture.time(35000 + 20 * 4000 + 500, true));
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const view = document.querySelector<HTMLElement>(".baka-lyric-viewport")!;
-          const center = view.getBoundingClientRect().top + view.clientHeight / 2;
-          const row = [
-            ...view.querySelectorAll<HTMLElement>(window.lyricsFixture.selectors.line),
-          ][20]!.getBoundingClientRect();
-          return Math.abs(row.top + row.height / 2 - center);
-        })
-      )
-      .toBeLessThan(6);
+    await expectLineCentered(page, 20);
     expect((await windowBox.boundingBox())!.height).toBe(box!.height);
 
     await page.evaluate(() => window.lyricsFixture.render({ audioPlaybackState: "completed" }));

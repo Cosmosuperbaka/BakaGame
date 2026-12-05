@@ -10,8 +10,8 @@ import { readRepoFile } from "./support/Workflow.mjs";
  *
  * 根 `pnpm-workspace.yaml` 的 `overrides` 只管 CI 那棵树；生产容器入口用 npm 按 `Server/package.json`
  * 安装，锁里装着覆写后的版本而清单没写覆写时，npm 会当成不满足依赖区间，重新解析回覆写前的版本，
- * 为漏洞抬的下限在线上就等于没抬。导出运行时锁的脚本也做同一核对，但那一步在 CI 里不阻断作业，
- * 这里才是硬门禁。
+ * 为漏洞抬的下限在线上就等于没抬。这里用隔离用例验证选择器翻译与清单一致性，
+ * 导出运行时锁时也会在解析依赖前检查清单。
  */
 
 test("Server/package.json 的 npm 覆写与根 pnpm 覆写逐条一致", () => {

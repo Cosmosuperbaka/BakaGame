@@ -115,16 +115,11 @@ const createRandom = (seed: number) => {
   };
 };
 
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
 /** 可中断等待：停止信号到来时不必等完整段思考时间，否则收尾会拖成几十秒。 */
 const interruptible = async (ms: number, stopped: () => boolean): Promise<void> => {
   const deadline = Date.now() + ms;
   while (!stopped() && Date.now() < deadline)
-    await sleep(Math.min(100, Math.max(5, deadline - Date.now())));
+    await Bun.sleep(Math.min(100, Math.max(5, deadline - Date.now())));
 };
 
 /** 把一批动作摊到 `total` 毫秒内执行，模拟房间内自然错落的操作。 */
@@ -152,7 +147,7 @@ const waitFor = async (
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return true;
-    await sleep(stepMs);
+    await Bun.sleep(stepMs);
   }
   return predicate();
 };
@@ -199,10 +194,10 @@ abstract class BaseRoom implements RoomHandle {
       Promise.all(this.sockets.map((socket, index) => this.leave(socket, index))).then(() =>
         Promise.all(this.sockets.map((socket) => socket.close()))
       ),
-      sleep(3_000),
+      Bun.sleep(3_000),
     ]);
     this.sockets.forEach((socket) => void socket.close());
-    await Promise.race([this.running, sleep(2_000)]);
+    await Promise.race([this.running, Bun.sleep(2_000)]);
   }
 
   protected abstract connect(): Promise<void>;

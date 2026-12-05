@@ -1,10 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CEECharacterWorkerProvider } from "../src/infrastructure/CEECharacterWorkerProvider";
 import { BangumiWorkerProvider } from "../src/infrastructure/BangumiWorkerProvider";
 import { BangumiDataWorkerClient } from "../src/infrastructure/BangumiDataWorkerClient";
+import { createBangumiData } from "../src/infrastructure/CreateBangumiData";
+import * as sentry from "../src/infrastructure/Sentry";
 import { createDefaultCEESettings } from "../src/shared/CEE";
 import { createCEECharacterFixture } from "./CEECharacterFixtures";
 
@@ -24,6 +26,29 @@ const startCee = (dbPath: string) => {
   const ready = client.init({ method: "init", dataset: { dbPath } });
   return { client, provider: new CEECharacterWorkerProvider(client, ready) };
 };
+
+test("图片查询在真实数据线程计时，主线程只发送有限维度的耗时指标", async () => {
+  const fixture = createCEECharacterFixture();
+  const enabled = spyOn(sentry, "isServerSentryEnabled").mockReturnValue(true);
+  const metric = spyOn(sentry, "recordServerMetric").mockImplementation(() => {});
+  const { client, cee } = createBangumiData({ dataset: { dbPath: fixture.dbPath } });
+  try {
+    expect(await cee.resolveSubjectImage(10)).toBeUndefined();
+    expect(metric.mock.calls).toEqual([
+      [
+        "bakagame.cee.image_lookup.duration",
+        expect.any(Number),
+        { entity: "subject", source: "offline", outcome: "empty" },
+      ],
+    ]);
+    expect(metric.mock.calls[0][1]).toBeGreaterThanOrEqual(0);
+  } finally {
+    enabled.mockRestore();
+    metric.mockRestore();
+    await client.close();
+    await rm(fixture.directory, { recursive: true, force: true });
+  }
+}, 30_000);
 
 test("角色工作线程并发查询隔离对象且关闭后拒绝请求", async () => {
   const fixture = createCEECharacterFixture();

@@ -193,7 +193,8 @@ export async function createIndexShutdownHarness(
       createOtlpExporter: (env: { otelEndpoint?: string }) =>
         env.otelEndpoint
           ? {
-              sendHeartbeatTrace() {
+              sendStartupTrace() {
+                if (!listenOptions.length) throw new Error("启动就绪记录早于监听");
                 return Promise.resolve();
               },
               shutdown() {

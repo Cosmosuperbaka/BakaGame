@@ -50,6 +50,16 @@ export interface AuthOptions {
  */
 export const createAuth = (options: AuthOptions) => {
   const admins = new Set(options.adminQqNumbers);
+  const loginOtp = emailOTP({
+    otpLength: LOGIN_CODE_LENGTH,
+    expiresIn: LOGIN_CODE_TTL_SECONDS,
+    allowedAttempts: 3,
+    storeOTP: "hashed",
+    sendVerificationOTP: async ({ email, otp, type }) => {
+      if (type !== "sign-in") throw new Error(`不支持的验证码类型: ${type}`);
+      await options.mailer.sendLoginCode({ to: email, code: otp });
+    },
+  });
   return betterAuth({
     appName: "BakaGame",
     basePath: AUTH_BASE_PATH,
@@ -133,7 +143,7 @@ export const createAuth = (options: AuthOptions) => {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/sign-in/email-otp") return;
-        const body = (ctx.body ?? {}) as { email?: unknown; image?: unknown; name?: unknown };
+        const body = ctx.body ?? {};
         if (typeof body.email !== "string" || !qqNumberOfEmail(body.email)) {
           throw APIError.from("BAD_REQUEST", {
             code: "INVALID_QQ_EMAIL",
@@ -145,30 +155,23 @@ export const createAuth = (options: AuthOptions) => {
             code: "FIELD_NOT_ALLOWED",
             message: "头像由 QQ 自动同步",
           });
-        // 新号必须带合法昵称，且要在消耗验证码之前判定：否则填错昵称就白白作废一枚验证码。
-        // 老号登录不看 `name`（Better Auth 只在建号时用它）。
-        const existing = await ctx.context.internalAdapter.findUserByEmail(
-          body.email.toLowerCase()
-        );
-        if (!existing) {
-          const checked = checkAccountName(body.name);
-          if (!checked.ok)
+        const checked = checkAccountName(body.name);
+        if (!checked.ok) {
+          // 插件预检保留有效验证码，确认邮箱归属后才区分新号缺昵称与老号免填。
+          try {
+            await loginOtp.endpoints.checkVerificationOTP({
+              context: ctx.context,
+              body: { email: body.email, otp: body.otp, type: "sign-in" },
+            });
+          } catch (error) {
+            if (!(error instanceof APIError && error.body?.code === "USER_NOT_FOUND")) throw error;
             throw APIError.from("BAD_REQUEST", { code: checked.code, message: checked.message });
+          }
         }
       }),
     },
     plugins: [
-      emailOTP({
-        otpLength: LOGIN_CODE_LENGTH,
-        expiresIn: LOGIN_CODE_TTL_SECONDS,
-        allowedAttempts: 3,
-        storeOTP: "hashed",
-        // 插件要求的投递回调；HTTP 发码端点不开放，正常发码由 AccountService 生成验证码后直接投递。
-        sendVerificationOTP: async ({ email, otp, type }) => {
-          if (type !== "sign-in") throw new Error(`不支持的验证码类型: ${type}`);
-          await options.mailer.sendLoginCode({ to: email, code: otp });
-        },
-      }),
+      loginOtp,
       admin({ defaultRole: "user", adminRoles: ["admin"], bannedUserMessage: "账号已被封禁" }),
       // 通行密钥：注册要求新鲜会话（插件默认 `requireSession`），封禁检查沿用 admin 插件的
       // `session.create.before` 钩子；`origin` 交给插件读取请求 Origin，与验证码登录同源判定。

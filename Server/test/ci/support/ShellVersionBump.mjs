@@ -11,14 +11,14 @@ import { repoRoot } from "./Workflow.mjs";
 export const SHELLS = [
   {
     name: "桌面壳",
-    sourcePrefix: "Desktop/src-tauri/src/",
+    sourcePrefixes: ["Desktop/src-tauri/src/", "Desktop/splash/"],
     versionFile: "Desktop/src-tauri/Cargo.toml",
     // 清单里第一处 version = "…" 属于 [package]；依赖项的 version 写在它后面。
     readVersion: (text) => /^version\s*=\s*"([^"]+)"/m.exec(text)?.[1],
   },
   {
     name: "移动壳",
-    sourcePrefix: "Mobile/android/app/src/main/",
+    sourcePrefixes: ["Mobile/android/app/src/main/"],
     versionFile: "Mobile/package.json",
     readVersion: (text) => {
       try {
@@ -39,7 +39,9 @@ export const SHELLS = [
 export function shellVersionViolations(changedFiles, versionBefore, versionAfter) {
   const problems = [];
   for (const shell of SHELLS) {
-    const touched = changedFiles.filter((file) => file.startsWith(shell.sourcePrefix));
+    const touched = changedFiles.filter((file) =>
+      shell.sourcePrefixes.some((prefix) => file.startsWith(prefix))
+    );
     if (touched.length === 0) continue;
     const before = versionBefore(shell.versionFile);
     const after = versionAfter(shell.versionFile);

@@ -1,6 +1,11 @@
 import { useCallback, useState } from "react";
 import type { CSSProperties } from "react";
+import { clamp } from "@bakagame/shared/values";
 import type { OriginPoint } from "@/lib/motion/Origin";
+
+// 限制原点到浮层附近，避免远处的来源使过渡偏移过大。
+const MIN_ORIGIN_PERCENT = -60;
+const MAX_ORIGIN_PERCENT = 160;
 
 /**
  * 把来源点换算成浮层自身的 transform-origin。返回的 `measure` 是回调 ref，挂到浮层根节点上（与其它 ref 合并）。
@@ -34,10 +39,8 @@ export function useOriginStyle(origin: OriginPoint | null): {
       const left = rect.left + rect.width / 2 - width / 2;
       const top = rect.top + rect.height / 2 - height / 2;
 
-      // 限制在浮层附近，避免来源远离时原点被推到极端位置。
-      const clamp = (value: number) => Math.max(-60, Math.min(160, value));
-      const x = clamp(((origin.x - left) / width) * 100);
-      const y = clamp(((origin.y - top) / height) * 100);
+      const x = clamp(((origin.x - left) / width) * 100, MIN_ORIGIN_PERCENT, MAX_ORIGIN_PERCENT);
+      const y = clamp(((origin.y - top) / height) * 100, MIN_ORIGIN_PERCENT, MAX_ORIGIN_PERCENT);
       setMeasured({ origin, value: `${x.toFixed(2)}% ${y.toFixed(2)}%` });
     },
     [origin]

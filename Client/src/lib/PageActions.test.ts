@@ -75,6 +75,35 @@ describe("Agent 动作", () => {
     expect(await run({ action: "click", control: "song.play" })).toEqual({ id: "1", ok: true });
   });
 
+  it.each([true, false])("等待展示点击时换回合即停止（替换控件：%s）", async (replace) => {
+    const markup = `<button data-agent-control="song.play" data-agent-audio="">播放片段</button>`;
+    mount(markup);
+    const oldButton = document.querySelector("button")!;
+    const clicked = vi.fn();
+    oldButton.addEventListener("click", clicked);
+    const clip = { src: "/api/songuessr/audio/1234/OLD", startTime: 1000, endTime: 6000 };
+    const unregister = registerAgentAudioClip(clip);
+
+    const pending = runPageCommand(
+      { id: "1", action: "click", control: "song.play" },
+      { navigate, signal: controller.signal }
+    );
+    expect(getAgentFocus()?.element).toBe(oldButton);
+    if (replace) mount(markup);
+    unregister();
+    const clearNext = registerAgentAudioClip({ ...clip, src: "/api/songuessr/audio/1234/NEXT" });
+
+    try {
+      await vi.runAllTimersAsync();
+      const result = await pending;
+      expect(result).toMatchObject({ ok: false, error: "播放片段已变化，请查看最新画面" });
+      expect(result.audioClip).toBeUndefined();
+      expect(clicked).not.toHaveBeenCalled();
+    } finally {
+      clearNext();
+    }
+  });
+
   it("屏幕外的目标先滚入视野再移动焦点", async () => {
     mount(`<button data-agent-control="far">远处</button>`);
     const button = document.querySelector("button")!;
@@ -174,6 +203,37 @@ describe("Agent 动作", () => {
     });
     await run({ action: "select", control: "mode", value: "团队赛" });
     expect(picked).toHaveBeenCalledTimes(1);
+  });
+
+  it("自绘下拉按画面报告的标签选取，忽略选项说明和禁用项", async () => {
+    mount(`<button role="combobox" data-agent-control="quality">播放音质</button>`);
+    const disabled = vi.fn();
+    const selected = vi.fn();
+    document.querySelector("button")!.addEventListener("click", () => {
+      const panel = document.createElement("div");
+      panel.innerHTML = `
+        <div role="option" aria-labelledby="disabled-label" aria-disabled="true">
+          <span id="disabled-label">杜比全景声</span><span>此设备不支持</span>
+        </div>
+        <div role="option" aria-labelledby="lossless-label">
+          <span id="lossless-label">无损</span><span>FLAC</span>
+        </div>
+      `;
+      panel.children[0].addEventListener("click", disabled);
+      panel.children[1].addEventListener("click", () => {
+        selected();
+        panel.remove();
+      });
+      document.body.append(panel);
+    });
+
+    const result = await run({ action: "select", control: "quality", value: "无损" });
+    expect(result.ok).toBe(true);
+    expect(selected).toHaveBeenCalledTimes(1);
+
+    const refused = await run({ action: "select", control: "quality", value: "杜比全景声" });
+    expect(refused).toMatchObject({ ok: false, error: "没有选项：杜比全景声" });
+    expect(disabled).not.toHaveBeenCalled();
   });
 
   it("滑杆按方向键走到目标值", async () => {

@@ -25,6 +25,7 @@ export {
 export { PAGE_REATTACH_GRACE_MS, SITE_PAGE_ACTIONS, isAgentPagePath } from "./AgentPages";
 export { PIONEER_BADGE_LIMIT, badgeDescriptionOf, badgeLabelOf } from "./Badges";
 export { createDefaultCEESettings } from "./CEEDefaults";
+export { isRecord } from "./Json";
 export {
   CEE_RANKED_PLACEMENT_SERIES,
   CEE_RANKED_SERIES_GAMES,
@@ -33,6 +34,7 @@ export {
 export { CEE_RANKED_SEASONS } from "./CEERankedSeasons";
 export { CLIENT_CHAT_WINDOW, mergeChatWindow } from "./ChatWindow";
 export { GAME_ROUTES, gameOfPath, roomIdOfPath } from "./GameRoutes";
+export { clamp } from "./NumberBounds";
 export {
   isValidRoomId,
   isPermanentRoomError,
@@ -41,6 +43,7 @@ export {
 } from "./ModelValues";
 export { GAME_IDS, SERVER_SHUTDOWN_MESSAGE } from "./Protocol";
 export { SITE_PAGE_ENTRIES } from "./SitePages";
+export { SENTRY_TUNNEL_PATH } from "./Telemetry";
 export {
   CEE_SETTING_BOUNDS,
   SONG_SUBJECT_LIMIT_BOUNDS,
@@ -76,3 +79,5 @@ export {
   SITE_SESSION_PROBE_EVENT,
 } from "./TabSessionValues";
 export { ABSTAIN_TARGET_ID } from "./WhoIsFakerValues";
+export { applyStatePatch, consumeStateSync } from "./StateSync";
+export { SEAT_END_EVENTS } from "./Protocol";

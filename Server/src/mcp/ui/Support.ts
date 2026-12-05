@@ -219,11 +219,10 @@ export const youBase = (context: UiContext, isHost: boolean) => {
 
 // ---------------------------------------------------------------- 搜索流程（猜歌与猜角色共用）
 
-/** 人类页面停止输入后才自动查询；Agent 保持同样的节拍。 */
+/** Agent 等待与玩家页面相同的防抖间隔，再自动查询。 */
 export const SEARCH_DEBOUNCE_MS = 420;
 
-export const waitSearchDebounce = (): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS));
+export const waitSearchDebounce = (): Promise<void> => Bun.sleep(SEARCH_DEBOUNCE_MS);
 
 /** 控件 id 形如 `<前缀>.input`；不是输入框时返回空串。 */
 export const inputPrefixOf = (controlId: string): string =>

@@ -169,8 +169,9 @@ function ensurePlayersReadyToStart(
 
 /** 指定出题人：时限从此刻起算，同时记下起点作为后续顺延的封顶基准。 */
 function assignSubmitterDeadline(ctx: SonGuessrContext, room: SonGuessrRoomRecord) {
+  roomRuntime(room).submitterAssignment = Symbol("submitterAssignment");
   room.pendingSubmitterAssignedAt = ctx.now();
-  room.pendingSubmitterDeadlineAt = ctx.now() + SUBMIT_SONG_TIMEOUT_MS;
+  room.pendingSubmitterDeadlineAt = room.pendingSubmitterAssignedAt + SUBMIT_SONG_TIMEOUT_MS;
 }
 
 /** 出题人提交时顺延时限，但以指定时刻起算的两个时限封顶：选题阶段必须有服务端硬上限。 */

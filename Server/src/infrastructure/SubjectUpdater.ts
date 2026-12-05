@@ -242,6 +242,7 @@ export class SubjectUpdater {
     if (this.running) return;
     this.running = true;
     this.startedAt = this.now();
+    this.report.start();
     this.schedule(0);
   }
 
@@ -249,12 +250,12 @@ export class SubjectUpdater {
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
-    this.report.flush(true);
+    this.report.stop();
   }
 
   /** 立刻写出当前积攒的运行摘要（停机与测试用；平时按间隔自动写）。 */
   flushReport(): void {
-    this.report.flush(true);
+    this.report.flush();
   }
 
   private schedule(delay: number): void {
@@ -280,7 +281,6 @@ export class SubjectUpdater {
       // 整轮失败是循环自身出了问题（读库、索引之外的异常），不并进摘要，立刻告警。
       this.logger?.warn?.(`作品刷新轮次失败：${message}`);
     }
-    this.report.flush();
     this.schedule(this.roundDelayMs);
   }
 

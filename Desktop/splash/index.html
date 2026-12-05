@@ -134,6 +134,8 @@
         var failures = 0;
         var timer = 0;
         var countdown = 0;
+        var cancelProbe = null;
+        var connected = false;
 
         // 进站前最多等壳把游戏版本写进 User-Agent 这么久（壳读版本清单的超时是 4 秒）；
         // 等不到也照样进站：UA 只用于诊断与统计，不能挡住玩家
@@ -180,6 +182,7 @@
 
         // 站点首页能拿到任何响应就算连得上（跨源只要能连通，不读内容），随即整页切过去
         var attempt = function () {
+          if (connected) return;
           clearTimers();
           if (!site) {
             show("启动配置缺失，请重新打开客户端", false);
@@ -187,9 +190,13 @@
           }
           show("正在连接…", false);
           var controller = typeof AbortController === "function" ? new AbortController() : null;
-          var abort = window.setTimeout(function () {
+          // 网络恢复会立即开始新探测；旧请求即使稍后才返回，也不能再更新倒计时。
+          if (cancelProbe) cancelProbe();
+          var cancel = function () {
             if (controller) controller.abort();
-          }, PROBE_TIMEOUT_MS);
+          };
+          cancelProbe = cancel;
+          var abort = window.setTimeout(cancel, PROBE_TIMEOUT_MS);
           fetch(site + "/", {
             mode: "no-cors",
             cache: "no-store",
@@ -197,10 +204,15 @@
           }).then(
             function () {
               window.clearTimeout(abort);
+              if (cancelProbe !== cancel) return;
+              cancelProbe = null;
+              connected = true;
               enterWhenUaReady();
             },
             function () {
               window.clearTimeout(abort);
+              if (cancelProbe !== cancel) return;
+              cancelProbe = null;
               failures += 1;
               schedule();
             }

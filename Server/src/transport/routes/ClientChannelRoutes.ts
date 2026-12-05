@@ -19,7 +19,7 @@ import type { ClientWebBundle } from "../../infrastructure/ClientWebBundle";
 import { ThreeTierRateLimiter } from "../../infrastructure/RateLimiter";
 import { resolveClientIp } from "../ClientIp";
 import { requestContext } from "../RequestContext";
-import { httpError, rateLimitHeaders, traceIdOf } from "../HttpErrorEnvelope";
+import { errorResponse, httpError, rateLimitHeaders, traceIdOf } from "../HttpErrorEnvelope";
 
 /**
  * 客户端通道证明的 HTTP 面：注册设备公钥、领挑战、交签名换一次性 ticket，
@@ -137,14 +137,10 @@ export const clientChannelRoutes = (
       const peerIp = server?.requestIP(request)?.address ?? "unknown";
       const verdict = limiter.consume(resolveClientIp(request.headers, peerIp), peerIp);
       if (verdict.allowed) return;
-      return new Response(
-        JSON.stringify(
-          httpError("RATE_LIMITED", "客户端通道请求过于频繁，请稍后重试", traceIdOf(set.headers))
-        ),
-        {
-          status: 429,
-          headers: { "content-type": "application/json", ...rateLimitHeaders(verdict) },
-        }
+      return errorResponse(
+        429,
+        httpError("RATE_LIMITED", "客户端通道请求过于频繁，请稍后重试", traceIdOf(set.headers)),
+        rateLimitHeaders(verdict)
       );
     })
     .post(

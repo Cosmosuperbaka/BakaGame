@@ -108,7 +108,7 @@ describe("SonGuessrService", () => {
     expect((error as AppError).code).toBe("MUSIC_LOGIN_REQUIRED");
   });
 
-  test("歌单与歌手分属不同平台时按同名歌手补齐交集", async () => {
+  test("歌单与歌手分属不同平台时只读取能进入交集的同名歌手曲目", async () => {
     const neteaseTrack: SongSearchResult = {
       ...songs.answer,
       id: "netease:track",
@@ -133,10 +133,10 @@ describe("SonGuessrService", () => {
         { id: "netease:artist-netease", name: "测试歌手" },
         { id: "qq:artist-qq", name: "测试歌手" },
       ],
-      getArtistSongs: async (artistId) =>
-        artistId === "netease:artist-netease"
-          ? [neteaseTrack]
-          : [{ ...neteaseTrack, id: "qq:track" }],
+      getArtistSongs: async (artistId) => {
+        expect(artistId).toBe("netease:artist-netease");
+        return [neteaseTrack];
+      },
       getSong: async (id) => ({ ...songs.answer, id, audioUrl: `https://audio/${id}.mp3` }),
     };
     const service = new SonGuessrService({

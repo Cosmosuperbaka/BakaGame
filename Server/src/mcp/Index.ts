@@ -1,3 +1,4 @@
+import { SessionCallQueue, SESSION_BUSY } from "./SessionCallQueue";
 import { createInterface } from "node:readline";
 import { AgentGameClient } from "./GameClient";
 import {
@@ -47,6 +48,7 @@ const client = new AgentGameClient({
 /**
  * 键里不能放调用方可控的房号：每次换个房号就得到新桶，限流形同虚设，Map 也会无限增长。
  */
+const calls = new SessionCallQueue();
 const writeBuckets = new Map<string, number[]>();
 
 const consumeWrite = (key: string): boolean => {
@@ -120,7 +122,10 @@ const stdioHandlers = (id: unknown): RpcHandlers<Record<string, unknown> | undef
   initialize: (params) => rpcResult(id, initializeResult(params)),
   listTools: () => rpcResult(id, toolListing()),
   callTool: async (params) => {
-    await handleToolCall(id, params);
+    await calls.run(
+      () => handleToolCall(id, params),
+      () => writeStdout(rpcResult(id, toolFailure(SESSION_BUSY)))
+    );
     return undefined;
   },
 });

@@ -61,6 +61,27 @@ const requestQuality = (
   });
 
 describe("猜歌自选音质", () => {
+  test("本档曾降档，随后其他请求取到本档时使用已取得的实际档位", async () => {
+    const calls: SongAudioQuality[] = [];
+    const { service, guest, host } = await setup(
+      qualityProvider(async (_id, quality) => {
+        calls.push(quality);
+        const actual = quality === "master" ? "lossless" : "exhigh";
+        return { quality: actual, url: `https://music.example.net/${actual}` };
+      })
+    );
+    await expect(requestQuality(service, guest, "lossless")).resolves.toMatchObject({
+      quality: "exhigh",
+    });
+    await expect(requestQuality(service, guest, "master")).resolves.toMatchObject({
+      quality: "lossless",
+    });
+    await expect(requestQuality(service, host, "lossless")).resolves.toMatchObject({
+      quality: "lossless",
+    });
+    expect(calls).toEqual(["lossless", "master"]);
+  });
+
   test("取到的档位走同一张票据、带档位参数，跳转到那一档；默认地址不受影响", async () => {
     const calls: Array<{ songId: string; quality: SongAudioQuality }> = [];
     const { service, guest, ticket } = await setup(

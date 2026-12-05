@@ -9,7 +9,7 @@ import type {
 } from "../shared/CEE";
 import type { BangumiSearchIndex, BangumiSearchOptions } from "./BangumiSearchIndex";
 import type { BangumiUpstream } from "./BangumiUpstream";
-import type { EnrichmentStore } from "./EnrichmentStore";
+import type { EnrichmentEntity, EnrichmentStore } from "./EnrichmentStore";
 
 /** SQLite 的原始输入，不包含随房间设置变化的标签池。 */
 export interface CEERawAppearance {
@@ -54,6 +54,14 @@ export interface CEEDataProvider {
   close(): void | Promise<void>;
 }
 
+/** 图片地址查询的耗时维度均为固定枚举，回填键、URL 和玩家信息不进入指标。 */
+export interface CEEImageLookupMetric {
+  entity: EnrichmentEntity;
+  source: "cache" | "negative_cache" | "shared" | "upstream" | "offline";
+  outcome: "found" | "empty" | "error";
+  durationMs: number;
+}
+
 export interface CEEDataOptions {
   /** 唯一的数据集路径：与猜歌共用同一个库（见 tools/build_bangumi_db.py）。 */
   dbPath: string;
@@ -74,6 +82,7 @@ export interface CEEDataOptions {
   meilisearch?: BangumiSearchOptions;
   /** 已构造好的搜索适配器；注入后不再按 `meilisearch` 另建，让多条链路共用一个实例与一次初始化。 */
   search?: BangumiSearchIndex;
+  onImageLookup?: (metric: CEEImageLookupMetric) => void;
   /** 不阻塞请求的后台工作（如取图后的索引同步）失败时的出口；不传则只吞掉、下次再试。 */
   onBackgroundError?: (message: string, error: unknown) => void;
 }

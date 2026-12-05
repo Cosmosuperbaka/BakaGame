@@ -929,3 +929,27 @@ test("角色编号扫描：老作品顺着新角色补上关联，库外作品�
   expect(state.calls).not.toContain(`${BASE}/v0/characters/15/subjects`);
   db.close();
 });
+
+test("角色已随第一部作品入库时仍重试其未处理的作品", async () => {
+  const db = makeDb();
+  db.query("INSERT INTO characters VALUES (12,1,'前沿','','?','[]','',0,0)").run();
+  new CharacterIdScan(db).save(10);
+  const { fetcher, state } = makeScanFetcher({
+    ...oldWorkPayloads(50),
+    ...oldWorkPayloads(51),
+    [`${BASE}/v0/characters/11/subjects`]: [{ id: 50 }, { id: 51 }],
+    [`${BASE}/v0/subjects/50/characters`]: [{ id: 11, relation: "主角" }],
+    [`${BASE}/v0/subjects/51/characters`]: [{ id: 11, relation: "配角" }],
+    [`${BASE}/v0/characters/11`]: { id: 11, name: "新角色" },
+  });
+  state.statuses[`${BASE}/v0/subjects/51/characters`] = [500];
+  const run = () => discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0 });
+  const first = await run();
+  expect(first.addedIds).toEqual([50]);
+  expect(first.characterScan?.cursor).toBe(10);
+  expect(db.query("SELECT id FROM characters WHERE id=11").get()).toEqual({ id: 11 });
+  const retry = await run();
+  expect(retry.addedIds).toEqual([51]);
+  expect(retry.characterScan?.cursor).toBe(12);
+  db.close();
+});

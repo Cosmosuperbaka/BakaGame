@@ -1,3 +1,4 @@
+import { useId } from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { motion } from "framer-motion";
 import type { SongAudioQualityPreference } from "@bakagame/shared";
@@ -88,6 +89,8 @@ export function SongAudioQualityMenu({
   const chip = chipOf(quality, qualityState);
   const chipLabel = qualityOption(chip.value).short;
   const status = qualityStatusText(quality, qualityState);
+  const menuId = useId();
+  const statusId = `${menuId}-status`;
 
   return (
     <Select
@@ -118,10 +121,14 @@ export function SongAudioQualityMenu({
         align="end"
         sideOffset={6}
         className="max-h-(--radix-select-content-available-height) w-64"
+        aria-labelledby={menuId}
+        aria-describedby={statusId}
         header={
           <div className="shrink-0 border-b px-3 pb-2 pt-2.5">
-            <p className="text-sm font-semibold">播放音质</p>
-            <p className="text-xs text-muted-foreground" aria-live="polite">
+            <p id={menuId} className="text-sm font-semibold">
+              播放音质
+            </p>
+            <p id={statusId} className="text-xs text-muted-foreground" aria-live="polite">
               {status}
             </p>
           </div>

@@ -209,6 +209,35 @@ describe("正在开赛时的排队与取消", () => {
     expect(harness.states(third).filter((state) => state.status === "queued")).toHaveLength(1);
   });
 
+  test("已定级玩家在读取评级期间断线，不进入匹配队列", async () => {
+    const store = new GatedRatingStore();
+    const harness = rankedHarness({ store });
+    const client = harness.connect("甲");
+    harness.seedRated(client.userId);
+    const pending = harness.send(client, "cee.ranked.queue", {});
+    await yieldToEventLoop();
+    client.record.close();
+    store.release();
+    await pending;
+    const next = harness.connect("重连", { account: { userId: client.userId, image: null } });
+    await harness.send(next, "cee.ranked.status", {});
+    expect(harness.latest(next)).toEqual({ status: "idle" });
+  });
+
+  test("异步开赛组装完成后才开始计算首局读秒", async () => {
+    const name = Promise.withResolvers<string>();
+    const harness = rankedHarness({ resolveName: () => name.promise });
+    const client = harness.connect("甲");
+    const pending = harness.send(client, "cee.ranked.queue", {});
+    await yieldToEventLoop();
+    await harness.advance(2 * CEE_RANKED_COUNTDOWN_MS);
+    name.resolve("甲");
+    await pending;
+    expect(harness.seriesView(client).game?.startsAt).toBe(
+      harness.clock() + CEE_RANKED_COUNTDOWN_MS
+    );
+  });
+
   test("开赛窗口里断线又没重连：席位照常计离线，满阈值后判负", async () => {
     const store = new GatedRatingStore();
     const harness = rankedHarness({ store });

@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run check && vite build",
+    "check": "tsc -b",
     "check:bundle": "node scripts/first-screen-budget.mjs",
     "lint": "eslint .",
     "test": "vitest run",

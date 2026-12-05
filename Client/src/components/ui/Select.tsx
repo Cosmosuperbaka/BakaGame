@@ -157,26 +157,33 @@ const SelectItem = React.forwardRef<
     /** 右侧的一句补充（规格、备注），不进选中后的显示值，也不参与键入查找。 */
     hint?: React.ReactNode;
   }
->(({ className, children, hint, ...props }, ref) => (
-  <SelectPrimitive.Item
-    ref={ref}
-    className={cn(
-      "relative flex w-full cursor-default select-none items-center rounded-md py-1.5 pl-2 pr-8 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
-      className
-    )}
-    {...props}
-  >
-    <span className="absolute right-2 flex h-4 w-4 items-center justify-center">
-      <SelectPrimitive.ItemIndicator>
-        <Check className="h-4 w-4" />
-      </SelectPrimitive.ItemIndicator>
-    </span>
-    <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-    {hint ? (
-      <span className="ml-auto shrink-0 pl-4 font-sans text-xs text-muted-foreground">{hint}</span>
-    ) : null}
-  </SelectPrimitive.Item>
-));
+>(({ className, children, hint, "aria-describedby": description, ...props }, ref) => {
+  const hintId = React.useId();
+  const describedBy = hint ? [description, hintId].filter(Boolean).join(" ") : description;
+  return (
+    <SelectPrimitive.Item
+      ref={ref}
+      className={cn(
+        "relative flex w-full cursor-default select-none items-center rounded-md py-1.5 pl-2 pr-8 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        className
+      )}
+      aria-describedby={describedBy}
+      {...props}
+    >
+      <span className="absolute right-2 flex h-4 w-4 items-center justify-center">
+        <SelectPrimitive.ItemIndicator>
+          <Check className="h-4 w-4" />
+        </SelectPrimitive.ItemIndicator>
+      </span>
+      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {hint ? (
+        <span id={hintId} className="ml-auto shrink-0 pl-4 font-sans text-xs text-muted-foreground">
+          {hint}
+        </span>
+      ) : null}
+    </SelectPrimitive.Item>
+  );
+});
 SelectItem.displayName = SelectPrimitive.Item.displayName;
 
 const SelectGroup = SelectPrimitive.Group;

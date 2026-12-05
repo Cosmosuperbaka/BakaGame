@@ -21,16 +21,13 @@ import {
 import { type MusicProvider } from "../../src/infrastructure/music/MusicProvider";
 
 describe("SonGuessrService", () => {
-  test("异步取歌期间出题人离开后不会安装无归属回合", async () => {
-    let resolveSong!: (song: SongDetails) => void;
-    const pendingSong = new Promise<SongDetails>((resolve) => {
-      resolveSong = resolve;
-    });
+  test.each(["离开", "断线后重新指定"])("取歌期间出题人%s，旧提交不再安装回合", async (action) => {
+    const pendingSong = Promise.withResolvers<SongDetails>();
     const delayedProvider: MusicProvider = {
       ...provider,
-      getSong: async () => pendingSong,
+      getSong: () => pendingSong.promise,
     };
-    const service = new SonGuessrService({ musicProvider: delayedProvider });
+    const service = new SonGuessrService({ musicProvider: delayedProvider, now: () => 1_000 });
     const host = connection(service, "pending-host");
     const guest = connection(service, "pending-submitter");
     await createRoom(service, host);
@@ -60,17 +57,33 @@ describe("SonGuessrService", () => {
       roomId: "1234",
       payload: { songId: "answer" },
     });
-    await execute(service, guest, {
-      id: "pending-leave",
-      type: "song.room.leave",
-      roomId: "1234",
-      payload: {},
-    });
-    resolveSong(songs.answer);
+    if (action === "断线后重新指定") {
+      await service.unregisterConnection(guest.record.id);
+      const next = connection(service, "pending-reconnect");
+      await execute(service, next, {
+        id: "reconnect",
+        type: "song.room.reconnect",
+        payload: { roomId: "1234", sessionToken: guestState.sessionToken },
+      });
+      await execute(service, host, {
+        id: "reassign",
+        type: "song.game.chooseSubmitter",
+        roomId: "1234",
+        payload: { playerId: guestState.playerId },
+      });
+    } else {
+      await execute(service, guest, {
+        id: "pending-leave",
+        type: "song.room.leave",
+        roomId: "1234",
+        payload: {},
+      });
+    }
+    pendingSong.resolve(songs.answer);
 
     await expect(submitPromise).resolves.toEqual({ ignored: true });
     expect(lastEvent<SonGuessrRoomSnapshot>(host, "song.room.snapshot")).toMatchObject({
-      phase: "choosingSubmitter",
+      phase: action === "离开" ? "choosingSubmitter" : "submittingSong",
       roundNumber: 0,
     });
   });
