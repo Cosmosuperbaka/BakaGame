@@ -325,10 +325,29 @@ jobs:
             # 导入冒烟跳过的包：两个音乐 API 包在导入时就会初始化上游会话，只核对能解析到。
             SMOKE_SKIP="@neteasecloudmusicapienhanced/api qqmusic-api-enhanced"
 
+            PREP_IMAGE=""
             if [ "$(sudo docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null)" != "true" ]; then
-              echo "⚠️ 容器没在运行，没法在容器里准备依赖；部署脚本会先按本轮修订拉起它，并在验收后核对依赖"
-              exit 0
+              # 停机时只借同一镜像执行依赖准备，不拉起业务、不注入服务环境。
+              PREP_IMAGE=$(sudo docker inspect -f '{{.Image}}' "$CONTAINER")
+              [[ "$PREP_IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "❌ 无法确认停机容器的本地镜像"; exit 1; }
             fi
+
+            prep_exec() {
+              local -a opts=()
+              while [ "$#" -gt 0 ]; do
+                case "$1" in
+                  -i) opts+=("$1"); shift ;;
+                  -u|-w|-e) opts+=("$1" "$2"); shift 2 ;;
+                  *) break ;;
+                esac
+              done
+              if [ -z "$PREP_IMAGE" ]; then
+                sudo docker exec "${opts[@]}" "$CONTAINER" "$@"
+              else
+                sudo docker run --rm --pull never --cap-drop ALL --security-opt no-new-privileges \
+                  --volume "$(pwd -P)/Server:/app" "${opts[@]}" --entrypoint "$1" "$PREP_IMAGE" "${@:2}"
+              fi
+            }
 
             say "取获验修订 ${DEPLOY_REV:0:12}（只取对象，不动工作区）"
             timeout "$BUDGET_PREP_FETCH_S" git fetch --no-tags -q origin "$DEPLOY_REV"
@@ -338,7 +357,7 @@ jobs:
 
             # $1 = 容器内 node_modules 根，$2 = 用哪个 bun 跑。
             pins_match() {
-              printf '%s\n' "$PIN_SCRIPT" | sudo docker exec -i -e "NPM_PINS=$NPM_PINS" -e "NPM_MODULES=$1" "$CONTAINER" \
+              printf '%s\n' "$PIN_SCRIPT" | prep_exec -i -e "NPM_PINS=$NPM_PINS" -e "NPM_MODULES=$1" \
                 "$2" --no-env-file -
             }
 
@@ -397,8 +416,8 @@ jobs:
               say "核对新依赖树的直接依赖版本"
               pins_match "$NEXT_IN/node_modules" "$NEXT_IN/node_modules/.bin/bun" || return 1
               say "新依赖树导入冒烟"
-              printf '%s\n' "$SMOKE_JS" | sudo docker exec -i -u "$RUN_AS" -w "$NEXT_IN" \
-                -e "NPM_PINS=$NPM_PINS" -e "SMOKE_SKIP=$SMOKE_SKIP" "$CONTAINER" \
+              printf '%s\n' "$SMOKE_JS" | prep_exec -i -u "$RUN_AS" -w "$NEXT_IN" \
+                -e "NPM_PINS=$NPM_PINS" -e "SMOKE_SKIP=$SMOKE_SKIP" \
                 timeout "$BUDGET_PREP_SMOKE_S" "$NEXT_IN/node_modules/.bin/bun" --no-env-file - || return 1
             }
 
@@ -451,7 +470,7 @@ jobs:
             if [ "$PREV_MATCHES" = true ]; then
               say "上一次换下来的旧依赖树与本轮获验锁一致，改名复用"
               sudo rm -rf -- "$NEXT"
-              sudo docker exec -u "$RUN_AS" "$CONTAINER" mkdir -p "$NEXT_IN"
+              prep_exec -u "$RUN_AS" mkdir -p "$NEXT_IN"
               sudo mv -- "Server/$PREV_NAME" "$NEXT/node_modules"
               if verify_next; then
                 mark_ready
@@ -478,13 +497,13 @@ jobs:
             git show "$DEPLOY_REV:Server/.npmrc" > "$WORK/.npmrc" 2>/dev/null || : > "$WORK/.npmrc"
 
             sudo rm -rf -- "$NEXT"
-            sudo docker exec -u "$RUN_AS" "$CONTAINER" mkdir -p "$NEXT_IN" "$CACHE_IN"
+            prep_exec -u "$RUN_AS" mkdir -p "$NEXT_IN" "$CACHE_IN"
             for f in package-lock.json target-package.json .npmrc; do
               sudo install -m 644 "$WORK/$f" "$NEXT/$f"
             done
             # npm ci 要求清单与锁对得上：清单取锁根条目的名字、版本、engines 与直接依赖，加获验修订的
             # overrides（与 Server/scripts/ExportNpmLock.mjs 产锁时给 npm 的清单同一口径）。
-            sudo docker exec -u "$RUN_AS" -w "$NEXT_IN" "$CONTAINER" node -e '
+            prep_exec -u "$RUN_AS" -w "$NEXT_IN" node -e '
               const fs = require("node:fs");
               const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
               const target = JSON.parse(fs.readFileSync("target-package.json", "utf8"));
@@ -495,11 +514,11 @@ jobs:
               fs.writeFileSync("package.json", `${JSON.stringify(manifest, null, 2)}\n`);
             '
             # 镜像源跟容器里 root 的 npm 配置走：运行用户的 npm 没配源，默认的官方源从生产机连得很慢。
-            REGISTRY=$(sudo docker exec "$CONTAINER" npm config get registry 2>/dev/null | tr -d '\r' || true)
+            REGISTRY=$(prep_exec npm config get registry 2>/dev/null | tr -d '\r' || true)
             INSTALL_ARGS=(ci --no-audit --no-fund --ignore-scripts --loglevel=warn)
             if [[ "$REGISTRY" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]]; then INSTALL_ARGS+=("--registry=$REGISTRY"); fi
             say "容器内 npm ci（运行用户，预算 ${BUDGET_PREP_INSTALL_S}s，源 ${REGISTRY:-默认}）"
-            if ! sudo docker exec -u "$RUN_AS" -w "$NEXT_IN" -e "npm_config_cache=$CACHE_IN" "$CONTAINER" \
+            if ! prep_exec -u "$RUN_AS" -w "$NEXT_IN" -e "npm_config_cache=$CACHE_IN" \
               timeout "$BUDGET_PREP_INSTALL_S" npm "${INSTALL_ARGS[@]}"; then
               echo "❌ npm ci 失败或超时；缓存留在挂载树里，重跑这次部署会快一些"
               exit 1
@@ -1003,6 +1022,17 @@ jobs:
                 | grep -E 'ERROR|WARN|error:|Error:|启停|Cannot find|Bun v' | tail -n 30 || true
             }
 
+            swap_prepared_runtime() {
+              sudo mv -- Server/node_modules "$DEPS_PREV"
+              if ! sudo mv -- "$DEPS_NEXT/node_modules" Server/node_modules; then
+                sudo mv -- "$DEPS_PREV" Server/node_modules
+                echo "❌ 新依赖树换不上，已撤回，本次发布中止且不重启容器"
+                return 1
+              fi
+              DEPS_SWAPPED=true
+              say "运行时依赖已换成本轮获验锁那一棵（旧树留在 $DEPS_PREV）"
+            }
+
             # ---------- 停机容器恢复 ----------
             # 上一次发布若在重启后验收失败，容器会停在已退出状态；而 release 元数据、停机预告与探针
             # 都要在容器里执行。不先拉起来，之后的每一次发布（含回到旧修订）都会卡在下一步，只能人工上机。
@@ -1014,11 +1044,16 @@ jobs:
               if [ "$(sudo docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" != "true" ]; then
                 say "[$c] 容器未在运行（上一次发布验收失败留下的），按本轮修订直接拉起"
                 if [ -n "${NPM_LOCK_SHA:-}" ] && [ "$(cat Server/node_modules/.deploy-lock-sha256 2>/dev/null)" != "$NPM_LOCK_SHA" ]; then
-                  echo "停机容器的依赖树与获验锁不一致，须先按锁恢复运行依赖"
-                  exit 1
+                  if [ "$LOCK_PLACED" != true ] || [ -z "$DEPS_NEXT" ] ||
+                      [ "$(cat "$DEPS_NEXT/node_modules/.deploy-lock-sha256" 2>/dev/null)" != "$NPM_LOCK_SHA" ]; then
+                    echo "停机容器的依赖树与获验锁不一致，且没有已核验的备用依赖树"
+                    exit 1
+                  fi
+                  if [ -e "$DEPS_PREV" ]; then sudo rm -rf -- "$DEPS_PREV"; fi
+                  swap_prepared_runtime
                 fi
-                RESTART_STARTED=true
                 sudo docker start "$c" >/dev/null
+                RESTART_STARTED=true
                 REVIVED="$REVIVED $c"
               fi
             done
@@ -1129,14 +1164,7 @@ jobs:
                 if [ "$DEPS_SWAP" = true ] && [ "$DEPS_SWAPPED" != true ]; then
                   # 两次同盘改名，紧挨着重启：旧进程挂着新树的窗口只有这一瞬与停机宽限。
                   # 第二次改名失败就把第一次撤回，线上进程仍挂着原来那棵树。
-                  sudo mv -- Server/node_modules "$DEPS_PREV"
-                  if ! sudo mv -- "$DEPS_NEXT/node_modules" Server/node_modules; then
-                    sudo mv -- "$DEPS_PREV" Server/node_modules
-                    echo "❌ $SHARD 新依赖树换不上，已撤回，本次发布中止且不重启容器"
-                    exit 1
-                  fi
-                  DEPS_SWAPPED=true
-                  say "[$SHARD] 运行时依赖已换成本轮获验锁那一棵（旧树留在 $DEPS_PREV）"
+                  swap_prepared_runtime
                 fi
                 say "[$SHARD] 重启容器"
                 RESTART_STARTED=true

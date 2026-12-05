@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 
 test("恢复联网后旧探测失败不会盖掉新结果或再启动倒计时", async () => {
   const html = readFileSync(new URL("../../Desktop/splash/index.html", import.meta.url), "utf8");
-  const script = html.match(/<script>([\s\S]*?)<\/script>/u)![1]!;
+  const script = html.match(/<script>([\s\S]*?)<\/script>/iu)![1]!;
   const probes: Array<ReturnType<typeof Promise.withResolvers<void>>> = [];
   let online!: () => void;
   let countdowns = 0;

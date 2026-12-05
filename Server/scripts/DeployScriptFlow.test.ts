@@ -113,8 +113,32 @@ map() {
 }
 case "$1" in
   ps) echo BakaGame ;;
-  inspect) cat "$FLOW_STATE/running" ;;
-  start) echo "docker start" >> "$FLOW_STATE/calls"; echo true > "$FLOW_STATE/running" ;;
+  inspect)
+    if [ "$3" = '{{.Image}}' ]; then printf 'sha256:%064d\\n' 0; else cat "$FLOW_STATE/running"; fi
+    ;;
+  start)
+    echo "docker start" >> "$FLOW_STATE/calls"
+    echo "start with $(cat "$FLOW_REPO/Server/node_modules/.flow-version" 2>/dev/null)" >> "$FLOW_STATE/calls"
+    echo true > "$FLOW_STATE/running"
+    ;;
+  run)
+    shift
+    opts=()
+    while [ "$1" != "--entrypoint" ]; do
+      case "$1" in
+        --rm) shift ;;
+        --pull|--cap-drop|--security-opt|--volume) shift 2 ;;
+        -i) opts+=("$1"); shift ;;
+        -u|-w|-e) opts+=("$1" "$2"); shift 2 ;;
+        *) exit 92 ;;
+      esac
+    done
+    entry="$2"
+    [[ "$3" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 91
+    shift 3
+    echo "docker isolated $entry" >> "$FLOW_STATE/calls"
+    FLOW_ISOLATED=true exec "$0" exec "\${opts[@]}" BakaGame "$entry" "$@"
+    ;;
   restart)
     echo "docker restart" >> "$FLOW_STATE/calls"
     echo true > "$FLOW_STATE/running"
@@ -123,6 +147,7 @@ case "$1" in
     ;;
   logs) printf '%s\\n' '12:00:00 INFO 聊天 玩家小明说了一句话' '12:00:01 ERROR 启停 进程起不来了' ;;
   exec)
+    if [ "\${FLOW_ISOLATED:-false}" != true ] && [ "$(cat "$FLOW_STATE/running")" != true ]; then exit 90; fi
     shift
     workdir=/app
     modules=/app/node_modules
@@ -707,6 +732,40 @@ describe("直接依赖有变化：部署前一步按获验锁备好新树，部�
       "docker exec // probe",
       "docker exec // pins",
     ]);
+  }, 120_000);
+
+  test("停机容器用同镜像准备新依赖，换树后才拉起", async () => {
+    const run = await runDeploy({
+      running: false,
+      head: OLD_REV,
+      probes: ["ok"],
+      pins: "bad",
+      lock: LOCK,
+      prepare: { install: "ok" },
+    });
+    expect(run.prepareCodes).toEqual([0]);
+    expect(run.code).toBe(0);
+    expect(run.calls).toContain("docker isolated timeout");
+    expect(run.calls).toContain("start with new");
+    expect(count(run.calls, "docker start")).toBe(1);
+    expect(count(run.calls, "docker restart")).toBe(0);
+    expect(run.tree).toEqual({ current: "new", previous: "old", next: null });
+  }, 120_000);
+
+  test("停机时新依赖未通过导入核对，不拉起也不更换旧树", async () => {
+    const run = await runDeploy({
+      running: false,
+      head: OLD_REV,
+      probes: [],
+      pins: "bad",
+      lock: LOCK,
+      prepare: { install: "ok", smoke: "fail" },
+    });
+    expect(run.prepareCodes).toEqual([1]);
+    expect(run.code).toBe(1);
+    expect(run.head).toBe(OLD_REV);
+    expect(count(run.calls, "docker start")).toBe(0);
+    expect(run.tree.current).toBe("old");
   }, 120_000);
 
   test("准备那一步的清单：锁根条目的直接依赖加获验修订的 overrides", async () => {
