@@ -18,6 +18,15 @@ const read = (...segments) => readRepoFile(...segments);
 // 标量声明（版本号、坐标）仍从原文取，结构性的键走解析后的对象。
 const workflow = workflowText;
 
+test("安卓内嵌页面和热更新构建沿用网页运行时遥测入口", () => {
+  const envOf = (job, step) =>
+    parsedWorkflow.jobs[job].steps.find((item) => item.name === step).env;
+  const web = envOf("client", "Build client");
+  const mobile = envOf("android", "Build client assets");
+  assert.ok(web.VITE_SENTRY_DSN);
+  assert.equal(mobile.VITE_SENTRY_DSN, web.VITE_SENTRY_DSN);
+});
+
 /** 解析失败必须报红：静默返回 undefined 会让断言等于没在检查任何东西。 */
 function declaredVersion(source, pattern, label) {
   const match = pattern.exec(source);
@@ -160,6 +169,16 @@ test("pnpm：版本只有根 packageManager 一个出处，作业不再单独钉
     /"packageManager":\s*"pnpm@[\d.]+"/,
     "根 package.json 缺少 packageManager 声明"
   );
+});
+
+test("根类型检查转发到每个成员实际存在的检查脚本", () => {
+  const root = JSON.parse(read("package.json")).scripts;
+  assert.equal(root.check, "pnpm -r check");
+  for (const directory of ["Client", "Server"]) {
+    const { name, scripts } = JSON.parse(read(directory + "/package.json"));
+    assert.equal(root["check:" + name], "pnpm --filter " + name + " check");
+    assert.ok(scripts.check, directory + " 缺少类型检查入口");
+  }
 });
 
 test("桌面打包 CLI 与 tauri crate 同主次版本", () => {

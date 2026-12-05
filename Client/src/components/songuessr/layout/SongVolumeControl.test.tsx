@@ -161,7 +161,9 @@ describe("音质选择", () => {
       />
     );
     const listbox = await openMenu(user, /^播放音质：自动$/);
+    expect(listbox).toHaveAccessibleName("播放音质");
     expect(within(listbox).getByText("用出题时取好的默认档")).toBeInTheDocument();
+    expect(listbox).toHaveAccessibleDescription("用出题时取好的默认档");
     expect(within(listbox).getByRole("group", { name: "立体声" })).toBeInTheDocument();
     expect(within(listbox).getByRole("group", { name: "空间音频" })).toBeInTheDocument();
     expect(within(listbox).getByRole("option", { name: /杜比全景声/ })).toHaveAttribute(
@@ -169,6 +171,9 @@ describe("音质选择", () => {
       "true"
     );
     expect(within(listbox).getByRole("option", { name: /杜比全景声/ })).toHaveTextContent(
+      "此设备不支持"
+    );
+    expect(within(listbox).getByRole("option", { name: "杜比全景声" })).toHaveAccessibleDescription(
       "此设备不支持"
     );
 

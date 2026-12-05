@@ -164,6 +164,8 @@ export class CEERankedMatchmaker {
           await this.startBotSeries(attempt, userId, "placement", entry);
           return;
         }
+        // 评级查询可能跨过断线；只有已配上的对局才继续走离线判负。
+        if (!this.ctx.attachment.has(userId)) return;
         this.queue.add(entry);
         pushState(this.ctx, userId, this.queuedState(entry, this.ctx.now()));
         if (!this.closed) this.scheduleMatchTick();
@@ -373,7 +375,6 @@ export class CEERankedMatchmaker {
       pool,
       answers,
       seats,
-      now,
       bot: false,
       botEntry: null,
       botSpec: null,
@@ -424,7 +425,6 @@ export class CEERankedMatchmaker {
       pool,
       answers,
       seats,
-      now,
       bot: true,
       botEntry,
       botSpec: {
@@ -475,7 +475,6 @@ export class CEERankedMatchmaker {
     pool: CEERankedPool;
     answers: CEECharacterView[];
     seats: [CEERankedSeatRuntime, CEERankedSeatRuntime];
-    now: number;
     bot: boolean;
     botEntry: CEERankedBotEntry;
     botSpec: CEERankedBotSpec | null;
@@ -497,7 +496,7 @@ export class CEERankedMatchmaker {
           isBot: input.seats[1].isBot,
         },
       ],
-      now: input.now,
+      now: this.ctx.now(),
       random: this.ctx.random,
     });
     const runtime: CEERankedSeriesRuntime = {

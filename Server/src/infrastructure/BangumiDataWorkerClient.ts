@@ -1,4 +1,5 @@
 import { AppError } from "../domain/Errors";
+import { recordServerMetric } from "./Sentry";
 import type {
   BangumiDataLogFrame,
   BangumiDataReply,
@@ -217,7 +218,7 @@ export class BangumiDataWorkerClient {
         this.stableTimer = setTimeout(() => {
           this.restarts = 0;
         }, this.recovery.stableMs);
-        this.stableTimer.unref?.();
+        this.stableTimer.unref();
       },
       (error: unknown) => {
         // 线程已被替换说明是崩溃导致的拒绝，恢复由 handleCrash 负责。
@@ -237,6 +238,15 @@ export class BangumiDataWorkerClient {
   }
 
   private handleFrame(frame: BangumiDataFrame): void {
+    if (frame.type === "imageLookup") {
+      const { entity, source, outcome } = frame;
+      recordServerMetric("bakagame.cee.image_lookup.duration", frame.durationMs, {
+        entity,
+        source,
+        outcome,
+      });
+      return;
+    }
     if (frame.type === "log") {
       this.forwardLog(frame);
       return;

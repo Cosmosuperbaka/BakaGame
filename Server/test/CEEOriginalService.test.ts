@@ -107,6 +107,53 @@ describe("原版房显示名", () => {
 });
 
 describe("原版房间适配", () => {
+  test("慢图不堵住同一会话的房间同步和其他图片，离房后不回传旧图", async () => {
+    const slowImage = deferred<string>();
+    const started = deferred<void>();
+    const { service } = setup({
+      data: {
+        ...data,
+        resolveCharacterImage: () => {
+          started.resolve();
+          return slowImage.promise;
+        },
+      },
+    });
+    await create(service);
+    const character = request(service, "first", {
+      id: "character",
+      type: "cee.character.image",
+      payload: { characterId: 9 },
+    }).catch((error: unknown) => error);
+    await started.promise;
+
+    const completed: string[] = [];
+    const synchronization = sync(service).then((result) => {
+      completed.push("sync");
+      return result;
+    });
+    const subject = request(service, "first", {
+      id: "subject",
+      type: "cee.subject.image",
+      payload: { subjectId: 8 },
+    }).then((result) => {
+      completed.push("subject");
+      return result;
+    });
+
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(completed.sort()).toEqual(["subject", "sync"]);
+      expect(await synchronization).toMatchObject({ roomId: "1234" });
+      expect(await subject).toEqual({ imageUrl: "https://images.example/s8.jpg" });
+      await request(service, "first", { id: "leave", type: "cee.room.leave", payload: {} });
+    } finally {
+      slowImage.resolve("https://images.example/9.jpg");
+      await Promise.allSettled([character, synchronization, subject]);
+    }
+    expect(await character).toMatchObject({ code: "CEE_ROUND_CHANGED" });
+  });
+
   test("加入检查尚未完成时拒绝重复加入，客户端断线后不创建上游会话", async () => {
     let release!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => {

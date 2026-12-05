@@ -1,12 +1,17 @@
 import { expect, spyOn, test } from "bun:test";
+import { Elysia } from "elysia";
 
 import type { SonGuessrService } from "../src/application/SonGuessrService";
 import { WhoIsFakerService } from "../src/application/WhoIsFakerService";
 import type { AppEnv } from "../src/config/Env";
 import { EventLogger } from "../src/infrastructure/EventLogger";
+import * as telemetry from "../src/infrastructure/Sentry";
+import { globalMiddleware } from "../src/transport/Middleware";
+import { sentryTunnelRoutes } from "../src/transport/routes/SentryTunnel";
 import { UNROUTED_HTTP_ACTION } from "../src/transport/HttpOperation";
 import { createTestApp } from "./AppFixtures";
 import { until } from "./support/Until";
+import { fakeFetch } from "./support/Fetch";
 
 /**
  * 全局中间件（追踪号、安全头、跨域、错误信封、响应头补齐、操作日志）对每一类路由都要生效。
@@ -24,6 +29,51 @@ const env: AppEnv = {
 };
 
 const ALLOWED_ORIGIN = "http://localhost:5173";
+
+test("隧道成功和限流都各计一次操作总数和耗时", async () => {
+  const logger = new EventLogger(() => undefined);
+  const app = new Elysia();
+  let upstreamStatus = 200;
+  const server = app
+    .use(globalMiddleware({ env, logger, getRoutes: () => app.routes }))
+    .use(
+      sentryTunnelRoutes({
+        allowedHosts: ["example.invalid"],
+        allowedProjectIds: ["1"],
+        fetcher: fakeFetch(() => new Response(null, { status: upstreamStatus })),
+      })
+    )
+    .listen({ hostname: "127.0.0.1", port: 0 });
+  const count = spyOn(telemetry, "countServerMetric").mockImplementation(() => {});
+  const duration = spyOn(telemetry, "recordServerMetric").mockImplementation(() => {});
+  try {
+    const action = "HTTP POST /api/monitoring/sentry";
+    for (const status of [200, 429]) {
+      upstreamStatus = status;
+      const response = await fetch(new URL("/api/monitoring/sentry", server.server!.url), {
+        method: "POST",
+        body: '{"dsn":"https://key@example.invalid/1"}\n{}\n{}',
+      });
+      expect(response.status).toBe(status);
+    }
+    await until("等待两次转发的操作指标", () => duration.mock.calls.length >= 2);
+    for (const status of [200, 429]) {
+      const attributes = { status, operation: action };
+      expect(count.mock.calls).toContainEqual(["bakagame.operations", 1, attributes]);
+      expect(duration.mock.calls).toContainEqual([
+        "bakagame.operation.duration",
+        expect.any(Number),
+        attributes,
+      ]);
+    }
+    expect(duration.mock.calls).toHaveLength(2);
+    expect(count.mock.calls.filter(([name]) => name === "bakagame.operations")).toHaveLength(2);
+  } finally {
+    count.mockRestore();
+    duration.mockRestore();
+    await server.stop(true);
+  }
+});
 const WS_PATHS = [
   "/api/ws",
   "/api/whoisfaker/ws",
@@ -294,6 +344,10 @@ test("操作日志：每一类 HTTP 路由都记一条，未注册路径落固�
     const entryOf = (action: string) =>
       operations.mock.calls.map(([entry]) => entry).find((entry) => entry.action === action);
     expect(entryOf(UNROUTED_HTTP_ACTION)?.errorCode).toBe("NOT_FOUND");
+    expect(entryOf("HTTP POST /api/rpc/*")?.errorCode).toBe("ACCOUNT_DISABLED");
+    expect(entryOf("HTTP GET /api/songuessr/audio/:roomId/:ticket")?.errorCode).toBe(
+      "AUDIO_NOT_FOUND"
+    );
     expect(entryOf("HTTP GET /livez")?.errorCode).toBeUndefined();
   } finally {
     await server.stop();

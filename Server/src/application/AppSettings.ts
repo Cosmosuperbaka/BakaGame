@@ -56,7 +56,7 @@ export class AppSettings {
       options.refreshIntervalMs ?? REFRESH_INTERVAL_MS
     );
     // 定时器不该拖住退出：隔离冒烟与压测子进程都靠进程自己收摊。
-    this.timer.unref?.();
+    this.timer.unref();
   }
 
   async refresh(): Promise<void> {

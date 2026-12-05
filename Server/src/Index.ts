@@ -31,14 +31,11 @@ import { GAME_IDS } from "./shared/Protocol";
 
 // ==================== 服务启动 ====================
 
+const startupStartedAt = Date.now();
 const env = readEnv();
 initServerSentry(env);
 captureServerCheckIn();
 const otlpExporter = createOtlpExporter(env);
-
-if (otlpExporter) {
-  void otlpExporter.sendHeartbeatTrace();
-}
 
 const logger = createServerLogger(env, otlpExporter);
 logger.section("服务启动");
@@ -172,6 +169,7 @@ const server = app.listen({
   port: env.serverPort,
   maxRequestBodySize: HTTP_MAX_REQUEST_BODY_BYTES,
 });
+void otlpExporter?.sendStartupTrace(startupStartedAt);
 
 // ==================== 优雅停机 ====================
 

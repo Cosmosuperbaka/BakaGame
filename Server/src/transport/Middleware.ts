@@ -6,7 +6,7 @@ import { AppError, isAppError } from "../domain/Errors";
 import { describeError, type EventLogger, sanitizeLogText } from "../infrastructure/EventLogger";
 import { countServerMetric } from "../infrastructure/Sentry";
 import { resolveClientIp } from "./ClientIp";
-import { httpError, traceIdOf } from "./HttpErrorEnvelope";
+import { errorResponse, httpError, responseErrorCode, traceIdOf } from "./HttpErrorEnvelope";
 import {
   compileRouteTemplates,
   httpOperationAction,
@@ -81,11 +81,9 @@ export const globalMiddleware = ({
           throw new AppError("FORBIDDEN_ORIGIN", "来源不被允许");
         // 缺握手必需头的升级运行时一定会拒，但它会先进入 upgrade 钩子：在这里直接回 400，不进钩子。
         if (!isValidHandshakeHeaders(request.headers))
-          return new Response(
-            JSON.stringify(
-              httpError("INVALID_HANDSHAKE", "WebSocket 握手头不合法", traceIdOf(set.headers))
-            ),
-            { status: 400, headers: { "content-type": "application/json" } }
+          return errorResponse(
+            400,
+            httpError("INVALID_HANDSHAKE", "WebSocket 握手头不合法", traceIdOf(set.headers))
           );
       })
       // ==================== 原生插件与全局中间件 ====================
@@ -186,7 +184,10 @@ export const globalMiddleware = ({
       // Elysia 1.4.30 把 mapResponse 的 `undefined` 产出当成「响应就是这个 undefined」，
       // 而全局 `onError` 的信封恰好经过本钩子：返回 undefined 等于把 4xx/5xx 的响应体抹成空串，
       // 状态码还在、错误形状却没了。所以每个分支都必须显式把原值返回。
-      .mapResponse(({ set, responseValue }) => {
+      .mapResponse(({ request, set, responseValue }) => {
+        const errorCode = responseErrorCode(responseValue);
+        const context = requests.get(request);
+        if (errorCode && context) context.errorCode = errorCode;
         if (!(responseValue instanceof Response)) return responseValue as Response;
         const missing: [string, string][] = [];
         for (const [key, value] of Object.entries(set.headers)) {

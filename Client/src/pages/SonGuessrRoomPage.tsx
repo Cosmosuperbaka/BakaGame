@@ -26,26 +26,23 @@ import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
  * 播放器只关心「现在该播哪一段」：进行中取回合本身，结算取总结里的歌曲，
  * 其余阶段一律留空，播放器因此不会在换轮瞬间续播上一段。
  */
-const pickPlayback = (
-  snapshot: SonGuessrRoomSnapshot | null,
-  phase: SonGuessrRoomSnapshot["phase"] | undefined
-) => {
-  if (phase === "playing") {
-    const round = snapshot?.currentRound;
+const pickPlayback = (snapshot: SonGuessrRoomSnapshot | null) => {
+  if (snapshot?.phase === "playing") {
+    const round = snapshot.currentRound;
     return {
       currentPhaseRoundNumber: round?.roundNumber,
       currentAudioUrl: round?.audioUrl,
-      currentClipStartTime: round?.lyricClip?.startTime,
-      currentClipEndTime: round?.lyricClip?.endTime,
+      currentClipStartTime: round?.lyricClip.startTime,
+      currentClipEndTime: round?.lyricClip.endTime,
     };
   }
-  if (phase === "roundResult") {
-    const summary = snapshot?.roundSummary;
+  if (snapshot?.phase === "roundResult") {
+    const summary = snapshot.roundSummary;
     return {
       currentPhaseRoundNumber: summary?.roundNumber,
-      currentAudioUrl: summary?.song?.audioUrl,
-      currentClipStartTime: summary?.song?.chorus?.startTime ?? 0,
-      currentClipEndTime: summary?.song?.chorus?.endTime,
+      currentAudioUrl: summary?.song.audioUrl,
+      currentClipStartTime: summary?.song.chorus?.startTime ?? 0,
+      currentClipEndTime: summary?.song.chorus?.endTime,
     };
   }
   return {
@@ -82,7 +79,7 @@ export default function SonGuessrRoomPage({ solo = false }: { solo?: boolean }) 
   } = useSongRoom({ solo });
 
   const isPlayingPhase = snapshot?.phase === "playing";
-  const playback = pickPlayback(snapshot, snapshot?.phase);
+  const playback = pickPlayback(snapshot);
 
   // 快照里的是默认档的站内地址；玩家选了别的档，就换成那一档的地址再交给播放器。
   const audioQuality = useSongAudioQuality({
@@ -108,16 +105,14 @@ export default function SonGuessrRoomPage({ solo = false }: { solo?: boolean }) 
 
   // 聊天在宽屏常驻、窄屏收进抽屉；抽屉关着时攒下的未读数挂在入口上。单人模式没有聊天。
   const chatDocked = useMinWidth("xl");
-  const inRoom = Boolean(
-    !solo &&
+  const inRoom =
     !joining &&
     !needsName &&
     !needsPassword &&
-    snapshot &&
-    privateState &&
-    snapshot.roomId === roomId
-  );
-  const unreadChat = useUnreadCount(inRoom ? (snapshot?.chat ?? []) : undefined, {
+    snapshot !== null &&
+    privateState !== null &&
+    snapshot.roomId === roomId;
+  const unreadChat = useUnreadCount(inRoom && !solo ? snapshot.chat : undefined, {
     open: chatDocked || mobilePanel === "chat",
     selfPlayerId: privateState?.playerId,
   });
@@ -156,14 +151,7 @@ export default function SonGuessrRoomPage({ solo = false }: { solo?: boolean }) 
     />
   );
 
-  if (
-    joining ||
-    needsName ||
-    needsPassword ||
-    !snapshot ||
-    !privateState ||
-    snapshot.roomId !== roomId
-  ) {
+  if (!inRoom) {
     return (
       <RoomJoinGate
         roomId={roomId}
@@ -204,7 +192,7 @@ export default function SonGuessrRoomPage({ solo = false }: { solo?: boolean }) 
   );
   const chatPanel = (
     <ChatPanel
-      messages={snapshot.chat ?? []}
+      messages={snapshot.chat}
       players={snapshot.players}
       myPlayerId={privateState.playerId}
       onSendMessage={handleSendChatMessage}

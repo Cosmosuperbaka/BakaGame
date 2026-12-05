@@ -88,6 +88,19 @@ export async function pushChangedFiles(github, repo, before, after) {
   }
 }
 
+/** 快速部署可能由门禁正常跳过，只有真正运行的部署作业成功才表示已经上线。 */
+export async function completedFastDeploy(github, repo, run, revision) {
+  if (run?.event !== "push" || run.head_sha !== revision || run.conclusion !== "success")
+    return false;
+  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+    ...repo,
+    run_id: run.id,
+    filter: "latest",
+    per_page: 100,
+  });
+  return jobs.some((job) => job.name === "Deploy to Server" && job.conclusion === "success");
+}
+
 /** 一次 CI 运行的部署结论：后端必过检查全过返回获验 SHA，否则 null。 */
 export async function verifiedRevisionOfRun(github, repo, run) {
   const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {

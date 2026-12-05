@@ -16,7 +16,8 @@
 import { createInterface } from "node:readline/promises";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { CEERankedHandicap, type CEERankedBotGroup } from "../src/application/CEERankedHandicap";
-import { clamp, type CEERankedPersonaId } from "../src/domain/CEERankedBotProfile";
+import type { CEERankedPersonaId } from "../src/domain/CEERankedBotProfile";
+import { clamp } from "../src/shared/NumberBounds";
 import {
   createCEERating,
   rateCEEBotSeries,

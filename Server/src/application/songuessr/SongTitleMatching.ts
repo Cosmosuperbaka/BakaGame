@@ -509,8 +509,7 @@ export const buildAlbumQueries = (
 export const ALBUM_RETRY_DELAY_MS = 1_200;
 
 /**
- * 上游偶发失败时重试一次。**只重试瞬态失败**：限流（`MUSIC_API_RATE_LIMITED`）与
- * 队列拥塞（`MUSIC_API_BUSY`）下立即重试只会再撞一次冷却，直接放弃让上层换下一首。
+ * 上游偶发失败时重试一次。限流和队列拥塞时直接将错误交给调用方，避免在冷却期重复请求。
  */
 export const retryOnce = async <T>(task: () => Promise<T>): Promise<T> => {
   try {
@@ -518,7 +517,7 @@ export const retryOnce = async <T>(task: () => Promise<T>): Promise<T> => {
   } catch (error) {
     const code = error instanceof AppError ? error.code : "";
     if (code === "MUSIC_API_RATE_LIMITED" || code === "MUSIC_API_BUSY") throw error;
-    await new Promise((resolve) => setTimeout(resolve, ALBUM_RETRY_DELAY_MS));
+    await Bun.sleep(ALBUM_RETRY_DELAY_MS);
     return task();
   }
 };

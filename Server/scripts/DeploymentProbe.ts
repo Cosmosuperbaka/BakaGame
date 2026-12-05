@@ -267,7 +267,11 @@ export async function probeDeployment(
 
     const waited = io.now();
     if (waited >= deadline) throw new Error(describeTimeout(budgetMs, blocker, state));
-    await io.sleep(Math.min(interval, Math.max(0, deadline - waited)));
+    const delay = Math.min(interval, deadline - waited);
+    await io.sleep(delay);
+    // 等待耗尽预算后不再发请求，以免最后一轮必然超时盖掉真正的阻塞原因。
+    if (delay === deadline - waited || io.now() >= deadline)
+      throw new Error(describeTimeout(budgetMs, blocker, state));
   }
 }
 

@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import * as Sentry from "../src/infrastructure/Sentry";
 import {
   createOtlpExporter,
   OtlpExporter,
@@ -461,6 +462,7 @@ test("App.ts HTTP 路由在最终响应日志中贯穿 traceId", async () => {
 });
 
 test("OtlpExporter 遇到 503 响应不会清空丢弃日志，保留在缓冲区并在重试成功后排空", async () => {
+  using metric = spyOn(Sentry, "countServerMetric");
   let simulatedStatus = 503;
   let callCount = 0;
   let virtualTime = 1700000000000;
@@ -519,6 +521,7 @@ test("OtlpExporter 遇到 503 响应不会清空丢弃日志，保留在缓冲�
   expect(stats.failureCount).toBe(1);
   expect(stats.consecutiveFailures).toBe(0); // 连续失败清零
   expect(stats.droppedCount).toBe(0);
+  expect(metric.mock.calls).toEqual([["bakagame.otlp.retryable_failure", 1, { signal: "logs" }]]);
 
   await exporter.shutdown();
 });
@@ -680,10 +683,10 @@ test("OtlpExporter 缓冲溢出的丢弃数通过 onDrop 汇总上报，而不�
   await expect(exporter.shutdown()).rejects.toBeInstanceOf(OtlpShutdownError);
 });
 
-test("sendHeartbeatTrace 在未配置端点、503、网络异常下返回 false，仅在 200 时返回 true", async () => {
+test("sendStartupTrace 在未配置端点、503、网络异常下返回 false，仅在 200 时返回 true", async () => {
   // 1. 未配置端点
   const disabledExporter = createExporter();
-  expect(await disabledExporter.sendHeartbeatTrace()).toBe(false);
+  expect(await disabledExporter.sendStartupTrace(Date.now())).toBe(false);
   await disabledExporter.shutdown();
 
   // 2. 503 异常返回 false
@@ -692,7 +695,7 @@ test("sendHeartbeatTrace 在未配置端点、503、网络异常下返回 false�
     endpoint: "http://127.0.0.1:9999/v1/traces",
     fetcher: failFetcher,
   });
-  expect(await failExporter.sendHeartbeatTrace()).toBe(false);
+  expect(await failExporter.sendStartupTrace(Date.now())).toBe(false);
   expect(failExporter.getStats().failureCount).toBe(1);
   await expect(failExporter.shutdown()).rejects.toBeInstanceOf(OtlpShutdownError);
 
@@ -704,7 +707,7 @@ test("sendHeartbeatTrace 在未配置端点、503、网络异常下返回 false�
     endpoint: "http://127.0.0.1:9999/v1/traces",
     fetcher: errFetcher,
   });
-  expect(await errExporter.sendHeartbeatTrace()).toBe(false);
+  expect(await errExporter.sendStartupTrace(Date.now())).toBe(false);
   expect(errExporter.getStats().failureCount).toBe(1);
   await expect(errExporter.shutdown()).rejects.toBeInstanceOf(OtlpShutdownError);
 
@@ -714,7 +717,7 @@ test("sendHeartbeatTrace 在未配置端点、503、网络异常下返回 false�
     endpoint: "http://127.0.0.1:9999/v1/traces",
     fetcher: okFetcher,
   });
-  expect(await okExporter.sendHeartbeatTrace()).toBe(true);
+  expect(await okExporter.sendStartupTrace(Date.now())).toBe(true);
   expect(okExporter.getStats().successCount).toBe(1);
   expect(okExporter.getStats().consecutiveFailures).toBe(0);
   await okExporter.shutdown();

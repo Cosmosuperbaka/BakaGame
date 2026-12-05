@@ -104,7 +104,7 @@ export const typesOf = (calls: SentCall[]): string[] => calls.map((call) => call
 
 export const idsOf = (controls: Array<{ id: string }>): string[] => controls.map((c) => c.id);
 
-/** 假的片段端口：记下每次请求与作废，返回固定的几个字节。 */
+/** 假的片段端口：记录每次加载，按用例返回合成音频或抛出指定错误。 */
 export const fakeSongClips = (
   overrides: Partial<SongClipAudio> = {},
   options: { fail?: Error } = {}

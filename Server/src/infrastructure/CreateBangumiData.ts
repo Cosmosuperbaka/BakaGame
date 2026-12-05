@@ -5,6 +5,7 @@ import type { DatasetInit } from "./OpenDataset";
 import type { TagDiffOptions } from "./BangumiDataWorker";
 import type { SubjectUpdaterInit } from "./SubjectUpdater";
 import type { R2Config } from "./R2ImageStore";
+import { isServerSentryEnabled } from "./Sentry";
 
 export interface BangumiDataBundle {
   /** 猜歌侧门面，实现 `BangumiDataProvider`。 */
@@ -35,6 +36,7 @@ export function createBangumiData(options: {
   const ready = client.init({
     method: "init",
     dataset: options.dataset,
+    observeImageLookups: isServerSentryEnabled(),
     tagDiff: options.tagDiff,
     imagesDir: options.imagesDir,
     r2: options.r2,

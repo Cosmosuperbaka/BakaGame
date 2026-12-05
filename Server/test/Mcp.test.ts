@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyStateSync, type AgentGameClient } from "../src/mcp/GameClient";
+import type { AgentGameClient } from "../src/mcp/GameClient";
 import { TOOLS } from "../src/mcp/Tools";
 
 const serverRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -256,21 +256,32 @@ test("stdio 写限流按 Agent 与游戏计数：每次换房号拿不到新额�
   }
 }, 30_000);
 
-test("状态同步 full / patch 都能落到公开快照", () => {
-  const { state: full } = applyStateSync(undefined, {
-    mode: "full",
-    revision: 1,
-    state: { roomId: "1", players: [{ id: "p1", name: "A", score: 1 }] },
-  });
-  expect(full).toMatchObject({ roomId: "1" });
-
-  const { state: patched } = applyStateSync(full, {
-    mode: "patch",
-    baseRevision: 1,
-    revision: 2,
-    operations: [{ op: "replace", path: "/players/0/score", value: 2 }],
-  });
-  expect((patched?.players as Array<{ score: number }>)[0]?.score).toBe(2);
+test("stdio 多个工具同时到达时按请求 ID 回忙，ping 仍立即响应", async () => {
+  const child = spawnMcp({ MCP_ENABLED: "true" });
+  const reader = child.stdout.getReader();
+  const buffer = { text: "" };
+  const stderr = new Response(child.stderr).text();
+  try {
+    const calls = Array.from({ length: 9 }, (_, id) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "get_mcp_policy" },
+    }));
+    const ping = { jsonrpc: "2.0", id: "ping", method: "ping" };
+    await child.stdin.write(
+      [...calls, ping].map((request) => JSON.stringify(request)).join("\n") + "\n"
+    );
+    const replies = [];
+    for (let i = 0; i < 10; i++) replies.push(JSON.parse((await readLine(reader, buffer))!));
+    expect(replies.find((r) => r.id === 8)?.result.content[0].text).toContain("BUSY");
+    expect(replies.find((r) => r.id === "ping")?.result).toEqual({});
+    expect(replies.filter((r) => r.result.isError === true)).toHaveLength(1);
+  } finally {
+    await child.stdin.end();
+    await child.exited;
+    await stderr;
+  }
 });
 
 test("create_room 把房主规则参数交给游戏客户端", async () => {

@@ -1,6 +1,4 @@
-// 聊天表情包清单。内容由 vite.config.ts 的 sticker-manifest 插件扫描
-// Client/public/emojis/ 生成，这里只负责取回并做防御性校验，不写死任何包名或表情名。
-
+import { isRecord } from "@bakagame/shared/values";
 import { loadChunk } from "@/lib/ChunkRecovery";
 
 /** 贴纸消息前缀，用于识别聊天消息是贴纸而非普通文本 */
@@ -37,9 +35,6 @@ export interface StickerPack {
   animated: boolean;
   items: StickerItem[];
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 
 const readItem = (raw: unknown): StickerItem | null => {
   if (!isRecord(raw)) return null;

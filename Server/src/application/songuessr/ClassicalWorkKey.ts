@@ -24,8 +24,10 @@ interface Tonality {
 
 export interface ClassicalWorkProfile {
   catalogues: CatalogueRef[];
-  /** 目录号之后的子编号与乐章号（`Op.27 No.2: I.` 记为 2 与 1），不区分层级，见 `indicesCompatible`。 */
+  /** 目录号内的曲目编号，如 Op.27 No.2 的 2。 */
   indices: Set<number>;
+  /** 乐章与冒号后的分轨编号，如 Op.27 No.2: I. 的 1。 */
+  movements: Set<number>;
   tonalities: Tonality[];
   genres: Set<string>;
   composers: Set<string>;
@@ -38,7 +40,7 @@ const GENERIC_SYSTEMS = new Set(["op", "any"]);
 
 /**
  * 目录号写法。单字母体系（K. D. S. L. P.）只认大写，小写字母后跟数字在普通曲名里太常见。
- * 号码后面紧跟的子编号与乐章由 `indicesAfter` 另读。
+ * 号码后的子编号与乐章分开读取。
  */
 const CATALOGUE_PATTERNS: ReadonlyArray<{ system: string; pattern: RegExp }> = [
   { system: "op", pattern: /\bop(?:us)?\.?\s*(\d{1,3})(?!\d)/giu },
@@ -103,7 +105,7 @@ const MOVEMENT_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
- * 紧跟在目录号之后的编号：`No. 2`、`第二号`、`第3首`、`之2`、`-2`、`: II.`、`- 3.`。
+ * 紧跟在目录号之后的子编号：`No. 2`、`第二号`、`第3首`、`之2`、`-2`。
  * 目录号**之前**的「第 N 号」不读：那是体裁内的总序号（`第14号钢琴奏鸣曲，作品27`），
  * 平台的译名有时又把它写成作品内的子编号，两种口径混用，读进来只会互相否决。
  */
@@ -111,6 +113,8 @@ const INDEX_AFTER_CATALOGUE_PATTERNS: readonly RegExp[] = [
   /(?:^|[\s,，、])(?:no|nr|n°|#)\.?\s*(\d{1,2})(?!\d)/giu,
   new RegExp(String.raw`第\s*${INDEX_TOKEN}\s*[号首]`, "giu"),
   /^\s*(?:之|[-–—/])\s*(\d{1,2})(?!\d)/giu,
+];
+const MOVEMENT_AFTER_CATALOGUE_PATTERNS = [
   new RegExp(String.raw`[:：\-–—]\s*${INDEX_TOKEN}\s*(?=[.．、)）]|\s+[^\s\p{L}]|$)`, "giu"),
 ];
 
@@ -403,6 +407,7 @@ export const classicalWorkProfile = (
   const profile: ClassicalWorkProfile = {
     catalogues: [],
     indices: new Set(),
+    movements: new Set(),
     tonalities: [],
     genres: new Set(),
     composers: new Set(),
@@ -424,13 +429,11 @@ export const classicalWorkProfile = (
     matches.forEach((match, order) => {
       profile.catalogues.push({ system: match.system, number: match.number });
       const next = matches.slice(order + 1).find((other) => other.start >= match.end);
-      collectIndices(
-        text.slice(match.end, next?.start ?? text.length).toLowerCase(),
-        INDEX_AFTER_CATALOGUE_PATTERNS,
-        profile.indices
-      );
+      const suffix = text.slice(match.end, next?.start ?? text.length).toLowerCase();
+      collectIndices(suffix, INDEX_AFTER_CATALOGUE_PATTERNS, profile.indices);
+      collectIndices(suffix, MOVEMENT_AFTER_CATALOGUE_PATTERNS, profile.movements);
     });
-    collectIndices(text, MOVEMENT_PATTERNS, profile.indices);
+    collectIndices(text, MOVEMENT_PATTERNS, profile.movements);
     profile.tonalities.push(...readTonalities(text));
     for (const [genre, pattern] of GENRE_PATTERNS)
       if (pattern.test(text)) profile.genres.add(genre);
@@ -453,16 +456,25 @@ const sameCatalogue = (left: CatalogueRef, right: CatalogueRef) =>
 const tonalitiesCompatible = (left: Tonality, right: Tonality) =>
   left.pitch === right.pitch && (!left.mode || !right.mode || left.mode === right.mode);
 
-/**
- * 编号集合互相包含即视为相容：`Op.9 No.2` 与 `Op.9: II.` 都是 {2}；`Op.27 No.2: I.` 是 {2, 1}，
- * 只写 `Op.27: I.` 的译名是 {1}，是它的子集；第一乐章 {2, 1} 与第三乐章 {2, 3} 互不包含。
- * 一侧没有编号时不否决。
- */
 const indicesCompatible = (left: Set<number>, right: Set<number>) =>
   left.size === 0 ||
   right.size === 0 ||
   [...left].every((value) => right.has(value)) ||
   [...right].every((value) => left.has(value));
+
+const sectionsCompatible = (left: ClassicalWorkProfile, right: ClassicalWorkProfile): boolean => {
+  if ((left.indices.size && right.indices.size) || (left.movements.size && right.movements.size)) {
+    return (
+      indicesCompatible(left.indices, right.indices) &&
+      indicesCompatible(left.movements, right.movements)
+    );
+  }
+  // 只写了一个层级时，目录内的第二首在不同版本上可能分别写作 Op.9 No.2 与 Op.9: II.。
+  return indicesCompatible(
+    left.indices.size ? left.indices : left.movements,
+    right.indices.size ? right.indices : right.movements
+  );
+};
 
 const intersects = (left: Set<string>, right: Set<string>) =>
   [...left].some((value) => right.has(value));
@@ -482,7 +494,7 @@ export const compareClassicalWorks = (
       .map((other) => [ref, other] as const)
   );
   if (matched.length === 0) return "different";
-  if (!indicesCompatible(left.indices, right.indices)) return "different";
+  if (!sectionsCompatible(left, right)) return "different";
   const tonalityKnown = left.tonalities.length > 0 && right.tonalities.length > 0;
   const tonalityMatch =
     tonalityKnown &&

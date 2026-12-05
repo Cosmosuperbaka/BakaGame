@@ -145,10 +145,10 @@ export class SiteStatsService {
   start(): void {
     if (this.flushTimer) return;
     this.flushTimer = setInterval(() => void this.flush(), FLUSH_INTERVAL_MS);
-    this.flushTimer.unref?.();
+    this.flushTimer.unref();
     void this.purge();
     this.purgeTimer = setInterval(() => void this.purge(), PURGE_INTERVAL_MS);
-    this.purgeTimer.unref?.();
+    this.purgeTimer.unref();
   }
 
   /** 停止定时器并刷写最后一个窗口（进程退出前、关闭数据库之前调用）。 */

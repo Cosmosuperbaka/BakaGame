@@ -29,7 +29,7 @@ export const AGENT_CLIP_MAX_MS = 60_000;
 export const AGENT_CLIP_MAX_BYTES = 4 * 1024 * 1024;
 const CLIP_TIMEOUT_MS = 20_000;
 const PROBE_BYTES = 64 * 1024;
-/** 上游无视 Range 时为了跳到片段最多愿意顺序读这么多。 */
+/** 整个片段的响应体读取预算，覆盖格式探测、索引、样本和跳过的字节。 */
 const MAX_STREAM_BYTES = 24 * 1024 * 1024;
 
 export interface SongClipRequest {

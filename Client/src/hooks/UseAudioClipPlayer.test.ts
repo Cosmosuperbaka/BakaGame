@@ -952,6 +952,30 @@ describe("useAudioClipPlayer · 自选音质", () => {
     expect(audio.currentTime).toBe(19);
   });
 
+  it.each(["error", "timeout"])("新档就绪前 %s，回原档时恢复播放位置与状态", async (failure) => {
+    vi.useFakeTimers();
+    try {
+      const onSourceError = vi.fn(() => true);
+      const { rerender } = mount();
+      rerender({ url: DEFAULT_URL, onSourceError });
+      await startPlaying();
+      audio.currentTime = 17.5;
+      rerender({ url: LOSSLESS_URL, onSourceError });
+      audio.currentTime = 0;
+      act(() => {
+        if (failure === "error") audio.dispatchEvent(new Event("error"));
+        else vi.advanceTimersByTime(15_000);
+      });
+      expect(onSourceError).toHaveBeenCalledWith(LOSSLESS_URL, false);
+      rerender({ url: DEFAULT_URL, onSourceError });
+      act(canPlay);
+      expect(audio.currentTime).toBe(17.5);
+      expect(playSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("换档前已经停下的不会自己放起来", async () => {
     const { rerender } = mount();
     rerender({ url: DEFAULT_URL });

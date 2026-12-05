@@ -108,6 +108,8 @@ const VIEW_ONLY_STATE: Extract<CEERankedState, { status: "idle" }> = { status: "
 function RankedHomeStage({ viewOnly }: { viewOnly: boolean }) {
   const state = useCEERankedStore((store) => store.state);
   const profile = useCEERankedStore((store) => store.profile);
+  const profileFailed = useCEERankedStore((store) => store.profileFailed);
+  const profileLoading = useCEERankedStore((store) => store.profileLoading);
   const pending = useCEERankedStore((store) => store.pending);
   const historyLoading = useCEERankedStore((store) => store.historyLoading);
   const leaderboard = useCEERankedStore((store) => store.leaderboard);
@@ -123,6 +125,11 @@ function RankedHomeStage({ viewOnly }: { viewOnly: boolean }) {
   return (
     <CEERankedHome
       profile={profile}
+      profileRetry={
+        !profile && profileFailed
+          ? { loading: profileLoading, retry: () => void store.loadProfile() }
+          : undefined
+      }
       state={home}
       placementTotal={CEE_RANKED_PLACEMENT_SERIES}
       pending={pending}

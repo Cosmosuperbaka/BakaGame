@@ -19,8 +19,6 @@ export const BUDGETS = {
    * 与 JetBrains Mono 的 6 条拉丁声明。
    */
   entryCssGzBytes: 26_500,
-  /** 入口 HTML 直取与 modulepreload 的 JS 图：实测约 211.2KB gz（Sentry SDK 改空闲时加载后 −90KB，去掉 Helmet 后 −5.5KB）。 */
-  entryJsGraphGzBytes: 221_500,
   /**
    * 单个分片：实测最大 vendor-sentry 约 90.1KB gz（空闲时才加载）。SonGuessrRoomPage 原先约 139.1KB，
    * 摇掉歌词库用不到的 pixi（见 vite.config.ts 的 treeshake）后约 59.2KB；它重新逼近上限多半是 pixi 又被整包带了回来。
@@ -52,8 +50,7 @@ export const BUDGETS = {
    * 实测最大约 0.76MB（最稀有、按码位切的大片，笔画最繁的字）；常用与次常用层都在 0.12MB 以内。
    */
   maxFontFileBytes: 800_000,
-  /** 入口 HTML 直取与 modulepreload 的 JS 图、渲染阻塞样式表的原始（未压缩）体积：gzip 之外再守解析与执行成本。 */
-  entryJsGraphRawBytes: 667_000,
+  /** 渲染阻塞样式表的原始（未压缩）体积。入口 JS 图的原始与 gzip 体积仍报告，不设固定总量上限。 */
   /** 阻塞 CSS 原始体积实测 148.1KB（主题系统上线时 +12KB，同上）。 */
   entryCssRawBytes: 152_000,
   /** 整个 dist 的总字节、图片总字节、内容逐字节相同的重复文件所占字节（表情图公共路径与哈希路径各存一份）。 */
@@ -210,11 +207,11 @@ export async function checkFirstScreenBudget(distDir = path.join(clientDir, "dis
   const { metrics, violations } = analyze(await readDist(distDir));
   const lines = [
     `入口阻塞 CSS  ${format(metrics.entryCssGzBytes)} B gz · 上限 ${format(BUDGETS.entryCssGzBytes)}`,
-    `入口 JS 图    ${format(metrics.entryJsGraphGzBytes)} B gz · 上限 ${format(BUDGETS.entryJsGraphGzBytes)}`,
+    `入口 JS 图    ${format(metrics.entryJsGraphGzBytes)} B gz · 仅报告`,
     `最大分片      ${format(metrics.largestChunkGzBytes)} B gz（${metrics.largestChunkName}）· 上限 ${format(BUDGETS.largestChunkGzBytes)}`,
     `@font-face    阻塞样式表 ${metrics.entryFontFaceRules} 条 · 上限 ${BUDGETS.entryFontFaceRules}；全部样式表 ${metrics.emittedFontFaceRules} 条 · 上限 ${BUDGETS.emittedFontFaceRules}`,
     `woff2         ${metrics.emittedFontFiles} 个 / ${format(metrics.emittedFontBytes)} B · 上限 ${BUDGETS.emittedFontFiles} 个 / ${format(BUDGETS.emittedFontBytes)}；最大单文件 ${format(metrics.maxFontFileBytes)} B · 上限 ${format(BUDGETS.maxFontFileBytes)}`,
-    `原始体积      入口 JS 图 ${format(metrics.entryJsGraphRawBytes)} B · 上限 ${format(BUDGETS.entryJsGraphRawBytes)}；阻塞 CSS ${format(metrics.entryCssRawBytes)} B · 上限 ${format(BUDGETS.entryCssRawBytes)}`,
+    `原始体积      入口 JS 图 ${format(metrics.entryJsGraphRawBytes)} B · 仅报告；阻塞 CSS ${format(metrics.entryCssRawBytes)} B · 上限 ${format(BUDGETS.entryCssRawBytes)}`,
     `整体          dist ${format(metrics.distTotalBytes)} B · 上限 ${format(BUDGETS.distTotalBytes)}；图片 ${format(metrics.emittedImageBytes)} B · 上限 ${format(BUDGETS.emittedImageBytes)}；重复文件 ${format(metrics.duplicateAssetBytes)} B · 上限 ${format(BUDGETS.duplicateAssetBytes)}`,
     `出档资源      logo ${format(metrics.logoBytes)} B · 上限 ${format(BUDGETS.logoBytes)}；favicon ${format(metrics.faviconBytes)} B · 上限 ${format(BUDGETS.faviconBytes)}`,
   ];

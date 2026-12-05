@@ -85,7 +85,11 @@ const CEE_ROOM_SHAPE: RoomShape<CEERoom, CEEPlayerRecord> = {
     sessionReplaced: "session.replaced",
   },
   // TODO(行为统一)：另两款下发 `{ roomId }` 与 `session_replaced`，增强房保持现值。
-  sessionReplacedPayload: () => ({ reason: "此身份已在另一连接恢复" }),
+  sessionReplacedPayload: (room) => ({
+    game: "cee",
+    roomId: room.id,
+    reason: "此身份已在另一连接恢复",
+  }),
   sessionReplacedCloseReason: "session replaced",
 };
 

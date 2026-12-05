@@ -199,6 +199,8 @@ test("请求与响应都包在 json 包络里，失败体共用 RPC 错误信封
     "BadRequest",
     "Unauthorized",
     "Forbidden",
+    "NotFound",
+    "Conflict",
     "RateLimited",
     "InternalError",
     "AccountDisabled",
@@ -208,6 +210,7 @@ test("请求与响应都包在 json 包络里，失败体共用 RPC 错误信封
     "400",
     "401",
     "403",
+    "404",
     "429",
     "500",
     "503",
@@ -219,6 +222,23 @@ test("请求与响应都包在 json 包络里，失败体共用 RPC 错误信封
     "500",
     "503",
   ]);
+});
+
+test("资料缺失与改名冷却的业务响应与公开契约一致", async () => {
+  const { rpc, signIn } = createAccountTestApp();
+  const { cookie } = await signIn("246813579");
+  const missing = await rpc("account/publicProfile", { userId: "missing-player" });
+  const cooldown = await rpc("account/updateProfile", { name: "改名玩家" }, cookie);
+  expect(missing.status).toBe(404);
+  expect(cooldown.status).toBe(409);
+  for (const [procedure, status, component] of [
+    ["account.publicProfile", missing.status, "NotFound"],
+    ["account.updateProfile", cooldown.status, "Conflict"],
+  ] as const) {
+    expect((postOf(fragment.paths, procedure).responses as Json)[status]).toEqual({
+      $ref: `#/components/responses/${component}`,
+    });
+  }
 });
 
 test("合并后的文档版本取自更新日志，且每个 $ref 都解析得到", async () => {

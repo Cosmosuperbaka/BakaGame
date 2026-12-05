@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SonGuessrService } from "../../src/application/SonGuessrService";
+import { MAX_UNAVAILABLE_SONG_RECORDS } from "../../src/application/songuessr/Records";
 import { AppError } from "../../src/domain/Errors";
 import type { MusicProvider } from "../../src/infrastructure/music/MusicProvider";
 import type { BangumiSubjectDetails, SonGuessrRoomSnapshot } from "../../src/shared/Index";
@@ -157,6 +158,21 @@ describe("自动猜番的番剧轮换", () => {
     // 8 部出不了题的番剧，每轮最多试 5 部：至多两轮之后它们全被记下。
     expect(failedRounds).toBeLessThanOrEqual(2);
     expect(Object.keys(service.rooms.get(roomId)!.unavailableSubjectIds ?? {})).toHaveLength(8);
+  });
+
+  test("失败记录满额时保留刚尝试的小数字 ID，淘汰最早失败的番剧", async () => {
+    const candidate = { ...subject(1, false), id: "1" };
+    const { service, roomId, playRound } = await startAnimeRotation([candidate], 3);
+    const room = service.rooms.get(roomId)!;
+    const now = Date.now();
+    room.unavailableSubjectIds = Object.fromEntries(
+      Array.from({ length: MAX_UNAVAILABLE_SONG_RECORDS }, (_, i) => [String(i + 2), now - i])
+    );
+
+    expect((await playRound(1)).error).toBe("BANGUMI_NO_MUSIC");
+    expect(room.unavailableSubjectIds["1"]).toBeGreaterThan(now);
+    expect(room.unavailableSubjectIds[String(MAX_UNAVAILABLE_SONG_RECORDS + 1)]).toBeUndefined();
+    expect(Object.keys(room.unavailableSubjectIds)).toHaveLength(MAX_UNAVAILABLE_SONG_RECORDS);
   });
 
   test("取详情查不到的番剧跳过并记下，不让整轮开局失败", async () => {

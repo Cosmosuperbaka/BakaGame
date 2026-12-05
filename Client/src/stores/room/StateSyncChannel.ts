@@ -1,4 +1,4 @@
-import { consumeStateSync } from "@/lib/StateSync";
+import { consumeStateSync } from "@bakagame/shared/values";
 
 /** 单条状态通道的协议基线：修订号与完整状态只在这里流转，何时写展示态由调用方决定。 */
 export interface StateSyncBaseline<T> {

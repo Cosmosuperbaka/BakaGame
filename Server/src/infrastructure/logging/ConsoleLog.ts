@@ -253,10 +253,7 @@ export const formatConsoleLine = (
 export class ConsoleLogSink {
   private readonly output: LogOutput;
   private readonly color: boolean;
-  private lastKey?: string;
-  private lastAt = 0;
-  private lastEmitAt = 0;
-  private repeats = 0;
+  private previous?: { key: string; entry: ConsoleLogEntry; emittedAt: number; pending: number };
 
   constructor(options: ConsoleLogOptions = {}) {
     this.output = normalizeLogOutput(options.output);
@@ -273,27 +270,32 @@ export class ConsoleLogSink {
       entry.error ? JSON.stringify(entry.error) : "",
       (entry.fields ?? []).map(([field, value]) => `${field}=${String(value)}`).join("|"),
     ].join("|");
-    if (
-      key === this.lastKey &&
-      entry.createdAt - this.lastAt < DEDUPE_WINDOW_MS &&
-      entry.createdAt - this.lastEmitAt < DEDUPE_REEMIT_MS
-    ) {
-      this.repeats += 1;
-      this.lastAt = entry.createdAt;
-      return;
+    const previous = this.previous;
+    let count = 1;
+    if (previous?.key === key) {
+      if (
+        entry.createdAt - previous.entry.createdAt < DEDUPE_WINDOW_MS &&
+        entry.createdAt - previous.emittedAt < DEDUPE_REEMIT_MS
+      ) {
+        previous.entry = entry;
+        previous.pending += 1;
+        return;
+      }
+      count += previous.pending;
+    } else if (previous && previous.pending > 0) {
+      this.emit(previous.entry, previous.pending);
     }
 
+    this.emit(entry, count);
+    this.previous = { key, entry, emittedAt: entry.createdAt, pending: 0 };
+  }
+
+  private emit(entry: ConsoleLogEntry, count: number): void {
     const fields =
-      this.repeats > 0
-        ? [...(entry.fields ?? []), ["repeats", this.repeats + 1] as [string, unknown]]
-        : entry.fields;
+      count > 1 ? [...(entry.fields ?? []), ["repeats", count] as [string, unknown]] : entry.fields;
     this.output[entry.level === "error" ? "error" : entry.level === "warn" ? "warn" : "info"](
       formatConsoleLine({ ...entry, fields }, { color: this.color })
     );
-    this.lastKey = key;
-    this.lastAt = entry.createdAt;
-    this.lastEmitAt = entry.createdAt;
-    this.repeats = 0;
   }
 
   /** 生命周期分割线：只在控制台出现，不写结构化出口。 */

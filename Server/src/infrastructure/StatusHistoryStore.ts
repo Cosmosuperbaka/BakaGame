@@ -1,3 +1,4 @@
+import { StatusLedgerWriter } from "./StatusLedgerWriter";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { beijingDay } from "../domain/BeijingDay";
 import {
@@ -56,19 +57,21 @@ export interface StatusHistoryStoreOptions {
  */
 export class StatusHistoryStore {
   private readonly environment: string;
-  private readonly database?: Database;
+  private readonly writer?: StatusLedgerWriter;
   private readonly now: () => number;
   private readonly retentionDays: number;
   /** componentId → 北京时间自然日 → 计数。 */
   private readonly days = new Map<PublicStatusComponentId, Map<string, StatusCount>>();
-  private readonly dirty = new Set<string>();
-  private loading: Promise<void> | undefined;
-  private loaded = false;
-  private loadFailed = false;
 
   constructor(options: StatusHistoryStoreOptions) {
     this.environment = options.environment;
-    this.database = options.database;
+    const database = options.database;
+    if (database) {
+      this.writer = new StatusLedgerWriter(
+        () => this.readLedger(database),
+        (keys) => this.writeLedger(database, keys)
+      );
+    }
     this.now = options.now ?? Date.now;
     this.retentionDays = options.retentionDays ?? PUBLIC_STATUS_HISTORY_DAYS;
     for (const id of PUBLIC_STATUS_COMPONENT_IDS) this.days.set(id, new Map());
@@ -82,24 +85,10 @@ export class StatusHistoryStore {
    * 会先进内存，覆盖就把它们丢了。并发与重复调用共用同一次读取，成功后不再重复累加。
    */
   async load(): Promise<void> {
-    if (!this.database || this.loaded) return;
-    this.loading ??= this.readLedger()
-      .then(() => {
-        this.loaded = true;
-        this.loadFailed = false;
-      })
-      .catch((error: unknown) => {
-        this.loadFailed = true;
-        throw error;
-      })
-      .finally(() => {
-        this.loading = undefined;
-      });
-    await this.loading;
+    await this.writer?.load();
   }
 
-  private async readLedger(): Promise<void> {
-    const database = this.database!;
+  private async readLedger(database: Database): Promise<void> {
     const cutoff = beijingDay(this.now() - (this.retentionDays - 1) * 86_400_000);
     await database.ready;
     const rows = await database.db
@@ -136,7 +125,7 @@ export class StatusHistoryStore {
       const count = bucket.get(day) ?? emptyCount();
       addSample(count, component.level, component.latencyMs);
       bucket.set(day, count);
-      this.dirty.add(`${component.id}|${day}`);
+      this.writer?.mark(`${component.id}|${day}`);
     }
   }
 
@@ -146,12 +135,10 @@ export class StatusHistoryStore {
    * 不会因为当天之后再无新样本（例如跨过零点的前一天）而永久丢掉那一格。
    */
   async flush(): Promise<void> {
-    if (!this.database) return;
-    // 写回的是绝对值：历史还没读回来就写，会把库里的旧账整格覆盖。读取在途就等它；
-    // 读取失败过就先重试，仍失败则抛出并保持待写集合不动，等下一轮。
-    if (this.loading) await this.loading.catch(() => undefined);
-    if (this.loadFailed) await this.load();
-    if (this.dirty.size === 0) return;
+    await this.writer?.flush();
+  }
+
+  private async writeLedger(database: Database, keys: ReadonlySet<string>): Promise<void> {
     const values: {
       environment: string;
       componentId: string;
@@ -163,7 +150,7 @@ export class StatusHistoryStore {
       latencySum: number;
       latencyCount: number;
     }[] = [];
-    for (const key of this.dirty) {
+    for (const key of keys) {
       const [componentId, day] = key.split("|");
       const count =
         componentId && day
@@ -177,28 +164,21 @@ export class StatusHistoryStore {
         ...count,
       });
     }
-    const pending = [...this.dirty];
-    this.dirty.clear();
     if (values.length === 0) return;
-    try {
-      const db = await this.database.client();
-      await db
-        .insert(statusDaily)
-        .values(values)
-        .onDuplicateKeyUpdate({
-          set: {
-            total: sql`values(${statusDaily.total})`,
-            operational: sql`values(${statusDaily.operational})`,
-            degraded: sql`values(${statusDaily.degraded})`,
-            unknown: sql`values(${statusDaily.unknown})`,
-            latencySum: sql`values(${statusDaily.latencySum})`,
-            latencyCount: sql`values(${statusDaily.latencyCount})`,
-          },
-        });
-    } catch (error) {
-      for (const key of pending) this.dirty.add(key);
-      throw error;
-    }
+    const db = await database.client();
+    await db
+      .insert(statusDaily)
+      .values(values)
+      .onDuplicateKeyUpdate({
+        set: {
+          total: sql`values(${statusDaily.total})`,
+          operational: sql`values(${statusDaily.operational})`,
+          degraded: sql`values(${statusDaily.degraded})`,
+          unknown: sql`values(${statusDaily.unknown})`,
+          latencySum: sql`values(${statusDaily.latencySum})`,
+          latencyCount: sql`values(${statusDaily.latencyCount})`,
+        },
+      });
   }
 
   /** 生成 `days` 天窗口内的历史。缺行的日子补一个 total 0 的格子，页面才能画出连续条带。 */

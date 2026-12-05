@@ -43,6 +43,10 @@ export const Placement: Story = {
 };
 export const FirstVisit: Story = { name: "首次进入", args: { profile: rankedProfile("empty") } };
 export const Loading: Story = { name: "读取中", args: { profile: null } };
+export const ProfileFailed: Story = {
+  name: "资料读取失败",
+  args: { profile: null, profileRetry: { loading: false, retry: fn() } },
+};
 export const Queued: Story = {
   name: "排队中 · 刚开始",
   args: { state: rankedQueuedState(3_000) },

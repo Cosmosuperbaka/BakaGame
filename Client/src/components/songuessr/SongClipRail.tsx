@@ -1,11 +1,9 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { SongClipPreview } from "@bakagame/shared";
-import { SONG_CLIP_MIN_MS } from "@bakagame/shared/values";
+import { clamp, SONG_CLIP_MIN_MS } from "@bakagame/shared/values";
 import { countdownTickMs } from "@/lib/motion/CssTokens";
 import { cn } from "@/lib/Utils";
 import { formatClipTime } from "./SongClipEditing";
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 const percentOf = (ms: number, domain: number) => clamp((ms / domain) * 100, 0, 100);
 
@@ -84,9 +82,10 @@ export function SongClipRail({
 
   const startPercent = percentOf(startTime, domain);
   const endPercent = percentOf(endTime, domain);
-  const playPercent = percentOf(clamp(currentTimeMs, startTime, endTime), domain);
-  const playedWidth = ((clamp(currentTimeMs, startTime, endTime) - startTime) / domain) * 100;
-  // 播放进度在选区宽的条上横向缩放（直角条，缩放不变形），只动 transform，播放中不逐帧重排。
+  const playTime = clamp(currentTimeMs, startTime, endTime);
+  const playPercent = percentOf(playTime, domain);
+  const playedWidth = ((playTime - startTime) / domain) * 100;
+  // 横向缩放更新播放进度，避免逐帧触发布局。
   const playedScale = endPercent > startPercent ? playedWidth / (endPercent - startPercent) : 0;
   const bubbleLeft = hoverMs === null ? 0 : percentOf(hoverMs, domain);
 
@@ -293,9 +292,9 @@ export function SongClipRail({
           aria-orientation="horizontal"
           aria-valuemin={startTime}
           aria-valuemax={endTime}
-          aria-valuenow={Math.round(clamp(currentTimeMs, startTime, endTime))}
-          aria-valuetext={formatClipTime(clamp(currentTimeMs, startTime, endTime))}
-          // 整条轨道就是这个滑块：环外扩会压到下方「选段 / 时间」读数行，改为内收（DesignGuide §7）
+          aria-valuenow={Math.round(playTime)}
+          aria-valuetext={formatClipTime(playTime)}
+          // 焦点环内收，避免覆盖轨道下方读数（DesignGuide §7）。
           className="absolute inset-0 rounded-sm focus-visible:-outline-offset-2"
           onPointerDown={(event) => beginDrag("seek", event)}
           onPointerMove={moveDrag}

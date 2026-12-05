@@ -20,6 +20,7 @@ import {
   publicProfileSchema,
   sentryOverviewSchema,
   type RpcAuth,
+  type RpcBusinessStatus,
 } from "../shared/ApiContract";
 
 type Json = Record<string, unknown>;
@@ -105,7 +106,11 @@ const envelope = (schema: Json): Json => ({
 
 interface OrpcProcedureNode {
   readonly "~orpc": {
-    readonly meta?: Record<string, unknown>;
+    readonly meta?: {
+      auth?: RpcAuth;
+      description?: string;
+      businessStatuses?: RpcBusinessStatus[];
+    };
     readonly inputSchema?: z.ZodType;
     readonly outputSchema?: z.ZodType;
   };
@@ -119,6 +124,7 @@ export interface RpcOperation {
   readonly operationId: string;
   readonly tag: string;
   readonly auth: RpcAuth;
+  readonly businessStatuses: readonly RpcBusinessStatus[];
   readonly description: string;
   readonly inputSchema: z.ZodType | undefined;
   readonly outputSchema: z.ZodType | undefined;
@@ -155,6 +161,7 @@ const procedureOf = (segments: readonly string[], node: OrpcProcedureNode): RpcO
     operationId: segments.join("."),
     tag: TAGS[segments[0] ?? ""] ?? "Other",
     auth,
+    businessStatuses: meta.businessStatuses ?? [],
     description,
     inputSchema: node["~orpc"].inputSchema,
     outputSchema: node["~orpc"].outputSchema,
@@ -176,7 +183,9 @@ const ERROR_RESPONSES: Record<string, string> = {
   BadRequest:
     "请求体不合法：JSON 无法解析、缺 `json` 包络，或字段没通过契约校验（`json.data.issues` 给出具体字段）。",
   Unauthorized: "缺少或已失效的会话 Cookie。",
-  Forbidden: "已登录但角色不是管理员，或账号处于封禁中。",
+  Forbidden: "操作权限不足，或账号处于封禁中。",
+  NotFound: "过程已匹配，但请求的业务资源不存在或对当前账号不可见。",
+  Conflict: "当前资源状态与操作冲突，请按业务错误码和返回的提示处理。",
   RateLimited:
     "超出 RPC 前缀的额度（60 秒滑动窗口内单客户端 300 次）。响应带 `X-RateLimit-*` 与 `Retry-After`，按 `Retry-After` 等待后重试即可。",
   InternalError: "服务端内部异常，调用方无法预防。",
@@ -222,7 +231,14 @@ const rpcResponses = (): Record<string, Json> =>
     ])
   );
 
-const responsesOf = (auth: RpcAuth, schema: Json): Json => ({
+const businessResponseNames: Record<RpcBusinessStatus, string> = {
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "NotFound",
+  409: "Conflict",
+};
+
+const responsesOf = ({ auth, businessStatuses }: RpcOperation, schema: Json): Json => ({
   "200": {
     description: "调用成功；业务数据在 `json` 字段内。",
     content: { "application/json": { schema: envelope(schema) } },
@@ -230,6 +246,12 @@ const responsesOf = (auth: RpcAuth, schema: Json): Json => ({
   "400": { $ref: "#/components/responses/BadRequest" },
   ...(auth === "public" ? {} : { "401": { $ref: "#/components/responses/Unauthorized" } }),
   ...(auth === "admin" ? { "403": { $ref: "#/components/responses/Forbidden" } } : {}),
+  ...Object.fromEntries(
+    businessStatuses.map((status) => [
+      status,
+      { $ref: `#/components/responses/${businessResponseNames[status]}` },
+    ])
+  ),
   "429": { $ref: "#/components/responses/RateLimited" },
   "500": { $ref: "#/components/responses/InternalError" },
   "503": { $ref: "#/components/responses/AccountDisabled" },
@@ -268,7 +290,7 @@ const collectSchemas = (
       description: operation.description,
       security: operation.auth === "public" ? [] : [{ sessionCookie: [] }],
       requestBody: requestBodyOf(operation),
-      responses: responsesOf(operation.auth, response.node),
+      responses: responsesOf(operation, response.node),
     };
   }
   // 组件名按登记顺序回写：同一份契约重复生成的结果稳定，不会因为遍历顺序在 diff 里漂。

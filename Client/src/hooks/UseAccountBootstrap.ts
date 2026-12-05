@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
-import { startCloudSync, useCloudSyncEnabled } from "@/lib/CloudSync";
+import { loadChunk } from "@/lib/ChunkRecovery";
+import { getCloudSyncEnabled, useCloudSyncEnabled } from "@/lib/CloudSyncPreference";
+import { captureClientLog } from "@/lib/Sentry";
 import { reportVisit, visitSection } from "@/lib/VisitReport";
 import { useAccountStore } from "@/stores/UseAccountStore";
 
@@ -22,7 +24,28 @@ export function useAccountBootstrap() {
 
   useEffect(() => {
     if (status !== "signedIn" || !syncEnabled || !userId) return;
-    return startCloudSync(userId);
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void loadChunk(() => import("@/lib/CloudSync")).then(
+      ({ startCloudSync }) => {
+        const current = useAccountStore.getState();
+        if (
+          !disposed &&
+          current.status === "signedIn" &&
+          current.profile?.id === userId &&
+          getCloudSyncEnabled()
+        ) {
+          stop = startCloudSync(userId);
+        }
+      },
+      () => {
+        if (!disposed) captureClientLog("cloud sync module load failed", "warning");
+      }
+    );
+    return () => {
+      disposed = true;
+      stop?.();
+    };
   }, [status, syncEnabled, userId]);
 
   useEffect(() => {

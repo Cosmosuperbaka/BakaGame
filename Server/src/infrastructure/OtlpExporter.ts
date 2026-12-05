@@ -174,9 +174,7 @@ export class OtlpExporter {
       this.flushTimer = setInterval(() => {
         void this.flush().catch(() => {});
       }, 3000);
-      if (typeof this.flushTimer?.unref === "function") {
-        this.flushTimer.unref();
-      }
+      this.flushTimer.unref();
     }
   }
 
@@ -291,6 +289,7 @@ export class OtlpExporter {
   /** 可重试的失败：批次放回队首，缓冲超限时淘汰最旧。 */
   private handleFailure(batch: OtelLogRecord[] | OtlpSpanRecord[], type: OtlpSignal): void {
     this.bumpBackoff(type);
+    countServerMetric("bakagame.otlp.retryable_failure", 1, { signal: type });
     if (type === "logs") {
       this.logBuffer.unshift(...(batch as OtelLogRecord[]));
       if (this.logBuffer.length > OtlpExporter.MAX_BUFFER_SIZE) {
@@ -335,12 +334,12 @@ export class OtlpExporter {
     return false;
   }
 
-  async sendHeartbeatTrace(): Promise<boolean> {
+  async sendStartupTrace(startedAt: number): Promise<boolean> {
     if (!this.tracesEndpoint) return false;
     const now = this.now();
     this.enqueueSpan({
       name: "server.startup",
-      startTime: now - 50,
+      startTime: startedAt,
       endTime: now,
       status: "OK",
       attributes: {

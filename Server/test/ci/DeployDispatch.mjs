@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "yaml";
 import { changeFilters, conditionOf, job, readRepoFile, workflow } from "./support/Workflow.mjs";
-import { BACKEND_GATE_JOBS, SERVER_JOB } from "../../scripts/DeploymentGate.mjs";
+import {
+  BACKEND_GATE_JOBS,
+  SERVER_JOB,
+  completedFastDeploy,
+} from "../../scripts/DeploymentGate.mjs";
 
 /**
  * 快速部署与 CI 裁决必须对得上。
@@ -57,4 +61,30 @@ test("裁决作业只在 main 推送且 Server CI 真跑过时运行，并能派
   const script = body.steps.at(-1).with.script;
   assert.match(script, /createWorkflowDispatch\(\{[^}]*workflow_id: 'deploy\.yml'/);
   assert.match(script, /rollback-of-/);
+});
+
+test("获验依赖锁的导出、上传、下载与远端准备失败会阻断部署", () => {
+  const required = (steps, name) => {
+    const step = steps.find((entry) => entry.name === name);
+    assert.ok(step);
+    assert.equal(step["continue-on-error"], undefined);
+    return step;
+  };
+  required(job("server").steps, "Export the npm-compatible runtime lock");
+  const upload = required(job("server").steps, "Upload npm runtime lock");
+  assert.equal(upload.if, undefined);
+  assert.equal(upload.with["if-no-files-found"], "error");
+  const steps = deployWorkflow.jobs.deploy.steps;
+  required(steps, "Fetch the verified npm runtime lock");
+  required(steps, "Upload the npm runtime lock");
+  required(steps, "Prepare the runtime dependencies");
+});
+
+test("推送门禁跳过时 CI 成功仍需派发获验部署", async () => {
+  const run = { event: "push", head_sha: "sha", conclusion: "success", id: 1 };
+  const name = deployWorkflow.jobs.deploy.name;
+  for (const conclusion of ["success", "skipped", "failure"]) {
+    const github = { paginate: async () => [{ name, conclusion }], rest: { actions: {} } };
+    assert.equal(await completedFastDeploy(github, {}, run, "sha"), conclusion === "success");
+  }
 });

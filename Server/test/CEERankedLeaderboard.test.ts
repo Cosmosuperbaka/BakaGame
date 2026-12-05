@@ -278,6 +278,41 @@ describe("排位全服排行榜", () => {
     expect(board.total).toBe(63);
   });
 
+  test("并发冷读共享榜单查询，过期查询迟到不会覆盖新榜单", async () => {
+    const store = await seededStore();
+    const release = Promise.withResolvers<void>();
+    const reading = Promise.withResolvers<void>();
+    let reads = 0;
+    const harness = rankedHarness({ store });
+    const list = harness.store.listLeaderboard.bind(harness.store);
+    harness.store.listLeaderboard = async (minSeries, limit) => {
+      const rows = await list(minSeries, limit);
+      if (++reads === 1) {
+        reading.resolve();
+        await release.promise;
+      }
+      return rows;
+    };
+    const client = harness.connect("甲");
+    const read = () => harness.send(client, "cee.ranked.leaderboard", {});
+    const first = read();
+    await reading.promise;
+    const second = read();
+    await harness.advance(0);
+    expect(reads).toBe(1);
+    await harness.advance(30_000);
+    await store.saveSettlement(
+      settlement("late", "u-戊", "戊", harness.clock(), [
+        rating("u-戊", 2100, CEE_RANKED_PLACEMENT_SERIES),
+      ])
+    );
+    expect((await read()).entries[0]?.name).toBe("戊");
+    release.resolve();
+    await Promise.all([first, second]);
+    expect((await read()).entries[0]?.name).toBe("戊");
+    expect(reads).toBe(2);
+  });
+
   test("榜单头部缓存一段时间，过期后现查", async () => {
     const store = await seededStore();
     const harness = rankedHarness({ store });

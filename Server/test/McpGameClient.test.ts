@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { AgentGameClient, applyStateSync, gameOfEvent } from "../src/mcp/GameClient";
+import { AgentGameClient, gameOfEvent } from "../src/mcp/GameClient";
 import { until } from "./support/Until";
 
 interface Inbound {
@@ -527,6 +527,37 @@ describe("MCP 游戏客户端（真实 WebSocket）", () => {
     expect(client.stateVersion("song")).toBe(before + 1);
   });
 
+  test.each([
+    ["cee", "session.replaced", { game: "cee", roomId: "1234" }],
+    ["cee", "cee.player.kicked", { reason: "已移出" }],
+    ["song", "song.room.kicked", { roomId: "1234" }],
+    ["song", "song.session.replaced", { roomId: "1234" }],
+  ] as const)("终止事件仅清理所属席位 %s %s", async (game, event, payload) => {
+    const { socket, client } = await harness();
+    await client.join("faker", "1234");
+    await client.join(game, "1234");
+    socket.push(event, payload);
+    await until("席位没有清理", () => client.currentRoom(game) === undefined);
+    expect(client.currentRoom("faker")).toBe("1234");
+    expect(client.currentSnapshot(game)).toBeUndefined();
+    await client.join(game, "1234");
+    expect(socket.inbound.filter((m) => m.type === game + ".room.join")).toHaveLength(2);
+  });
+
+  test("同号重进后草稿和音频就绪仅在新席位重置", async () => {
+    const { client } = await harness();
+    await client.join("song", "1234");
+    const previous = client.ui.state("song");
+    previous.drafts["chat.input"] = "旧席位草稿";
+    previous.audioReadyRound = 1;
+    const other = client.ui.state("faker");
+    await client.leave("song");
+    await client.join("song", "1234");
+    expect(client.ui.state("song").drafts).toEqual({});
+    expect(client.ui.state("song").audioReadyRound).toBeUndefined();
+    expect(client.ui.state("faker")).toBe(other);
+  });
+
   test("聊天增量按 id 合并并截断到窗口上限", async () => {
     const { socket, client } = await harness();
     await client.create("song", "1234", {
@@ -536,7 +567,11 @@ describe("MCP 游戏客户端（真实 WebSocket）", () => {
       allowAgents: true,
       userName: "TestAgent",
     });
-    socket.push("song.room.snapshot", { mode: "full", state: { roomId: "1234", chat: [] } });
+    socket.push("song.room.snapshot", {
+      mode: "full",
+      revision: 1,
+      state: { roomId: "1234", chat: [] },
+    });
     await until("整帧快照没有落到会话上", () =>
       Array.isArray(client.currentSnapshot("song")?.chat)
     );
@@ -555,6 +590,16 @@ describe("MCP 游戏客户端（真实 WebSocket）", () => {
     expect(chat).toHaveLength(200);
     expect(chat.at(-1)).toMatchObject({ id: "m204", text: "改写最后一条" });
     expect(chat[0]).toMatchObject({ id: "m5" });
+    socket.push("song.room.snapshot", {
+      mode: "patch",
+      revision: 2,
+      baseRevision: 1,
+      operations: [
+        { op: "add", path: "/chat/0", value: { id: "m204", text: "快照校准", createdAt: 204 } },
+      ],
+    });
+    await until("带版本快照没有更新同一条消息", () => chatOf().at(-1)?.text === "快照校准");
+    expect(chatOf()).toHaveLength(200);
   });
 
   test("没有快照时收到房间关闭帧不会凭空造出快照", async () => {
@@ -626,36 +671,6 @@ describe("MCP 游戏客户端（真实 WebSocket）", () => {
 });
 
 describe("快照合并", () => {
-  test("整帧替换、差量应用与不认识的形状原样保留", () => {
-    const base = { roomId: "1234", players: [{ id: "p1", score: 0 }], chat: [] };
-    expect(
-      applyStateSync(base, { mode: "full", state: { roomId: "1234", phase: "playing" } })
-    ).toEqual({ state: { roomId: "1234", phase: "playing" }, needsSync: false });
-    const patched = applyStateSync(base, {
-      mode: "patch",
-      operations: [{ op: "replace", path: "/players/0/score", value: 9 }],
-    });
-    expect(patched.state).toMatchObject({ players: [{ id: "p1", score: 9 }] });
-    expect(patched.needsSync).toBe(false);
-    // 差量打不上时保留旧快照（不让一次坏帧把整屏清空），同时要求全量同步。
-    expect(
-      applyStateSync(base, {
-        mode: "patch",
-        operations: [{ op: "replace", path: "/nope/x", value: 1 }],
-      })
-    ).toEqual({ state: base, needsSync: true });
-    expect(applyStateSync(base, { roomId: "5678" })).toEqual({
-      state: { roomId: "5678" },
-      needsSync: false,
-    });
-    expect(applyStateSync(base, "not-a-record")).toEqual({ state: base, needsSync: false });
-    // 没有基线的差量无从叠加，同样要全量同步。
-    expect(applyStateSync(undefined, { mode: "patch", operations: [] })).toEqual({
-      state: undefined,
-      needsSync: true,
-    });
-  });
-
   test("差量打不上时发起一次全量同步，同步回来的整帧替换旧快照", async () => {
     const { socket, client } = await harness();
     await client.create("faker", "1234", {
@@ -672,17 +687,28 @@ describe("快照合并", () => {
             events: [
               {
                 event: "room.snapshot",
-                payload: { mode: "full", state: { roomId: "1234", phase: "playing" } },
+                payload: { mode: "full", revision: 1, state: { roomId: "1234", phase: "playing" } },
               },
-              { event: "game.privateState", payload: { mode: "full", state: { playerId: "p1" } } },
+              {
+                event: "game.privateState",
+                payload: { mode: "full", revision: 1, state: { playerId: "p1" } },
+              },
             ],
           }
         : { reply: { type: "ack", payload: { ok: true } } }
     );
     socket.inbound.length = 0;
     socket.push("room.snapshot", {
+      mode: "full",
+      revision: 4,
+      state: { roomId: "1234", phase: "waiting" },
+    });
+    socket.push("game.privateState", { mode: "full", revision: 3, state: { playerId: "p1" } });
+    socket.push("room.snapshot", {
       mode: "patch",
-      operations: [{ op: "replace", path: "/nope/x", value: 1 }],
+      baseRevision: 3,
+      revision: 5,
+      operations: [{ op: "replace", path: "/phase", value: "wrong" }],
     });
     await until("没有发起全量同步", () =>
       socket.inbound.some((message) => message.type === "room.requestSync")

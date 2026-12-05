@@ -19,8 +19,6 @@ type CacheEntry = {
   size: number;
 };
 
-const cloneCacheValue = <T>(value: T): T => (value === undefined ? value : structuredClone(value));
-
 interface MusicCacheOptions {
   /** 条目数上限。 */
   maxEntries?: number;
@@ -48,7 +46,6 @@ export class MusicCache {
   private readonly isUpstreamBusy: () => boolean;
   private readonly onRefreshFailure?: (key: string, error: unknown) => void;
   private lastUserRequestAt: number;
-  private readonly maintenanceTimer: ReturnType<typeof setInterval>;
 
   constructor(options: MusicCacheOptions) {
     this.cache = new LRUCache<string, CacheEntry>({
@@ -60,10 +57,9 @@ export class MusicCache {
     this.isUpstreamBusy = options.isUpstreamBusy;
     this.onRefreshFailure = options.onRefreshFailure;
     this.lastUserRequestAt = this.now();
-    this.maintenanceTimer = setInterval(() => {
+    setInterval(() => {
       void this.runCacheMaintenance();
-    }, 60_000);
-    (this.maintenanceTimer as unknown as { unref?: () => void }).unref?.();
+    }, 60_000).unref();
   }
 
   async cached<T>(
@@ -97,13 +93,13 @@ export class MusicCache {
             options.priority ?? entry.priority,
             options.ttlForResult as ((value: unknown) => number) | undefined
           );
-        return cloneCacheValue(entry.value as T);
+        return structuredClone(entry.value as T);
       }
       this.cache.delete(key);
       this.refreshers.delete(key);
     }
     const existing = this.inFlight.get(key) as Promise<T> | undefined;
-    if (existing) return cloneCacheValue(await existing);
+    if (existing) return structuredClone(await existing);
 
     const allowNegative = options.cacheNegative !== false;
     this.refreshers.set(key, {
@@ -138,7 +134,7 @@ export class MusicCache {
         if (this.inFlight.get(key) === request) this.inFlight.delete(key);
       });
     this.inFlight.set(key, request);
-    return cloneCacheValue(await request);
+    return structuredClone(await request);
   }
 
   /** 立即丢弃一个键的缓存与刷新器（下次读取强制回源）。 */
@@ -155,7 +151,7 @@ export class MusicCache {
   peek<T>(key: string): T | undefined {
     const entry = this.cache.get(key);
     if (!entry || this.now() >= entry.hardExpireAt) return undefined;
-    return cloneCacheValue(entry.value as T);
+    return structuredClone(entry.value as T);
   }
 
   private async refreshCacheEntry(
@@ -186,7 +182,7 @@ export class MusicCache {
       return;
     }
     const candidates = [...this.cache.entries()]
-      .filter(([, entry]) => now >= entry.hardExpireAt || now >= entry.softExpireAt)
+      .filter(([, entry]) => now >= entry.softExpireAt)
       .sort(([, left], [, right]) => right.priority + right.hits - (left.priority + left.hits))
       .slice(0, 4);
     await this.refreshExpiredEntries(now, candidates);

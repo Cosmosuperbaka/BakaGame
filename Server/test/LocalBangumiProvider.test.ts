@@ -622,7 +622,9 @@ describe("LocalBangumiProvider · 图片接口与候选选取", () => {
       "INSERT INTO subjects VALUES (?,2,?,?,'','','2020-01-01',0,'[]','[]',8.0,?,?,'')"
     );
     // 1200 部，热度随 id 递增：热度榜第一是 id 1200。
-    for (let id = 1; id <= 1200; id += 1) insert.run(id, `Anime ${id}`, `番剧${id}`, id, id);
+    songDb.transaction(() => {
+      for (let id = 1; id <= 1200; id += 1) insert.run(id, `Anime ${id}`, `番剧${id}`, id, id);
+    })();
     songDb.close();
 
     const provider = new LocalBangumiProvider({ dbPath: songPath });

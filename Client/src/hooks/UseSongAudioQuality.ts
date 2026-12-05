@@ -68,9 +68,6 @@ export function useSongAudioQuality({
   const [unsupported, setUnsupported] = useState<ReadonlySet<SongAudioQuality>>(() => new Set());
   const [holdover, setHoldover] = useState<{ roundKey: string; url: string } | null>(null);
 
-  // 登录后云端偏好写回本地：已在房间里的页面同步改用新偏好。
-  useEffect(() => onPreferencesApplied(() => setPreferenceState(readSavedAudioQuality())), []);
-
   const roundKey =
     ticketUrl && roundNumber !== undefined ? `${roomId}:${roundNumber}:${ticketUrl}` : null;
   const requested = preference === "auto" ? undefined : preference;
@@ -142,13 +139,24 @@ export function useSongAudioQuality({
     }
   }
 
-  const setPreference = useCallback(
+  const applyPreference = useCallback(
     (value: SongAudioQualityPreference) => {
+      if (value === preference) return;
       if (roundKey && audioUrl) setHoldover({ roundKey, url: audioUrl });
-      saveAudioQuality(value);
       setPreferenceState(value);
     },
-    [audioUrl, roundKey]
+    [audioUrl, preference, roundKey]
+  );
+  useEffect(
+    () => onPreferencesApplied(() => applyPreference(readSavedAudioQuality())),
+    [applyPreference]
+  );
+  const setPreference = useCallback(
+    (value: SongAudioQualityPreference) => {
+      saveAudioQuality(value);
+      applyPreference(value);
+    },
+    [applyPreference]
   );
 
   /**

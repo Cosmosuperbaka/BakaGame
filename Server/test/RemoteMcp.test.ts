@@ -298,6 +298,18 @@ test("同来源满额时不踢正在用的会话：共享出口背后可能是�
   expect(own.slice(1).every((id) => sessionsRef.get(id))).toBe(true);
 });
 
+test("会话读取时检查闲置期限，过期后只清理一次", () => {
+  let clock = 0;
+  sessionsRef = newSessions(undefined, () => clock);
+  const closed: string[] = [];
+  sessionsRef.onSessionClosed((id) => closed.push(id));
+  const session = sessionsRef.create("测试", "fixture")!;
+  clock += 31 * 60_000;
+  expect(sessionsRef.get(session.id)).toBeUndefined();
+  expect(sessionsRef.get(session.id)).toBeUndefined();
+  expect(closed).toEqual([session.id]);
+});
+
 test("会话表满时拒绝新会话而不挤掉别人的会话", async () => {
   sessionsRef = newSessions();
   const ids: string[] = [];
@@ -366,7 +378,7 @@ test("四个来源各占满自己的额度后，别的来源在占位会话闲�
   expect(admitted.headers["mcp-session-id"]).toBeTruthy();
 });
 
-test("全表满额回收只动闲置的会话：正被页面接管的会话不会被淘汰", async () => {
+test.each(["同来源", "全表"])("%s满额回收保留持有租约的会话", async (scope) => {
   let clock = 1_000_000;
   sessionsRef = newSessions(undefined, () => clock);
   const controlling = new Set<string>();
@@ -377,7 +389,7 @@ test("全表满额回收只动闲置的会话：正被页面接管的会话不�
     closeByController: () => false,
   } as never;
   const ids: string[] = [];
-  for (let source = 0; source < 4; source += 1)
+  for (let source = 0; source < (scope === "同来源" ? 1 : 4); source += 1)
     for (let index = 0; index < 64; index += 1) {
       const result = await handleRemoteMcp(
         { enabled: true, sessions: sessionsRef, logger, pages },
@@ -394,7 +406,7 @@ test("全表满额回收只动闲置的会话：正被页面接管的会话不�
     { enabled: true, sessions: sessionsRef, logger, pages },
     new Request("http://127.0.0.1:9/api/mcp", { method: "POST" }),
     { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
-    "192.0.2.50"
+    scope === "同来源" ? "198.51.100.0" : "192.0.2.50"
   );
   expect(admitted.status).toBe(200);
   expect(sessionsRef.get(ids[0]!)).toBeDefined();

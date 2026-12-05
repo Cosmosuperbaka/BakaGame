@@ -12,6 +12,18 @@ import { finishRound, isRoundComplete } from "./RoundEngine";
 import { extendSubmitterDeadline } from "./RoundFlow";
 import { installRound } from "./RoundInstall";
 
+/** 取歌跨越异步边界，返回时可能已是同一席位的下一次出题。 */
+function currentAssignment({ room, seat }: SongCommandAt) {
+  const assignment = room.runtime?.submitterAssignment;
+  return () =>
+    room.phase === "submittingSong" &&
+    room.runtime?.submitterAssignment === assignment &&
+    room.pendingSubmitterPlayerId === seat.id &&
+    room.players[seat.id] === seat &&
+    seat.membership !== "kicked" &&
+    seat.online;
+}
+
 /**
  * 出题人预览自己选中的歌：完整音频地址与逐字歌词，用于片段编辑器。
  *
@@ -25,9 +37,9 @@ export async function getSongClipPreview(
   sources?: readonly string[],
   requiresVip?: boolean
 ): Promise<{ song: SongClipPreview }> {
-  const { room, seat: player } = at;
+  const { room } = at;
   requireMusicQuota(ctx, at);
-  const submitterId = player.id;
+  const isCurrent = currentAssignment(at);
   const { song, alternateSongIds } = await loadSongWithSources(
     ctx,
     room,
@@ -35,11 +47,7 @@ export async function getSongClipPreview(
     sources,
     requiresVip
   );
-  if (
-    room.phase !== "submittingSong" ||
-    room.pendingSubmitterPlayerId !== submitterId ||
-    room.players[submitterId] !== player
-  ) {
+  if (!isCurrent()) {
     throw new AppError("NOT_SUBMITTER", "出题人已变更，请重新选歌");
   }
   // 与自动抽题共用同一套切片：编辑器的默认区间就是「不手动改会播的那一段」。
@@ -77,7 +85,7 @@ export async function submitSong(
   requiresVip?: boolean
 ) {
   const { room, seat: player } = at;
-  const submitterId = player.id;
+  const isCurrent = currentAssignment(at);
   // 按下选歌即视为还在出题：时限顺延，慢一点的上游回源不该被巡检判成弃题。
   extendSubmitterDeadline(ctx, room);
   const { song, alternateSongIds } = await loadSongWithSources(
@@ -88,13 +96,7 @@ export async function submitSong(
     requiresVip
   );
   // 音乐接口是异步的，返回时出题人可能已经退出或被踢；不能再安装一个失去归属的回合。
-  if (
-    room.phase !== "submittingSong" ||
-    room.pendingSubmitterPlayerId !== submitterId ||
-    room.players[submitterId] !== player ||
-    player.membership === "kicked" ||
-    !player.online
-  ) {
+  if (!isCurrent()) {
     return { ignored: true };
   }
   // 不再按会员状态拦截会员专享曲：`getSong` 已经负责把受限歌曲交给解灰链路取回完整音频，
@@ -132,20 +134,13 @@ export async function submitAnime(
   const { room, seat: player } = at;
   const provider = ctx.options.bangumiProvider;
   if (!provider) throw new AppError("BANGUMI_API_UNAVAILABLE", "当前未配置 Bangumi 接口");
-  const submitterId = player.id;
+  const isCurrent = currentAssignment(at);
   extendSubmitterDeadline(ctx, room);
   const anime = await provider.getSubject(subjectId, { waitForImage: true });
   const resolved = songId
     ? await resolveSpecifiedAnimeSong(ctx, room, anime, songId)
     : await resolveAnimeSong(ctx, room, anime);
-  if (
-    room.phase !== "submittingSong" ||
-    room.pendingSubmitterPlayerId !== submitterId ||
-    room.players[submitterId] !== player ||
-    player.membership === "kicked" ||
-    !player.online
-  )
-    return { ignored: true };
+  if (!isCurrent()) return { ignored: true };
   const roundNumber = installRound(ctx, room, resolved.song, player.id, anime, resolved.track);
   ctx.touch(room);
   ctx.publishRoom(room);

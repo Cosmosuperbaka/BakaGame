@@ -21,6 +21,16 @@ const versions = (map) => (file) => map[file];
 const DESKTOP_VERSION = "Desktop/src-tauri/Cargo.toml";
 const ANDROID_VERSION = "Mobile/package.json";
 
+test("编入桌面壳的启动页也要求升壳版本", () => {
+  const before = versions({ [DESKTOP_VERSION]: "0.2.3" });
+  const files = ["Desktop/splash/index.html"];
+  assert.equal(shellVersionViolations(files, before, before).length, 1);
+  assert.deepEqual(
+    shellVersionViolations(files, before, versions({ [DESKTOP_VERSION]: "0.2.4" })),
+    []
+  );
+});
+
 test("桌面壳源码有改动而版本没抬：报红并指明文件与自动发布后果", () => {
   const problems = shellVersionViolations(
     [DESKTOP_SRC],

@@ -1,3 +1,4 @@
+import { clamp } from "../shared/NumberBounds";
 import {
   CEE_RANKED_ALL_DIMENSIONS,
   CEE_RANKED_NUMERIC_DIMENSIONS,
@@ -415,9 +416,6 @@ export const CEE_RANKED_BOT_ANCHORS: ReadonlyArray<{
 const FIRST_ANCHOR = CEE_RANKED_BOT_ANCHORS[0];
 const LAST_ANCHOR = CEE_RANKED_BOT_ANCHORS[CEE_RANKED_BOT_ANCHORS.length - 1];
 const DISCRETE_SHIFT_RATE = 0.25;
-
-export const clamp = (value: number, low: number, high: number): number =>
-  Math.min(high, Math.max(low, value));
 
 type AnchorAxis = "level" | "rating";
 

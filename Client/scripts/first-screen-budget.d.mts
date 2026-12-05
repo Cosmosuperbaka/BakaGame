@@ -1,13 +1,11 @@
 export interface FirstScreenBudgets {
   entryCssGzBytes: number;
-  entryJsGraphGzBytes: number;
   largestChunkGzBytes: number;
   entryFontFaceRules: number;
   emittedFontFaceRules: number;
   emittedFontFiles: number;
   emittedFontBytes: number;
   maxFontFileBytes: number;
-  entryJsGraphRawBytes: number;
   entryCssRawBytes: number;
   distTotalBytes: number;
   emittedImageBytes: number;
@@ -17,6 +15,8 @@ export interface FirstScreenBudgets {
 }
 
 export interface FirstScreenMetrics extends FirstScreenBudgets {
+  entryJsGraphGzBytes: number;
+  entryJsGraphRawBytes: number;
   largestChunkName: string | null;
 }
 

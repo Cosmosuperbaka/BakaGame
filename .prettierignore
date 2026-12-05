@@ -27,6 +27,8 @@ Desktop/src-tauri/gen/
 Mobile/android/build/
 Mobile/android/app/build/
 Mobile/android/app/src/main/assets/public/
+Mobile/android/app/src/main/assets/capacitor.config.json
+Mobile/android/app/src/main/assets/capacitor.plugins.json
 Mobile/dist-web/
 
 # 锁文件与生成物

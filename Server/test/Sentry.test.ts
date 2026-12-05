@@ -107,6 +107,31 @@ describe("Sentry (服务端异常监控托管与优雅排空)", () => {
     expect(options.environment).toBe(DEFAULT_DEPLOYMENT_ENVIRONMENT);
   });
 
+  it("只过滤隧道成功转发的 HTTP 服务端事务，保留失败与未知结果", async () => {
+    const send = captureInitOptions().beforeSendTransaction!;
+    const tunnel = "POST /api/monitoring/sentry";
+    const submit = (name: string, op: string, status?: number) =>
+      send(
+        {
+          type: "transaction",
+          transaction: name,
+          contexts: {
+            trace: { op, span_id: "1234567890abcdef", trace_id: "0123456789abcdef".repeat(2) },
+            response: { status_code: status },
+          },
+        },
+        {}
+      );
+    expect(await submit(tunnel, "http.server", 200)).toBeNull();
+    for (const status of [undefined, 400, 429, 502])
+      expect(await submit(tunnel, "http.server", status)).toMatchObject({ transaction: tunnel });
+    for (const [name, op] of [
+      ["POST /api/business", "http.server"],
+      [tunnel, "bakagame.operation"],
+    ])
+      expect(await submit(name, op, 200)).toMatchObject({ transaction: name });
+  });
+
   describe("未初始化状态的空操作防护", () => {
     it("未初始化时 captureServerException 静默跳过", () => {
       const captureSpy = spyOn(Sentry, "captureException").mockImplementation(() => "");
@@ -497,6 +522,18 @@ describe("一次性建连凭据 ticket 不进任何采集出口", () => {
     expect(scrubbed).toContain("room=1");
     // 无查询串与未知参数不受影响：清洗只针对键表命中的参数。
     expect(redactUrlQuery("https://example.invalid/readyz")).toBe("https://example.invalid/readyz");
+  });
+
+  it.each([
+    [`%74icket=${TICKET}&page=1`, "%74icket=***[REDACTED]&page=1"],
+    [`page=1&bad%=1&%74icket=${TICKET}`, "page=1&bad%=1&%74icket=***[REDACTED]"],
+  ])("beforeSend 按解码后的键清洗裸查询串 %s", async (query, expected) => {
+    const options = captureInitOptions();
+    const event = await options.beforeSend!(
+      { type: undefined, request: { query_string: query } },
+      {}
+    );
+    expect(event?.request?.query_string).toBe(expected);
   });
 
   it("beforeSend 重写 request 的整串 URL 与查询串，span 与 metric 出口同样清洗", async () => {

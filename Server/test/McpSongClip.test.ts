@@ -339,6 +339,26 @@ describe("片段截取：取用与失败", () => {
     expect((await reader.read(1000, 1100)).length).toBe(0);
   });
 
+  test("多个普通区间共用一次片段的实际字节预算", async () => {
+    const data = Uint8Array.of(0, 1, 2, 3, 4, 5, 6, 7);
+    const { fetcher, requests } = rangeServer({ [UPSTREAM]: data });
+    const reader = new HttpRangeReader(UPSTREAM, { fetcher, maxStreamBytes: 4 });
+    expect([...(await reader.read(0, 1))]).toEqual([0, 1]);
+    expect([...(await reader.read(4, 5))]).toEqual([4, 5]);
+    await expect(reader.read(6, 7)).rejects.toThrow("超过上限");
+    expect(requests).toHaveLength(2);
+  });
+
+  test("返回完整音频时跳过的前缀和同一块的尾部也消耗预算", async () => {
+    const data = Uint8Array.of(0, 1, 2, 3, 4, 5, 6, 7);
+    const reader = new HttpRangeReader(UPSTREAM, {
+      fetcher: async () => new Response(data),
+      maxStreamBytes: data.length,
+    });
+    expect([...(await reader.read(1, 2))]).toEqual([1, 2]);
+    await expect(reader.read(3, 4)).rejects.toThrow("超过上限");
+  });
+
   test("上游报错时提示重新获取音频", async () => {
     const reader = new HttpRangeReader(UPSTREAM, {
       fetcher: async () => new Response("gone", { status: 403 }),

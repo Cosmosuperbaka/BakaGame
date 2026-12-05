@@ -6,6 +6,7 @@ export default defineConfig({
   testDir: ".",
   testMatch: "SongLyrics.spec.ts",
   outputDir: "../test-results/lyrics",
+  reporter: [["list"], ["html", { open: "never", outputFolder: "../playwright-report/lyrics" }]],
   workers: 1,
   use: {
     baseURL: "http://127.0.0.1:5177",

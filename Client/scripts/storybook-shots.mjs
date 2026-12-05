@@ -17,6 +17,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
 import { OUTPUT_MARKER, assertSafeOutputDir } from "./output-dir-guard.mjs";
+import { restrictStoryNetwork } from "./storybook-network.mjs";
 
 const { values: options } = parseArgs({
   options: {
@@ -208,14 +209,7 @@ async function captureStory(browser, baseUrl, story) {
   await context.clock.setFixedTime(FIXED_NOW);
   const page = await context.newPage();
   const issues = [];
-  // 故事只允许访问本机资源，杜绝截图结果依赖外网。
-  await page.route("**/*", (route) => {
-    const { hostname } = new URL(route.request().url());
-    return ["127.0.0.1", "localhost"].includes(hostname) ||
-      route.request().url().startsWith("data:")
-      ? route.continue()
-      : route.abort();
-  });
+  await restrictStoryNetwork(page);
   page.on("pageerror", (error) => issues.push(`pageerror: ${error.message}`));
   page.on("console", (message) => {
     if (message.type() === "error") issues.push(`console: ${message.text()}`);

@@ -1,5 +1,6 @@
 // 只引类型：SDK 本体（含 Replay 与 Tracing，约占入口脚本三成）留在 SentryRuntime，空闲时才下载。
 import type * as Sentry from "@sentry/react";
+import { SENTRY_TUNNEL_PATH } from "@bakagame/shared/values";
 import { currentCommit } from "virtual:build-info";
 // 展示版本号构建期从 changelog.json 解析，遥测初始化不背整份日志。
 import appVersion from "virtual:app-version";
@@ -58,13 +59,14 @@ export interface SentrySdkDriver {
 const TELEMETRY_EGRESS_NOTICE_INTERVAL_MS = 60_000;
 let lastEgressFailureNoticeAt = 0;
 
-export const notifyClientTelemetryEgressFailure = (reason: string): void => {
+export const notifyClientTelemetryEgressFailure = (
+  reason: string,
+  warn: (message: string) => void = (message) => console.warn(message)
+): void => {
   const now = Date.now();
   if (now - lastEgressFailureNoticeAt < TELEMETRY_EGRESS_NOTICE_INTERVAL_MS) return;
   lastEgressFailureNoticeAt = now;
-  console.warn(
-    `[Sentry] 遥测出口故障（${reason}）：客户端事件正在丢失，「无事件」不等于「无故障」。`
-  );
+  warn(`[Sentry] 遥测出口故障（${reason}）：客户端事件正在丢失，「无事件」不等于「无故障」。`);
 };
 
 /** 包一层传输：隧道 HTTP ≥400 或请求本身失败时发出可见信号，其余行为原样透传。 */
@@ -198,7 +200,7 @@ const buildInitOptions = (
   driver: SentrySdkDriver
 ): Sentry.BrowserOptions => {
   // Sentry 隧道同样走同源相对路径：既避免跨域，也不再需要被 AdBlock 拦的第三方域名。
-  const tunnel = resolveServerUrl("/api/monitoring/sentry", options?.serverUrl);
+  const tunnel = resolveServerUrl(SENTRY_TUNNEL_PATH, options?.serverUrl);
 
   // 壳与网页必须可区分（F77）：标签只取自壳在页面加载前注入的只读身份
   // __BAKA_CHANNEL__（clientType / clientVersion 与服务端 ClientChannel 握手比对的
