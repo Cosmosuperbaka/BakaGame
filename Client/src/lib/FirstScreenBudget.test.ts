@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
@@ -77,6 +78,26 @@ describe("first-screen-budget", () => {
     for (const key of Object.keys(BUDGETS) as (keyof typeof BUDGETS)[]) {
       expect(metrics[key]).toBeLessThanOrEqual(BUDGETS[key]);
     }
+  });
+
+  it("仍度量较大的入口 JS 图，但总量不阻断通过其他门禁的构建", () => {
+    const { htmlText, files } = build();
+    const preloads = Array.from({ length: 7 }, (_, i) => {
+      const name = `fixture-${i}.js`;
+      const content = createHash("shake256", { outputLength: 50_000 })
+        .update(String(i))
+        .digest("hex");
+      files.set(name, Buffer.from(content));
+      return `<link rel="modulepreload" href="/assets/${name}">`;
+    });
+    const { metrics, violations } = analyze({
+      htmlText: [htmlText, ...preloads].join("\n"),
+      files,
+    });
+    expect(metrics.entryJsGraphGzBytes).toBeGreaterThan(221_500);
+    expect(metrics.entryJsGraphRawBytes).toBeGreaterThan(667_000);
+    expect(metrics.largestChunkGzBytes).toBeLessThan(BUDGETS.largestChunkGzBytes);
+    expect(violations).toEqual([]);
   });
 
   it("reports every single budget that is exceeded", () => {
@@ -171,6 +192,7 @@ describe("first-screen-budget", () => {
     const passed = await runOn(1024);
     expect(passed.status).toBe(0);
     expect(passed.stdout).toContain("包体门禁通过");
+    expect(passed.stdout).toMatch(/入口 JS 图.*仅报告/u);
     const failed = await runOn(900_000);
     expect(failed.status).toBe(1);
     expect(failed.stderr).toContain("logoBytes");
