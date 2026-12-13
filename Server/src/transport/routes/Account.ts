@@ -7,6 +7,7 @@ import type { AdminService } from "../../application/AdminService";
 import type { SiteStatsService } from "../../application/SiteStatsService";
 import type { UserDataService } from "../../application/UserDataService";
 import { isAppError } from "../../domain/Errors";
+import { isDatabaseUnavailable } from "../../infrastructure/db/StatementGuard";
 import { describeError, type EventLogger } from "../../infrastructure/EventLogger";
 import { AUTH_HTTP_PATHS, type Auth } from "../../infrastructure/auth/Auth";
 import { requestContext } from "../RequestContext";
@@ -100,6 +101,12 @@ const createRpcRouter = (
           procedure,
           ...(error instanceof Error ? { error } : describeError(error)),
         });
+        if (isDatabaseUnavailable(error)) {
+          throw new ORPCError("SERVICE_UNAVAILABLE", {
+            status: 503,
+            message: "服务暂时不可用，请稍后重试",
+          });
+        }
         throw new ORPCError("INTERNAL_ERROR", { status: 500, message: "服务器内部错误" });
       }
     });

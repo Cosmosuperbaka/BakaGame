@@ -9334,7 +9334,7 @@
         }
       },
       "AccountDisabled": {
-        "description": "服务端未配置数据库，账号系统整体停用；前端保留入口并就地提示不可用。",
+        "description": "账号系统未启用或依赖暂时不可用。数据库连接丢失或语句超时返回 SERVICE_UNAVAILABLE。",
         "content": {
           "application/json": {
             "schema": {

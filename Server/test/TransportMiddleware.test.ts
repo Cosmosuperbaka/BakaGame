@@ -30,6 +30,27 @@ const env: AppEnv = {
 
 const ALLOWED_ORIGIN = "http://localhost:5173";
 
+test("数据库断链返回临时不可用，保留追踪号且不透出底层信息", async () => {
+  const logger = new EventLogger(() => undefined);
+  const operation = spyOn(logger, "logOperation");
+  const app = new Elysia();
+  const service = app
+    .use(globalMiddleware({ env, logger, getRoutes: () => app.routes }))
+    .get("/fixture", () => {
+      throw new Error("private query", {
+        cause: Object.assign(new Error("private driver"), { code: "PROTOCOL_CONNECTION_LOST" }),
+      });
+    });
+  const response = await service.handle(new Request("http://localhost/fixture"));
+  expect(response.status).toBe(503);
+  expect(response.headers.get("x-trace-id")).toBeTruthy();
+  const text = await response.text();
+  expect(text).toContain("SERVICE_UNAVAILABLE");
+  expect(text).not.toContain("private");
+  await until("等待本次请求的操作记录落定", () => operation.mock.calls.length === 1);
+  operation.mockRestore();
+});
+
 test("隧道成功和限流都各计一次操作总数和耗时", async () => {
   const logger = new EventLogger(() => undefined);
   const app = new Elysia();

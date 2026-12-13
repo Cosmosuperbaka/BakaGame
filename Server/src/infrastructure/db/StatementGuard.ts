@@ -15,12 +15,22 @@
  *
  * 正常的跨境查询在 2 秒内返回，这里留 5 倍余量，容得下后台的聚合统计；同时与客户端命令的
  * 默认应答超时对齐——超过这个时长玩家那头已经放弃等待，服务端再等只会多占连接与在途状态。
- * 只读语句最坏是两次截止时间（首次超时 + 新连接重试）。
+ * 只读语句的首试和重试共用一次截止时间。
  */
 export const STATEMENT_TIMEOUT_MS = 10_000;
 
 /** 截止时间到点的错误码；与 mysql2 的连接级错误同属「这条连接已不可再用」。 */
 export const STATEMENT_TIMEOUT_CODE = "DB_STATEMENT_TIMEOUT";
+
+/** Drizzle 会包装驱动异常。只认数据库特有的断链与截止时间，不靠通用网络文案推断来源。 */
+export function isDatabaseUnavailable(error: unknown): boolean {
+  for (let depth = 0; depth < 6 && error instanceof Error; depth++) {
+    const code = (error as { code?: string }).code;
+    if (code === STATEMENT_TIMEOUT_CODE || code === "PROTOCOL_CONNECTION_LOST") return true;
+    error = error.cause;
+  }
+  return false;
+}
 
 export class StatementTimeoutError extends Error {
   readonly code = STATEMENT_TIMEOUT_CODE;
@@ -265,16 +275,25 @@ export const guardPool = (
   const timeoutMs = normalizeTimeout(options.timeoutMs);
 
   /** 借连接 + 执行共用一份截止时间：调用方最多等这么久。 */
-  const runOnce = async (method: Method, statement: unknown, values: unknown): Promise<unknown> => {
-    const startedAt = Date.now();
-    const connection = await acquire(source, timeoutMs);
-    const budgetMs = timeoutMs === null ? null : timeoutMs - (Date.now() - startedAt);
+  const runOnce = async (
+    method: Method,
+    statement: unknown,
+    values: unknown,
+    allowance: number | null
+  ): Promise<unknown> => {
+    const startedAt = performance.now();
+    const connection = await acquire(source, allowance);
+    const budgetMs = allowance === null ? null : allowance - (performance.now() - startedAt);
+    if (budgetMs !== null && budgetMs <= 0) {
+      connection.release();
+      throw new StatementTimeoutError(allowance ?? 0);
+    }
     return new Promise<unknown>((resolve, reject) => {
       let settled = false;
       const timer = startTimer(budgetMs, () => {
         settled = true;
         destroyQuietly(connection);
-        reject(new StatementTimeoutError(timeoutMs ?? 0));
+        reject(new StatementTimeoutError(allowance ?? 0));
       });
       invoke(connection, method, statement, values).then(
         (result) => {
@@ -298,13 +317,20 @@ export const guardPool = (
   };
 
   const run = async (method: Method, statement: unknown, values: unknown): Promise<unknown> => {
+    const text = statementOf(statement);
+    if (!isReadOnlyStatement(text)) return runOnce(method, statement, values, timeoutMs);
+    const deadline = timeoutMs === null ? null : performance.now() + timeoutMs;
+    // 陈旧连接上的首试不能用完客户端的等待时间，给新连接留出建连和执行的余量。
+    const first = timeoutMs === null ? null : Math.ceil(timeoutMs * 0.6);
     try {
-      return await runOnce(method, statement, values);
+      return await runOnce(method, statement, values, first);
     } catch (error) {
-      const text = statementOf(statement);
-      if (!isConnectionFailure(error) || !isReadOnlyStatement(text)) throw error;
+      if (!isConnectionFailure(error)) throw error;
+      if (deadline !== null && performance.now() >= deadline) throw error;
       options.onRetry?.({ error, statement: text });
-      return runOnce(method, statement, values);
+      const remaining = deadline === null ? null : deadline - performance.now();
+      if (remaining !== null && remaining <= 0) throw error;
+      return runOnce(method, statement, values, remaining);
     }
   };
 

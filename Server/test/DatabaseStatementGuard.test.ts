@@ -8,6 +8,7 @@ import {
   STATEMENT_TIMEOUT_CODE,
   guardPool,
   isConnectionFailure,
+  isDatabaseUnavailable,
   isReadOnlyStatement,
   type ConnectionSource,
   type PooledConnection,
@@ -186,6 +187,27 @@ describe("语句守卫：非事务语句", () => {
     expect(pool.connections[0].released).toBe(0);
     expect(pool.connections[1].released).toBe(1);
     expect(pool.connections[1].destroyed).toBe(0);
+  });
+
+  it("只读重试共用一个截止时间，首试已为重试预留时间", async () => {
+    const pool = createFakePool([["hang"], ["hang"]]);
+    let firstBudget = 0;
+    const guarded = guardPool(pool.source, {
+      timeoutMs: 200,
+      onRetry: ({ error }) => {
+        firstBudget = (error as { timeoutMs: number }).timeoutMs;
+      },
+    });
+    const failure: unknown = await guarded.query("select 1").catch((error: unknown) => error);
+    expect(firstBudget).toBeGreaterThan(0);
+    expect(firstBudget).toBeLessThan(200);
+    expect((failure as { timeoutMs: number }).timeoutMs + firstBudget).toBeLessThanOrEqual(202);
+    expect(pool.connections.map((c) => c.destroyed)).toEqual([1, 1]);
+    expect(isDatabaseUnavailable(new Error("wrapped", { cause: failure }))).toBe(true);
+    expect(isDatabaseUnavailable(new Error("wrapped", { cause: connectionLost() }))).toBe(true);
+    expect(isDatabaseUnavailable(Object.assign(new Error("network"), { code: "ETIMEDOUT" }))).toBe(
+      false
+    );
   });
 
   it("只读语句只重试一次：两次都断链就把第二次的失败交给调用方", async () => {

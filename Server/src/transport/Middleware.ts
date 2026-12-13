@@ -3,6 +3,7 @@ import { Elysia, ValidationError } from "elysia";
 
 import type { AppEnv } from "../config/Env";
 import { AppError, isAppError } from "../domain/Errors";
+import { isDatabaseUnavailable } from "../infrastructure/db/StatementGuard";
 import { describeError, type EventLogger, sanitizeLogText } from "../infrastructure/EventLogger";
 import { countServerMetric } from "../infrastructure/Sentry";
 import { resolveClientIp } from "./ClientIp";
@@ -156,6 +157,10 @@ export const globalMiddleware = ({
           statusCode = statusOfAppError(error.code);
           errorCode = error.code;
           message = error.message;
+        } else if (isDatabaseUnavailable(error)) {
+          statusCode = 503;
+          errorCode = "SERVICE_UNAVAILABLE";
+          message = "服务暂时不可用，请稍后重试";
         } else if (code === "PARSE") {
           statusCode = 400;
           errorCode = "INVALID_JSON";
@@ -175,7 +180,7 @@ export const globalMiddleware = ({
         set.status = statusCode;
         if (context) context.errorCode = errorCode;
         if (statusCode >= 500)
-          logger.error(`HTTP 500 异常 [${path}]`, { ...describeError(error), traceId });
+          logger.error(`HTTP ${statusCode} 异常 [${path}]`, { ...describeError(error), traceId });
         return { error: { code: errorCode, message, traceId } };
       })
       // 自建 `Response` 与第三方 handler 的响应（Better Auth、oRPC、头像代理）不经过 `set.headers` 这一层，

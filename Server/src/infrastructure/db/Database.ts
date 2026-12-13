@@ -87,7 +87,8 @@ export const createDatabase = (url: string, options: CreateDatabaseOptions = {})
     maxIdle: 2,
     idleTimeout: 60_000,
     enableKeepAlive: true,
-    connectTimeout: 10_000,
+    // 建连卡住时尽早释放池槽，为只读重试留出时间。
+    connectTimeout: 4_000,
   });
   const guarded = guardPool(pool as ConnectionSource, {
     timeoutMs: options.statementTimeoutMs,
