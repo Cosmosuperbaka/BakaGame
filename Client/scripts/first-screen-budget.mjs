@@ -24,26 +24,12 @@ export const BUDGETS = {
    * 摇掉歌词库用不到的 pixi（见 vite.config.ts 的 treeshake）后约 59.2KB；它重新逼近上限多半是 pixi 又被整包带了回来。
    */
   largestChunkGzBytes: 92_000,
-  /**
-   * 渲染阻塞样式表里的 @font-face 条数：中文字体声明已移到非阻塞的 fonts.css，这里只剩拉丁字体的少数几条。
-   * 实测 17：衬线体 11 条，加 v1 等宽体 JetBrains Mono 的 6 条。
-   * Libre Baskerville 由 400/700 两套静态字体换成可变字体后少 2 条，实测 15。
-   */
-  entryFontFaceRules: 18,
-  /**
-   * 全部样式表里的 @font-face 条数：文楷两字重各 48 片加等宽 3 片、Noto Serif 101、拉丁 11，原实测 214；
-   * v2 控件层改用自托管无衬线后加 Noto Sans SC 101 条与 Instrument Sans 2 条（都在非阻塞的 fonts.css），实测 323。
-   * v0 改用自托管的 Geist 与 Geist Mono（不再引用系统字体）加 11 条，Libre Baskerville 换可变字体少 2 条，实测 332。
-   */
-  emittedFontFaceRules: 340,
-  /**
-   * 产物里的 woff2 个数与总字节：实测 327 个 / 32.08MB；全量字符集分片，未命中分片不会加载。
-   * 含 JetBrains Mono 的 6 个分片（字体不内联，见 vite.config.ts 的 assetsInlineLimit）。
-   * v2 控件层的 Noto Sans SC 可变字体（101 片，约 4.5MB，一片含全部字重，比 400/500/600 三套静态分片小）
-   * 与 Instrument Sans 可变字体（2 片，约 41KB）合计 +103 个 / +4.54MB；只有 v2 下界面小字命中的分片才下载。
-   * v0 的 Geist 与 Geist Mono 可变字体 +11 个，Libre Baskerville 换可变字体 −2 个，实测 332 个 / 32.11MB。
-   */
-  emittedFontFiles: 340,
+  /** 阻塞样式表只放跨主题复用的西文字体。实测 13 条，中文分片全部异步加载。 */
+  entryFontFaceRules: 15,
+  /** 全部样式表实测 199 条，其中霞鹜 180 片，其余为 Fontsource 的可变字体。 */
+  emittedFontFaceRules: 210,
+  /** 分片按需加载。实测 199 个文件、32.35 MB，桌面浏览器只下载命中的分片。 */
+  emittedFontFiles: 210,
   emittedFontBytes: 33_500_000,
   /**
    * 单个字体文件的字节：它就是「页面里冒出一个冷僻字要多下多少」的上限。
@@ -54,7 +40,7 @@ export const BUDGETS = {
   /** 阻塞 CSS 原始体积实测 148.1KB（主题系统上线时 +12KB，同上）。 */
   entryCssRawBytes: 152_000,
   /** 整个 dist 的总字节、图片总字节、内容逐字节相同的重复文件所占字节（表情图公共路径与哈希路径各存一份）。 */
-  // 实测 42.97MB：v2 控件层字体使 dist +4.65MB（原实测 38.32MB）。安卓包内置同一份 dist，随之变大。
+  // 实测 43.11 MB，安卓包内置同一份 dist。
   distTotalBytes: 44_300_000,
   // 含四张 1200×630 的分享卡片与根目录图标一套（页面本身不加载，只给抓取器与书签用）。
   emittedImageBytes: 6_670_000,

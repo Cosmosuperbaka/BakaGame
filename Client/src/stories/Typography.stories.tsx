@@ -17,7 +17,7 @@ function TypographySpecimen() {
           <p className="font-mono text-2xs tracking-widest text-muted-foreground">
             FOUNDATIONS / TYPE
           </p>
-          <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">字体角色</h1>
+          <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">字体角色 · BakaGame</h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
             正文、说明与表单走正文层；标题、强调与列标题走标题层；按钮、标签页与徽章走控件层；房间号、哈希与时间戳走数据层。每层落到哪款字体由主题决定，切换主题对照着看。
           </p>
@@ -31,7 +31,7 @@ function TypographySpecimen() {
             会切到标题层，和周围的正文形成层级；正文本身不靠加粗承担全部信息。
           </p>
           <p className="text-sm leading-6 text-muted-foreground">
-            说明文字、表单帮助与聊天内容都走正文层。字体栈里只有项目内置的字体，生僻字回落到同风格的中文字体，不会掉到系统字体。
+            “Who is Faker” 和「谁是卧底」是同一个游戏。房间里有 8 位玩家，正在等待……
           </p>
           <p className="text-lg leading-8">
             夜空に浮かぶ星たち、静寂を切り裂いていく。浮现在夜空中的群星点点，将这无尽的寂静一点点撕裂开来。
@@ -41,7 +41,7 @@ function TypographySpecimen() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              小布丁的房间
+              小布丁与 Alice 的房间
               <Badge variant="subtle">等待中</Badge>
             </CardTitle>
             <CardDescription>
@@ -49,7 +49,7 @@ function TypographySpecimen() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm leading-6 text-muted-foreground">
-            <p>卡片标题走标题层，描述与正文走正文层；底部按钮走控件层。</p>
+            <p className="font-sans">玩家 8 / 12 · Alice、Bob 和小布丁已准备</p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm">加入房间</Button>
               <Button size="sm" variant="outline">
@@ -68,7 +68,7 @@ function TypographySpecimen() {
             <Button>开始游戏</Button>
             <Button variant="secondary">取消准备</Button>
             <Button variant="outline">查看规则</Button>
-            <Button variant="link">更新日志</Button>
+            <Button variant="link">关于 BakaGame</Button>
           </div>
           <SegmentedControl
             aria-label="信息密度"

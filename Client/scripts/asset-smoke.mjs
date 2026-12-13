@@ -3,6 +3,8 @@ import path from "node:path";
 import { preview as createPreview } from "vite";
 import process from "node:process";
 import sharp from "sharp";
+import { create as decodeFont } from "fontkit";
+import { FONT_LICENSES, FAMILIES } from "./font-subset-plan.mjs";
 
 const clientDir = process.cwd();
 const distDir = path.join(clientDir, "dist");
@@ -35,6 +37,8 @@ async function assertAsset(urlPath, expectedType = "image/webp") {
     throw new Error(`${urlPath} MIME 为 ${type ?? "空"}，预期 ${expectedType}`);
   const body = Buffer.from(await response.arrayBuffer());
   if (body.length === 0) throw new Error(`${urlPath} 返回空文件`);
+  if (expectedType === "font/woff2" && !decodeFont(body).characterSet.length)
+    throw new Error(`${urlPath} 没有可解码的字形`);
   if (expectedType === "image/webp" || expectedType === "image/jpeg") {
     const metadata = await sharp(body).metadata();
     if (!metadata.width || !metadata.height) throw new Error(`${urlPath} 无有效图片尺寸`);
@@ -84,6 +88,18 @@ try {
     if (!relativeFiles.includes(asset)) throw new Error(`构建产物缺少 ${asset}`);
     await assertAsset(asset, "image/svg+xml");
   }
+
+  for (const license of FONT_LICENSES) await assertAsset(`/assets/fonts/${license}`, "text/plain");
+  const fontFiles = relativeFiles.filter((file) => file.endsWith(".woff2"));
+  for (const prefix of [
+    ...FAMILIES.flatMap(({ id, weights }) => weights.map(({ weight }) => `lxgw-${id}-${weight}-`)),
+    "libre-baskerville-latin-",
+    "geist-latin-",
+  ]) {
+    if (!fontFiles.some((file) => file.startsWith(`/assets/${prefix}`)))
+      throw new Error(`构建产物缺少字体分片 ${prefix}`);
+  }
+  for (const font of fontFiles) await assertAsset(font, "font/woff2");
 
   const stickerFiles = relativeFiles.filter((file) =>
     /^\/stickers\/[0-9a-f]{24}\.webp$/.test(file)
@@ -167,7 +183,7 @@ try {
   }
 
   console.log(
-    `资源冒烟通过：${required.length} 个固定资源、${brandAssets.length} 个品牌 SVG、${stickerFiles.length} 个贴纸、${spaRoutes.length} 个 SPA 路由、` +
+    `资源冒烟通过：${required.length} 个固定资源、${brandAssets.length} 个品牌 SVG、${fontFiles.length} 个字体分片、${stickerFiles.length} 个贴纸、${spaRoutes.length} 个 SPA 路由、` +
       `${shellChecks.length} 个静态外壳（含 FAQ 问答）、${sitemapLocs.length} 条站点地图、${ogImages.length} 张分享图`
   );
 } finally {

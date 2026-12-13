@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   FAMILIES,
-  FONT_RELEASE,
+  isChineseFontCodepoint,
   buildChunkPlan,
   buildFontCss,
   chunkCodepoints,
@@ -103,13 +103,20 @@ describe("font-subset-plan", () => {
 
   it("字体 CSS 只引用 woff2 子集并覆盖声明的全部字重", () => {
     const chunk = { index: 0, kind: "base" as const, cps: [0x20, 0x21] };
-    const css = buildFontCss({ sansChunks: [chunk], monoChunks: [chunk] });
+    const css = buildFontCss({
+      wenkai: [{ ...chunk, cps: [0x6977] }],
+      "wenkai-mono": [chunk],
+      "neo-zhisong": [{ ...chunk, cps: [0x5b8b] }],
+      "neo-xihei": [{ ...chunk, cps: [0x9ed1] }],
+    });
     for (const family of FAMILIES) {
       expect(css).toContain(`font-family: "${family.family}"`);
       for (const { weight } of family.weights) {
         expect(css).toContain(`font-weight: ${weight}`);
       }
     }
+    expect(css).toMatch(/LXGW Neo ZhiSong Plus.*lxgw-neo-zhisong-400-00\.woff2.*U\+5B8B/);
+    expect(css).toMatch(/LXGW Neo XiHei Plus.*lxgw-neo-xihei-400-00\.woff2.*U\+9ED1/);
     expect(css).toContain("font-display: swap");
     expect(css).toContain("unicode-range: U+20-21");
     expect(css).not.toMatch(/\.ttf|\.otf/);
@@ -120,15 +127,24 @@ describe("font-subset-plan", () => {
     expect(hashCodepoints([0x4e00])).not.toBe(hashCodepoints([0x4e01]));
   });
 
-  it("上游字体版本与发布摘要固定，覆盖声明的全部字重", () => {
-    expect(FONT_RELEASE.version).toBe("1.530");
-    const expectedFiles = FAMILIES.flatMap((family) =>
-      family.weights.map(({ file }) => file)
-    ).sort();
-    expect(Object.keys(FONT_RELEASE.files).sort()).toEqual(expectedFiles);
-    for (const file of expectedFiles) {
-      expect(FONT_RELEASE.files[file].sha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(FONT_RELEASE.files[file].bytes).toBeGreaterThan(1_000_000);
+  it("中文分片让出英文、数字及附加重音，同时保留中文标点与全角字形", () => {
+    const text = "BakaGame 0123 – Voilà! cafe\u0301 “中文”……·，。Ａ";
+    const chinese = [...text].filter((c) => isChineseFontCodepoint(c.codePointAt(0)!));
+    expect(chinese.join("")).toBe("–“中文”……·，。Ａ");
+  });
+
+  it("每个字重都来自对应的固定版本并有独立的校验值", () => {
+    const names = new Set<string>();
+    for (const { release, weights } of FAMILIES) {
+      expect(release.version).toMatch(/^\d+\.\d+$/);
+      expect(release.baseUrls.length).toBeGreaterThan(0);
+      for (const url of release.baseUrls) expect(url).toContain(`/v${release.version}/`);
+      for (const { file, sha256, bytes } of weights) {
+        expect(names.has(file)).toBe(false);
+        names.add(file);
+        expect(sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(bytes).toBeGreaterThan(1_000_000);
+      }
     }
   });
 });

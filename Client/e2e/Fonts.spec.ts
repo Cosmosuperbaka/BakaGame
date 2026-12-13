@@ -1,0 +1,63 @@
+import { expect, test } from "./fixtures/Isolation";
+
+// computedStyle 只有候选字体栈。以 Chromium 实际绘制的字形核对同一行中英文和标点的归属。
+test("各主题的英文、数字与中文各用对应的自托管字体", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Who is Faker" })).toBeVisible();
+  const serif = ["Libre Baskerville", "LXGW Neo ZhiSong Plus"];
+  const sans = ["Geist", "LXGW Neo XiHei Plus"];
+  const kai = ["Libre Baskerville", "LXGW WenKai"];
+  const roles = {
+    v0: { body: sans, title: sans, ui: sans, sans },
+    v1: { body: kai, title: serif, ui: serif, sans },
+    v2: { body: serif, title: serif, ui: sans, sans },
+  };
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send("DOM.enable");
+    await session.send("CSS.enable");
+    const { root } = await session.send("DOM.getDocument");
+    for (const [theme, expected] of Object.entries(roles)) {
+      await page.evaluate(async (themeId) => {
+        document.documentElement.dataset.theme = themeId;
+        const sample = document.createElement("div");
+        sample.id = "font-sample";
+        sample.style.position = "fixed";
+        for (const role of ["body", "title", "ui", "sans"]) {
+          const row = document.createElement(role === "title" ? "h2" : "p");
+          if (role === "ui" || role === "sans") row.style.fontFamily = `var(--font-${role})`;
+          for (const [script, text] of [
+            ["latin", "BakaGame42"],
+            ["chinese", "“猜歌”……"],
+          ]) {
+            const span = document.createElement("span");
+            span.id = `${role}-${script}`;
+            span.textContent = text;
+            row.append(span);
+          }
+          sample.append(row);
+        }
+        document.body.append(sample);
+        await document.fonts.ready;
+      }, theme);
+      for (const [role, [latin, chinese]] of Object.entries(expected)) {
+        for (const [script, family] of Object.entries({ latin, chinese })) {
+          const selector = `#${role}-${script}`;
+          const { nodeId } = await session.send("DOM.querySelector", {
+            nodeId: root.nodeId,
+            selector,
+          });
+          const { fonts } = await session.send("CSS.getPlatformFontsForNode", { nodeId });
+          expect(
+            [...new Set(fonts.map((font) => font.familyName))],
+            `${theme} ${selector}`
+          ).toEqual([family]);
+          expect(fonts.every((font) => font.isCustomFont && font.glyphCount > 0)).toBe(true);
+        }
+      }
+      await page.locator("#font-sample").evaluate((sample) => sample.remove());
+    }
+  } finally {
+    await session.detach();
+  }
+});

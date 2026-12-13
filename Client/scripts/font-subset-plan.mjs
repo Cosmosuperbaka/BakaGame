@@ -4,69 +4,104 @@ import { createHash } from "node:crypto";
  * 上游版本与发布资产摘要固定在这里。GitHub Release 的 API 会给出官方 SHA-256；
  * 下载后先核对长度与摘要，校验不过不落盘。升级字体时同时改版本、URL 与摘要。
  */
-export const FONT_RELEASE = Object.freeze({
+const wenkai = {
+  source: "lxgw-wenkai",
   version: "1.530",
-  tag: "v1.530",
-  // raw 是仓库内容，Release 是发布产物；两处都提供同一批官方文件。
-  // 国内网络对 github.com 的 Release 重定向经常不可达，因此 raw 优先。
-  baseUrls: Object.freeze([
+  baseUrls: [
     "https://raw.githubusercontent.com/lxgw/LxgwWenKai/v1.530/fonts/TTF/",
     "https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/",
-  ]),
-  files: Object.freeze({
-    "LXGWWenKai-Regular.ttf": {
-      bytes: 25_928_940,
-      sha256: "2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b",
-    },
-    "LXGWWenKai-Medium.ttf": {
-      bytes: 25_800_076,
-      sha256: "f4b8a34d1f838fe411540cb7c97b1c384ac9738a876c4104500bc42508b2312a",
-    },
-    "LXGWWenKaiMono-Regular.ttf": {
-      bytes: 25_957_300,
-      sha256: "895ce1d2fa00d5ca3bec0329d38e3190454f4b5fa7b4733f491c419faf9753a1",
-    },
-    "LXGWWenKaiMono-Medium.ttf": {
-      bytes: 25_864_536,
-      sha256: "87edc1b6e2a5a6aae1f91b0a600538f3b2924e0f69c0080b97e50cd6f8763546",
-    },
-  }),
-});
+  ],
+  license: "lxgw-wenkai/OFL.txt",
+};
 
-export const FONT_VERSION = FONT_RELEASE.version;
-export const FONT_SOURCE_DIRNAME = `lxgw-wenkai-v${FONT_VERSION}`;
-export const FONT_LICENSE_SOURCE = "assets/fonts/lxgw-wenkai/OFL.txt";
-export const GENERATED_FAMILY_DIR = "lxgw-wenkai";
-export const GENERATED_CSS_NAME = "lxgw-wenkai.css";
-export const GENERATED_MANIFEST_NAME = "lxgw-wenkai.manifest.json";
+function neoRelease(source, repo, version) {
+  // 新致宋与新晰黑的仓库只存工程文件，TTF 只在 Release 提供。
+  return {
+    source,
+    version,
+    baseUrls: [`https://github.com/lxgw/${repo}/releases/download/v${version}/`],
+    license: "lxgw-neo/IPA.txt",
+  };
+}
+
+export const GENERATED_FAMILY_DIR = "lxgw";
+export const GENERATED_CSS_NAME = "lxgw.css";
+export const GENERATED_MANIFEST_NAME = "lxgw.manifest.json";
 export const GENERATED_ASSET_URL_PREFIX = `./assets/fonts/${GENERATED_FAMILY_DIR}/`;
 
-/**
- * 字重只保留实际会用到的两档（400、500）：界面里没有任何 300 及更细的字重，
- * 声明它只会白白多出一半的子集文件与样式规则。WenKai 没有 700，浏览器会在 500 的基础上
- * 合成粗体，因此不要在 CSS 里声明 600/700，否则会拿到一档不存在的字重。
- * 新增细字重用法时先在这里恢复对应档位（连同 FONT_RELEASE 里的源文件摘要）。
- */
+// 只声明上游实际提供且界面用到的字重。新致宋、新晰黑仅有 Regular，粗体由浏览器合成。
 export const FAMILIES = Object.freeze([
   {
-    id: "sans",
+    id: "wenkai",
     family: "LXGW WenKai",
     coverage: "cjk",
+    release: wenkai,
     weights: [
-      { weight: 400, file: "LXGWWenKai-Regular.ttf" },
-      { weight: 500, file: "LXGWWenKai-Medium.ttf" },
+      {
+        weight: 400,
+        file: "LXGWWenKai-Regular.ttf",
+        bytes: 25_928_940,
+        sha256: "2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b",
+      },
+      {
+        weight: 500,
+        file: "LXGWWenKai-Medium.ttf",
+        bytes: 25_800_076,
+        sha256: "f4b8a34d1f838fe411540cb7c97b1c384ac9738a876c4104500bc42508b2312a",
+      },
     ],
   },
   {
-    id: "mono",
+    id: "wenkai-mono",
     family: "LXGW WenKai Mono",
     coverage: "data",
+    release: wenkai,
     weights: [
-      { weight: 400, file: "LXGWWenKaiMono-Regular.ttf" },
-      { weight: 500, file: "LXGWWenKaiMono-Medium.ttf" },
+      {
+        weight: 400,
+        file: "LXGWWenKaiMono-Regular.ttf",
+        bytes: 25_957_300,
+        sha256: "895ce1d2fa00d5ca3bec0329d38e3190454f4b5fa7b4733f491c419faf9753a1",
+      },
+      {
+        weight: 500,
+        file: "LXGWWenKaiMono-Medium.ttf",
+        bytes: 25_864_536,
+        sha256: "87edc1b6e2a5a6aae1f91b0a600538f3b2924e0f69c0080b97e50cd6f8763546",
+      },
+    ],
+  },
+  {
+    id: "neo-zhisong",
+    family: "LXGW Neo ZhiSong Plus",
+    coverage: "cjk",
+    release: neoRelease("lxgw-neo-zhisong", "LxgwNeoZhiSong", "1.071"),
+    weights: [
+      {
+        weight: 400,
+        file: "LXGWNeoZhiSongPlus.ttf",
+        bytes: 12_783_598,
+        sha256: "00426a213928dda03d2dd57cebd2acda300193d60de28477179b213bc2987ffa",
+      },
+    ],
+  },
+  {
+    id: "neo-xihei",
+    family: "LXGW Neo XiHei Plus",
+    coverage: "cjk",
+    release: neoRelease("lxgw-neo-xihei", "LxgwNeoXiHei", "1.309"),
+    weights: [
+      {
+        weight: 400,
+        file: "LXGWNeoXiHeiPlus.ttf",
+        bytes: 9_029_950,
+        sha256: "868d537bbe7ea83a35a249fca829729ead9337828e0c4709f29be2277c117243",
+      },
     ],
   },
 ]);
+
+export const FONT_LICENSES = [...new Set(FAMILIES.map(({ release }) => release.license))];
 
 /**
  * 分片大小按「一个字约 250 字节」折算成下载量：常用字块要大到少发请求，越往后越稀有，
@@ -82,11 +117,15 @@ export const CHUNK_SIZES = Object.freeze({
 export const COMMON_CHAR_COUNT = 2_000;
 
 /**
- * 无衬线体还要承担拉丁文与符号。只取字体里实际存在、且日常界面会用到的块；
- * 音标、CJK 部首、封闭式 CJK 兼容字等不做覆盖，缺字交给后面的系统字体兜底。
+ * 中文字体排在栈首以保留中文引号、间隔号与省略号。所有分片（含扩展区）都让出 ASCII、
+ * 拉丁字母与组合重音，保证英文、数字由后面的可变西文字体绘制。全角字母仍用中文字形。
  */
-export const SANS_BASE_RANGES = Object.freeze([
-  [0x0020, 0x007e],
+export function isChineseFontCodepoint(codepoint) {
+  if (codepoint < 0xa0 || (codepoint >= 0x0300 && codepoint <= 0x036f)) return false;
+  return codepoint >= 0xff00 || !/\p{Script=Latin}/u.test(String.fromCodePoint(codepoint));
+}
+
+export const CJK_BASE_RANGES = Object.freeze([
   [0x00a0, 0x024f],
   [0x02b0, 0x02ff],
   [0x0300, 0x036f],
@@ -279,7 +318,7 @@ export function buildChunkPlan({
 }
 
 export function fontFileName(familyId, weight, index) {
-  return `lxgw-wenkai-${familyId}-${weight}-${String(index).padStart(2, "0")}.woff2`;
+  return `lxgw-${familyId}-${weight}-${String(index).padStart(2, "0")}.woff2`;
 }
 
 export function fontFaceRule({ family, weight, fileName, codepoints, urlPrefix }) {
@@ -288,13 +327,13 @@ export function fontFaceRule({ family, weight, fileName, codepoints, urlPrefix }
   return `@font-face { font-family: "${family}"; font-style: normal; font-weight: ${weight}; font-display: swap; src: url("${urlPrefix ?? GENERATED_ASSET_URL_PREFIX}${fileName}") format("woff2"); unicode-range: ${range}; }`;
 }
 
-export function buildFontCss({ sansChunks, monoChunks }) {
+export function buildFontCss(chunksByFamily) {
   const lines = [
     "/* Generated by Client/scripts/build-fonts.mjs; do not edit. */",
-    "/* Font license: /assets/fonts/lxgw-wenkai/OFL.txt */",
+    ...FONT_LICENSES.map((license) => `/* Font license: /assets/fonts/${license} */`),
   ];
   for (const family of FAMILIES) {
-    const chunks = family.id === "sans" ? sansChunks : monoChunks;
+    const chunks = chunksByFamily[family.id];
     for (const { weight } of family.weights) {
       for (const chunk of chunks) {
         lines.push(

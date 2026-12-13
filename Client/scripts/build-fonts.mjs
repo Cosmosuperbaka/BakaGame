@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -8,15 +8,12 @@ import subtlex from "subtlex-ch-chr";
 
 import {
   FAMILIES,
-  FONT_LICENSE_SOURCE,
-  FONT_RELEASE,
-  FONT_SOURCE_DIRNAME,
-  FONT_VERSION,
+  FONT_LICENSES,
   GENERATED_CSS_NAME,
   GENERATED_FAMILY_DIR,
   GENERATED_MANIFEST_NAME,
   MONO_BASE_RANGES,
-  SANS_BASE_RANGES,
+  CJK_BASE_RANGES,
   buildChunkPlan,
   buildFontCss,
   codepointsFromRanges,
@@ -24,16 +21,17 @@ import {
   gb2312Codepoints,
   hashText,
   isCjkCodepoint,
+  isChineseFontCodepoint,
   sha256,
 } from "./font-subset-plan.mjs";
 
 const clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const sourceCacheDir = path.join(clientDir, ".cache", "fonts", FONT_SOURCE_DIRNAME);
+const sourceCacheDir = path.join(clientDir, ".cache", "fonts");
+const sourceFile = (release, file) => path.join(`${release.source}-v${release.version}`, file);
 const generatedDir = path.join(clientDir, "src", "assets", "fonts", GENERATED_FAMILY_DIR);
 const generatedCssPath = path.join(clientDir, "src", "assets", "fonts", GENERATED_CSS_NAME);
 const manifestPath = path.join(clientDir, "src", "assets", "fonts", GENERATED_MANIFEST_NAME);
-const licenseSourcePath = path.join(clientDir, FONT_LICENSE_SOURCE);
-const publicLicenseDir = path.join(clientDir, "public", "assets", "fonts", GENERATED_FAMILY_DIR);
+const licenses = FONT_LICENSES.map((name) => path.join(clientDir, "public/assets/fonts", name));
 const inputScriptPaths = [
   fileURLToPath(import.meta.url),
   path.join(clientDir, "scripts", "font-subset-plan.mjs"),
@@ -43,7 +41,7 @@ const packageJsonPath = path.join(clientDir, "package.json");
 const FONT_TOOL_NAMES = ["fontkit", "subset-font", "subtlex-ch-chr"];
 const DOWNLOAD_HEADER_TIMEOUT_MS = 30_000;
 const DOWNLOAD_STALL_TIMEOUT_MS = 120_000;
-const MANIFEST_VERSION = 4;
+const MANIFEST_VERSION = 5;
 const SUBSET_WORKER_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "font-subset-worker.mjs"
@@ -60,9 +58,9 @@ function fail(message) {
  * 否则每新增一个汉字都会触发全量重新子集化。
  */
 async function computeInputs() {
-  const [scriptBuffers, license, packageJsonText] = await Promise.all([
+  const [scriptBuffers, licenseBuffers, packageJsonText] = await Promise.all([
     Promise.all(inputScriptPaths.map((file) => readFile(file))),
-    readFile(licenseSourcePath),
+    Promise.all(licenses.map((file) => readFile(file))),
     readFile(packageJsonPath, "utf8"),
   ]);
   const packageJson = JSON.parse(packageJsonText);
@@ -71,9 +69,9 @@ async function computeInputs() {
   );
   const inputHash = sha256(
     JSON.stringify({
-      release: { version: FONT_RELEASE.version, files: FONT_RELEASE.files },
+      families: FAMILIES,
       scripts: scriptBuffers.map((buffer) => sha256(buffer)),
-      license: sha256(license),
+      licenses: licenseBuffers.map(sha256),
       toolVersions,
     })
   );
@@ -139,9 +137,9 @@ async function downloadWithStallTimeout(url, file, expected) {
   }
 }
 
-async function downloadFont(file, expected) {
+async function downloadFont(release, file, expected) {
   const attempts = [];
-  for (const baseUrl of FONT_RELEASE.baseUrls) {
+  for (const baseUrl of release.baseUrls) {
     const url = new URL(file, baseUrl);
     console.log(`  下载 ${file}（${(expected.bytes / 1024 / 1024).toFixed(1)} MB）`);
     try {
@@ -158,7 +156,7 @@ async function downloadFont(file, expected) {
     }
   }
   fail(
-    `下载字体失败：${file}\n${attempts.map((attempt) => `  - ${attempt}`).join("\n")}\n可检查网络后重试，或把官方文件放到 ${sourceCacheDir}`
+    `下载字体失败：${file}\n${attempts.map((attempt) => `  - ${attempt}`).join("\n")}\n可检查网络后重试，或把官方文件放到 ${path.join(sourceCacheDir, sourceFile(release, file))}`
   );
 }
 
@@ -167,16 +165,19 @@ async function downloadFont(file, expected) {
  * 缓存被截断或替换时会重新下载；GitHub 不可达且缓存为空时直接失败，不静默使用未知字体。
  */
 async function loadSourceFonts() {
-  await mkdir(sourceCacheDir, { recursive: true });
-  const entries = await mapLimit(Object.keys(FONT_RELEASE.files), 2, async (file) => {
-    const expected = FONT_RELEASE.files[file];
-    const target = path.join(sourceCacheDir, file);
+  const inputs = FAMILIES.flatMap(({ release, weights }) =>
+    weights.map((weight) => ({ release, weight }))
+  );
+  const entries = await mapLimit(inputs, 2, async ({ release, weight }) => {
+    const { file } = weight;
+    const target = path.join(sourceCacheDir, sourceFile(release, file));
+    await mkdir(path.dirname(target), { recursive: true });
     const cached = await readFile(target).catch(() => null);
-    if (cached && cached.length === expected.bytes && sha256(cached) === expected.sha256) {
+    if (cached && cached.length === weight.bytes && sha256(cached) === weight.sha256) {
       return [file, cached];
     }
 
-    const buffer = await downloadFont(file, expected);
+    const buffer = await downloadFont(release, file, weight);
     const temporary = `${target}.tmp-${process.pid}`;
     await writeFile(temporary, buffer);
     await rename(temporary, target);
@@ -200,8 +201,8 @@ function parseSources(buffers) {
       if (familyName !== family.family) {
         fail(`${file} 的字体族是 "${font.familyName}"，预期 "${family.family}"`);
       }
-      if (!String(font.version).includes(FONT_VERSION)) {
-        fail(`${file} 的版本是 "${font.version}"，预期包含 ${FONT_VERSION}`);
+      if (!String(font.version).includes(family.release.version)) {
+        fail(`${file} 的版本是 "${font.version}"，预期包含 ${family.release.version}`);
       }
       if (font["OS/2"]?.usWeightClass !== weight) {
         fail(`${file} 的字重是 ${font["OS/2"]?.usWeightClass}，预期 ${weight}`);
@@ -213,52 +214,33 @@ function parseSources(buffers) {
 }
 
 function planFont(sources) {
-  const sansSets = FAMILIES.find((family) => family.id === "sans").weights.map(
-    ({ file }) => sources.get(file).characters
-  );
-  const monoSets = FAMILIES.find((family) => family.id === "mono").weights.map(
-    ({ file }) => sources.get(file).characters
-  );
-  const sansCharacters = intersect(sansSets);
-  const monoCharacters = intersect(monoSets);
-
   const frequencyOrder = subtlex.data
     .map((entry) => entry.Character.codePointAt(0))
     .filter((codepoint) => isCjkCodepoint(codepoint));
-  const sansBase = codepointsFromRanges(SANS_BASE_RANGES).filter((codepoint) =>
-    sansCharacters.has(codepoint)
-  );
-  const monoBase = codepointsFromRanges(MONO_BASE_RANGES).filter((codepoint) =>
-    monoCharacters.has(codepoint)
-  );
-  const baseSet = new Set(sansBase);
-  const sansExtended = [...sansCharacters]
-    .filter((codepoint) => !baseSet.has(codepoint))
-    .sort((left, right) => left - right);
+  const chunks = {};
+  for (const { id, coverage, weights } of FAMILIES) {
+    const characters = intersect(weights.map(({ file }) => sources.get(file).characters));
+    if (coverage === "data") {
+      const baseCodepoints = codepointsFromRanges(MONO_BASE_RANGES).filter((cp) =>
+        characters.has(cp)
+      );
+      chunks[id] = buildChunkPlan({ baseCodepoints });
+      continue;
+    }
 
-  const sansChunks = buildChunkPlan({
-    baseCodepoints: sansBase,
-    extendedCodepoints: sansExtended,
-    frequencyOrder,
-    gb2312Order: gb2312Codepoints(),
-  });
-  const sansCommon = sansChunks
-    .filter((chunk) => chunk.kind === "common")
-    .reduce((total, chunk) => total + chunk.cps.length, 0);
-
-  return {
-    sansChunks,
-    monoChunks: buildChunkPlan({ baseCodepoints: monoBase }),
-    counts: {
-      gb2312: gb2312Codepoints().length,
-      subtlex: frequencyOrder.length,
-      sansTotal: sansCharacters.size,
-      sansBase: sansBase.length,
-      sansExtended: sansExtended.length,
-      sansCommon,
-      monoBase: monoBase.length,
-    },
-  };
+    const available = new Set([...characters].filter(isChineseFontCodepoint));
+    // 基础块取走的字符不能再进扩展块；先划定语种，再按字频、国标顺序与剩余码位分片。
+    const baseCodepoints = codepointsFromRanges(CJK_BASE_RANGES).filter((cp) =>
+      available.delete(cp)
+    );
+    chunks[id] = buildChunkPlan({
+      baseCodepoints,
+      extendedCodepoints: [...available],
+      frequencyOrder,
+      gb2312Order: gb2312Codepoints(),
+    });
+  }
+  return chunks;
 }
 
 function chunkCounts(chunks) {
@@ -267,33 +249,27 @@ function chunkCounts(chunks) {
   return counts;
 }
 
-function manifestFrom({ inputHash, sources, plan, css, files }) {
+function manifestFrom({ inputHash, sources, chunks, css, files }) {
   return {
     version: MANIFEST_VERSION,
     inputHash,
-    fontVersion: FONT_VERSION,
+    families: Object.fromEntries(
+      FAMILIES.map(({ id, release }) => [
+        id,
+        {
+          version: release.version,
+          characters: chunks[id].reduce((count, chunk) => count + chunk.cps.length, 0),
+          chunks: chunkCounts(chunks[id]),
+        },
+      ])
+    ),
     sourceFiles: Object.fromEntries(
       [...sources.entries()].map(([file, source]) => [file, sha256(source.buffer)])
     ),
     cssSha256: hashText(css),
-    counts: plan.counts,
-    chunks: {
-      sans: chunkCounts(plan.sansChunks),
-      mono: chunkCounts(plan.monoChunks),
-    },
     files: Object.fromEntries(files.map((file) => [file.name, file.sha256])),
     fileBytes: Object.fromEntries(files.map((file) => [file.name, file.data.length])),
   };
-}
-
-function planSummary(plan, files) {
-  const totalBytes = files.reduce((total, file) => total + file.data.length, 0);
-  return [
-    `全量覆盖   sans ${plan.counts.sansTotal} 字（基础 ${plan.counts.sansBase} + 扩展 ${plan.counts.sansExtended}；常用优先 ${plan.counts.sansCommon}）`,
-    `字面统计   GB2312 ${plan.counts.gb2312} · SUBTLEX ${plan.counts.subtlex}`,
-    `分片       sans ${plan.sansChunks.length} 片 × ${FAMILIES[0].weights.length} 字重 · mono ${plan.monoChunks.length} 片 × ${FAMILIES[1].weights.length} 字重`,
-    `产物       ${files.length} 个 woff2 / ${(totalBytes / 1024 / 1024).toFixed(2)} MB`,
-  ];
 }
 
 async function validateGenerated(inputHash) {
@@ -304,7 +280,8 @@ async function validateGenerated(inputHash) {
     return null;
   }
   if (manifest.version !== MANIFEST_VERSION || manifest.inputHash !== inputHash) return null;
-  if (manifest.fontVersion !== FONT_VERSION) return null;
+  if (FAMILIES.some(({ id, release }) => manifest.families?.[id]?.version !== release.version))
+    return null;
 
   const css = await readFile(generatedCssPath, "utf8").catch(() => null);
   if (!css || hashText(css) !== manifest.cssSha256) return null;
@@ -319,11 +296,6 @@ async function validateGenerated(inputHash) {
     }
   }
   return { manifest, css };
-}
-
-async function publishLicense() {
-  await mkdir(publicLicenseDir, { recursive: true });
-  await copyFile(licenseSourcePath, path.join(publicLicenseDir, "OFL.txt"));
 }
 
 /**
@@ -389,7 +361,6 @@ export async function ensureFonts({ force = false } = {}) {
   if (!force) {
     const cached = await validateGenerated(inputHash);
     if (cached) {
-      await publishLicense();
       console.log(`字体子集缓存命中：${Object.keys(cached.manifest.files).length} 个 woff2`);
       return cached;
     }
@@ -397,33 +368,36 @@ export async function ensureFonts({ force = false } = {}) {
 
   const buffers = await loadSourceFonts();
   const sources = parseSources(buffers);
-  const plan = planFont(sources);
-  const css = buildFontCss({ sansChunks: plan.sansChunks, monoChunks: plan.monoChunks });
+  const chunks = planFont(sources);
+  const css = buildFontCss(chunks);
 
   const jobs = [];
   for (const family of FAMILIES) {
-    const chunks = family.id === "sans" ? plan.sansChunks : plan.monoChunks;
     for (const { weight, file } of family.weights) {
-      for (const chunk of chunks) {
-        jobs.push({ familyId: family.id, weight, chunk, file });
+      for (const chunk of chunks[family.id]) {
+        jobs.push({ familyId: family.id, weight, chunk, file: sourceFile(family.release, file) });
       }
     }
   }
 
   const files = await subsetInWorkers(jobs);
 
-  const manifest = manifestFrom({ inputHash, sources, plan, css, files });
+  const manifest = manifestFrom({ inputHash, sources, chunks, css, files });
 
   await rm(generatedDir, { recursive: true, force: true });
   await mkdir(generatedDir, { recursive: true });
   await Promise.all(files.map((file) => writeFile(path.join(generatedDir, file.name), file.data)));
   await writeFile(generatedCssPath, css);
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  await publishLicense();
 
-  console.log(`字体子集完成（LXGW WenKai v${FONT_VERSION}）`);
-  for (const line of planSummary(plan, files)) console.log(`  ${line}`);
-  console.log(`  CSS        ${(Buffer.byteLength(css) / 1024).toFixed(1)} KB`);
+  for (const { id, family, weights } of FAMILIES) {
+    const info = manifest.families[id];
+    console.log(
+      `  ${family} v${info.version}：${info.characters} 字 · ${chunks[id].length} 片 × ${weights.length} 字重`
+    );
+  }
+  const bytes = files.reduce((total, file) => total + file.data.length, 0);
+  console.log(`字体子集完成：${files.length} 个 woff2 / ${(bytes / 1024 / 1024).toFixed(2)} MB`);
   return { manifest, css };
 }
 
@@ -433,11 +407,8 @@ export async function checkFonts() {
   if (!cached) {
     fail("字体子集缺失或已过期，请运行 pnpm --filter client fonts:build 重新生成");
   }
-  const license = await readFile(path.join(publicLicenseDir, "OFL.txt")).catch(() => null);
-  if (!license) fail("字体许可公开副本缺失，请重新生成字体子集");
-  console.log(
-    `字体子集校验通过：${Object.keys(cached.manifest.files).length} 个 woff2，全量 ${cached.manifest.counts.sansTotal} 字（常用 ${cached.manifest.counts.sansCommon}）`
-  );
+  console.log(`字体子集校验通过：${Object.keys(cached.manifest.files).length} 个 woff2`);
+  return cached;
 }
 
 const invokedDirectly =

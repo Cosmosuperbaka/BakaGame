@@ -2,13 +2,8 @@
    放进渲染阻塞的主样式表会白白拖慢首绘。index.html 以非阻塞方式加载本文件，
    字体本来就用 font-display: swap 先以回落字体出字，晚到几十毫秒不改变字形。
    Storybook 的预览入口同样引入本文件。 */
-@import "@fontsource-variable/noto-serif-sc";
-@import "@fontsource-variable/noto-sans-sc";
-/* 只属于某一款主题的拉丁字体放这里，不占渲染阻塞样式表的 @font-face 预算：
-   Instrument Sans 是 v2 的控件层，Geist 与 Geist Mono 是 v0 的全部三层。 */
-@import "@fontsource-variable/instrument-sans";
-@import "@fontsource-variable/geist";
+/* Geist Mono 仅供 v0 的数据层使用。 */
 @import "@fontsource-variable/geist-mono";
 
-/* 霞鹜文楷的 @font-face 由 Vite 插件在 dev / build 启动时注入，生成器见 scripts/build-fonts.mjs。 */
-/* __LXGW_WENKAI_FONT_FACES__ */
+/* 霞鹜字体按字频分片，声明由 scripts/build-fonts.mjs 生成，Vite 在启动时注入。 */
+/* __LXGW_FONT_FACES__ */

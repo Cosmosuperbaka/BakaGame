@@ -288,6 +288,19 @@ describe("CreditsView", () => {
     expect(screen.getByText(/目前没有自助导出或删除账号的入口/)).toBeInTheDocument();
   });
 
+  it("字体许可提供本地的授权原文和原版字体替换方法", () => {
+    renderView();
+    const fonts = within(screen.getByRole("region", { name: "字体许可" }));
+    expect(fonts.getByRole("link", { name: /原版字体替换说明/ })).toHaveAttribute(
+      "href",
+      "/assets/fonts/lxgw-neo/IPA.txt"
+    );
+    expect(fonts.getByRole("link", { name: /文楷/ })).toHaveAttribute(
+      "href",
+      "/assets/fonts/lxgw-wenkai/OFL.txt"
+    );
+  });
+
   it("开源致谢里有非官方声明，反馈入口就在声明里", () => {
     renderView({ initialTab: "credits" });
 

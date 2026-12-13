@@ -103,6 +103,14 @@ export const TechStack: Story = {
   },
 };
 
+export const FontLicenses: Story = {
+  name: "字体许可",
+  play: async ({ canvas }) => {
+    scrollPanelTo(canvas.getByRole("heading", { name: "字体许可" }));
+    dropFocus();
+  },
+};
+
 export const Dependencies: Story = {
   name: "依赖清单",
   play: async ({ canvas }) => {

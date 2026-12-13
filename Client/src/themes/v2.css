@@ -3,11 +3,8 @@
  *
  * 出发点是一款对话式 AI 产品界面那种温和的书卷气：像在读一页排得很松的书，对面有人轻声说话。
  * 每一项都问「温和、安静、偏书页」要，并且和 v1（旧纸、褐墨、楷体、纸纹、偏方转角）明显分开：
- * - 字：两种字各管一层。阅读层（正文、标题、聊天）是衬线：中文 Noto Serif SC，标题层的拉丁字母
- *   配 Lora（笔画带一点手写的弧度，比 Libre Baskerville 更软、更像对话），正文层用宋体自带的配套
- *   拉丁，中文标点保持全角。控件层（按钮、标签页、分段控件、徽章）与密集的界面小字交给自托管的
- *   无衬线（Instrument Sans 配与正文同家族的 Noto Sans SC），像书页边上的铅笔标注，不和正文抢气质。
- *   数据层是 JetBrains Mono，中文同样回落 Noto Sans SC，与控件层同属「界面」。衬线字面大，行距按倍率放开一档。
+ * - 字：正文、标题与聊天共用新致宋与 Libre Baskerville，行距按倍率放开一档。
+ *   控件与密集标注用新晰黑配 Geist，像书页边上的铅笔标注，和阅读层分开。
  * - 形：中等圆角，柔和但不圆滚；档距不大，小控件与大卡片的圆角是同一种弧度，不会出现胶囊配直角。
  * - 线：极细的暖灰描边分区，像书页上的栏线淡到几乎看不见；输入框的框线重一档，读作可以落笔的地方。
  * - 影：几乎不用。流内一律无影（写成透明投影而不是 none，才能与 ring 工具类叠用）；浮层只有一层
@@ -71,23 +68,17 @@
   --info-foreground: oklch(0.99 0.004 88);
   --questioner: oklch(0.49 0.13 315);
   --questioner-foreground: oklch(0.99 0.004 88);
-  /* 正文层：中文衬线打头，拉丁字母用它自带的配套拉丁，中文标点保持全角。
-     全部自托管；链尾的通用族只在字体到达前顶一下，表情交给系统。 */
-  --font-kai:
-    "Noto Serif SC Variable", serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
-  /* 界面小字层：自托管的无衬线，拉丁字母 Instrument Sans，中文 Noto Sans SC（与正文的 Noto Serif SC
-     同一家族的黑体，字面与中宫一致）。只接密集的标注、计数与徽章，不接正文。 */
-  --font-sans:
-    "Instrument Sans Variable", "Noto Sans SC Variable", sans-serif, "Apple Color Emoji",
-    "Segoe UI Emoji", "Noto Color Emoji";
-  /* 标题层：拉丁字母 Lora，中文仍是同一套衬线，和正文是同一副骨架，只是更重。 */
+  /* 阅读层只分字重，中西文与标点的分工由生成的中文分片决定。 */
   --font-serif:
-    "Lora Variable", "Noto Serif SC Variable", serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "LXGW Neo ZhiSong Plus", "Libre Baskerville Variable", serif, "Apple Color Emoji",
+    "Segoe UI Emoji", "Noto Color Emoji";
+  --font-kai: var(--font-serif);
+  /* 控件和数据里的中文使用同一款黑体。 */
+  --font-sans:
+    "LXGW Neo XiHei Plus", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
     "Noto Color Emoji";
-  /* 控件层：按钮、标签页、分段控件与徽章与界面小字同栈，和衬线的阅读层各管一层。 */
   --font-ui: var(--font-sans);
-  /* 数据层：拉丁字母与数字 JetBrains Mono，中文回落 Noto Sans SC，与控件层同属界面。 */
-  --font-mono: "JetBrains Mono Variable", "Noto Sans SC Variable", monospace;
+  --font-mono: "JetBrains Mono Variable", "LXGW Neo XiHei Plus", monospace;
   --radius: 0.5rem;
   --radius-step: 2px;
   /* 流内无影；浮层只有一层很轻、很散的暖影，菜单与提示比弹窗更贴近页面。 */
