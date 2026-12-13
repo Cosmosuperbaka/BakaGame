@@ -188,17 +188,13 @@ export function SongSearch({
   mode,
   disabled = false,
   guessedIds = [],
-  selectedIds = [],
   className,
   onSelect,
-}: Omit<SearchBaseProps, "mode"> & {
-  mode: SearchBaseProps["mode"] | "filter";
-  selectedIds?: readonly string[];
-  onSelect: (song: SongSearchResult) => Promise<void> | void;
+}: SearchBaseProps & {
+  onSelect: (song: SongSearchResult) => Promise<void>;
 }) {
   const searchMusic = useSonGuessrStore((state) => state.searchMusic);
-  const controlPrefix =
-    mode === "filter" ? undefined : mode === "submit" ? "song.submit.search" : "song.guess.search";
+  const controlPrefix = mode === "submit" ? "song.submit.search" : "song.guess.search";
   const [keyword, setKeyword] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState("");
@@ -212,7 +208,7 @@ export function SongSearch({
       await onSelect(song);
       setKeyword("");
     } catch (error) {
-      setSubmitError(errorText(error, mode === "guess" ? "提交猜测失败" : "选曲失败"));
+      setSubmitError(errorText(error, mode === "submit" ? "提交歌曲失败" : "提交猜测失败"));
     } finally {
       setPendingId(null);
     }
@@ -243,21 +239,13 @@ export function SongSearch({
       busy={search.loading && search.items.length > 0}
       options={search.items}
       getKey={(song) => song.id}
-      isOptionDisabled={(song) =>
-        song.playable === false || guessedIds.includes(song.id) || selectedIds.includes(song.id)
-      }
-      renderOption={(song) => (
-        <SongRow
-          song={song}
-          guessed={guessedIds.includes(song.id)}
-          badge={selectedIds.includes(song.id) ? "已选" : undefined}
-        />
-      )}
+      isOptionDisabled={(song) => song.playable === false || guessedIds.includes(song.id)}
+      renderOption={(song) => <SongRow song={song} guessed={guessedIds.includes(song.id)} />}
       onSelect={(song) => void choose(song)}
       pendingKey={pendingId}
       listKey={search.listKey}
       status={status}
-      agentControlId={controlPrefix && `${controlPrefix}.input`}
+      agentControlId={`${controlPrefix}.input`}
       agentControlPrefix={controlPrefix}
     />
   );

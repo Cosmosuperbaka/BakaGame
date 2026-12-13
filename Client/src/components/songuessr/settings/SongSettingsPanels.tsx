@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { Disc3, Eye, EyeOff, ListMusic, Mic2, Tv, X } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
-import { SongSearch } from "@/components/songuessr/SongSearch";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { errorText } from "@/lib/ErrorMessage";
@@ -43,7 +42,6 @@ import {
   ALL_BANGUMI_TRACK_KINDS,
   BANGUMI_TRACK_KIND_LABELS,
   SONG_SUBJECT_LIMIT_BOUNDS,
-  SONG_SELECTION_LIMITS,
   SUBJECT_YEAR_BOUNDS,
 } from "@bakagame/shared/values";
 import type {
@@ -96,9 +94,6 @@ const questionOf = (snapshot: SonGuessrRoomSnapshot) => ({
   allowCustomClip: snapshot.settings.allowCustomClip !== false,
   playlist: snapshot.settings.autoFilters.playlist,
   excludedPlaylist: snapshot.settings.autoFilters.excludedPlaylist,
-  // 点选曲目从私有态取，草稿未改动时跟随私有态，清空则显式写入空数组。
-  selectedSongs: undefined as AutoFilters["selectedSongs"],
-  selectedSongCount: snapshot.selectedSongCount ?? 0,
   artists: snapshot.settings.autoFilters.artists,
   minPopularity: snapshot.settings.autoFilters.minPopularity,
   animeFilters: snapshot.settings.animeAutoFilters ?? {},
@@ -136,16 +131,7 @@ export function SongQuestionSettings({
 }) {
   const readOnly = useSettingsReadOnly();
   const [draft, setDraft] = useState(() => questionOf(snapshot));
-  const privateSongs = useSonGuessrStore((state) =>
-    state.snapshot?.roomId === snapshot.roomId &&
-    state.privateState?.playerId === snapshot.hostPlayerId
-      ? state.privateState.selectedSongs
-      : undefined
-  );
-  const selectedSongs = draft.selectedSongs ?? privateSongs;
-  const waitingForSelection =
-    !readOnly && Boolean(snapshot.selectedSongCount) && selectedSongs === undefined;
-  const values = readOnly ? questionOf(snapshot) : { ...draft, selectedSongs };
+  const values = readOnly ? questionOf(snapshot) : draft;
   const edit = <K extends keyof QuestionDraft>(key: K, value: QuestionDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const editAnime = (patch: Partial<AnimeAutoFilters>) =>
@@ -160,24 +146,14 @@ export function SongQuestionSettings({
       autoFilters: {
         playlist: draft.playlist,
         excludedPlaylist: draft.excludedPlaylist,
-        selectedSongs: draft.selectedSongs,
         artists: draft.artists,
         minPopularity: draft.minPopularity,
       },
       animeAutoFilters: draft.animeFilters,
     },
-    // 重连时公开快照可能先到，不能在房主私有态到达前把选曲覆盖成空。
-    enabled: !readOnly && snapshot.phase === "waiting" && !waitingForSelection,
+    enabled: !readOnly && snapshot.phase === "waiting",
     liveRoom: () => liveSongRoom(snapshot.roomId),
-    // 私有态补齐不算一次编辑，真正保存时合并尚未改动的选曲。
-    send: async (value) =>
-      sendSongSettings({
-        ...value,
-        autoFilters: {
-          ...value.autoFilters,
-          selectedSongs: value.autoFilters.selectedSongs ?? privateSongs,
-        },
-      }),
+    send: async (value) => sendSongSettings(value),
     // 记住题目设置（单人模式不参与多人房间的记忆），下次创建的房间由等待页重放。
     remember: (payload) => {
       if (!solo) updateRoomSettingsMemory("song", (current) => ({ ...current, question: payload }));
@@ -185,7 +161,6 @@ export function SongQuestionSettings({
     onError: notifySongSettingsSaveFailed,
   });
 
-  if (waitingForSelection) return <p role="status">正在同步选曲…</p>;
   const automatic = values.questionMode === "automatic";
   return (
     <div>
@@ -394,7 +369,7 @@ function ReadOnlySongFilters({ values }: { values: QuestionDraft }) {
         value={
           values.playlist
             ? `${values.playlist.name ?? values.playlist.id}（${values.playlist.songCount ?? "?"} 首）`
-            : values.selectedSongCount || values.artists.length
+            : values.artists.length
               ? "不限"
               : "网易云热歌榜"
         }
@@ -404,10 +379,6 @@ function ReadOnlySongFilters({ values }: { values: QuestionDraft }) {
         value={
           values.artists.length ? values.artists.map((artist) => artist.name).join("、") : "不限"
         }
-      />
-      <SettingValue
-        label="按歌名选曲"
-        value={values.selectedSongCount ? `已选 ${values.selectedSongCount} 首` : "不限"}
       />
       {values.excludedPlaylist ? (
         <SettingValue
@@ -420,7 +391,7 @@ function ReadOnlySongFilters({ values }: { values: QuestionDraft }) {
   );
 }
 
-/** 听歌识曲的自动出题条件。公共视图只显示选曲数量。 */
+/** 听歌识曲的自动出题条件。 */
 function SongAutoFilters({
   values,
   edit,
@@ -437,7 +408,6 @@ function SongAutoFilters({
 
   if (readOnly) return <ReadOnlySongFilters values={values} />;
 
-  const songs = values.selectedSongs ?? [];
   const chosen = new Set(values.artists.map((artist) => artist.id));
   const items = artistSearch.items;
   const status: SearchStatus | null = artistSearch.error
@@ -458,51 +428,6 @@ function SongAutoFilters({
   return (
     <>
       <PlaylistFilter value={values.playlist} onChange={(value) => edit("playlist", value)} />
-
-      <div className="grid min-w-0 gap-2">
-        <span className="text-sm leading-snug">
-          按歌名选曲
-          <span className="text-muted-foreground">（最多 {SONG_SELECTION_LIMITS.songs} 首）</span>
-        </span>
-        <SongSearch
-          mode="filter"
-          selectedIds={songs.map((song) => song.id)}
-          disabled={songs.length >= SONG_SELECTION_LIMITS.songs}
-          onSelect={({ id, title, artist }) =>
-            edit("selectedSongs", [
-              ...songs,
-              {
-                id,
-                title: title.slice(0, SONG_SELECTION_LIMITS.title),
-                artist: artist.slice(0, SONG_SELECTION_LIMITS.artist),
-              },
-            ])
-          }
-        />
-        <div className="flex min-w-0 flex-wrap gap-1.5 empty:hidden">
-          <AnimatePresence initial={false}>
-            {songs.map((song) => (
-              <FilterChip
-                key={song.id}
-                icon={Disc3}
-                label={[song.title, song.artist].filter(Boolean).join(" · ")}
-                removeLabel={`移除歌曲 ${song.title}`}
-                onRemove={() =>
-                  edit(
-                    "selectedSongs",
-                    songs.filter((item) => item.id !== song.id)
-                  )
-                }
-              />
-            ))}
-          </AnimatePresence>
-        </div>
-        {songs.length ? (
-          <p className="text-xs text-muted-foreground">
-            只从同时符合其他条件的已选歌曲中出题。其他玩家只看到选曲数量。
-          </p>
-        ) : null}
-      </div>
 
       <div className="grid gap-2">
         <span className="text-sm leading-snug">
@@ -573,8 +498,8 @@ function SongAutoFilters({
         formatTick={popularityTick}
         onChange={(value) => edit("minPopularity", value)}
         description={
-          !values.playlist && !values.artists.length && !songs.length
-            ? "未指定歌曲、歌单和歌手时从网易云热歌榜出题。超高热度可能是近似值，按接口返回值判断。"
+          !values.playlist && !values.artists.length
+            ? "未设歌单和歌手时从网易云热歌榜出题。超高热度可能是近似值，按接口返回值判断。"
             : "超高热度可能是近似值，按接口返回值判断。"
         }
       />
@@ -796,12 +721,11 @@ export function SongRoomSettings({ snapshot }: { snapshot: SonGuessrRoomSnapshot
   );
 }
 
-/** 收起时省略歌手和屏蔽歌单的名称，局中展开显示。两个入口都不展示选曲明细。 */
+/** 收起时省略歌手和屏蔽歌单的名称，局中展开显示。 */
 function songSourceLines(snapshot: SonGuessrRoomSnapshot, compact: boolean): string[] {
   const { playlist, artists, excludedPlaylist } = snapshot.settings.autoFilters;
   const lines: string[] = [];
   if (playlist) lines.push(`歌单 ${playlist.name ?? playlist.id}`);
-  if (snapshot.selectedSongCount) lines.push(`已选 ${snapshot.selectedSongCount} 首`);
   if (artists.length) {
     if (compact) lines.push(`${artists.length} 位歌手`);
     else lines.push(...artists.map((artist) => `歌手：${artist.name}`));

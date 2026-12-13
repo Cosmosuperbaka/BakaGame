@@ -60,9 +60,6 @@ export const normalizeAutoFilters = (
     };
   const playlist = normalizePlaylist(filters.playlist);
   const excludedPlaylist = normalizePlaylist(filters.excludedPlaylist);
-  const selectedSongs = [
-    ...new Map(filters.selectedSongs?.map((song) => [song.id, song])).values(),
-  ];
   // 数量与长度的上限由入站 Schema 守住，这里只做规范化与去空。
   const artists = (filters.artists ?? [])
     .map((artist) => ({ id: artist.id.trim(), name: normalizeWord(artist.name) }))
@@ -71,7 +68,6 @@ export const normalizeAutoFilters = (
   return {
     playlist,
     excludedPlaylist,
-    selectedSongs: selectedSongs.length ? selectedSongs : undefined,
     artists,
     minPopularity,
   };
@@ -403,9 +399,6 @@ export const startAutomaticSongRound = async (
   room: SonGuessrRoomRecord,
   verify: () => void
 ): Promise<void> => {
-  const { playlist, artists, selectedSongs } = room.settings.autoFilters;
-  // 纯点选时标签由客户端提供，不能把它传给平台作为跨源取歌依据。
-  const selectedOnly = selectedSongs?.length && !playlist && !artists.length;
   const candidates = await resolveAutomaticCandidates(ctx, room);
   if (candidates.length === 0) {
     throw new AppError("AUTO_NO_MATCH", "没有符合当前筛选条件的歌曲");
@@ -468,13 +461,11 @@ export const startAutomaticSongRound = async (
         (cookie) =>
           ctx.options.musicProvider.getSong(selected!.id, cookie, {
             // 题库里已有标题与歌手：原平台被限流时，跨平台兜底不必再回源取元数据。
-            hint: selectedOnly
-              ? undefined
-              : {
-                  title: selected!.title,
-                  artist: selected!.artist,
-                  durationMs: selected!.durationMs,
-                },
+            hint: {
+              title: selected!.title,
+              artist: selected!.artist,
+              durationMs: selected!.durationMs,
+            },
           }),
         { requireVip: selected.id.startsWith("qq:") && selected.requiresVip === true }
       );
@@ -547,16 +538,13 @@ export const assertAutomaticFiltersSupported = (
   const usesQqPlaylist = [filters.playlist, filters.excludedPlaylist].some((list) =>
     list?.id.startsWith("qq:")
   );
-  const usesQqSong = filters.selectedSongs?.some((song) => song.id.startsWith("qq:"));
   const usesQqArtist = filters.artists.some((artist) => artist.id.startsWith("qq:"));
-  if (!usesQqPlaylist && !usesQqArtist && !usesQqSong) return;
+  if (!usesQqPlaylist && !usesQqArtist) return;
   throw new AppError(
     "MUSIC_LOGIN_REQUIRED",
     usesQqPlaylist
       ? "自动出题使用 QQ 歌单需要房间内有 QQ 音乐账号"
-      : usesQqArtist
-        ? "自动出题使用 QQ 歌手需要房间内有 QQ 音乐账号"
-        : "自动出题使用 QQ 歌曲需要房间内有 QQ 音乐账号"
+      : "自动出题使用 QQ 歌手需要房间内有 QQ 音乐账号"
   );
 };
 
@@ -680,8 +668,6 @@ export const collectAutomaticCandidates = async (
   if (filters.artists.length > 0) {
     sets.push(await resolveArtistFilterSongs(ctx, room, cookie, filters, sets[0]));
   }
-  // 点选也能独立构成题库。与歌单、歌手并用时只按 ID 取交集，保留上游元数据。
-  if (filters.selectedSongs?.length) sets.push(filters.selectedSongs);
   if (sets.length === 0) sets.push((await readPlaylist(DEFAULT_AUTO_PLAYLIST_ID)).songs);
   const first = new Map(sets[0].map((song) => [song.id, song]));
   for (const set of sets.slice(1)) {

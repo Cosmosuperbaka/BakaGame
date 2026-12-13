@@ -10,7 +10,6 @@ import {
 import type { ClientEnvelope } from "./Protocol";
 import {
   MinPopularitySchema,
-  SongIdSchema as songId,
   SongAutoFiltersInputSchema,
   type SongAutoFilters,
 } from "./SonGuessrFilters";
@@ -561,8 +560,6 @@ export interface SonGuessrRoomSnapshot {
    * 池内有号就能取号、池空即降级。只下发归属、统计与账号的展示投影，不含凭据与第三方账号标识。
    */
   musicPool?: SonGuessrMusicPoolView[];
-  /** 只公开房主选了几首，避免泄露候选。 */
-  selectedSongCount?: number;
   settings: SonGuessrSettings;
   phase: SonGuessrPhase;
   roundNumber: number;
@@ -587,8 +584,6 @@ export interface SonGuessrRoomSnapshot {
 export interface SonGuessrPrivateState {
   playerId: string;
   sessionToken: string;
-  /** 等待阶段给房主回显的点选曲目。 */
-  selectedSongs?: SongAutoFilters["selectedSongs"];
   isSubmitter: boolean;
   /** 队友出题、本局观战：与出题人同样看得到答案与全房猜测，但不能作答。 */
   teamObserver: boolean;
@@ -623,6 +618,8 @@ const emptyPayload = t.Object({}, strict);
 const roomName = t.String({ minLength: 1, maxLength: 40 });
 const keyword = t.String({ minLength: 1, maxLength: 200 });
 const subjectId = t.String({ minLength: 1, maxLength: 32 });
+// 限定字符集：支持统一音源 URN (如 netease:123, qq:001...) 以及常见单平台 ID 形态。
+const songId = t.String({ minLength: 1, maxLength: 64, pattern: "^[A-Za-z0-9_:-]+$" });
 /** 选曲时回传的备用音源：数量有上限，避免用协议放大上游请求。 */
 const songPickSources = t.Optional(t.Array(songId, { maxItems: 6 }));
 const musicPlatform = t.Union([t.Literal("netease"), t.Literal("qq")]);

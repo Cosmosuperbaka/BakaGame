@@ -47,7 +47,6 @@ export { SENTRY_TUNNEL_PATH, canRetrySentryEvent, waitForSentryRetry } from "./T
 export {
   CEE_SETTING_BOUNDS,
   SONG_SUBJECT_LIMIT_BOUNDS,
-  SONG_SELECTION_LIMITS,
   SONG_TEAM_BOUNDS,
   SUBJECT_YEAR_BOUNDS,
 } from "./SettingBounds";

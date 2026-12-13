@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsReadOnly } from "@/components/common/room/settings/Layout";
 import { updateRoomSettingsMemory } from "@/lib/RoomSettingsMemory";
 import { useSonGuessrStore } from "@/stores/UseSonGuessrStore";
-import { songPrivate, songSettings, songSnapshot } from "@/stories/fixtures/SonGuessr";
+import { songSettings, songSnapshot } from "@/stories/fixtures/SonGuessr";
 import { SONG_SUBJECT_LIMIT_BOUNDS, SUBJECT_YEAR_BOUNDS } from "@bakagame/shared/values";
 import {
   SongGameSettings,
@@ -272,28 +272,28 @@ describe("番剧筛选的数值界限", () => {
   });
 });
 
-describe("歌曲题库筛选", () => {
-  const pick = { id: "netease:321", title: "海风", artist: "歌手甲" };
+describe("屏蔽歌单", () => {
   const excludedPlaylist = { id: "netease:42", name: "暂时跳过", songCount: 2 };
-  const auto = (count = 0) =>
+  const playlist = { id: "netease:99", name: "出题歌单", songCount: 30 };
+  const auto = (blocked = false) =>
     songSnapshot({
-      selectedSongCount: count,
-      settings: songSettings({ questionMode: "automatic" }),
+      settings: songSettings({
+        questionMode: "automatic",
+        autoFilters: {
+          playlist,
+          artists: [],
+          minPopularity: 0,
+          excludedPlaylist: blocked ? excludedPlaylist : undefined,
+        },
+      }),
     });
 
-  it("搜索选曲只发送必要字段，屏蔽可与点选并用并分别取消", async () => {
-    const searchMusic = vi
-      .fn()
-      .mockResolvedValue([{ ...pick, album: "不应写入", pictureUrl: "https://example.com/cover" }]);
+  it("自动出题保留歌手筛选，屏蔽与取消屏蔽不影响出题歌单", async () => {
     const resolvePlaylist = vi.fn().mockResolvedValue(excludedPlaylist);
-    useSonGuessrStore.setState({ searchMusic, resolvePlaylist });
+    useSonGuessrStore.setState({ resolvePlaylist });
     render(<SongQuestionSettings snapshot={auto()} />);
-    const input = screen.getByRole("combobox", { name: "搜索歌曲" });
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "海风" } });
-    await settle();
-    expect(searchMusic).toHaveBeenCalledWith("海风");
-    fireEvent.click(screen.getByRole("option", { name: /海风/ }));
+    expect(screen.queryByRole("combobox", { name: "搜索歌曲" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "搜索歌手" })).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("要排除的歌单链接或 ID"), {
       target: { value: "42" },
     });
@@ -306,59 +306,36 @@ describe("歌曲题库筛选", () => {
       "song.room.updateSettings",
       expect.objectContaining({
         autoFilters: {
-          playlist: undefined,
+          playlist,
           artists: [],
           minPopularity: 0,
-          selectedSongs: [pick],
           excludedPlaylist,
         },
       })
     );
-    fireEvent.click(screen.getByRole("button", { name: "移除歌曲 海风" }));
     fireEvent.click(screen.getByRole("button", { name: "取消屏蔽歌单" }));
     await settle();
     expect(sendCommand).toHaveBeenLastCalledWith(
       "song.room.updateSettings",
       expect.objectContaining({
-        autoFilters: expect.objectContaining({ selectedSongs: [], excludedPlaylist: undefined }),
+        autoFilters: expect.objectContaining({ playlist, excludedPlaylist: undefined }),
       })
     );
   });
 
-  it("重连先到数量后到明细不会回写，房主修改其他设置仍保留歌曲", async () => {
-    const room = auto(1);
-    render(<SongQuestionSettings snapshot={room} />);
-    expect(screen.getByRole("status")).toHaveTextContent("正在同步选曲");
-    act(() => {
-      useSonGuessrStore.setState({
-        privateState: songPrivate({ playerId: room.hostPlayerId, selectedSongs: [pick] }),
-      });
-    });
-    await settle();
-    expect(screen.getByRole("button", { name: "移除歌曲 海风" })).toBeInTheDocument();
-    expect(sendCommand).not.toHaveBeenCalled();
-    pickAnime();
-    await settle();
-    expect(sendCommand).toHaveBeenCalledWith(
-      "song.room.updateSettings",
-      expect.objectContaining({
-        autoFilters: expect.objectContaining({ selectedSongs: [pick] }),
-      })
-    );
-  });
-
-  it("只读面板和局中摘要仅展示选曲数，不误标默认热歌榜", async () => {
-    const room = auto(1);
+  it("只读面板和局中摘要展示屏蔽歌单，不触发保存", async () => {
+    const room = auto(true);
     render(
       <SettingsReadOnly readOnly>
         <SongQuestionSettings snapshot={room} />
         <SongAutoFilterSummary snapshot={room} />
       </SettingsReadOnly>
     );
-    expect(screen.getAllByText("已选 1 首")).toHaveLength(2);
+    expect(screen.getByText(excludedPlaylist.name)).toBeInTheDocument();
+    expect(screen.getByText(`屏蔽歌单 ${excludedPlaylist.name}`)).toBeInTheDocument();
     expect(screen.queryByText(/热歌榜/)).toBeNull();
-    expect(songSettingsSummary(room).question).toContain("已选 1 首");
-    expect(screen.queryByRole("combobox", { name: "搜索歌曲" })).toBeNull();
+    expect(songSettingsSummary(room).question).toContain("已屏蔽歌单");
+    expect(screen.queryByRole("button", { name: "取消屏蔽歌单" })).toBeNull();
     await settle();
     expect(sendCommand).not.toHaveBeenCalled();
   });
