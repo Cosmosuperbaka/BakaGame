@@ -649,6 +649,36 @@ describe("隧道自身故障的可见出口（采集链路不允许静默）", (
       new Request("http://localhost/api/monitoring/sentry", { method: "POST", body: envelope })
     );
 
+  it.each([200, 503])("释放未读响应并转达分类限额与故障退避 %i", async (status) => {
+    let cancelled = false;
+    const app = sentryTunnelRoutes({
+      allowedProjectIds,
+      fetcher: fakeFetch(
+        () =>
+          new Response(
+            new ReadableStream({
+              cancel() {
+                cancelled = true;
+              },
+            }),
+            {
+              status,
+              headers: {
+                "x-sentry-rate-limits": "60:transaction:organization",
+                "retry-after": "300",
+              },
+            }
+          )
+      ),
+      failureReporter: { report: () => {} },
+    });
+    const result = await postTunnel(app);
+    expect(result.status).toBe(status === 200 ? 200 : 502);
+    expect(result.headers.get("x-sentry-rate-limits")).toBe("60:transaction:organization");
+    expect(result.headers.get("retry-after")).toBe(status === 503 ? "120" : null);
+    expect(cancelled).toBe(true);
+  });
+
   it("有事件 ID 的错误瞬时失败后原样补发，持续失败只计一次", async () => {
     const body =
       JSON.stringify({

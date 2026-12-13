@@ -211,21 +211,23 @@ const upstreamFailure = (response: Response): TunnelFailure => {
  * 上游的退避指令要转达：Sentry SDK 靠 `Retry-After` 与 `X-Sentry-Rate-Limits` 决定何时重试，
  * 收不到就按自己的节奏反复撞墙。上游没给 `Retry-After` 时退回本地窗口的剩余时间——
  * §12.7 的口径是「任何 429 一律带 Retry-After」，不能因为上游省略就发空头。
- * 值封顶两分钟，避免上游给个荒谬数字把前端钉死；其它状态码带同名头没有意义（例如 413），只认 429。
+ * 成功时也可能带下一批的分类限额。服务暂不可用时仅传达明确的退避时间。
  */
 const upstreamBackoffHeaders = (
   response: Response,
   fallbackRetryAfterMs: number
 ): Record<string, string> => {
-  if (response.status !== 429) return {};
+  if (!response.ok && response.status < 500 && response.status !== 429) return {};
+  const headers: Record<string, string> = {};
   const declared = Number(response.headers.get("retry-after"));
-  const seconds =
-    Number.isFinite(declared) && declared > 0
-      ? Math.ceil(declared)
-      : Math.ceil(fallbackRetryAfterMs / 1000);
-  const headers: Record<string, string> = {
-    "retry-after": String(Math.min(Math.max(seconds, 1), 120)),
-  };
+  if (
+    response.status === 429 ||
+    (response.status >= 500 && Number.isFinite(declared) && declared > 0)
+  ) {
+    const seconds =
+      Number.isFinite(declared) && declared > 0 ? declared : fallbackRetryAfterMs / 1000;
+    headers["retry-after"] = String(Math.min(Math.max(Math.ceil(seconds), 1), 120));
+  }
   const sentryLimits = response.headers.get("x-sentry-rate-limits");
   if (sentryLimits) headers["x-sentry-rate-limits"] = sentryLimits.slice(0, 256);
   return headers;
@@ -444,12 +446,11 @@ export const sentryTunnelRoutes = ({
 
         const response = await sendEnvelopeToSentry(fetcher, targetUrl.value, envelope.value);
 
+        Object.assign(
+          set.headers,
+          upstreamBackoffHeaders(response, Math.max(1, verdict.resetAt - Date.now()))
+        );
         if (!response.ok) {
-          // 本地桶此刻仍是放行的，resetAt 就等于整窗口——上游没说什么时候能再来时，用它兜底。
-          Object.assign(
-            set.headers,
-            upstreamBackoffHeaders(response, Math.max(1, verdict.resetAt - Date.now()))
-          );
           const failure = upstreamFailure(response);
           // 上游 5xx = 经本隧道转发的客户端事件整批丢失，这是采集链路自身故障，
           // 必须逐条有指标点、聚合有 issue；429 是退避指令、4xx 是调用方 DSN 问题，

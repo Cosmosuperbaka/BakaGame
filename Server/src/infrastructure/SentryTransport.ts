@@ -127,6 +127,8 @@ export const createSentrySender = (
       throw error;
     }
     total++;
+    // 两个出口只消费状态与响应头。及时释放未读响应，避免故障期间积压连接和缓冲区。
+    void response.body?.cancel().catch(() => {});
     // 隧道上的 4xx 是调用方拒绝或限流，沿用故障指标的口径，不让它们刷掉链路告警。
     if (!response.ok && (source === "服务端" || response.status >= 500))
       recordFailure(`HTTP ${response.status}`);
