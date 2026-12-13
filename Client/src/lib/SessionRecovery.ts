@@ -1,5 +1,8 @@
 import { sessionStore } from "@/lib/SafeStorage";
 
+export const wasSessionRecoveryUsed = (storageKey: string): boolean =>
+  sessionStore.get(storageKey) === "1";
+
 /**
  * 会话级一次性恢复门闩。
  *
@@ -9,7 +12,7 @@ import { sessionStore } from "@/lib/SafeStorage";
  * 绝不把存储异常伪装成加载失败。
  */
 export function reserveSessionRecovery(storageKey: string): boolean {
-  if (sessionStore.get(storageKey) === "1") return false;
+  if (wasSessionRecoveryUsed(storageKey)) return false;
   // 写不进去、或写进去读不回来（存储被禁用）都当作没拿到门闩：宁可不重载，也不无限重载。
-  return sessionStore.set(storageKey, "1") && sessionStore.get(storageKey) === "1";
+  return sessionStore.set(storageKey, "1") && wasSessionRecoveryUsed(storageKey);
 }

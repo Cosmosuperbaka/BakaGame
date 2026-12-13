@@ -96,6 +96,50 @@ describe("loadChunk：动态导入的统一入口", () => {
     vi.unstubAllGlobals();
   });
 
+  const viteFailure = (error: Error): Promise<never> => {
+    window.dispatchEvent(
+      Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload: error })
+    );
+    return Promise.reject(error);
+  };
+
+  it("重载过后 CSS 可原位恢复，并且不再刷新页面", async () => {
+    window.sessionStorage.setItem("bakagame:chunk-retry", "1");
+    const module = { default: "page" };
+    const load = vi
+      .fn()
+      .mockImplementationOnce(() =>
+        viteFailure(new Error("Unable to preload CSS for /assets/page.css"))
+      )
+      .mockResolvedValue(module);
+    await expect(recovery.loadChunk(load)).resolves.toBe(module);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("持续下载失败时保留最终原始错误和下载前的业务调用栈", async () => {
+    window.sessionStorage.setItem("bakagame:chunk-retry", "1");
+    const error = new TypeError("Failed to fetch dynamically imported module: /assets/page.js");
+    const load = vi.fn(() => viteFailure(error));
+    await expect(recovery.loadChunk(load)).rejects.toBe(error);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect((error.cause as Error).stack).toContain("ChunkRecovery.test.ts");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("不重试业务异常、普通网络请求或仅有相似文案的错误", async () => {
+    window.sessionStorage.setItem("bakagame:chunk-retry", "1");
+    const failure = new TypeError("Failed to fetch");
+    const load = vi.fn(() => viteFailure(failure));
+    await expect(recovery.loadChunk(load)).rejects.toBe(failure);
+    expect(load).toHaveBeenCalledTimes(1);
+    const ordinary = vi
+      .fn()
+      .mockRejectedValue(new Error("Unable to preload CSS for /assets/a.css"));
+    await expect(recovery.loadChunk(ordinary)).rejects.toThrow("Unable to preload");
+    expect(ordinary).toHaveBeenCalledTimes(1);
+  });
+
   it("平时原样返回模块", async () => {
     const module = { default: "page" };
     await expect(recovery.loadChunk(() => Promise.resolve(module))).resolves.toBe(module);

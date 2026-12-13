@@ -19,10 +19,11 @@ vi.mock("@/lib/Sentry", async (importOriginal) => ({
 const reload = vi.fn();
 
 const failingImport = <T,>(): Promise<T> => {
-  const event = new Event("vite:preloadError", { cancelable: true });
+  const payload = new Error("Failed to fetch dynamically imported module: /a.js");
+  const event = Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload });
   window.dispatchEvent(event);
   if (event.defaultPrevented) return Promise.resolve(undefined as T);
-  return Promise.reject(new Error("Failed to fetch dynamically imported module: /a.js"));
+  return Promise.reject(payload);
 };
 
 let uninstall: (() => void) | undefined;
@@ -146,6 +147,7 @@ describe("分块自愈重载期间的界面与上报", () => {
 
     expect(await screen.findByRole("button", { name: "刷新页面" })).toBeInTheDocument();
     await waitFor(() => expect(captureClientException).toHaveBeenCalledTimes(1));
+    expect(captureClientException.mock.calls[0]?.[0]?.cause).toBeInstanceOf(Error);
     expect(reload).not.toHaveBeenCalled();
     router.dispose();
   });
