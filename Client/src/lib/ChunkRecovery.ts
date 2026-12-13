@@ -1,4 +1,4 @@
-import { reserveSessionRecovery, wasSessionRecoveryUsed } from "@/lib/SessionRecovery";
+import { reserveSessionRecovery } from "@/lib/SessionRecovery";
 
 /** 分块加载失败自愈的恢复点位：同一会话只自动重载一次。 */
 const CHUNK_RECOVERY_KEY = "bakagame:chunk-retry";
@@ -24,7 +24,7 @@ export const resetChunkRecoveryForTest = (): void => {
  * 构建产物的预加载助手在动态导入或依赖预加载失败时先派发可取消的 `vite:preloadError`，
  * 没人取消才会把错误抛出去。这里在会话级一次性门闩放行时取消它并重载；重载发起后，
  * 同时失败的其它分块也一并取消，等同一次重载。门闩已用过（重载后仍失败）或存储被禁用时
- * 不取消事件。重载后允许下载失败的分块原位再试一次，最终失败交给路由出口上报。
+ * 不取消事件。离线时保留当前页面和重载机会。无法重载时仅对下载失败原位再试一次。
  *
  * 取消的代价是那次动态导入解析成 `undefined`（助手吞掉错误、不返回模块），所以应用里的
  * 动态导入一律经 {@link loadChunk}：重载进行中它把这类导入挂起，不让「取不到成员」的
@@ -38,15 +38,11 @@ export const installChunkLoadRecovery = (): (() => void) => {
       event.preventDefault();
       return;
     }
-    if (!reserveSessionRecovery(CHUNK_RECOVERY_KEY)) {
-      const error: unknown = (event as Event & { payload?: unknown }).payload;
-      if (
-        error instanceof Error &&
-        DOWNLOAD_FAILURE.test(error.message) &&
-        wasSessionRecoveryUsed(CHUNK_RECOVERY_KEY)
-      ) {
-        failedDownloads.add(error);
-      }
+    const error: unknown = (event as Event & { payload?: unknown }).payload;
+    if (error !== undefined && !(error instanceof Error && DOWNLOAD_FAILURE.test(error.message)))
+      return;
+    if (!navigator.onLine || !reserveSessionRecovery(CHUNK_RECOVERY_KEY)) {
+      if (error instanceof Error) failedDownloads.add(error);
       return;
     }
     event.preventDefault();
@@ -60,14 +56,30 @@ export const installChunkLoadRecovery = (): (() => void) => {
 export const isChunkDownloadFailure = (error: unknown): error is Error =>
   error instanceof Error && failedDownloads.has(error);
 
+/** 离线时等网络恢复。等待有上限，超时仍由原来的错误出口提供手动刷新。 */
+const waitForDownload = (): Promise<void> =>
+  new Promise((resolve) => {
+    if (navigator.onLine) {
+      setTimeout(resolve, 250);
+      return;
+    }
+    const finish = () => {
+      window.removeEventListener("online", finish);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, 5_000);
+    window.addEventListener("online", finish, { once: true });
+  });
+
 async function downloadChunk<T>(load: () => Promise<T>): Promise<T> {
   try {
     return await load();
   } catch (error) {
     if (reloading || !isChunkDownloadFailure(error)) throw error;
     // 由构建助手替换失败的样式表并复用并发请求，不拼接 URL 或绕开模块加载器。
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    if (reloading) throw error;
+    await waitForDownload();
+    if (reloading || !navigator.onLine) throw error;
     return load();
   }
 }

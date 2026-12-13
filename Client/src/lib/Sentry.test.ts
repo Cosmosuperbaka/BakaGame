@@ -178,9 +178,15 @@ describe("Client Sentry 客户端接入与异常转发", () => {
     const external = failure("https://contentplatform-drcn.hihonorcdn.com/AdSdk/example.js");
     expect(beforeSend(external)).toBe(external);
     expect(external.tags).toEqual({ surface: "web", "resource.kind": "external_ad_sdk" });
+    expect(external).toMatchObject({
+      level: "warning",
+      fingerprint: ["external-ad-sdk", "dsbridge-call"],
+    });
     const own = failure("/assets/app.js");
     expect(beforeSend(own)).toBe(own);
     expect(own.tags).toEqual({ surface: "web" });
+    expect(own).not.toHaveProperty("fingerprint");
+    expect(own).not.toHaveProperty("level");
   });
 
   it("分块标签只取浏览器已知的同源响应状态，不带地址，不猜测零状态", () => {

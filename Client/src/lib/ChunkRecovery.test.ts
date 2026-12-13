@@ -117,6 +117,53 @@ describe("loadChunk：动态导入的统一入口", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it("断网不消耗重载机会，网络恢复再补载一次", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      const load = vi
+        .fn()
+        .mockImplementationOnce(() =>
+          viteFailure(new TypeError("Failed to fetch dynamically imported module: /assets/page.js"))
+        )
+        .mockResolvedValue("ok");
+      const result = recovery.loadChunk(load);
+      await Promise.resolve();
+      expect(window.sessionStorage.getItem("bakagame:chunk-retry")).toBeNull();
+      expect(load).toHaveBeenCalledTimes(1);
+      online.mockReturnValue(true);
+      window.dispatchEvent(new Event("online"));
+      await expect(result).resolves.toBe("ok");
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it("禁用会话存储时可补载样式，且不自动重载", async () => {
+    const storage = vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    try {
+      const load = vi
+        .fn()
+        .mockImplementationOnce(() =>
+          viteFailure(new Error("Unable to preload CSS for /assets/page.css"))
+        )
+        .mockResolvedValue("ok");
+      await expect(recovery.loadChunk(load)).resolves.toBe("ok");
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
+  it("首次模块执行报错也不能当成下载失败去刷新", async () => {
+    const error = new Error("加载模块时执行失败");
+    await expect(recovery.loadChunk(() => viteFailure(error))).rejects.toBe(error);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("持续下载失败时保留最终原始错误和下载前的业务调用栈", async () => {
     window.sessionStorage.setItem("bakagame:chunk-retry", "1");
     const error = new TypeError("Failed to fetch dynamically imported module: /assets/page.js");

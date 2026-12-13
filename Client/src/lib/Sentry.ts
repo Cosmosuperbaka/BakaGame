@@ -165,12 +165,16 @@ const tagResourceFailure = (event: Sentry.Event, error: unknown): void => {
   const exception = event.exception?.values?.at(-1);
   const frame = exception?.stacktrace?.frames?.at(-1);
   if (
+    exception?.type === "TypeError" &&
     exception?.value === "_dsbridge.call is not a function" &&
     (frame?.abs_path ?? frame?.filename)?.startsWith(
       "https://contentplatform-drcn.hihonorcdn.com/AdSdk/"
     )
   ) {
     event.tags = { ...event.tags, "resource.kind": "external_ad_sdk" };
+    // 注入脚本无法由站点修复。隔离到单独的告警组，避免与应用自身的同名异常合并。
+    event.fingerprint = ["external-ad-sdk", "dsbridge-call"];
+    event.level = "warning";
   }
 };
 
