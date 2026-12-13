@@ -568,6 +568,59 @@ describe("状态请求失败与重试", () => {
     });
   });
 
+  it.each(["resolve", "reject"])(
+    "重连早于旧请求 %s 时补查新连接，旧状态不能就绪",
+    async (outcome) => {
+      const old = deferred<CEERankedState>();
+      statusReplies(
+        () => old.promise,
+        () => Promise.resolve(idleState)
+      );
+      attachRanked();
+      socket.emitStatus(false);
+      socket.emitStatus(true);
+      if (outcome === "resolve") old.resolve(queuedState);
+      else old.reject({ code: "NOT_CONNECTED", message: "断开" });
+      await vi.waitFor(() => expect(useCEERankedStore.getState().state).toEqual(idleState));
+      expect(callsOf("cee.ranked.status")).toHaveLength(2);
+      expect(socket.reportError).not.toHaveBeenCalled();
+    }
+  );
+
+  it("首次通道未就绪只补查一次，仍然失败给出手动重试入口", async () => {
+    vi.useFakeTimers();
+    try {
+      statusReplies(() =>
+        rejectedProtocol({ code: "CLIENT_CHANNEL_NOT_READY", message: "暂未就绪" })
+      );
+      attachRanked();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(callsOf("cee.ranked.status")).toHaveLength(2);
+      expect(useCEERankedStore.getState()).toMatchObject({ syncFailed: true, ready: false });
+      expect(socket.showToast).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("等待补查期间收到推送，取消补查且不覆盖新状态", async () => {
+    statusReplies(() =>
+      rejectedProtocol({ code: "CLIENT_CHANNEL_NOT_READY", message: "暂未就绪" })
+    );
+    vi.useFakeTimers();
+    try {
+      attachRanked();
+      await vi.advanceTimersByTimeAsync(10);
+      socket.emit(fullFrame(1, queuedState));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(callsOf("cee.ranked.status")).toHaveLength(1);
+      expect(useCEERankedStore.getState().state).toEqual(queuedState);
+      expect(socket.showToast).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("重试再次失败：回到失败态，重试入口解锁", async () => {
     statusReplies(timeout);
     attachRanked();
@@ -880,10 +933,8 @@ describe("壳内排位准入", () => {
 
     expect(socket.refreshIdentity).not.toHaveBeenCalled();
     expect(socket.send).not.toHaveBeenCalled();
-    expect(socket.reportError).toHaveBeenCalledWith({
-      code: "CLIENT_CHANNEL_NOT_READY",
-      message: "客户端通道尚未就绪",
-    });
+    expect(socket.showToast).toHaveBeenCalledWith(expect.stringContaining("检查网络"), "error");
+    expect(socket.reportError).not.toHaveBeenCalled();
   });
 
   it("网页环境下排位命令不做任何换票动作", async () => {

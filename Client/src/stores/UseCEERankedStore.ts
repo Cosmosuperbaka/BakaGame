@@ -100,6 +100,12 @@ let rawState: CEERankedState | null = null;
 let stateRevision: number | undefined;
 /** 全量请求的进行中标记：同一时刻只发一条 `cee.ranked.status`。 */
 let syncPending = false;
+let rankedConnected = false;
+let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+function cancelStatusRecovery() {
+  clearTimeout(recoveryTimer);
+  recoveryTimer = undefined;
+}
 /** 事件流装入状态的次数：全量回包据此判断事件流是否已经抢先给过带修订号的基线。 */
 let streamInstalls = 0;
 /** 断线的次数：状态请求途中断过线，失败就交给重连后的自动重发，不记成「请求失败」。 */
@@ -124,6 +130,7 @@ const settlementLanded = (previous: CEERankedState | null, next: CEERankedState 
   (settlementOf(next) === "rated" || settlementOf(next) === "unrated");
 
 const installState = (next: CEERankedState | null, revision: number | undefined) => {
+  cancelStatusRecovery();
   const previous = rawState;
   rawState = next;
   stateRevision = revision;
@@ -185,29 +192,57 @@ const ownsQuery = (generation: number, epoch: number): boolean =>
  * 再装一次只会把修订号清成 undefined，之后每个差量都对不上基线、白白再拉一次全量。
  * 事件流在请求途中装过状态就以它为准，回包只在事件丢失（例如积压丢帧）时兜底。
  */
-async function requestStatus(origin: "auto" | "retry" = "auto"): Promise<void> {
+async function requestStatus(origin: "auto" | "retry" | "recover" = "auto"): Promise<void> {
   if (syncPending) return;
+  cancelStatusRecovery();
   syncPending = true;
   const generation = commandGeneration;
+  const epoch = accountEpoch;
   const installsBefore = streamInstalls;
   const disconnectsBefore = disconnects;
+  const current = () =>
+    attached(generation) &&
+    epoch === accountEpoch &&
+    streamInstalls === installsBefore &&
+    rankedConnected;
   // 新请求一发出就撤下上一次的失败：这次再失败会重新记上。
   useCEERankedStore.setState({ syncFailed: false, syncRetrying: origin === "retry" });
   try {
     const state = await ws.send("cee.ranked.status", {});
-    if (attached(generation) && streamInstalls === installsBefore) installState(state, undefined);
-  } catch (error) {
-    if (attached(generation)) {
-      reportFailure(error);
-      // 途中断过线的失败由重连后的自动重发收拾，页面照旧显示连接中。
-      if (disconnects === disconnectsBefore && !useCEERankedStore.getState().ready)
-        useCEERankedStore.setState({ syncFailed: true });
+    if (!current()) return;
+    if (disconnects !== disconnectsBefore) {
+      // 旧连接的 ACK 不能作为新连接的基线。连接状态回调已在请求锁内触发过。
+      if (origin !== "recover") scheduleStatusRecovery(0);
+      else markSyncFailed();
+      return;
     }
+    installState(state, undefined);
+  } catch (error) {
+    if (!current()) return;
+    const waitingForChannel = isProtocolError(error) && error.code === "CLIENT_CHANNEL_NOT_READY";
+    if (origin === "auto" && (waitingForChannel || disconnectsBefore !== disconnects)) {
+      scheduleStatusRecovery(waitingForChannel ? 1_000 : 0);
+      return;
+    }
+    reportFailure(error);
+    markSyncFailed();
   } finally {
-    syncPending = false;
     // 释放已把重试标记清掉并让代次作废；旧请求的收尾不能再动新一页的标记。
-    if (ownsGeneration(generation)) useCEERankedStore.setState({ syncRetrying: false });
+    if (ownsGeneration(generation)) {
+      syncPending = false;
+      useCEERankedStore.setState({ syncRetrying: false });
+    }
   }
+}
+
+function markSyncFailed() {
+  if (!useCEERankedStore.getState().ready) useCEERankedStore.setState({ syncFailed: true });
+}
+
+/** 仅补查只读状态，不重放排队或开局。推送、离页、断线或手动重试都会撤销补查。 */
+function scheduleStatusRecovery(delay: number) {
+  cancelStatusRecovery();
+  recoveryTimer = setTimeout(() => void requestStatus("recover"), delay);
 }
 
 function handleRankedMessage(generation: number, message: ServerMessage): void {
@@ -230,7 +265,9 @@ function handleViewStatus(generation: number, connected: boolean): void {
 
 function handleRankedStatus(generation: number, connected: boolean): void {
   if (!attached(generation)) return;
+  rankedConnected = connected;
   if (!connected) {
+    cancelStatusRecovery();
     // 断线即基线作废，但上一份状态留着只读展示（页面给断线提示），不换回连接中占位；
     // 修订号一并清掉，重连后的差量都对不上，只等新连接的第一份全量整体替换。
     rawState = null;
@@ -327,6 +364,8 @@ export const useCEERankedStore = create<CEERankedStore>((set, get) => {
         stateRevision = undefined;
         profileRefreshQueued = false;
         // 释放把节流放开：下一次进入页面必须能重新发一条状态请求。
+        cancelStatusRecovery();
+        rankedConnected = false;
         syncPending = false;
         set({
           ready: false,
@@ -437,6 +476,7 @@ export const useCEERankedStore = create<CEERankedStore>((set, get) => {
 useAccountStore.subscribe((state, previous) => {
   if (state.profile?.id === previous.profile?.id) return;
   accountEpoch += 1;
+  cancelStatusRecovery();
   profileRefreshQueued = false;
   useCEERankedStore.setState({
     profile: null,

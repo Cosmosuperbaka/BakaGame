@@ -42,6 +42,8 @@ export const antiCheatMessage = (code: string): string | undefined =>
  * 照抄房间文案会让玩家以为要专门去开一个反作弊房。其余错误码沿用服务端原文。
  */
 const RANKED_ANTI_CHEAT_MESSAGES: Readonly<Record<string, string>> = {
+  CLIENT_CHANNEL_NOT_READY:
+    "暂时无法确认客户端连接，请检查网络后点重试。若仍失败，请检查更新并重启客户端。",
   CLIENT_REQUIRED: `排位赛需要使用 BakaGame 客户端，请下载安装后再参与：${BAKA_CLIENT_DOWNLOAD_URL}`,
   CLIENT_OUTDATED: `BakaGame 客户端版本过旧，请更新到最新版后再参与排位：${BAKA_CLIENT_DOWNLOAD_URL}`,
 };
