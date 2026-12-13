@@ -360,6 +360,38 @@ describe("猜歌播放地址：站内票据地址", () => {
     expect(service.resolveAudioRedirect("1234", ticket)).not.toBe(before);
   });
 
+  test("并发报错共用一次刷新，主源返回原地址时优先取同曲备用源", async () => {
+    const source = SOURCES[1];
+    const calls: string[] = [];
+    const fallback = "https://example.org/alternate.mp3";
+    const { service, guest } = await setup(
+      sourceProvider(source.songId, () => source.audioUrl, {
+        refreshSongAudio: async (id) => {
+          calls.push(id);
+          return id === source.songId ? source.audioUrl : fallback;
+        },
+      }),
+      source.songId
+    );
+    const ticket = ticketOf(snapshotOf(guest).currentRound?.audioUrl);
+    service.rooms.get("1234")!.currentRound!.alternateSongIds = ["qq:alternative"];
+    const fail = (id: string) =>
+      execute(service, guest, {
+        id,
+        type: "song.game.audioFailed",
+        roomId: "1234",
+        payload: { roundNumber: 1 },
+      });
+    expect(await Promise.all([fail("first"), fail("second")])).toEqual([
+      { refreshed: true },
+      { refreshed: true },
+    ]);
+    expect(calls).toEqual([source.songId, "qq:alternative"]);
+    expect(service.resolveAudioRedirect("1234", ticket)).toBe(fallback);
+    await fail("again");
+    expect(calls).toHaveLength(3);
+  });
+
   test("停机快照不落票据，恢复后重新签发，落盘的旧票据不可用", async () => {
     const source = SOURCES[1];
     const { service, guest } = await setup(

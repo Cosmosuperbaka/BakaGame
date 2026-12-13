@@ -88,8 +88,28 @@ export const loadSongWithSources = async (
   return { song, alternateSongIds: candidates.filter((id) => id !== songId) };
 };
 
-/** 刷新本回合播放地址：当前源失败时按已知备用源逐个再试，全部失败才抛最后一个错误。 */
+// 票据与上游播放地址归回合所有。同一批播放器同时报错时只回源一次，失败不缓存。
+const audioRefreshes = new WeakMap<SonGuessrRoundRecord, Promise<string>>();
+
 export const refreshRoundAudio = async (
+  ctx: SonGuessrContext,
+  room: SonGuessrRoomRecord,
+  round: SonGuessrRoundRecord,
+  refresh: (songId: string, cookie?: MusicCookieInput) => Promise<string>
+): Promise<string> => {
+  const pending = audioRefreshes.get(round);
+  if (pending) return pending;
+  const request = loadFreshAudio(ctx, room, round, refresh);
+  audioRefreshes.set(round, request);
+  try {
+    return await request;
+  } finally {
+    audioRefreshes.delete(round);
+  }
+};
+
+/** 当前源失败时按已知备用源逐个再试，全部失败才抛最后一个错误。 */
+const loadFreshAudio = async (
   ctx: SonGuessrContext,
   room: SonGuessrRoomRecord,
   round: SonGuessrRoundRecord,
@@ -100,9 +120,10 @@ export const refreshRoundAudio = async (
     ...(round.alternateSongIds ?? []),
   ]).filter((id, index, list) => list.indexOf(id) === index);
   let lastError: unknown;
+  let unchanged: string | undefined;
   for (const candidateId of candidateIds) {
     try {
-      return await withSongAccount(
+      const url = await withSongAccount(
         ctx,
         room,
         candidateId,
@@ -114,10 +135,14 @@ export const refreshRoundAudio = async (
             round.song.requiresVip === true,
         }
       );
+      // 播放器刚报告这个地址不可用。原平台仍返回同一条直链时，先试已知的同曲音源。
+      if (url !== round.song.audioUrl) return url;
+      unchanged = url;
     } catch (error) {
       lastError = error;
     }
   }
+  if (unchanged) return unchanged;
   throw lastError instanceof Error
     ? lastError
     : new AppError("SONG_UNAVAILABLE", "无法刷新播放地址");

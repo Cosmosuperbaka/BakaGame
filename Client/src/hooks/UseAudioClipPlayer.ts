@@ -14,6 +14,7 @@ const DEFAULT_SONG_VOLUME = 0.65;
  * 但刷新出来的新地址仍然失败时不能无限循环，超过后停在失败态，交给玩家手动重试。
  */
 const MAX_AUTO_RELOADS = 2;
+const AUDIO_STALL_MS = 8_000;
 
 type ClipAudioStatus = "loading" | "ready" | "error";
 
@@ -286,6 +287,7 @@ export function useAudioClipPlayer({
     };
     let readyState = false;
     let disposed = false;
+    let failureRevision = 0;
     const ready = () => {
       // 每次装载只就绪一次：弱网下播到一半卡住、缓冲回来会再报 canplay，不能因此把进度拽回起点
       // （换音质接着放时，也不能被拽回片段起点）。
@@ -294,6 +296,9 @@ export function useAudioClipPlayer({
       // 刚发起跳转或起点的数据还不够播：等 seeked / canplay 再来，期间保持加载中。
       if (!playableAtClipStart(audio)) return;
       readyState = true;
+      // 先超时后恢复时不能让迟到的换址回执打断已经响起的音乐。
+      failureRevision++;
+      audioFailureKey.current = null;
       setAudioStatus("ready");
       const state = useSonGuessrStore.getState();
       const currentPrivateState = state.privateState;
@@ -362,19 +367,21 @@ export function useAudioClipPlayer({
         currentPhaseRoundNumber !== undefined
       ) {
         audioFailureKey.current = loadKey;
+        const revision = ++failureRevision;
         void Promise.resolve(
           sendCommandRef.current("song.game.audioFailed", { roundNumber: currentPhaseRoundNumber })
         ).then(
           (ack) => {
             // 服务端只换了保存的上游地址，快照里的站内地址不变：重新请求同一个地址才能拿到新的。
             // 回来之前换了回合、换了地址或已卸载（disposed）就不再为旧的这一次重载。
-            if (disposed || ack?.refreshed !== true) return;
+            if (disposed || revision !== failureRevision || ack?.refreshed !== true) return;
             if (autoReloads.current.count >= MAX_AUTO_RELOADS) return;
             autoReloads.current.count += 1;
             setAudioRetryToken((token) => token + 1);
           },
           () => {
-            if (audioFailureKey.current === loadKey) audioFailureKey.current = null;
+            if (!disposed && revision === failureRevision && audioFailureKey.current === loadKey)
+              audioFailureKey.current = null;
           }
         );
       }
@@ -388,6 +395,23 @@ export function useAudioClipPlayer({
       audio.currentTime = startSeconds;
       setAudioPlaybackState("completed");
     };
+
+    let stallTimer: number | undefined;
+    const clearStall = () => {
+      window.clearTimeout(stallTimer);
+      stallTimer = undefined;
+    };
+    const waiting = () => {
+      if (!readyState || audio.paused || stallTimer !== undefined) return;
+      const position = audio.currentTime;
+      stallTimer = window.setTimeout(() => {
+        stallTimer = undefined;
+        if (!disposed && !audio.paused && !audio.ended && audio.currentTime === position) failed();
+      }, AUDIO_STALL_MS);
+    };
+    audio.addEventListener("waiting", waiting);
+    audio.addEventListener("playing", clearStall);
+    audio.addEventListener("pause", clearStall);
 
     audio.addEventListener("loadedmetadata", moveToStart);
     audio.addEventListener("timeupdate", stopAtEnd);
@@ -413,17 +437,17 @@ export function useAudioClipPlayer({
     }
     if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) moveToStart();
     if (audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) ready();
-    // 片段起点迟迟不能播就转失败态，给玩家重试按钮；数据之后才到时 ready 仍会接手。
+    // 有些浏览器一直缓冲却不派发 error，给刷新地址留出时间。迟到的可播事件仍能接手。
     const loadTimeout = window.setTimeout(() => {
-      if (!disposed && !readyState) {
-        // 自选的那一档迟迟放不起来（文件大、网慢）：先换回默认档，而不是停在失败态。
-        if (onSourceErrorRef.current?.(currentAudioUrl, false)) return;
-        setAudioStatus("error");
-      }
-    }, 15_000);
+      if (!disposed && !readyState && audioFailureKey.current !== loadKey) failed();
+    }, AUDIO_STALL_MS);
     return () => {
       disposed = true;
       window.clearTimeout(loadTimeout);
+      clearStall();
+      audio.removeEventListener("waiting", waiting);
+      audio.removeEventListener("playing", clearStall);
+      audio.removeEventListener("pause", clearStall);
       // 记下卸载前的进度：下一次只换了地址（同一段换音质）就从这里接着放。
       if (readyState) {
         carryOverRef.current = {

@@ -176,6 +176,42 @@ describe("useAudioClipPlayer", () => {
 
     const fail = () => act(async () => void mockAudio.dispatchEvent(new Event("error")));
 
+    it("媒体没有报错但一直不能起播时也要刷新，迟到的回执不打断已恢复的播放", async () => {
+      vi.useFakeTimers();
+      try {
+        let accept!: (value: unknown) => void;
+        const sendCommand = vi.fn().mockReturnValue(new Promise((resolve) => (accept = resolve)));
+        const { load, result } = mountPlayer(sendCommand);
+        await act(async () => vi.advanceTimersByTimeAsync(10_000));
+        expect(sendCommand).toHaveBeenCalledWith("song.game.audioFailed", { roundNumber: 1 });
+        await act(async () => canPlay());
+        await act(async () => accept({ refreshed: true }));
+        expect(result.current.audioStatus).toBe("ready");
+        expect(load).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("短暂停顿不刷新，开播后持续停滞才重新取流", async () => {
+      vi.useFakeTimers();
+      try {
+        const sendCommand = vi.fn().mockResolvedValue({ refreshed: true });
+        const { load } = mountPlayer(sendCommand);
+        await act(async () => canPlay());
+        Object.defineProperty(mockAudio, "paused", { configurable: true, value: false });
+        mockAudio.dispatchEvent(new Event("waiting"));
+        mockAudio.dispatchEvent(new Event("playing"));
+        await act(async () => vi.advanceTimersByTimeAsync(10_000));
+        expect(load).toHaveBeenCalledTimes(1);
+        mockAudio.dispatchEvent(new Event("waiting"));
+        await act(async () => vi.advanceTimersByTimeAsync(10_000));
+        expect(load).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("服务端刷新成功后，地址没变也要重新请求同一个地址", async () => {
       const sendCommand = vi.fn().mockResolvedValue({ refreshed: true });
       const { load, result } = mountPlayer(sendCommand);
