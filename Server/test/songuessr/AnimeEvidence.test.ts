@@ -3,6 +3,8 @@ import { anime, provider, songs, startAnimeSolo } from "./Fixtures";
 import { type BangumiDataProvider } from "../../src/infrastructure/BangumiDataProvider";
 import { type MusicProvider } from "../../src/infrastructure/music/MusicProvider";
 import { fakeBangumiProvider } from "../support/Providers";
+import { albumNameScore } from "../../src/application/songuessr/SongTitleMatching";
+import { hasAnimeSongEvidence } from "../../src/application/songuessr/AnimeSongEvidence";
 
 describe("SonGuessr 番剧级兜底归属证据", () => {
   const soloRound = async (musicProvider: MusicProvider, bangumiProvider: BangumiDataProvider) => {
@@ -30,6 +32,40 @@ describe("SonGuessr 番剧级兜底归属证据", () => {
     album,
     audioUrl: "https://audio/same-name.mp3",
   });
+
+  test.each(["TVアニメ『男子高校生の日常』OST", "男子高中生的日常 原声带", "非日常的冒险 原声带"])(
+    "短番名不能命中另一部作品的专辑 %s",
+    async (album) => {
+      const subject = {
+        ...anime,
+        name: "日常",
+        nameCn: "日常",
+        musicTracks: [{ title: "无此曲XYZ", kind: "theme" as const }],
+      };
+      const song = sameNameSong(album);
+      const catalog = fakeBangumiProvider({
+        getSubject: async () => subject,
+        searchSubjects: async () => [subject],
+      });
+      await expect(
+        soloRound({ ...provider, search: async () => [song], getSong: async () => song }, catalog)
+      ).rejects.toThrow(expect.objectContaining({ code: "BANGUMI_NO_MUSIC" }));
+      expect(albumNameScore(album, "日常 原声带", ["日常"])).toBe(0);
+      expect(
+        hasAnimeSongEvidence(song, { title: song.title, kind: "opening" }, { animeNames: ["日常"] })
+      ).toBe(false);
+    }
+  );
+
+  test.each(["TVアニメ『日常』OST", "日常原声带", "TVアニメ日常 オリジナルサウンドトラック"])(
+    "独立的短番名和相邻发行词仍能命中 %s",
+    (album) => {
+      const song = sameNameSong(album);
+      expect(
+        hasAnimeSongEvidence(song, { title: song.title, kind: "opening" }, { animeNames: ["日常"] })
+      ).toBe(true);
+    }
+  );
 
   test("专辑名只是番剧名、没有任何发行上下文时不认归属", async () => {
     // 动画《Rebirth》(2020) 的主题歌是《Reバース GO!》，按番剧名检索却召回了同名的

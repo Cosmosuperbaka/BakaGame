@@ -355,6 +355,31 @@ export const ALBUM_GENERIC_TOKENS: ReadonlySet<string> = new Set([
   "篇",
 ]);
 
+/** 短番名出现在另一部作品名中时，即使带原声标记也不能证明归属。保留原文边界再判定。 */
+export function hasEmbeddedAnimeName(album: string | undefined, names: readonly string[]): boolean {
+  if (!album || !ANIME_RELEASE_CONTEXT_PATTERN.test(album)) return false;
+  const text = album.normalize("NFKC").toLowerCase();
+  let embedded = false;
+  for (const name of names) {
+    const key = name.normalize("NFKC").trim().toLowerCase();
+    if (!key) continue;
+    for (let at = text.indexOf(key); at !== -1; at = text.indexOf(key, at + key.length)) {
+      if (key.length >= 4) return false;
+      const left = text.slice(0, at).replace(/(?:tv)?(?:アニメ|动画|動畫|动漫|動漫)$/u, "");
+      const right = text.slice(at + key.length);
+      const joinedLeft = /[\p{L}\p{N}]$/u.test(left);
+      const joinedRight =
+        /^[\p{L}\p{N}]/u.test(right) &&
+        !/^(?:原[声聲]|主[题題]歌|特典|音[乐楽]|キャラ|オリジナル|サウンドトラック|ost\b|[oe]p\d*)/u.test(
+          right
+        );
+      if (!joinedLeft && !joinedRight) return false;
+      embedded = true;
+    }
+  }
+  return embedded;
+}
+
 /** 把名称拆成有区分度的词元（归一化 → 按分隔符切分 → 去通用词、纯数字与单字）。 */
 export const albumNameTokens = (value: string): string[] =>
   value
@@ -393,6 +418,7 @@ export const albumNameScore = (
   const normalizedAlbum = normalizeSongTitle(albumName);
   const normalizedTitle = normalizeSongTitle(trackTitle);
   if (!normalizedAlbum || !normalizedTitle) return 0;
+  if (hasEmbeddedAnimeName(albumName, animeNames)) return 0;
   if (normalizedAlbum === normalizedTitle) return ALBUM_NAME_EXACT_SCORE;
   // 泛用名撞车：专辑名恰好等于**番剧名**（且完全没有发行上下文、歌手也对不上）时，
   // 条目名与它的「互相包含 / 共享特征词元」几乎是必然 —— 这条证据是循环的，不能算。

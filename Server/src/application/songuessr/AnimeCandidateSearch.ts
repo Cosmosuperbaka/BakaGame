@@ -14,6 +14,7 @@ import {
   ANIME_RELEASE_CONTEXT_PATTERN,
   albumNameScore,
   buildAlbumQueries,
+  hasEmbeddedAnimeName,
   isSongCandidateMatch,
   isSongTitleMatch,
   isUnplayableAlbumTrack,
@@ -214,6 +215,7 @@ export const resolveAnimeLevelCandidates = async (
   const otherTrackTitles = anime.musicTracks.map((entry) => entry.title);
   const belongsToAnime = (candidate: SongSearchResult): boolean => {
     const album = candidate.album ?? "";
+    if (hasEmbeddedAnimeName(album, animeNames)) return false;
     // 专辑名含番剧名**还不够**：番剧名撞车的外文歌/同名歌，专辑名往往也叫同一个名字。
     // 必须再有一层发行上下文（动画 / 原声带 / 主题歌 / 角色歌 …）才算证据。
     if (

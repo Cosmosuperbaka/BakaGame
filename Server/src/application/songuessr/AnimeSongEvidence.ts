@@ -17,6 +17,7 @@ import {
   TRACK_NUMBER_TITLE_PATTERN,
   albumAnchorsWork,
   artistOverlap,
+  hasEmbeddedAnimeName,
   isSongAlbumMatch,
   songTitleSimilarity,
 } from "./SongTitleMatching";
@@ -49,6 +50,7 @@ export const hasAnimeSongEvidence = (
   track: BangumiMusicTrack,
   options: { animeScoped?: boolean; animeNames?: readonly string[] } = {}
 ): boolean => {
+  if (hasEmbeddedAnimeName(candidate.album, options.animeNames ?? [])) return false;
   const titleScore = songTitleSimilarity(candidate.title, track.title);
   if (titleScore >= 2) return true;
   // 专辑名与原曲目名完全一致（见规则 2）。
