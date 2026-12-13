@@ -3,7 +3,7 @@ import { captureServerMessage, countServerMetric } from "../../infrastructure/Se
 import {
   isUpstreamNetworkFailure,
   isUpstreamTimeout,
-  sendToSentryIngest,
+  createSentrySender,
 } from "../../infrastructure/SentryTransport";
 import { SENTRY_TUNNEL_PATH } from "../../shared/Telemetry";
 import { ThreeTierRateLimiter } from "../../infrastructure/RateLimiter";
@@ -366,6 +366,8 @@ const resolveTrustedEnvelopeUrl = (dsn: string, policy: SentryTunnelPolicy): Tun
 
   return { value: `https://${dsnUrl.hostname}/api/${projectId}/envelope/` };
 };
+
+const sendToSentryIngest = createSentrySender("隧道");
 
 const sendEnvelopeToSentry = (
   fetcher: typeof fetch,

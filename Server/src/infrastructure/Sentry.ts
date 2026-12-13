@@ -9,7 +9,7 @@ import {
 import { AppError } from "../domain/Errors";
 import { SENTRY_TUNNEL_PATH } from "../shared/Telemetry";
 import { resolveServerRelease } from "./Release";
-import { sendToSentryIngest } from "./SentryTransport";
+import { createSentrySender } from "./SentryTransport";
 
 const SENSITIVE_KEYS = new Set([
   "cookie",
@@ -365,6 +365,7 @@ export const initServerSentry = (env: AppEnv): void => {
 
   activeEnvironment = env.otelDeploymentEnvironment ?? DEFAULT_DEPLOYMENT_ENVIRONMENT;
 
+  const sendToSentryIngest = createSentrySender("服务端");
   Sentry.init({
     dsn: env.sentryDsn,
     environment: activeEnvironment,
