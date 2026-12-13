@@ -57,14 +57,14 @@ export const installChunkLoadRecovery = (): (() => void) => {
   return () => window.removeEventListener("vite:preloadError", onPreloadError);
 };
 
-const isDownloadFailure = (error: unknown): error is Error =>
+export const isChunkDownloadFailure = (error: unknown): error is Error =>
   error instanceof Error && failedDownloads.has(error);
 
 async function downloadChunk<T>(load: () => Promise<T>): Promise<T> {
   try {
     return await load();
   } catch (error) {
-    if (reloading || !isDownloadFailure(error)) throw error;
+    if (reloading || !isChunkDownloadFailure(error)) throw error;
     // 由构建助手替换失败的样式表并复用并发请求，不拼接 URL 或绕开模块加载器。
     await new Promise((resolve) => setTimeout(resolve, 250));
     if (reloading) throw error;
@@ -89,7 +89,7 @@ export async function loadChunk<T>(load: () => Promise<T>): Promise<T> {
     return module === undefined && reloading ? pending : module;
   } catch (error) {
     if (reloading) return pending;
-    if (isDownloadFailure(error) && !("cause" in error) && Object.isExtensible(error)) {
+    if (isChunkDownloadFailure(error) && !("cause" in error) && Object.isExtensible(error)) {
       Object.defineProperty(error, "cause", { value: origin, configurable: true, writable: true });
     }
     throw error;

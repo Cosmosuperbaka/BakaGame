@@ -159,6 +159,67 @@ describe("Client Sentry 客户端接入与异常转发", () => {
     expect(isFiltered("TypeError: NetworkError when attempting to fetch resource.")).toBe(false);
   });
 
+  it("只给明确来自第三方广告脚本的桥接异常加标签，保留事件与原标签", () => {
+    const driver = createMockDriver();
+    initClientSentry({ dsn: "https://mockkey@o000000.ingest.sentry.io/100001" }, driver);
+    const { beforeSend } = capturedOptions(driver.init);
+    const failure = (filename: string) => ({
+      tags: { surface: "web" },
+      exception: {
+        values: [
+          {
+            type: "TypeError",
+            value: "_dsbridge.call is not a function",
+            stacktrace: { frames: [{ filename }] },
+          },
+        ],
+      },
+    });
+    const external = failure("https://contentplatform-drcn.hihonorcdn.com/AdSdk/example.js");
+    expect(beforeSend(external)).toBe(external);
+    expect(external.tags).toEqual({ surface: "web", "resource.kind": "external_ad_sdk" });
+    const own = failure("/assets/app.js");
+    expect(beforeSend(own)).toBe(own);
+    expect(own.tags).toEqual({ surface: "web" });
+  });
+
+  it("分块标签只取浏览器已知的同源响应状态，不带地址，不猜测零状态", () => {
+    const driver = createMockDriver();
+    initClientSentry({ dsn: "https://mockkey@o000000.ingest.sentry.io/100001" }, driver);
+    const { beforeSend } = capturedOptions(driver.init);
+    window.sessionStorage.setItem("bakagame:chunk-retry", "1");
+    const uninstall = installChunkLoadRecovery();
+    const getEntriesByName = vi
+      .fn()
+      .mockReturnValueOnce([{ responseStatus: 502 }, { responseStatus: 404 }])
+      .mockReturnValue([{ responseStatus: 0 }]);
+    vi.stubGlobal("performance", { getEntriesByName });
+    try {
+      const send = (message: string) => {
+        const payload = new Error(message);
+        window.dispatchEvent(
+          Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload })
+        );
+        return beforeSend({ tags: { surface: "web" } }, { originalException: payload });
+      };
+      expect(send("Unable to preload CSS for /assets/page.css?source=private")).toEqual({
+        tags: { surface: "web", "resource.kind": "chunk_css", "resource.http_status": "404" },
+      });
+      const noStatus = { tags: { surface: "web", "resource.kind": "chunk_js" } };
+      expect(send("Failed to fetch dynamically imported module: /assets/page.js")).toEqual(
+        noStatus
+      );
+      expect(
+        send("Failed to fetch dynamically imported module: https://example.org/assets/a.js")
+      ).toEqual(noStatus);
+      expect(getEntriesByName).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      uninstall();
+      window.sessionStorage.removeItem("bakagame:chunk-retry");
+    }
+  });
+
   it("模块脚本解析失败在事件组装阶段被丢弃，业务异常不受影响", () => {
     const mockDriver = createMockDriver();
     initClientSentry({ dsn: "https://mockkey@o000000.ingest.sentry.io/100001" }, mockDriver);

@@ -5,7 +5,7 @@ import { currentCommit } from "virtual:build-info";
 // 展示版本号构建期从 changelog.json 解析，遥测初始化不背整份日志。
 import appVersion from "virtual:app-version";
 import { resolveServerUrl } from "@/lib/ServerEndpoint";
-import { isChunkRecoveryReloading, loadChunk } from "@/lib/ChunkRecovery";
+import { isChunkDownloadFailure, isChunkRecoveryReloading, loadChunk } from "@/lib/ChunkRecovery";
 import { bakaChannel, bakaClientType } from "@/lib/BakaChannel";
 import { formatReleaseName } from "@/lib/ReleaseName";
 
@@ -136,6 +136,44 @@ const isModuleScriptParseFailure = (event: Sentry.Event): boolean =>
       (value.stacktrace?.frames ?? []).some((frame) => frame.function === "parseModule")
   );
 
+/** 只读取浏览器已经记录的同源资源状态，不重发请求，不把 URL 或查询参数写入标签。 */
+const chunkResponseStatus = (message: string): number | undefined => {
+  try {
+    const url = new URL(message.split(" ").at(-1) ?? "", window.location.href);
+    if (url.origin !== window.location.origin || !url.pathname.startsWith("/assets/")) return;
+    const entry = performance.getEntriesByName(url.href, "resource").at(-1) as
+      PerformanceResourceTiming | undefined;
+    const status = entry?.responseStatus;
+    if (status !== undefined && status >= 100 && status <= 599) return status;
+  } catch {
+    // 旧浏览器可能无法读取资源计时，不能因此丢弃异常。
+  }
+  return undefined;
+};
+
+const tagResourceFailure = (event: Sentry.Event, error: unknown): void => {
+  if (isChunkDownloadFailure(error)) {
+    const status = chunkResponseStatus(error.message);
+    event.tags = {
+      ...event.tags,
+      "resource.kind": error.message.startsWith("Unable to preload CSS") ? "chunk_css" : "chunk_js",
+      ...(status ? { "resource.http_status": String(status) } : {}),
+    };
+    return;
+  }
+  // 仅靠 _dsbridge 文案无法确定来源。只在栈顶明确指向外部广告 SDK 时归类，异常照常上报。
+  const exception = event.exception?.values?.at(-1);
+  const frame = exception?.stacktrace?.frames?.at(-1);
+  if (
+    exception?.value === "_dsbridge.call is not a function" &&
+    (frame?.abs_path ?? frame?.filename)?.startsWith(
+      "https://contentplatform-drcn.hihonorcdn.com/AdSdk/"
+    )
+  ) {
+    event.tags = { ...event.tags, "resource.kind": "external_ad_sdk" };
+  }
+};
+
 /**
  * 国产手机浏览器会向页面注入广告 SDK，其加载失败以「带 code 与 message 的普通对象」
  * 形式变成未处理拒绝，与应用代码无关，且没有堆栈可归因，上报侧直接丢弃。
@@ -249,6 +287,7 @@ const buildInitOptions = (
       if (isChunkRecoveryReloading()) return null;
       if (isModuleScriptParseFailure(event)) return null;
       if (isInjectedBrowserAdRejection(hint?.originalException)) return null;
+      tagResourceFailure(event, hint?.originalException);
       return event;
     },
     beforeSendLog: (log) => (BENIGN_CLIENT_NOISE_TEXT.test(String(log.message)) ? null : log),
