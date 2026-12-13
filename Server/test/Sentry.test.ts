@@ -102,6 +102,36 @@ describe("Sentry (服务端异常监控托管与优雅排空)", () => {
     });
   });
 
+  it("用 SDK 的实际队列原样补发一次网络失败，仍遵守限流和 flush", async () => {
+    const options = captureInitOptions();
+    const dropped: string[] = [];
+    const transport = options.transport!({
+      url: "https://ingest.invalid",
+      recordDroppedEvent: (reason) => {
+        dropped.push(reason);
+      },
+    });
+    const request = spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockResolvedValue(new Response(null, { status: 429, headers: { "Retry-After": "120" } }));
+    const send = () =>
+      transport.send([
+        { event_id: "a".repeat(32), sent_at: new Date().toISOString() },
+        [[{ type: "event" }, { message: "test" }]],
+      ]);
+    try {
+      expect((await send()).statusCode).toBe(429);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls[0]?.[1]?.body).toEqual(request.mock.calls[1]?.[1]?.body);
+      await send();
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(dropped).toEqual(["ratelimit_backoff"]);
+      expect(await transport.flush(1000)).toBe(true);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it("省略部署环境时回落到统一的缺省环境，而不是各处自写一个", () => {
     const options = captureInitOptions();
     expect(options.environment).toBe(DEFAULT_DEPLOYMENT_ENVIRONMENT);

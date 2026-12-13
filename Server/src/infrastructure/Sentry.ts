@@ -9,6 +9,7 @@ import {
 import { AppError } from "../domain/Errors";
 import { SENTRY_TUNNEL_PATH } from "../shared/Telemetry";
 import { resolveServerRelease } from "./Release";
+import { sendToSentryIngest } from "./SentryTransport";
 
 const SENSITIVE_KEYS = new Set([
   "cookie",
@@ -378,6 +379,23 @@ export const initServerSentry = (env: AppEnv): void => {
     ],
     enableLogs: true,
     sendDefaultPii: false,
+    // 在 SDK 队列内部重试，flush、限流和最终丢弃统计仍由 SDK 负责。
+    transport: (options) =>
+      Sentry.createTransport(options, async ({ body }) => {
+        const payload = typeof body === "string" ? body : new Uint8Array(body);
+        const response = await Sentry.suppressTracing(() =>
+          sendToSentryIngest(payload, (signal) =>
+            fetch(options.url, { method: "POST", headers: options.headers, body: payload, signal })
+          )
+        );
+        return {
+          statusCode: response.status,
+          headers: {
+            "x-sentry-rate-limits": response.headers.get("x-sentry-rate-limits"),
+            "retry-after": response.headers.get("retry-after"),
+          },
+        };
+      }),
     beforeSend(event) {
       redactEventFields(event);
       redactEventExceptions(event);

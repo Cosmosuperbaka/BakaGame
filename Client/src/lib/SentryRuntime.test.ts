@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 const sdk = vi.hoisted(() => ({
   init: vi.fn(),
-  makeFetchTransport: vi.fn(() => ({
+  makeFetchTransport: vi.fn((options: unknown, sendRequest: typeof fetch) => ({
+    options,
+    sendRequest,
     send: vi.fn().mockResolvedValue({ statusCode: 502 }),
     flush: vi.fn(),
   })),
@@ -46,6 +48,36 @@ describe("SentryRuntime 默认 driver", () => {
     expect(name("/songuessr/solo")).toBe("/songuessr/solo");
     expect(name("/unlisted/example")).toBe("/*");
     expect(name("/")).toBe("/");
+  });
+
+  it("错误信封在网络失败后只补发一次，保留 keepalive，HTTP 拒绝和回放都不补发", async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("network"))
+      .mockResolvedValue(new Response(null, { status: 502 }));
+    vi.stubGlobal("fetch", send);
+    try {
+      createSentryDriver().makeTransport({ url: "/tunnel", recordDroppedEvent: vi.fn() });
+      const toTunnel = sdk.makeFetchTransport.mock.lastCall![1];
+      const body = JSON.stringify({ event_id: "a".repeat(32) }) + '\n{"type":"event"}\n{}';
+      const init = { method: "POST", body, keepalive: true };
+      expect((await toTunnel("/tunnel", init)).status).toBe(502);
+      expect(send.mock.calls).toEqual([
+        ["/tunnel", init],
+        ["/tunnel", init],
+      ]);
+      await toTunnel("/tunnel", init);
+      expect(send).toHaveBeenCalledTimes(3);
+      send.mockRejectedValue(new TypeError("offline"));
+      await expect(
+        toTunnel("/tunnel", { body: body.replace('"event"', '"replay_event"') })
+      ).rejects.toThrow("offline");
+      expect(send).toHaveBeenCalledTimes(4);
+      await expect(toTunnel("/tunnel", init)).rejects.toThrow("offline");
+      expect(send).toHaveBeenCalledTimes(6);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("隧道告警显示在本机，不回流到 SDK 接管的控制台", async () => {

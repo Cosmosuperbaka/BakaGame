@@ -649,6 +649,35 @@ describe("隧道自身故障的可见出口（采集链路不允许静默）", (
       new Request("http://localhost/api/monitoring/sentry", { method: "POST", body: envelope })
     );
 
+  it("有事件 ID 的错误瞬时失败后原样补发，持续失败只计一次", async () => {
+    const body =
+      JSON.stringify({
+        dsn: "https://public@o000000.ingest.us.sentry.io/100001",
+        event_id: "a".repeat(32),
+      }) + '\n{"type":"event"}\n{}';
+    for (const endStatus of [200, 503]) {
+      const sent: unknown[] = [];
+      const reported: string[] = [];
+      const app = sentryTunnelRoutes({
+        allowedProjectIds,
+        fetcher: fakeFetch((_, init) => {
+          sent.push(init?.body);
+          if (sent.length === 1 && endStatus === 200)
+            throw new DOMException("timeout", "TimeoutError");
+          return new Response(null, { status: sent.length === 1 ? 502 : endStatus });
+        }),
+        failureReporter: { report: (failure) => reported.push(failure.code) },
+      });
+      const result = await app.handle(
+        new Request("http://localhost/api/monitoring/sentry", { method: "POST", body })
+      );
+      expect(result.status).toBe(endStatus === 200 ? 200 : 502);
+      const raw = new TextEncoder().encode(body);
+      expect(sent).toEqual([raw, raw]);
+      expect(reported).toEqual(endStatus === 200 ? [] : ["UPSTREAM_UNAVAILABLE"]);
+    }
+  });
+
   it("上游不可达（抛网络异常）时降级 502 仍必须逐条打到专用故障出口", async () => {
     const reported: { code: string; status: number }[] = [];
     const app = sentryTunnelRoutes({

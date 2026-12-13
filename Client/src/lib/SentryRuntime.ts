@@ -1,6 +1,7 @@
 // 真实 Sentry SDK 的唯一落点。入口脚本不静态引用它（Replay、Tracing 合计占入口脚本约三成），
 // 由 Sentry.ts 在页面空闲时动态加载；其余代码只经 Sentry.ts 的门面与 driver 接缝使用遥测。
 import * as Sentry from "@sentry/react";
+import { canRetrySentryEvent, waitForSentryRetry } from "@bakagame/shared/values";
 import { pageTransactionName } from "@/AppRouter";
 import {
   notifyClientTelemetryEgressFailure,
@@ -11,6 +12,18 @@ import {
 export const createSentryDriver = (): SentrySdkDriver => {
   // SDK 初始化会接管控制台。出口故障直接写初始化前的本机控制台，避免再经同一隧道发送。
   const warnLocally = console.warn.bind(console);
+  const send = globalThis.fetch.bind(globalThis);
+  // 隧道可能把上游 4xx 折叠为 502。浏览器只补发到隧道的网络失败，HTTP 由隧道处理。
+  const sendToTunnel: typeof fetch = async (input, init) => {
+    try {
+      return await send(input, init);
+    } catch (error) {
+      if (!(error instanceof TypeError) || init?.signal || !canRetrySentryEvent(init?.body))
+        throw error;
+      await waitForSentryRetry();
+      return send(input, init);
+    }
+  };
   return {
     init: (options) =>
       Sentry.init({
@@ -42,7 +55,7 @@ export const createSentryDriver = (): SentrySdkDriver => {
     startSpan: async (name, attributes, callback) =>
       Sentry.startSpan({ name, op: "bakagame.client", attributes }, callback),
     makeTransport: (options) =>
-      wrapTelemetryTransport(Sentry.makeFetchTransport(options), (reason) =>
+      wrapTelemetryTransport(Sentry.makeFetchTransport(options, sendToTunnel), (reason) =>
         notifyClientTelemetryEgressFailure(reason, warnLocally)
       ),
   };
