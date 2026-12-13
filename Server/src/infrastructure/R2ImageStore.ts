@@ -43,18 +43,31 @@ export class R2ImageUploader {
   async put(path: string, bytes: Uint8Array, contentType: string): Promise<void> {
     const key = `${KEY_PREFIX}${path}`;
     const encoded = key.split("/").map(encodeURIComponent).join("/");
-    const response = await fetch(`${this.endpoint}/${encoded}`, {
-      method: "PUT",
-      headers: {
-        authorization: `Bearer ${this.apiToken}`,
-        "content-type": contentType,
-        "cache-control": CACHE_CONTROL,
-      },
-      // 运行时是 Bun（Uint8Array 可直接作为 body），DOM 的类型定义只认 ArrayBuffer 视图。
-      body: bytes as unknown as BodyInit,
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (response.ok) return;
+    // 同一路径写同一份字节是幂等操作。两次 PUT 共用截止时间，避免延长 Worker 的写入等待。
+    const signal = AbortSignal.timeout(20_000);
+    const upload = () =>
+      fetch(`${this.endpoint}/${encoded}`, {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${this.apiToken}`,
+          "content-type": contentType,
+          "cache-control": CACHE_CONTROL,
+        },
+        // 运行时是 Bun（Uint8Array 可直接作为 body），DOM 的类型定义只认 ArrayBuffer 视图。
+        body: bytes as unknown as BodyInit,
+        signal,
+      });
+    let response = await upload();
+    if ([500, 502, 503, 504].includes(response.status) && !response.headers.has("retry-after")) {
+      void response.body?.cancel().catch(() => {});
+      await Bun.sleep(250 + Math.random() * 250);
+      signal.throwIfAborted();
+      response = await upload();
+    }
+    if (response.ok) {
+      void response.body?.cancel().catch(() => {});
+      return;
+    }
     const detail = await response.text().catch(() => "");
     throw new Error(`R2 写入失败 ${response.status}: ${detail.slice(0, 200)}`);
   }

@@ -64,6 +64,42 @@ test("put 先传 R2 再落索引：本地不留字节，读取侧据此 302", as
   }
 });
 
+test("临时 500 只重传同一对象，沿用原来的截止时间", async () => {
+  const calls: RequestInit[] = [];
+  const spy = spyOn(globalThis, "fetch").mockImplementation(
+    fakeFetch(async (_, init) => {
+      calls.push(init ?? {});
+      return new Response(null, { status: calls.length === 1 ? 500 : 200 });
+    })
+  );
+  try {
+    await uploader().put("/pic.jpg", AVIF, "image/avif");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body).toBe(AVIF);
+    expect(calls[1]!.signal).toBe(calls[0]!.signal);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test.each([403, 429, 503])("明确拒绝或要求退避时不重传 %i", async (status) => {
+  const spy = spyOn(globalThis, "fetch").mockImplementation(
+    fakeFetch(
+      async () =>
+        new Response(null, {
+          status,
+          headers: status === 503 ? { "Retry-After": "60" } : {},
+        })
+    )
+  );
+  try {
+    await expect(uploader().put("/pic.jpg", AVIF, "image/avif")).rejects.toThrow(String(status));
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 test("上传失败退回本地：图不丢，且不会被标成 remote（否则 302 到 404）", async () => {
   const directory = shards();
   const spy = spyOn(globalThis, "fetch").mockImplementation(
@@ -72,6 +108,7 @@ test("上传失败退回本地：图不丢，且不会被标成 remote（否则 
   try {
     const store = new R2ImageStore(BangumiImageStore.open(directory)!, uploader());
     await expect(store.put("/r/200/pic/cover/l/ab/cd/2.jpg", AVIF)).rejects.toThrow("R2 写入失败");
+    expect(spy).toHaveBeenCalledTimes(2);
     // 退回本地：读得到字节，但不标 remote —— 读取侧继续本地直出，不会 302 到 404。
     expect(store.isRemote("/r/200/pic/cover/l/ab/cd/2.jpg")).toBe(false);
     expect(store.has("/r/200/pic/cover/l/ab/cd/2.jpg")).toBe(true);
