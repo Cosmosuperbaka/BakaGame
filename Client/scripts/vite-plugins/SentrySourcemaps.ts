@@ -13,6 +13,7 @@
  */
 import fs from "node:fs";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
+import { REPOSITORY_URL } from "../../src/data/pages/Shared.ts";
 import { latestVersionOf } from "../../src/lib/Changelog.ts";
 import { formatReleaseName } from "../../src/lib/ReleaseName.ts";
 import { gitRevision } from "./GitRevision.ts";
@@ -43,27 +44,42 @@ export const isProductionBuild = (env: SentrySourcemapEnv): boolean =>
   !env.GITHUB_REF || env.GITHUB_REF === "refs/heads/main";
 
 /**
- * 交给插件的 release 选项。提交关联不写 `setCommits`：插件默认按自动方式尽力而为，监控平台没接
- * 代码仓库时静默跳过；显式写出来的话，关联一失败就会连同后面的收尾与部署记录一起跳过。
+ * 托管平台通常只检出 HEAD，用完整提交号让 Sentry 通过 GitHub 集成关联变更。
+ * 保留插件默认的失败隔离标志，关联不可用时仍能完成 release 和生产部署记录。
  */
-export const sentryReleaseOptions = (release: string | undefined, env: SentrySourcemapEnv) =>
-  release
-    ? {
-        name: release,
-        inject: false,
-        ...(isProductionBuild(env) ? { deploy: { env: "production" } } : {}),
-      }
-    : { create: false };
+export const sentryReleaseOptions = (
+  release: string | undefined,
+  env: SentrySourcemapEnv,
+  revision: string
+) => {
+  if (!release) return { create: false };
+  const production = isProductionBuild(env);
+  const setCommits =
+    production && /^[0-9a-f]{40}$/i.test(revision)
+      ? {
+          repo: new URL(REPOSITORY_URL).pathname.slice(1),
+          commit: revision,
+          shouldNotThrowOnFailure: true,
+        }
+      : (false as const);
+  return {
+    name: release,
+    inject: false,
+    setCommits,
+    ...(production ? { deploy: { env: "production" } } : {}),
+  };
+};
 
 export function sentrySourcemapsPlugin(changelogPath: string, env: SentrySourcemapEnv) {
   if (!sourcemapUploadEnabled(env)) return [];
-  const release = sentryReleaseName(changelogPath, gitRevision());
+  const revision = gitRevision();
+  const release = sentryReleaseName(changelogPath, revision);
   return sentryVitePlugin({
     org: env.SENTRY_ORG,
     project: env.SENTRY_PROJECT,
     authToken: env.SENTRY_AUTH_TOKEN,
     telemetry: false,
-    release: sentryReleaseOptions(release, env),
+    release: sentryReleaseOptions(release, env, revision),
     sourcemaps: { filesToDeleteAfterUpload: ["./dist/**/*.map"] },
   });
 }

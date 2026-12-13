@@ -11,6 +11,7 @@ import { latestVersionOf } from "./Changelog";
 import changelog from "../data/changelog.json?raw";
 
 const CHANGELOG = path.resolve(import.meta.dirname, "../data/changelog.json");
+const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const FULL = { SENTRY_AUTH_TOKEN: "t", SENTRY_ORG: "o", SENTRY_PROJECT: "p" };
 
 describe("Sentry source map 上传开关", () => {
@@ -33,22 +34,32 @@ describe("Sentry source map 上传开关", () => {
     expect(isProductionBuild({ GITHUB_REF: "refs/heads/feature" })).toBe(false);
     expect(isProductionBuild({ GITHUB_REF: "refs/pull/1/merge" })).toBe(false);
 
-    expect(sentryReleaseOptions("V1.0.0（0123456）", {})).toEqual({
+    expect(sentryReleaseOptions("V1.0.0（0123456）", {}, HEAD)).toEqual({
       name: "V1.0.0（0123456）",
       inject: false,
       deploy: { env: "production" },
+      setCommits: { repo: "Cosmosuperbaka/BakaGame", commit: HEAD, shouldNotThrowOnFailure: true },
     });
-    expect(sentryReleaseOptions("V1.0.0（0123456）", { GITHUB_REF: "refs/heads/feature" })).toEqual(
-      {
-        name: "V1.0.0（0123456）",
-        inject: false,
-      }
-    );
+    expect(
+      sentryReleaseOptions("V1.0.0（0123456）", { GITHUB_REF: "refs/heads/feature" }, HEAD)
+    ).toEqual({
+      name: "V1.0.0（0123456）",
+      inject: false,
+      setCommits: false,
+    });
   });
 
-  it("提交关联交给插件默认的尽力而为：不显式写，失败才不会连带跳过部署记录", () => {
-    expect(sentryReleaseOptions("V1.0.0（0123456）", {})).not.toHaveProperty("setCommits");
-    expect(sentryReleaseOptions(undefined, {})).toEqual({ create: false });
+  it("只为实际生产构建关联完整提交号，PR、缺少提交和非 Git 环境不误标", () => {
+    const release = "V1.0.0（0123456）";
+    expect(sentryReleaseOptions(release, { GITHUB_REF: "refs/heads/main" }, HEAD)).toMatchObject({
+      setCommits: { commit: HEAD, shouldNotThrowOnFailure: true },
+      deploy: { env: "production" },
+    });
+    expect(sentryReleaseOptions(release, { GITHUB_REF: "refs/pull/1/merge" }, HEAD)).toMatchObject({
+      setCommits: false,
+    });
+    expect(sentryReleaseOptions(release, {}, "0123456")).toMatchObject({ setCommits: false });
+    expect(sentryReleaseOptions(undefined, {}, "")).toEqual({ create: false });
   });
 
   it("凭据齐全时这组选项能通过插件自己的校验并装出插件", () => {
