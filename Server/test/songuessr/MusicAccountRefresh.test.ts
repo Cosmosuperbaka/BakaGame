@@ -725,7 +725,16 @@ describe("账号池凭据与开关的竞态边界", () => {
     rateLimited();
     expect(entry.cooldownUntil).toBe(now + MUSIC_POOL_MAX_COOLDOWN_MS);
 
-    // 成功取歌说明额度已恢复：下一次再被限流从基础档重新计。
+    // 同批在途请求晚到，不能重置冷却，也不能让同一波失败重复叠加。
+    const until = entry.cooldownUntil;
+    now += 1;
+    releaseMusicAccount(service.ctx, room.id, entry, { ok: true });
+    expect(entry.rateLimitStrikes).toBe(4);
+    expect(entry.lastFailureReason).toBe("操作频繁，请稍候再试");
+    rateLimited();
+    expect(entry.cooldownUntil).toBe(until);
+    now += MUSIC_POOL_MAX_COOLDOWN_MS;
+    // 冷却期满之后成功取歌才说明额度已恢复。
     releaseMusicAccount(service.ctx, room.id, entry, { ok: true });
     expect(entry.rateLimitStrikes).toBeUndefined();
     now += 1;

@@ -250,11 +250,15 @@ export const releaseMusicAccount = (
 ): void => {
   entry.inFlight = Math.max(0, entry.inFlight - 1);
   entry.recentTotal = Math.min(entry.recentTotal + 1, MUSIC_POOL_STATS_WINDOW);
+  const cooling = isCoolingDown(entry, ctx.now());
   if (result.ok) {
     entry.recentOk = Math.min(entry.recentOk + 1, MUSIC_POOL_STATS_WINDOW);
-    entry.lastFailureReason = undefined;
-    entry.rateLimitStrikes = undefined;
-  } else {
+    // 冷却期间归还的是先前借出的租约，不能用迟到的成功判断平台额度已经恢复。
+    if (!cooling) {
+      entry.lastFailureReason = undefined;
+      entry.rateLimitStrikes = undefined;
+    }
+  } else if (!cooling || result.code === "MUSIC_SESSION_INVALID") {
     entry.lastFailureReason = result.reason ?? "上游请求失败";
     if (result.code === "MUSIC_SESSION_INVALID") {
       markEntryInvalidated(ctx, entry, entry.lastFailureReason);

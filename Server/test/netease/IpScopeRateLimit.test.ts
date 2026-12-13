@@ -179,6 +179,28 @@ describe("IP 作用域与限流", () => {
     });
   }
 
+  test.each([
+    { body: { msg: "访问过于频繁，请稍后再试" } },
+    { body: { code: -1, message: "该账号已被暂时限制" } },
+    { status: 429, body: { code: 500, message: "稍后再试" } },
+  ])("明确的拒绝立即进入冷却，不再打备用检索接口 %j", async (response) => {
+    let calls = 0;
+    const attempt = async () => {
+      calls++;
+      return response;
+    };
+    const provider = new NeteaseMusicProvider({
+      minRequestIntervalMs: 0,
+      loadApi: async () => ({ cloudsearch: attempt, search: attempt }),
+    });
+    for (const query of ["第一次", "冷却期"]) {
+      await expect(provider.search(query)).rejects.toMatchObject({
+        code: "MUSIC_API_RATE_LIMITED",
+      });
+    }
+    expect(calls).toBe(1);
+  });
+
   test("触发限流后刷新该作用域的伪装 IP，退避结束的请求换一个出口", async () => {
     let virtualTime = 1_000;
     let calls = 0;

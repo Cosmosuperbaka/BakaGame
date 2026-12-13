@@ -303,7 +303,7 @@ export class NeteaseApiGateway {
       error instanceof Error && error.message ? error.message : "网易云音乐接口请求失败，请稍后重试"
     );
     return new AppError(
-      isRateLimitCode(code) ? "MUSIC_API_RATE_LIMITED" : "MUSIC_API_FAILED",
+      this.isRateLimitError(error) ? "MUSIC_API_RATE_LIMITED" : "MUSIC_API_FAILED",
       message,
       { upstreamCode: code }
     );
@@ -311,8 +311,12 @@ export class NeteaseApiGateway {
 
   private isRateLimitError(error: unknown) {
     const body = responseBody(error);
-    return (
-      isRateLimitCode(responseCode(body)) || isRateLimitCode(readNumber(asRecord(error).status))
+    const code = responseCode(body);
+    if (isRateLimitCode(code) || isRateLimitCode(readNumber(asRecord(error).status))) return true;
+    // 部分拒绝只有明确的频率提示。成功数据和登录专用错误保持各自的处理路径。
+    if (code === 200 || code === 8810 || code === 10004) return false;
+    return /(?:操作|访问|请求)(?:过于|太|过)?频繁|(?:账号|帐号|账户)(?:已被|被|已)?(?:暂时|临时)(?:限制|封禁|冻结)/u.test(
+      responseMessage(body, "")
     );
   }
 
