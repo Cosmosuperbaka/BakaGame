@@ -288,6 +288,10 @@ export const cloneSettings = (settings: SonGuessrSettings): SonGuessrSettings =>
   autoFilters: {
     ...settings.autoFilters,
     playlist: settings.autoFilters.playlist ? { ...settings.autoFilters.playlist } : undefined,
+    excludedPlaylist: settings.autoFilters.excludedPlaylist && {
+      ...settings.autoFilters.excludedPlaylist,
+    },
+    selectedSongs: settings.autoFilters.selectedSongs?.map((song) => ({ ...song })),
     artists: settings.autoFilters.artists.map((artist) => ({ ...artist })),
   },
   animeAutoFilters: settings.animeAutoFilters

@@ -4,7 +4,14 @@ import { screen, userEvent, within } from "storybook/test";
 import { Music2, Search, Settings } from "lucide-react";
 import { SettingsAccordion, SettingsStack } from "@/components/common/room/SettingsAccordion";
 import { dropFocus } from "@/stories/PlayHelpers";
-import { songSettings, songSnapshot, stubSongActions } from "@/stories/fixtures/SonGuessr";
+import {
+  presetSongRoom,
+  songPrivate,
+  songSettings,
+  songSnapshot,
+  stubSongActions,
+  stubSongCommand,
+} from "@/stories/fixtures/SonGuessr";
 import {
   AnimeAutoFilterSummary,
   SongAutoFilterSummary,
@@ -19,7 +26,7 @@ const meta = {
   title: "猜歌/SongSettingsPanels",
   decorators: [
     (Story) => (
-      <div className="w-[28rem] rounded-md bg-panel p-6">
+      <div className="w-full max-w-[28rem] rounded-md bg-panel p-6">
         <Story />
       </div>
     ),
@@ -32,6 +39,11 @@ type Story = StoryObj<typeof meta>;
 const panel = "rounded-md border px-4 py-4";
 
 const PLAYLIST = { id: "3778678", name: "夏夜城市流行精选", songCount: 128 };
+const EXCLUDED = { id: "8080", name: "跳过的歌曲", songCount: 16 };
+const PICKS = [
+  { id: "netease:301", title: "黄昏列车 · 从海边到城市的最后一班车（现场版）", artist: "陈屿" },
+  { id: "netease:302", title: "晚风", artist: "夜行ラジオ" },
+];
 const ARTISTS = [
   { id: "artist-yakou", name: "夜行ラジオ" },
   { id: "artist-chenyu", name: "陈屿" },
@@ -109,9 +121,15 @@ export const ReadOnlyQuestion: Story = {
       initiallyOpen="question"
       readOnly
       snapshot={songSnapshot({
+        selectedSongCount: PICKS.length,
         settings: songSettings({
           questionMode: "automatic",
-          autoFilters: { playlist: PLAYLIST, artists: ARTISTS, minPopularity: 10_000 },
+          autoFilters: {
+            playlist: PLAYLIST,
+            excludedPlaylist: EXCLUDED,
+            artists: ARTISTS,
+            minPopularity: 10_000,
+          },
         }),
       })}
     />
@@ -158,18 +176,50 @@ export const QuestionManualNoClip: Story = {
 
 export const QuestionAutoSong: Story = {
   name: "题目设置 · 自动出题 · 歌单与歌手",
+  beforeEach: () => {
+    stubSongCommand(async () => ({}));
+    const snapshot = songSnapshot();
+    presetSongRoom(
+      snapshot,
+      songPrivate({ playerId: snapshot.hostPlayerId, selectedSongs: PICKS })
+    );
+  },
   render: () => (
     <div className={panel}>
       <SongQuestionSettings
         snapshot={songSnapshot({
+          selectedSongCount: PICKS.length,
           settings: songSettings({
             questionMode: "automatic",
-            autoFilters: { playlist: PLAYLIST, artists: ARTISTS, minPopularity: 10_000 },
+            autoFilters: {
+              playlist: PLAYLIST,
+              excludedPlaylist: EXCLUDED,
+              artists: ARTISTS,
+              minPopularity: 10_000,
+            },
           }),
         })}
       />
     </div>
   ),
+};
+
+export const QuestionSongSearch: Story = {
+  name: "题目设置 · 搜索歌曲",
+  beforeEach: () => stubSongActions({ searchMusic: async () => PICKS }),
+  render: () => (
+    <div className={panel}>
+      <SongQuestionSettings
+        snapshot={songSnapshot({ settings: songSettings({ questionMode: "automatic" }) })}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole("combobox", { name: "搜索歌曲" }), "黄昏");
+    await screen.findByRole("listbox", { name: "搜索歌曲结果" });
+    dropFocus();
+  },
 };
 
 export const QuestionAutoDefault: Story = {
@@ -331,9 +381,15 @@ export const AutoFilterSummaries: Story = {
       />
       <SongAutoFilterSummary
         snapshot={songSnapshot({
+          selectedSongCount: PICKS.length,
           settings: songSettings({
             questionMode: "automatic",
-            autoFilters: { playlist: PLAYLIST, artists: ARTISTS, minPopularity: 100_000 },
+            autoFilters: {
+              playlist: PLAYLIST,
+              excludedPlaylist: EXCLUDED,
+              artists: ARTISTS,
+              minPopularity: 100_000,
+            },
           }),
         })}
       />

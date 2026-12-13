@@ -100,6 +100,7 @@ export const buildRoomSnapshot = (
   room: SonGuessrRoomRecord
 ): SonGuessrRoomSnapshot => {
   const round = room.currentRound;
+  const { selectedSongs, ...publicFilters } = room.settings.autoFilters;
   return {
     roomId: room.id,
     name: room.name,
@@ -112,7 +113,8 @@ export const buildRoomSnapshot = (
     musicAccountReady: hasEnabledPoolAccount(ctx, room, "netease"),
     qqMusicAccountReady: hasEnabledPoolAccount(ctx, room, "qq"),
     musicPool: buildMusicPoolView(ctx, room),
-    settings: room.settings,
+    ...(selectedSongs?.length ? { selectedSongCount: selectedSongs.length } : {}),
+    settings: selectedSongs ? { ...room.settings, autoFilters: publicFilters } : room.settings,
     phase: room.phase,
     roundNumber: room.roundNumber,
     pendingSubmitterPlayerId: room.pendingSubmitterPlayerId,
@@ -261,6 +263,11 @@ export const buildPrivateState = (
   return {
     playerId: player.id,
     sessionToken: player.sessionToken,
+    ...(room.phase === "waiting" &&
+    player.id === room.hostPlayerId &&
+    room.settings.autoFilters.selectedSongs?.length
+      ? { selectedSongs: room.settings.autoFilters.selectedSongs }
+      : {}),
     isSubmitter,
     teamObserver,
     submitterCandidateIds: needsCandidates

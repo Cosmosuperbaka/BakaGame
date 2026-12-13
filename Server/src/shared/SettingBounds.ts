@@ -13,5 +13,8 @@ export const CEE_SETTING_BOUNDS = {
 
 export const SONG_SUBJECT_LIMIT_BOUNDS = { min: 1, max: 1000 } as const;
 
+/** 房主按歌名点选的候选，标签只用于回显。 */
+export const SONG_SELECTION_LIMITS = { songs: 20, title: 120, artist: 80 } as const;
+
 /** 队伍号取值段，与 CEE 一致；`null` 另表个人游玩，不在这段里。 */
 export const SONG_TEAM_BOUNDS = { min: 1, max: 8 } as const;
