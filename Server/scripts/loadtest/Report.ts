@@ -520,7 +520,7 @@ const unitTable = (reports: Report[]): string => {
 
 /** 全部选择器都挂在 `.ltrep` 下：这份 CSS 也要能作为片段嵌进别的页面，不能漏出去改宿主样式。 */
 const STYLES = `
-.ltrep{box-sizing:border-box;color:#16211c;font:15px/1.65 "Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.ltrep{box-sizing:border-box;color:#16211c;font:15px/1.65 "Geist","LXGW Neo XiHei Plus","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
 .ltrep *{box-sizing:border-box}
 .ltrep h1{font-size:26px;margin:0 0 6px}
 .ltrep h2{font-size:19px;margin:26px 0 12px;padding-bottom:6px;border-bottom:2px solid #d9e2dd}

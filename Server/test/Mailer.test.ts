@@ -61,6 +61,10 @@ describe("账号邮件投递", () => {
     expect(String(sent[0].text)).toContain("5 分钟");
     expect(String(sent[0].html)).toContain("123456");
     expect(String(sent[0].html)).toContain("5 分钟");
+    expect(String(sent[0].html)).toContain(
+      "font-family:'Libre Baskerville','LXGW Neo ZhiSong Plus',serif"
+    );
+    expect(String(sent[0].html)).not.toMatch(/@font-face|url\(/i);
   });
 
   test("465 走隐式 TLS、其余端口走 STARTTLS 的构造分支都可建立", async () => {

@@ -8,7 +8,7 @@
     <!--
       桌面壳打包在本地的启动页：先确认站点连得上，再整页切到站点；连不上时给提示与「重试」，并带退避自动重试。
       页面本身没有任何桥接命令权限（能力文件只授给站点来源），站点地址由壳的初始化脚本写进只读全局。
-      颜色取自站点默认主题的背景、正文与主色，只用系统字体：离线时站点的自托管字体也加载不到。
+      颜色取自站点默认主题，优先使用本机安装的站点字体，离线时也不需要请求字体文件。
     -->
     <style>
       :root {
@@ -18,7 +18,7 @@
         --border: #dbd0ba;
         --card: #fffcf5;
         --primary: #7c542a;
-        --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+        --font-serif: "Libre Baskerville", "LXGW Neo ZhiSong Plus", "Songti SC", "SimSun", serif;
         color-scheme: light;
       }
       @media (prefers-color-scheme: dark) {
