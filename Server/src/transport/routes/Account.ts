@@ -95,7 +95,11 @@ const createRpcRouter = (
             message: error.message,
           });
         }
-        logger.error(`RPC 内部异常 [${path.join(".")}]`, describeError(error));
+        const procedure = path.join(".");
+        logger.error(`RPC 内部异常 [${procedure}]`, {
+          procedure,
+          ...(error instanceof Error ? { error } : describeError(error)),
+        });
         throw new ORPCError("INTERNAL_ERROR", { status: 500, message: "服务器内部错误" });
       }
     });
