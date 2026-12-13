@@ -218,7 +218,8 @@ const buildInitOptions = (
       tags: { surface: bakaClientType() },
     },
     tracesSampleRate: options?.tracesSampleRate ?? 0.1,
-    replaysSessionSampleRate: options?.replaysSessionSampleRate ?? 0.1,
+    // 普通会话不整段上传，保留报错前的缓冲，避免常规访问提前用尽排障额度。
+    replaysSessionSampleRate: options?.replaysSessionSampleRate ?? 0,
     replaysOnErrorSampleRate: options?.replaysOnErrorSampleRate ?? 1,
     enableLogs: true,
     // integrations（Tracing / Replay / 控制台日志）由 SentryRuntime 在加载 SDK 时装配，这里不碰 SDK。

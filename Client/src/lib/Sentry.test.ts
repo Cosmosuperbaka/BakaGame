@@ -82,6 +82,16 @@ describe("Client Sentry 客户端接入与异常转发", () => {
     expect(traceId).toBe("0".repeat(32));
   });
 
+  it("默认只在出错时上传回放，普通会话不占用额度，性能采样保持独立", () => {
+    const driver = createMockDriver();
+    initClientSentry({ dsn: "https://dummy@o000000.ingest.sentry.io/100001" }, driver);
+    expect(capturedOptions(driver.init)).toMatchObject({
+      replaysSessionSampleRate: 0,
+      replaysOnErrorSampleRate: 1,
+      tracesSampleRate: 0.1,
+    });
+  });
+
   it("支持通过 options 传入自定义 DSN 与 serverUrl 规范初始化", () => {
     const mockDriver = createMockDriver();
 
@@ -90,6 +100,8 @@ describe("Client Sentry 客户端接入与异常转发", () => {
         dsn: "https://mockkey@o000000.ingest.sentry.io/100001",
         serverUrl: "http://localhost:4850/",
         tracesSampleRate: 0.2,
+        replaysSessionSampleRate: 0.03,
+        replaysOnErrorSampleRate: 0,
       },
       mockDriver
     );
@@ -100,6 +112,8 @@ describe("Client Sentry 客户端接入与异常转发", () => {
         dsn: "https://mockkey@o000000.ingest.sentry.io/100001",
         tunnel: "http://localhost:4850/api/monitoring/sentry",
         tracesSampleRate: 0.2,
+        replaysSessionSampleRate: 0.03,
+        replaysOnErrorSampleRate: 0,
       })
     );
   });
