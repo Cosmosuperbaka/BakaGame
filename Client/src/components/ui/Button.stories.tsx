@@ -77,6 +77,10 @@ export const States: Story = {
       <Button variant="outline" disabled>
         复制
       </Button>
+      <Button variant="secondary">
+        <Play />
+        进入 Who is Faker 大厅
+      </Button>
     </div>
   ),
 };

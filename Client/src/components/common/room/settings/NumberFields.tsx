@@ -32,7 +32,6 @@ function StepButton({
       disabled={disabled}
       onClick={onClick}
       initial="rest"
-      whileHover={disabled ? undefined : "hover"}
       whileTap={disabled ? undefined : "press"}
       className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,box-shadow] hover:bg-background hover:text-foreground hover:shadow-sm focus-visible:outline-offset-0 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:shadow-none group-data-disabled/stepper:opacity-100 dark:hover:bg-secondary"
     >
@@ -46,7 +45,6 @@ function StepButton({
 /** 加减键图标的手势幅度沿用 iconTappable，只是落在图标上。 */
 const STEP_ICON = {
   rest: { scale: 1 },
-  hover: iconTappable.whileHover,
   press: iconTappable.whileTap,
 };
 

@@ -205,7 +205,10 @@ const MYSTERY_HINT_MS = 2_000;
  */
 const pillClass =
   "inline-flex h-8 shrink-0 items-center gap-0.5 rounded-poster-pill px-2 text-xs font-bold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-poster-paper sm:h-9 sm:gap-1.5 sm:px-4 sm:text-sm";
-const openPillClass = cn(pillClass, "bg-poster-paper text-poster-ink shadow-sm");
+const openPillClass = cn(
+  pillClass,
+  "bg-poster-paper text-poster-ink shadow-sm ring-2 ring-transparent transition-shadow hover:not-focus-visible:ring-poster-paper/50"
+);
 const closedPillClass = cn(
   pillClass,
   "border border-dashed border-poster-paper/50 bg-poster-ink/40 font-medium text-poster-paper/80 select-none"
@@ -310,7 +313,7 @@ function PosterArt({ game }: { game: GameEntry }) {
       alt=""
       aria-hidden="true"
       className={cn(
-        "absolute inset-0 size-full transition-transform duration-(--motion-duration-base) group-hover:scale-105",
+        "absolute inset-0 size-full transition-transform duration-(--motion-duration-base) motion-safe:group-hover:scale-105",
         game.pixelated ? "object-contain p-[12%] [image-rendering:pixelated]" : "object-cover"
       )}
     />
@@ -436,11 +439,11 @@ function GamePoster({
           aria-hidden="true"
           className="absolute inset-0 bg-linear-to-t from-poster-ink/85 via-poster-ink/35 to-transparent"
         />
-        <div className="relative flex flex-col gap-2.5 p-2.5 sm:gap-3 sm:p-4">
+        <div className="relative flex flex-col gap-2.5 p-2.5 max-[360px]:px-1.5 sm:gap-3 sm:p-4">
           <div className="flex flex-wrap items-center gap-2">
             {/* 宽度贴合文字：快照只含字形，移到大厅顶栏时不带着整行留白一起缩放 */}
             <h3
-              className="w-fit text-lg leading-tight font-black tracking-tight drop-shadow sm:text-2xl"
+              className="w-fit text-lg leading-tight font-black text-shadow-xs max-[360px]:text-base sm:text-2xl"
               style={{ viewTransitionName: sharedName }}
             >
               {game.title}

@@ -1,5 +1,5 @@
 import { assertLobbyRendering } from "./fixtures/LobbyRendering";
-import type { BrowserContext, ElementHandle, Page } from "@playwright/test";
+import type { BrowserContext, ElementHandle, Locator, Page } from "@playwright/test";
 import { closeIsolatedContext, expect, isLoopbackUrl, test } from "./fixtures/Isolation";
 
 async function expectActionAreaScrollable(page: Page) {
@@ -109,6 +109,36 @@ test("landing page exposes three playable games and keeps placeholders disabled"
   await expect(page).toHaveURL(/\/whoisfaker$/);
   // 大厅标题写「Who is」接 Faker 图标，标题的可读名仍是完整的「Who is Faker」。
   await expect(page.getByRole("heading", { name: "Who is Faker" })).toBeVisible();
+});
+
+test("入口、图标和文字按钮悬停有反馈，移入移出时内容不缩放", async ({ page }) => {
+  async function checkHover(control: Locator) {
+    await expect(control).toBeEnabled();
+    const sample = () =>
+      control.evaluate(async (element) => {
+        const style = getComputedStyle(element);
+        const transforms = new Set<string>();
+        // 逐帧覆盖底色或描边的过渡期，只查最终态会漏掉回缩时的临时缩放。
+        do {
+          await new Promise(requestAnimationFrame);
+          transforms.add(`${style.transform} ${style.scale}`);
+        } while (element.getAnimations().some((animation) => animation.playState === "running"));
+        return { transforms: [...transforms], surface: [style.backgroundColor, style.boxShadow] };
+      });
+    const rest = await sample();
+    await control.hover();
+    const hover = await sample();
+    expect(hover.surface).not.toEqual(rest.surface);
+    expect(hover.transforms).toEqual(rest.transforms);
+    await page.mouse.move(0, 0);
+    expect(await sample()).toEqual(rest);
+  }
+
+  await page.goto("/");
+  await checkHover(page.getByRole("link", { name: /Who is Faker/ }));
+  await checkHover(page.getByRole("button", { name: "设置", exact: true }));
+  await page.goto("/whoisfaker");
+  await checkHover(page.getByRole("button", { name: "创建房间", exact: true }));
 });
 
 test("landing game posters line up in a tidy grid and stay clear of the footer", async ({
@@ -283,6 +313,8 @@ test("landing header and footer stay tidy on narrow phones", async ({ page }) =>
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Songuessr" })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
 
     // 顶栏一行：站名在左、设置账号反馈三个图标钮在右，互不重叠，也不把页面撑出横向滚动。
     const brand = await page.getByRole("heading", { name: "Baka Game" }).boundingBox();
