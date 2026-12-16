@@ -132,6 +132,24 @@ export const CONTRIBUTING_MODELS: readonly ContributingCompany[] = [
         logo: "gpt",
         url: "https://openai.com/index/introducing-gpt-6-1-sol/",
       },
+      {
+        name: "GPT 6.2 Sol",
+        releasedAt: "2026-11-17",
+        logo: "gpt",
+        url: "https://openai.com/index/introducing-gpt-6-2-astra-sol/",
+      },
+      {
+        name: "GPT 6.2 Astra",
+        releasedAt: "2026-11-17",
+        logo: "gpt",
+        url: "https://openai.com/index/introducing-gpt-6-2-astra-sol/",
+      },
+      {
+        name: "GPT 6.3 Astra",
+        releasedAt: "2026-12-11",
+        logo: "gpt",
+        url: "https://openai.com/index/introducing-gpt-6-3-astra/",
+      },
     ],
   },
   {
@@ -266,11 +284,12 @@ export const CONTRIBUTING_MODELS: readonly ContributingCompany[] = [
         logo: "qwen",
         url: "https://qwen.ai/blog?id=qwen3.8",
       },
-      // 预览版没有官方发布页，按规则省略链接。
+      // 署名保留实际参与的预览版，链接指向同系列正式版公告。
       {
         name: "Qwen 4 Max Preview",
         releasedAt: "2026-11-11",
         logo: "qwen",
+        url: "https://qwen.ai/blog?id=qwen4-max",
       },
     ],
   },
