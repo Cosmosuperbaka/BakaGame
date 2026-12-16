@@ -7,3 +7,15 @@
  * 排在 `index.css` 前后都一样。
  */
 import.meta.glob("./*.css", { eager: true });
+
+// 换屏或调整浏览器缩放后，旧分辨率的查询只会从匹配变为不匹配，下一次要监听新的分辨率。
+let resolution: MediaQueryList;
+function syncDevicePixel() {
+  const ratio = window.devicePixelRatio;
+  document.documentElement.style.setProperty("--device-pixel", `${1 / ratio}px`);
+  resolution = window.matchMedia(`(resolution: ${ratio}dppx)`);
+  resolution.addEventListener("change", syncDevicePixel, { once: true });
+}
+
+syncDevicePixel();
+import.meta.hot?.dispose(() => resolution.removeEventListener("change", syncDevicePixel));

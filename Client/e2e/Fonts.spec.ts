@@ -1,5 +1,62 @@
 import { expect, test } from "./fixtures/Isolation";
 
+test("连续缩放后，宋体和黑体的全角字宽都按新的物理像素对齐", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Who is Faker" })).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.dataset.theme = "v1";
+    const sample = document.createElement("div");
+    sample.id = "glyph-widths";
+    sample.style.cssText = "position: fixed; white-space: nowrap";
+    for (const family of ["font-serif", "font-sans"]) {
+      for (const size of ["", "text-xs", "text-sm", "text-lg"]) {
+        const row = document.createElement("span");
+        row.className = `${family} ${size}`;
+        row.textContent = "房间玩家开始游戏";
+        sample.append(row);
+      }
+    }
+    document.body.append(sample);
+    await Promise.all(
+      [...sample.children].map((row) => {
+        const style = getComputedStyle(row);
+        return document.fonts.load(`${style.fontSize} ${style.fontFamily}`, row.textContent!);
+      })
+    );
+  });
+  const samples = page.locator("#glyph-widths span");
+  await expect(samples).toHaveCount(8);
+  const session = await page.context().newCDPSession(page);
+  try {
+    // 像浏览器缩放一样保持物理窗口大小。仅改 CDP 的倍率不改变视口，Chromium 不派发媒体查询变化。
+    for (const deviceScaleFactor of [1, 1.25, 1.5, 1.75, 2, 1]) {
+      await session.send("Emulation.setDeviceMetricsOverride", {
+        width: Math.round(1600 / deviceScaleFactor),
+        height: Math.round(1000 / deviceScaleFactor),
+        deviceScaleFactor,
+        mobile: false,
+      });
+      // 按一行的平均字宽检查，允许浏览器排版的亚像素舍入误差。
+      await expect
+        .poll(() =>
+          samples.evaluateAll((rows) =>
+            rows
+              .filter((row) => {
+                const width = row.getBoundingClientRect().width * devicePixelRatio;
+                const advance = width / row.textContent!.length;
+                return !advance || Math.abs(advance - Math.round(advance)) >= 0.02;
+              })
+              .map((row) => row.className)
+          )
+        )
+        .toEqual([]);
+    }
+  } finally {
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await session.detach();
+  }
+});
+
 // computedStyle 只有候选字体栈。以 Chromium 实际绘制的字形核对同一行中英文和标点的归属。
 test("各主题的英文、数字与中文各用对应的自托管字体", async ({ page }) => {
   await page.goto("/");

@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 function TypographySpecimen() {
   const [density, setDensity] = useState<"comfortable" | "compact">("comfortable");
   return (
-    <div className="min-h-dvh bg-background px-6 py-10 text-foreground md:px-10">
+    <div className="scroll-fade-y h-dvh bg-background px-6 py-10 text-foreground md:px-10">
       <div className="mx-auto max-w-3xl space-y-10">
         <header>
           <p className="font-mono text-2xs tracking-widest text-muted-foreground">
@@ -100,6 +100,16 @@ function TypographySpecimen() {
               </p>
             </TabsContent>
           </Tabs>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-xl font-semibold">标题与密集标注</h2>
+          {["text-xs", "text-sm", "text-base", "text-lg"].map((size) => (
+            <div key={size} className={size}>
+              <p className="font-serif">房间内有 8 位玩家，正在等待房主开始游戏。</p>
+              <p className="font-sans">房间内有 8 位玩家，正在等待房主开始游戏。</p>
+            </div>
+          ))}
         </section>
 
         <section className="space-y-3">

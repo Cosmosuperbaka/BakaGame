@@ -9,6 +9,21 @@
    否则系统暗色偏好会单独触发 dark: 颜色，与亮色主题变量混在一起。 */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* 只把字号对齐到物理像素。保留根字号和间距的 rem 比例，避免换屏或缩放时整个布局跟着取整。
+   常规档沿用 Tailwind 的字号比例，微型标记独立于根字号，行高沿用所在元素。 */
+@theme {
+  --text-2xs: round(11px, var(--device-pixel));
+  --text-xs: round(0.75rem, var(--device-pixel));
+  --text-sm: round(0.875rem, var(--device-pixel));
+  --text-base: round(1rem, var(--device-pixel));
+  --text-lg: round(1.125rem, var(--device-pixel));
+  --text-xl: round(1.25rem, var(--device-pixel));
+  --text-2xl: round(1.5rem, var(--device-pixel));
+  --text-3xl: round(1.875rem, var(--device-pixel));
+  --text-4xl: round(2.25rem, var(--device-pixel));
+  --text-5xl: round(3rem, var(--device-pixel));
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -75,9 +90,6 @@
   --font-ui: var(--font-ui);
   --font-mono: var(--font-mono);
 
-  /* 微型标记字号（徽章、分组标题、单位）。根字号为 120%，必须写 px：0.6875rem 会渲染成 13.2px。
-     不配 --text-2xs--line-height：只给字号，行高沿用所在元素。 */
-  --text-2xs: 11px;
   /* 行高倍率：正文到小标题几档字号自带的行高，以及具名行高档，都乘以主题的 --leading-scale
      （字面大的字体要放开行距）。底数照抄 Tailwind 默认值，倍率为 1 时与默认完全一致。
      不乘的：2xl 以上的展示字号、`leading-none`（图标与徽章靠它对齐）和按间距档写死的 `leading-6` 一类。 */
@@ -234,6 +246,7 @@
 }
 
 html {
+  --device-pixel: 1px;
   font-size: 120%;
 }
 
@@ -506,6 +519,7 @@ html {
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-kai);
+    font-size: var(--text-base);
     letter-spacing: var(--tracking-normal);
     /* 不写字号档的文字继承这里：底数与 Tailwind 预设的根行高相同，随主题的行高倍率放开。 */
     line-height: calc(1.5 * var(--leading-scale));
@@ -680,7 +694,7 @@ img {
   color: var(--color-foreground);
   font-family: var(--font-serif);
   --amll-lp-color: var(--color-foreground);
-  --amll-lp-font-size: 1.125rem;
+  --amll-lp-font-size: var(--text-lg);
   --amll-lp-font-weight: 500;
 }
 
@@ -719,7 +733,7 @@ img {
   font-family: var(--font-serif);
   font-weight: 400;
   opacity: 0.65;
-  font-size: 0.85rem;
+  font-size: round(0.85rem, var(--device-pixel));
   line-height: 1.4;
   text-align: center;
   margin-top: 0.2rem;
@@ -783,7 +797,7 @@ img {
   min-height: 0;
   overflow: visible;
   contain: layout style;
-  --amll-lp-font-size: 1rem;
+  --amll-lp-font-size: var(--text-base);
   --amll-lp-line-width-aspect: 1;
   --lyric-line-padding-x: 0px;
   color: var(--color-muted-foreground);
