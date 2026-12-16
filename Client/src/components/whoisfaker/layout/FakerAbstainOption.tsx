@@ -22,7 +22,7 @@ export function FakerAbstainOption({
     <motion.button
       type="button"
       variants={listItem}
-      {...selectable}
+      {...(disabled ? undefined : selectable)}
       className="col-span-2 flex cursor-pointer items-center justify-between rounded-md border border-dashed bg-transparent px-4 py-3.5 text-left text-muted-foreground transition-colors hover:bg-accent/40"
       disabled={disabled}
       onClick={onSelect}

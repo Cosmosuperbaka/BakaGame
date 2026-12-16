@@ -14,11 +14,12 @@ vi.mock("framer-motion", async (importOriginal) => {
   type MotionButtonProps = ComponentProps<"button"> & {
     whileHover?: unknown;
     whileTap?: unknown;
+    transformTemplate?: unknown;
     transition?: unknown;
   };
   const MotionButton = forwardRef<HTMLButtonElement, MotionButtonProps>(
-    ({ whileHover, whileTap, transition, ...props }, ref) => {
-      motionButtonProps({ whileHover, whileTap, transition });
+    ({ whileHover, whileTap, transformTemplate, transition, ...props }, ref) => {
+      motionButtonProps({ whileHover, whileTap, transformTemplate, transition });
       return <button {...props} ref={ref} />;
     }
   );
@@ -120,6 +121,7 @@ describe("Button", () => {
     expect(feedback()).toEqual({
       whileHover: undefined,
       whileTap: undefined,
+      transformTemplate: undefined,
       transition: undefined,
     });
   });
@@ -129,6 +131,7 @@ describe("Button", () => {
     expect(feedback()).toEqual({
       whileHover: undefined,
       whileTap: undefined,
+      transformTemplate: undefined,
       transition: undefined,
     });
     expect(screen.getByRole("button", { name: "提交" })).toHaveAttribute("aria-busy", "true");
@@ -136,6 +139,7 @@ describe("Button", () => {
     expect(feedback()).toEqual({
       whileHover: undefined,
       whileTap: undefined,
+      transformTemplate: undefined,
       transition: undefined,
     });
     expect(screen.getByRole("button", { name: "提交" })).toBeDisabled();

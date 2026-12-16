@@ -111,27 +111,50 @@ test("landing page exposes three playable games and keeps placeholders disabled"
   await expect(page.getByRole("heading", { name: "Who is Faker" })).toBeVisible();
 });
 
-test("入口、图标和文字按钮悬停有反馈，移入移出时内容不缩放", async ({ page }) => {
+test("入口、图标和文字按钮悬停时整体放大，移出后按原来的坐标绘制", async ({ page }) => {
   async function checkHover(control: Locator) {
     await expect(control).toBeEnabled();
-    const sample = () =>
-      control.evaluate(async (element) => {
+    const measure = () =>
+      control.evaluate((element) => {
         const style = getComputedStyle(element);
-        const transforms = new Set<string>();
-        // 逐帧覆盖底色或描边的过渡期，只查最终态会漏掉回缩时的临时缩放。
-        do {
-          await new Promise(requestAnimationFrame);
-          transforms.add(`${style.transform} ${style.scale}`);
-        } while (element.getAnimations().some((animation) => animation.playState === "running"));
-        return { transforms: [...transforms], surface: [style.backgroundColor, style.boxShadow] };
+        const box = element.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return {
+          width: box.width,
+          center: [box.x + box.width / 2, box.y + box.height / 2],
+          content: range.getBoundingClientRect().width,
+          icon: element.querySelector("svg")?.getBoundingClientRect().width,
+          transform: style.transform,
+          surface: [style.backgroundColor, style.boxShadow],
+        };
       });
-    const rest = await sample();
+    // 等页面入场结束，避免把上一层的入场缩放算到按钮上。
+    await control.evaluate(async (element) => {
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        await Promise.allSettled(
+          node
+            .getAnimations()
+            .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+            .map((a) => a.finished)
+        );
+      }
+    });
+    const rest = await measure();
+    // 归位不能在最后一帧把变换整个移除。
+    expect(rest.transform).not.toBe("none");
     await control.hover();
-    const hover = await sample();
-    expect(hover.surface).not.toEqual(rest.surface);
-    expect(hover.transforms).toEqual(rest.transforms);
+    // 等到放大幅度超过下方比例比较的容差，首帧极小的变化不足以证明内容同步缩放。
+    await expect.poll(async () => (await measure()).width).toBeGreaterThan(rest.width * 1.005);
+    const hover = await measure();
+    const scale = hover.width / rest.width;
+    expect(scale).toBeGreaterThan(1);
+    expect(hover.content / rest.content).toBeCloseTo(scale, 2);
+    if (rest.icon) expect(hover.icon! / rest.icon).toBeCloseTo(scale, 2);
+    expect(hover.center[0]).toBeCloseTo(rest.center[0], 2);
+    expect(hover.center[1]).toBeCloseTo(rest.center[1], 2);
     await page.mouse.move(0, 0);
-    expect(await sample()).toEqual(rest);
+    await expect.poll(measure).toEqual(rest);
   }
 
   await page.goto("/");

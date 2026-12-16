@@ -13,7 +13,7 @@ import {
   useSettingsReadOnly,
 } from "@/components/common/room/settings/Layout";
 
-/** 步进器里的加减键：圆形，悬停时浮起一块底色，按下只让图标下沉，轨道不跟着缩放。 */
+/** 步进器里的加减键：圆形底色与图标一同缩放，轨道不动。 */
 function StepButton({
   label,
   icon: Icon,
@@ -31,22 +31,13 @@ function StepButton({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      initial="rest"
-      whileTap={disabled ? undefined : "press"}
+      {...(disabled ? undefined : iconTappable)}
       className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,box-shadow] hover:bg-background hover:text-foreground hover:shadow-sm focus-visible:outline-offset-0 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:shadow-none group-data-disabled/stepper:opacity-100 dark:hover:bg-secondary"
     >
-      <motion.span variants={STEP_ICON} transition={iconTappable.transition} className="flex">
-        <Icon className="h-3.5 w-3.5" />
-      </motion.span>
+      <Icon className="h-3.5 w-3.5" />
     </motion.button>
   );
 }
-
-/** 加减键图标的手势幅度沿用 iconTappable，只是落在图标上。 */
-const STEP_ICON = {
-  rest: { scale: 1 },
-  press: iconTappable.whileTap,
-};
 
 /**
  * 数值步进：减键、数值、加键收在一条全圆角的凹槽里，与分段控件的轨道同一底色（`bg-muted`），不另加描边。

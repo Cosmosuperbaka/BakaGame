@@ -33,7 +33,7 @@ export function TargetOption({
       <motion.button
         type="button"
         variants={listItem}
-        {...selectable}
+        {...(disabled ? undefined : selectable)}
         disabled={disabled}
         onClick={onSelect}
         data-agent-control={controlId}

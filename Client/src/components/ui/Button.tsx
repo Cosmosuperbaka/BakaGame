@@ -54,7 +54,7 @@ export interface ButtonProps
  * 图标钮（size 为 icon、icon-sm、icon-xs）不分变体，一律 iconTappable，连同图标一起下沉；
  * link 是文本入口，只保留下划线，不做尺度变化。
  * asChild 交由外层元素承担交互，此时不叠加动效避免双重缩放。
- * loading 态强制禁用并展示 spinner，关闭按压反馈。
+ * loading 态强制禁用并展示 spinner，关闭悬停与按压反馈。
  */
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
