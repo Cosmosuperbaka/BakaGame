@@ -113,6 +113,23 @@ function TypographySpecimen() {
         </section>
 
         <section className="space-y-3">
+          <h2 className="text-xl font-semibold">中英文字重</h2>
+          {[
+            ["正文", "font-normal"],
+            ["正文强调", "font-medium"],
+            ["控件", "font-ui font-medium"],
+            ["小标题", "font-semibold"],
+            ["主标题", "font-bold"],
+          ].map(([label, weight]) => (
+            <div key={label} className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <span className="w-16 text-xs text-muted-foreground">{label}</span>
+              <span className={weight}>小布丁与 Alice 的房间</span>
+              <span className={`text-xs ${weight}`}>准备就绪 8 / 12</span>
+            </div>
+          ))}
+        </section>
+
+        <section className="space-y-3">
           <h2 className="text-xl font-semibold">表格</h2>
           <div className="overflow-x-auto rounded-md border bg-card">
             <table className="w-full text-sm">

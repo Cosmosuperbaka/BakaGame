@@ -136,7 +136,7 @@ const requiredRatio = (theme: ThemeModeSpec, name: string) =>
 
 /**
  * 令牌全集按 index.css 的映射推出：`@theme inline` 里引用的每个变量（动效变量由脚本生成，除外），
- * 加上基础层直接引用的楷体栈与纸纹理。字体栈、圆角与档距、字距与行高倍率，以及首页海报的材料
+ * 加上基础层直接引用的楷体栈、笔画补偿与纸纹理。字体栈、字重、圆角与档距、字距与行高倍率，以及首页海报的材料
  * （海报在亮暗页面上是同一张图）随主题不随明暗，只写在亮色块；
  * 其余（颜色、阴影、纸纹理）随明暗变化，亮暗两块都必须写全。
  */
@@ -146,6 +146,9 @@ const THEME_LEVEL_TOKENS = [
   "font-serif",
   "font-ui",
   "font-mono",
+  "weight-medium",
+  "weight-semibold",
+  "weight-bold",
   "radius",
   "radius-step",
   "tracking-normal",
@@ -166,7 +169,7 @@ function mappedTokens(): string[] {
       .map((match) => match[1])
       .filter((name) => !name.startsWith("motion-"))
   );
-  for (const name of ["font-kai", "paper-grain"]) {
+  for (const name of ["font-kai", "paper-grain", "ink-medium", "ink-control", "ink-semibold"]) {
     expect(css, `index.css 不再引用 --${name}`).toContain(`var(--${name})`);
     names.add(name);
   }
@@ -190,6 +193,27 @@ describe("主题令牌完整性", () => {
       const darkNames = Object.keys(tokensOf(dark)).sort();
       expect(lightNames).toEqual(all);
       expect(darkNames).toEqual(modeTokens);
+    });
+
+    it(`${id}：字重逐档递增，笔画补偿不产生位移或模糊`, () => {
+      const { light, dark } = themeBlocks(id);
+      const weights = tokensOf(light);
+      const medium = Number(weights["weight-medium"]);
+      const semibold = Number(weights["weight-semibold"]);
+      const bold = Number(weights["weight-bold"]);
+      expect(medium).toBeGreaterThan(400);
+      expect(semibold).toBeGreaterThan(medium);
+      expect(bold).toBeGreaterThan(semibold);
+      for (const rule of [light, dark]) {
+        const tokens = tokensOf(rule);
+        for (const key of ["ink-medium", "ink-control", "ink-semibold"]) {
+          const value = tokens[key];
+          if (value === "none" || value === "var(--ink-control)") continue;
+          for (const layer of value.split(/,\s*(?![^()]*\))/)) {
+            expect(layer).toMatch(/^0 0 0 (currentColor|color-mix\()/i);
+          }
+        }
+      }
     });
 
     it(`${id}：圆角、档距、字距与行高倍率的写法能进 index.css 的 calc()`, () => {

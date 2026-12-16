@@ -89,6 +89,9 @@
   --font-serif: var(--font-serif);
   --font-ui: var(--font-ui);
   --font-mono: var(--font-mono);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-semibold);
+  --font-weight-bold: var(--weight-bold);
 
   /* 行高倍率：正文到小标题几档字号自带的行高，以及具名行高档，都乘以主题的 --leading-scale
      （字面大的字体要放开行距）。底数照抄 Tailwind 默认值，倍率为 1 时与默认完全一致。
@@ -533,8 +536,27 @@ html {
   :where(h1, h2, h3, h4, h5, h6),
   :where(th:not([scope="row"])),
   :where(strong, b),
-  :where(.font-semibold, .font-bold) {
+  :where(.font-semibold, .font-bold, .font-black) {
     font-family: var(--font-serif);
+  }
+  /* 新致宋、新晰黑只有常规字形。中间档保留字形轮廓，在同一原点用当前字色补足
+     抗锯齿边缘的覆盖率，始终零偏移、零模糊。西文由可变字体取对应字重。 */
+  :where(.font-medium, .font-semibold) {
+    font-synthesis-weight: none;
+  }
+  :where(.font-medium) {
+    text-shadow: var(--ink-medium);
+  }
+  :where(.font-medium:is(.font-ui, .font-sans, .font-serif)) {
+    text-shadow: var(--ink-control);
+  }
+  :where(.font-semibold) {
+    text-shadow: var(--ink-semibold);
+  }
+  /* 字重嵌套时不要把上一层的补偿传给正文、等宽数据或粗体。 */
+  :where(.font-normal, .font-mono, .font-bold, .font-black, strong, b) {
+    font-synthesis-weight: auto;
+    text-shadow: none;
   }
   /* 纸纹理仅应用于整页底层画布（body），见 DesignGuide §3。
      所有业务表面（卡片 .bg-card、面板 .bg-panel、按钮 .bg-secondary、弹窗 .bg-popover 等）

@@ -68,6 +68,13 @@
   --font-serif: var(--font-sans);
   --font-ui: var(--font-sans);
   --font-mono: "Geist Mono Variable", "LXGW Neo XiHei Plus", monospace;
+  /* 新晰黑本身比宋体饱满，Geist 的中间档只需轻微收细。 */
+  --weight-medium: 480;
+  --weight-semibold: 545;
+  --weight-bold: 680;
+  --ink-medium: var(--ink-control);
+  --ink-control: 0 0 0 color-mix(in srgb, currentColor 42%, transparent);
+  --ink-semibold: 0 0 0 currentColor;
   --radius: 0.625rem;
   --radius-step: 2px;
   /* Tailwind 默认阴影档：纯黑低透明度、自上而下，不偏移。 */
@@ -93,6 +100,9 @@
 .dark[data-theme="v0"],
 .dark [data-theme="v0"] {
   color-scheme: dark;
+  --ink-medium: var(--ink-control);
+  --ink-control: 0 0 0 color-mix(in srgb, currentColor 30%, transparent);
+  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 75%, transparent);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
