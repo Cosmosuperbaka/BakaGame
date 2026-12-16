@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { useState } from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -290,18 +292,44 @@ describe("CreditsView", () => {
     expect(screen.getByText(/目前没有自助导出或删除账号的入口/)).toBeInTheDocument();
   });
 
-  it("字体许可提供本地的授权原文和原版字体替换方法", () => {
-    renderView();
-    const fonts = within(screen.getByRole("region", { name: "字体许可" }));
-    expect(fonts.getByRole("link", { name: /原版字体替换说明/ })).toHaveAttribute(
-      "href",
-      "/assets/fonts/lxgw-neo/IPA.txt"
-    );
-    expect(fonts.getByRole("link", { name: /文楷/ })).toHaveAttribute(
-      "href",
-      "/assets/fonts/lxgw-wenkai/OFL.txt"
-    );
-  });
+  it.each([
+    [/原版字体替换说明/, "IPA 字体许可 1.0", "/assets/fonts/lxgw-neo/IPA.txt"],
+    [/文楷/, "SIL 开放字体许可 1.1", "/assets/fonts/lxgw-wenkai/OFL.txt"],
+  ] as const)(
+    "在站内按需阅读 %s，加载失败能重试，完整显示 UTF-8 原文",
+    async (name, title, source) => {
+      const user = userEvent.setup();
+      const text = readFileSync(resolve(process.cwd(), "public", source.slice(1)), "utf8");
+      const fetchText = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(
+          new Response("<html></html>", { headers: { "Content-Type": "text/html" } })
+        )
+        .mockResolvedValueOnce(new Response(text, { headers: { "Content-Type": "text/plain" } }));
+      renderView();
+      const fonts = within(screen.getByRole("region", { name: "字体许可" }));
+      expect(fonts.queryByRole("link")).toBeNull();
+      expect(fetchText).not.toHaveBeenCalled();
+      const card = fonts.getByRole("button", { name });
+      await user.click(card);
+      const panel = within(await screen.findByRole("dialog", { name: title }));
+      expect(await panel.findByRole("alert")).toHaveTextContent("加载失败");
+      expect(fetchText).toHaveBeenCalledWith(source);
+      await user.click(panel.getByRole("button", { name: "重试" }));
+      const article = await panel.findByRole("article");
+      expect(article.textContent?.replace(/\s/g, "")).toEqual(text.replace(/\s/g, ""));
+      expect(article).not.toHaveTextContent("\uFFFD");
+      if (title.startsWith("IPA")) {
+        expect(article.querySelector("code")).toHaveTextContent("IPAexMincho");
+        expect(article).toHaveTextContent("IPAフォントライセンス");
+      }
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(card).toHaveFocus());
+      await user.click(card);
+      expect(await screen.findByRole("article")).toBeInTheDocument();
+      expect(fetchText).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it("开源致谢里有非官方声明，反馈入口就在声明里", () => {
     renderView({ initialTab: "credits" });

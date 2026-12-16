@@ -2,6 +2,7 @@ import { SPECIAL_THANKS } from "@/data/CreditsContent";
 import type { ContributingCompany, CoreTechEntry, CreditDependency } from "@/lib/Credits";
 import { CreditsDependencies } from "./CreditsDependencies";
 import { CreditsDisclaimer } from "./CreditsDisclaimer";
+import { CreditsFontLicenses } from "./CreditsFontLicenses";
 import { CreditsModels } from "./CreditsModels";
 import { CreditsTechStack } from "./CreditsTechStack";
 import { CreditsThanks } from "./CreditsThanks";
@@ -30,33 +31,7 @@ export function CreditsPanel({
       <CreditsThanks entries={SPECIAL_THANKS} />
       <CreditsDisclaimer />
       <CreditsTechStack techStack={techStack} dependencies={dependencies} />
-      <section aria-labelledby="credits-fonts-heading">
-        <h2 id="credits-fonts-heading" className="text-base font-semibold">
-          字体许可
-        </h2>
-        <ul className="mt-3 space-y-2 text-sm">
-          <li>
-            <a
-              href="/assets/fonts/lxgw-neo/IPA.txt"
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-4"
-            >
-              霞鹜新致宋 Plus 与新晰黑 Plus · IPA 许可及原版字体替换说明
-            </a>
-          </li>
-          <li>
-            <a
-              href="/assets/fonts/lxgw-wenkai/OFL.txt"
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-4"
-            >
-              霞鹜文楷与文楷等宽 · SIL 开放字体许可
-            </a>
-          </li>
-        </ul>
-      </section>
+      <CreditsFontLicenses />
       <CreditsDependencies dependencies={dependencies} onSelect={onSelectDependency} />
     </div>
   );
