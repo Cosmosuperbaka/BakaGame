@@ -157,7 +157,7 @@ describe("CreditsView", () => {
     expect(within(reactCard).getByText("v19.3.0")).toBeInTheDocument();
   });
 
-  it("特别鸣谢按固定顺序列出六个来源，每条带标识且全部为新标签外链", () => {
+  it("特别鸣谢按顺序列出玩法原型和资料站，使用各自的原站图标与外链", () => {
     renderView();
 
     const section = screen.getByRole("region", { name: "特别鸣谢" });
@@ -166,9 +166,6 @@ describe("CreditsView", () => {
       "anime-character-guessr",
       "Bangumi 番组计划",
       "萌娘百科",
-      "Sensitive-lexicon",
-      "QQ音乐",
-      "网易云音乐",
     ]);
     // 每条的图标格里都真有一枚标识：品牌字形、彩色官方矢量或通用图标都算。
     // 不能只查条目里有没有 svg——外链箭头本身就是 svg，那样这条断言会空过。
@@ -178,7 +175,7 @@ describe("CreditsView", () => {
     }
 
     const links = within(section).getAllByRole("link");
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(3);
     for (const link of links) {
       expect(link).toHaveAttribute("target", "_blank");
       expect(link).toHaveAttribute("rel", "noreferrer");
@@ -186,10 +183,15 @@ describe("CreditsView", () => {
 
     const guessr = within(section).getByRole("link", { name: /anime-character-guessr/ });
     expect(guessr).toHaveAttribute("href", "https://github.com/kennylimz/anime-character-guessr");
-    expect(guessr.textContent).toContain("二刺猿笑传之猜猜呗原版");
+    expect(within(guessr).getByText("那个游戏的原版")).toBeInTheDocument();
+    expect(guessr.querySelector("img")).toHaveAttribute(
+      "src",
+      "/assets/brands/anime-character-guessr.jpg"
+    );
 
     const bangumi = within(section).getByRole("link", { name: /Bangumi 番组计划/ });
     expect(bangumi).toHaveAttribute("href", "https://bgm.tv/");
+    expect(bangumi.querySelector("img")).toHaveAttribute("src", "/assets/brands/bangumi.png");
   });
 
   it("依赖清单一级只列主包，传递依赖不出现在一级行里", () => {

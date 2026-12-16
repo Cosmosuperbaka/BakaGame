@@ -201,8 +201,6 @@ export type CreditBrandId =
   | "sentry"
   | "eslint"
   | "githubactions"
-  // 特别鸣谢里有官方字形的来源
-  | "neteasecloudmusic"
   // 依赖清单里会出现的品牌
   | "applemusic"
   | "betterauth"
@@ -265,11 +263,9 @@ export type SpecialThanksIcon =
   | "database"
   | "wiki"
   | "music"
-  /** QQ 音乐官方双色矢量：与猜歌的音乐账号设置共用同一份定义 */
-  | "qqmusic"
-  /** 复用首页 CEE 游戏入口的图标：玩法原型就是那款游戏本身 */
-  | "cee"
-  /** 萌娘百科站徽位图（CC BY-NC-SA 4.0，来源登记在 CreditsIcons.tsx） */
+  /** 原站位图，来源与许可登记在 CreditsIcons.tsx */
+  | "guessr"
+  | "bangumi"
   | "moegirl";
 
 /**

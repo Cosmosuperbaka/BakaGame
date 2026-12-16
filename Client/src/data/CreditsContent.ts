@@ -1,5 +1,5 @@
 /**
- * 开源致谢页的静态内容：参与本项目开发的大模型，以及按前端 / 后端 / 脚手架 / 运维与开发辅助
+ * 开源致谢页的静态内容：参与本项目开发的大模型、特别鸣谢，以及按前端 / 后端 / 脚手架 / 运维与开发辅助
  * 四组展示的核心技术栈。
  *
  * 模型署名规则（维护时先读 `Client/docs/Credits.md`）：
@@ -296,45 +296,27 @@ export const CONTRIBUTING_MODELS: readonly ContributingCompany[] = [
 ];
 
 /**
- * 特别鸣谢：玩法原型、资料与曲库来源，数组顺序即页面展示顺序。
- * `icon` 有官方品牌字形就用品牌键，没有就用一枚说明来源性质的通用图标，不用近似品牌顶替。
+ * 特别鸣谢：玩法原型与资料来源，数组顺序即页面展示顺序。
+ * 站点图标取自被鸣谢的项目，来源、许可与处理方式登记在 CreditsIcons.tsx。
  */
 export const SPECIAL_THANKS: readonly SpecialThanksEntry[] = [
   {
     name: "anime-character-guessr",
-    description: "二刺猿笑传之猜猜呗原版",
+    description: "那个游戏的原版",
     url: "https://github.com/kennylimz/anime-character-guessr",
-    icon: "cee",
+    icon: "guessr",
   },
   {
     name: "Bangumi 番组计划",
     description: "提供了番剧、角色、歌曲多元关系的开放API",
     url: "https://bgm.tv/",
-    icon: "database",
+    icon: "bangumi",
   },
   {
     name: "萌娘百科",
     description: "提供了角色标签数据",
     url: "https://zh.moegirl.org.cn/",
     icon: "moegirl",
-  },
-  {
-    name: "Sensitive-lexicon",
-    description: "提供了敏感词词库（MIT 许可）",
-    url: "https://github.com/konsheng/Sensitive-lexicon",
-    icon: "database",
-  },
-  {
-    name: "QQ音乐",
-    description: "提供了音乐服务",
-    url: "https://y.qq.com/",
-    icon: "qqmusic",
-  },
-  {
-    name: "网易云音乐",
-    description: "提供了音乐服务",
-    url: "https://music.163.com/",
-    icon: "neteasecloudmusic",
   },
 ];
 

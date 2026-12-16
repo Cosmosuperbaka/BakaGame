@@ -55,7 +55,6 @@ const ALL_BRANDS = Object.keys({
   sentry: true,
   eslint: true,
   githubactions: true,
-  neteasecloudmusic: true,
   applemusic: true,
   betterauth: true,
   fontawesome: true,
@@ -272,10 +271,10 @@ describe("鸣谢条目的位图", () => {
     const rasters = readdirSync(BRANDS_DIR)
       .filter((file) => !file.endsWith(".svg"))
       .sort();
-    expect(rasters).toEqual(["moegirl.jpg"]);
+    expect(rasters).toEqual(["anime-character-guessr.jpg", "bangumi.png", "moegirl.jpg"]);
   });
 
-  it("资料库来源用通用图标，不再引用位图", () => {
+  it("没有品牌标识的资料库来源可以使用通用图标", () => {
     const { container } = render(<ThanksGlyph icon="database" />);
     expect(container.querySelector("img")).toBeNull();
     const svg = container.querySelector("svg");

@@ -15,7 +15,7 @@ const ICON_TILE_CLASS =
   "flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground";
 
 /**
- * 特别鸣谢：玩法原型、资料站与曲库来源，内容和顺序只在 `data/CreditsContent.ts` 维护。
+ * 特别鸣谢：玩法原型与资料站，内容和顺序只在 `data/CreditsContent.ts` 维护。
  * 有外链的整卡可点；仓库或作者尚未确认的来源不生成占位外链，退化为静态卡片。
  */
 export function CreditsThanks({ entries }: { entries: readonly SpecialThanksEntry[] }) {
@@ -24,7 +24,7 @@ export function CreditsThanks({ entries }: { entries: readonly SpecialThanksEntr
       <h2 id="credits-thanks-heading" className="text-base font-semibold">
         特别鸣谢
       </h2>
-      <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {entries.map((entry) => (
           <li key={entry.name} className="min-w-0">
             {entry.url ? (
@@ -62,7 +62,7 @@ function ThanksContent({
         <ThanksGlyph icon={entry.icon} className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-serif text-sm font-medium">{entry.name}</span>
+        <span className="block font-serif text-sm font-medium wrap-anywhere">{entry.name}</span>
         <span className="mt-0.5 block text-xs break-words text-muted-foreground">
           {entry.description}
         </span>

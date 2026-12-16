@@ -29,7 +29,6 @@ import SiGithubactions from "@icons-pack/react-simple-icons/icons/SiGithubaction
 import SiLucide from "@icons-pack/react-simple-icons/icons/SiLucide";
 import SiMeilisearch from "@icons-pack/react-simple-icons/icons/SiMeilisearch";
 import SiMysql from "@icons-pack/react-simple-icons/icons/SiMysql";
-import SiNeteasecloudmusic from "@icons-pack/react-simple-icons/icons/SiNeteasecloudmusic";
 import SiPnpm from "@icons-pack/react-simple-icons/icons/SiPnpm";
 import SiPostcss from "@icons-pack/react-simple-icons/icons/SiPostcss";
 import SiRadixui from "@icons-pack/react-simple-icons/icons/SiRadixui";
@@ -47,7 +46,6 @@ import SiVite from "@icons-pack/react-simple-icons/icons/SiVite";
 import SiVitest from "@icons-pack/react-simple-icons/icons/SiVitest";
 import SiZod from "@icons-pack/react-simple-icons/icons/SiZod";
 import type { CreditBrandId, SpecialThanksIcon } from "@/lib/Credits";
-import { QQMusicIcon } from "@/components/common/MusicPlatformIcons";
 import { cn } from "@/lib/Utils";
 
 /**
@@ -123,8 +121,6 @@ const BRAND_SOURCES = {
   sentry: { kind: "simple", Icon: SiSentry },
   eslint: { kind: "simple", Icon: SiEslint },
   githubactions: { kind: "simple", Icon: SiGithubactions },
-  // 特别鸣谢里有官方字形的来源
-  neteasecloudmusic: { kind: "simple", Icon: SiNeteasecloudmusic },
   // 依赖清单里会出现的品牌
   applemusic: { kind: "simple", Icon: SiApplemusic },
   betterauth: { kind: "simple", Icon: SiBetterauth },
@@ -304,24 +300,24 @@ const GENERIC_THANKS_ICONS = {
 } as const;
 
 /**
- * 鸣谢条目的彩色位图标识：simple-icons 与厂商图标包都没有这两家的字形，只能用站内资产或自备官方图。
- * 它们按原色渲染，不走单色 mask——压成单色就不再是那两个东西了。
- *
- * 来源与许可（位图带不了 SVG 那样的文件末注释，登记在这里；说不清许可的位图不随站点分发）：
- * - `cee.jpg`：站内自有资产，与首页游戏入口同一份；
+ * 鸣谢图标保留原色。下面两枚原站图标按原文件收录，构建时由公共图片管线转为 WebP。
+ * - `anime-character-guessr.jpg`：https://github.com/kennylimz/anime-character-guessr/blob/main/client/public/assets/icon.jpg
+ *   ｜ kennylimz (2025)，CC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/
+ * - `bangumi.png`：https://bgm.tv/img/ico/ico_ios.png （站点声明的高清触屏图标）
+ *   ｜ Bangumi 番组计划版权声明第 3 条，非商业使用与传播 https://bangumi.tv/about/copyright
  * - `moegirl.jpg`：https://storage.moegirl.org.cn/moegirl/commons/d/df/Moegirl_is_watching_you.jpg
  *   ｜ CC BY-NC-SA 4.0（萌娘百科文件页声明）｜ 非商业、相同方式共享；缩到 64–96px 存放，不保留原尺寸。
- *   本站不设广告、付费与捐赠，按非商业使用；接入其中任何一项之前，先把这张图换成通用图标。
+ * 本站不设广告、付费与捐赠，接入其中任何一项之前须重新核对这些标识的使用许可。
  */
 const RASTER_THANKS_ICONS: Partial<Record<SpecialThanksIcon, string>> = {
-  cee: "/assets/CEE.png",
+  guessr: "/assets/brands/anime-character-guessr.jpg",
+  bangumi: "/assets/brands/bangumi.png",
   moegirl: "/assets/brands/moegirl.jpg",
 };
 
 /**
- * 鸣谢条目标识。四条路径，外观尺寸一致：
+ * 鸣谢条目标识。三条路径，外观尺寸一致：
  * - 彩色位图：站内自有资产或许可允许再分发的官方图，按原色显示；
- * - `qqmusic`：官方双色矢量，与猜歌的音乐账号设置共用同一份定义；
  * - 其余通用键：说明来源性质的 lucide 图标；
  * - 品牌键：官方单色字形，走 `CreditBrandMark`。
  */
@@ -342,9 +338,6 @@ export function ThanksGlyph({
         className={cn("size-4 shrink-0 rounded-sm object-cover", className)}
       />
     );
-  }
-  if (icon === "qqmusic") {
-    return <QQMusicIcon className={cn("size-4 shrink-0", className)} />;
   }
   if (icon in GENERIC_THANKS_ICONS) {
     const Generic = GENERIC_THANKS_ICONS[icon as keyof typeof GENERIC_THANKS_ICONS];
