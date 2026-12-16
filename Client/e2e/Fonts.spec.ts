@@ -1,17 +1,19 @@
 import { expect, test } from "./fixtures/Isolation";
 
-test("连续缩放后，宋体和黑体的全角字宽都按新的物理像素对齐", async ({ page }) => {
+test("连续缩放后，宋体和黑体都使用对齐到物理像素的字号", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Who is Faker" })).toBeVisible();
   await page.evaluate(async () => {
     document.documentElement.dataset.theme = "v1";
     const sample = document.createElement("div");
-    sample.id = "glyph-widths";
+    sample.id = "font-sizes";
     sample.style.cssText = "position: fixed; white-space: nowrap";
+    const sizes = { "": 1, "text-xs": 0.75, "text-sm": 0.875, "text-lg": 1.125 };
     for (const family of ["font-serif", "font-sans"]) {
-      for (const size of ["", "text-xs", "text-sm", "text-lg"]) {
+      for (const [size, rem] of Object.entries(sizes)) {
         const row = document.createElement("span");
         row.className = `${family} ${size}`;
+        row.dataset.rem = String(rem);
         row.textContent = "房间玩家开始游戏";
         sample.append(row);
       }
@@ -24,7 +26,7 @@ test("连续缩放后，宋体和黑体的全角字宽都按新的物理像素�
       })
     );
   });
-  const samples = page.locator("#glyph-widths span");
+  const samples = page.locator("#font-sizes span");
   await expect(samples).toHaveCount(8);
   const session = await page.context().newCDPSession(page);
   try {
@@ -36,20 +38,39 @@ test("连续缩放后，宋体和黑体的全角字宽都按新的物理像素�
         deviceScaleFactor,
         mobile: false,
       });
-      // 按一行的平均字宽检查，允许浏览器排版的亚像素舍入误差。
+      // 字号是 em 方框的大小。字形步进由平台排版引擎决定，不能在所有系统都把字宽当成字号。
+      // 同时核对每档应取的实际字号，避免字号继承失效或一直停在上一档倍率也能过。
       await expect
-        .poll(() =>
-          samples.evaluateAll((rows) =>
-            rows
-              .filter((row) => {
-                const width = row.getBoundingClientRect().width * devicePixelRatio;
-                const advance = width / row.textContent!.length;
-                return !advance || Math.abs(advance - Math.round(advance)) >= 0.02;
-              })
-              .map((row) => row.className)
-          )
+        .poll(
+          () =>
+            samples.evaluateAll((rows) => {
+              const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+              return {
+                ratio: devicePixelRatio,
+                mismatches: rows
+                  .map((row) => {
+                    const size = parseFloat(getComputedStyle(row).fontSize) * devicePixelRatio;
+                    const target = Math.round(
+                      rem * Number(row.getAttribute("data-rem")) * devicePixelRatio
+                    );
+                    return { name: row.className, size, target };
+                  })
+                  .filter(({ size, target }) => !size || Math.abs(size - target) >= 0.01),
+              };
+            }),
+          { message: `设备像素比 ${deviceScaleFactor}` }
         )
-        .toEqual([]);
+        .toEqual({ ratio: deviceScaleFactor, mismatches: [] });
+      // Windows 浏览器实测全角汉字的排版宽度，保留最初报告发虚环境的像素回归。
+      if (process.platform === "win32") {
+        const advances = await samples.evaluateAll((rows) =>
+          rows.map((row) => ({
+            size: parseFloat(getComputedStyle(row).fontSize) * devicePixelRatio,
+            width: (row.getBoundingClientRect().width * devicePixelRatio) / row.textContent!.length,
+          }))
+        );
+        for (const { width, size } of advances) expect(Math.abs(width - size)).toBeLessThan(0.02);
+      }
     }
   } finally {
     await session.send("Emulation.clearDeviceMetricsOverride");
