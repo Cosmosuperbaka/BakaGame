@@ -186,7 +186,7 @@ describe("loadChunk：动态导入的统一入口", () => {
       expect(recovery.getChunkFailure(error)).toMatchObject({ kind: "chunk_js", status: 403 });
     });
 
-    it("入口返回 200 时只更新本轮仍被拒绝的同源模块，不碰旧请求和普通 fetch", async () => {
+    it.each([200, 403])("入口返回 %i 时仅补载本轮仍被拒绝的入口及依赖", async (status) => {
       const entries = new Map<
         string,
         { responseStatus: number; startTime: number; initiatorType: string }[]
@@ -212,8 +212,10 @@ describe("loadChunk：动态导入的统一入口", () => {
       vi.stubGlobal("performance", { getEntriesByName: (href: string) => entries.get(href) ?? [] });
       try {
         preload("/assets/previous.js", 1, [403]);
-        const page = preload("/assets/page.js", 2, [200]);
+        const page = preload("/assets/page.js", 2, [status], "link");
         const dependency = preload("/assets/shared.js", 3, [403, 403]);
+        const another = preload("/assets/another.js", 4, [], "link");
+        const recovered = preload("/assets/recovered-during-wait.js", 3, [403]);
         preload("/assets/recovered.js", 3, [403, 200]);
         preload("/assets/check.js", 3, [403], "fetch");
         preload("https://example.org/assets/foreign.js", 3, [403]);
@@ -222,16 +224,18 @@ describe("loadChunk：动态导入的统一入口", () => {
           .fn()
           .mockImplementationOnce(() => viteFailure(error))
           .mockResolvedValue("ok");
-        fetcher.mockResolvedValue(new Response("content"));
+        fetcher.mockImplementation(async () => new Response("content"));
         const result = recovery.loadChunk(load);
+        // 同批请求可能在入口报错后才结束，等待重试时另一个模块已自行恢复。
+        entries.set(another, [{ responseStatus: 403, startTime: 4, initiatorType: "link" }]);
+        entries.set(recovered, [{ responseStatus: 200, startTime: 5, initiatorType: "script" }]);
+        preload("/assets/unrelated.js", 6, [403]);
         await vi.runAllTimersAsync();
         expect(reload).not.toHaveBeenCalled();
-        expect(fetcher).toHaveBeenCalledExactlyOnceWith(
-          dependency,
-          expect.objectContaining({ cache: "reload" })
-        );
+        const expected = status === 403 ? [page, dependency, another] : [dependency, another];
+        expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual(expected.sort());
         expect(recovery.getChunkFailure(error)).toMatchObject({
-          status: 200,
+          status,
           dependencyStatus: 403,
         });
         await expect(result).resolves.toBe("ok");

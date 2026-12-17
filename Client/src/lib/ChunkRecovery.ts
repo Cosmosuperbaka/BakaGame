@@ -29,24 +29,16 @@ const isChunkUrl = (url: URL): boolean =>
   url.href === url.origin + url.pathname;
 
 /**
- * import() 报错只会点名入口，真正失败的可能是跟它一起预载的依赖。
- * 只看入口开始加载以来的模块预载，且以每个脚本的最后一次请求为准。
+ * import() 报错只会点名入口，入口和同批预载的依赖都可能被拒绝。
+ * 报错时固定预载地址，避免等待重试时把后来打开的页面也算进来。
  */
-const blockedDependencies = (entry: PerformanceResourceTiming): string[] => {
-  const blocked = new Set<string>();
-  for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')) {
-    const timing = lastResource(link.href);
-    if (
-      timing?.responseStatus === 403 &&
-      timing.startTime >= entry.startTime &&
-      (timing.initiatorType === "script" || timing.initiatorType === "link") &&
-      link.href.endsWith(".js") &&
-      isChunkUrl(new URL(link.href))
-    ) {
-      blocked.add(link.href);
-    }
+const preloadedScripts = (entryHref: string): string[] => {
+  const scripts = new Set<string>();
+  for (const { href } of document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')) {
+    if (href === entryHref || !href.endsWith(".js")) continue;
+    if (URL.canParse(href) && isChunkUrl(new URL(href))) scripts.add(href);
   }
-  return [...blocked];
+  return [...scripts];
 };
 
 /** 在补载之前记录原响应，避免后来的请求覆盖异常对应的状态。 */
@@ -65,14 +57,32 @@ const describeFailure = (
     const status = entry?.responseStatus;
     if (status !== undefined && status >= 100 && status <= 599) failure.status = status;
     if (!isChunkUrl(url)) return failure;
-    if (status === 403) {
-      failure.refresh = () => refresh(url.href);
-    } else if (entry && status === 200 && failure.kind === "chunk_js") {
-      const deps = blockedDependencies(entry);
-      if (deps.length) {
-        failure.dependencyStatus = 403;
-        failure.refresh = async () => (await Promise.all(deps.map(refresh))).every(Boolean);
-      }
+    if (!entry || (status !== 200 && status !== 403)) return failure;
+    const scripts = failure.kind === "chunk_js" ? preloadedScripts(url.href) : [];
+    const blockedDependencies = () => {
+      const blocked = scripts.filter((href) => {
+        const timing = lastResource(href);
+        return (
+          timing?.responseStatus === 403 &&
+          timing.startTime >= entry.startTime &&
+          (timing.initiatorType === "script" || timing.initiatorType === "link")
+        );
+      });
+      if (blocked.length) failure.dependencyStatus = 403;
+      return blocked;
+    };
+    if (blockedDependencies().length || status === 403) {
+      failure.refresh = async () => {
+        // 同批预载可能稍后才完成。补载前再核对每个地址最近一次请求的结果。
+        try {
+          const blocked = blockedDependencies();
+          if (status === 403 && lastResource(url.href)?.responseStatus !== 200)
+            blocked.push(url.href);
+          return (await Promise.all(blocked.map(refresh))).every(Boolean);
+        } catch {
+          return false;
+        }
+      };
     }
   } catch {
     // 部分浏览器不提供资源计时，沿用普通下载恢复。
