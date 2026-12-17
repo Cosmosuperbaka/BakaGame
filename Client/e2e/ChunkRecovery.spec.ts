@@ -1,5 +1,55 @@
 import { expect, test } from "./fixtures/Isolation";
 
+for (const { name, path, asset, button } of [
+  { name: "CEE 大厅脚本", path: "/cee", asset: "CEEPage", button: "创建房间" },
+  { name: "卧底大厅依赖", path: "/whoisfaker", asset: "RoomProtocolCodes", button: "创建房间" },
+  {
+    name: "卧底房间依赖",
+    path: "/whoisfaker/room/1234",
+    asset: "RoomProtocolCodes",
+    button: "进入房间",
+  },
+]) {
+  test(`${name}读到旧的 403 时更新缓存并恢复页面，无需整页刷新`, async ({ page, pageQuality }) => {
+    pageQuality.muteResourceNoise(page);
+    const attempts: string[] = [];
+    let documents = 0;
+    page.on("request", (request) => {
+      if (request.resourceType() === "document") documents++;
+    });
+    // 浏览器路由拦截会关闭 HTTP 缓存，夹具模拟同一地址在重新获取前一直命中失败响应。
+    await page.route(`**/assets/${asset}-*.js`, async (route) => {
+      const request = route.request();
+      attempts.push(request.resourceType());
+      if (attempts.includes("fetch")) return route.fallback();
+      pageQuality.expectHttpError(request, 403);
+      return route.fulfill({ status: 403, contentType: "text/html", body: "Forbidden" });
+    });
+
+    await page.goto(path);
+    await expect(page.getByRole("button", { name: button, exact: true })).toBeVisible();
+    // 依赖可能由预载和真正的 import 各请求一次，但更新缓存只需一次。
+    expect(attempts[0]).toBe("script");
+    expect(attempts.filter((type) => type === "fetch")).toHaveLength(1);
+    expect(attempts.slice(-2)).toEqual(["fetch", "script"]);
+    expect(documents).toBe(1);
+  });
+}
+
+test("服务器仍拒绝脚本时停止恢复并保留手动刷新入口", async ({ page, pageQuality }) => {
+  pageQuality.muteResourceNoise(page);
+  const attempts: string[] = [];
+  await page.route("**/assets/CEEPage-*.js", async (route) => {
+    const request = route.request();
+    attempts.push(request.resourceType());
+    pageQuality.expectHttpError(request, 403);
+    return route.fulfill({ status: 403, contentType: "text/html", body: "Forbidden" });
+  });
+  await page.goto("/cee");
+  await expect(page.getByRole("button", { name: "刷新页面" })).toBeVisible();
+  expect(attempts).toEqual(["script", "fetch"]);
+});
+
 test("重载后首页模块下载中断一次，可以原位恢复", async ({ page, pageQuality }) => {
   pageQuality.muteResourceNoise(page);
   await page.addInitScript(() => sessionStorage.setItem("bakagame:chunk-retry", "1"));

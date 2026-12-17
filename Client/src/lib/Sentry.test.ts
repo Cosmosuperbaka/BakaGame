@@ -226,6 +226,48 @@ describe("Client Sentry 客户端接入与异常转发", () => {
     }
   });
 
+  it("入口和依赖分别记录状态，补载请求不覆盖原始 403", () => {
+    const driver = createMockDriver();
+    initClientSentry({ dsn: "https://mockkey@o000000.ingest.sentry.io/100001" }, driver);
+    const { beforeSend } = capturedOptions(driver.init);
+    const uninstall = installChunkLoadRecovery();
+    const link = document.createElement("link");
+    link.rel = "modulepreload";
+    link.href = "/assets/shared.js";
+    document.head.append(link);
+    const entries = [{ responseStatus: 403, startTime: 2, initiatorType: "script" }];
+    vi.stubGlobal("performance", {
+      getEntriesByName: (href: string) =>
+        href === link.href ? entries : [{ responseStatus: 200, startTime: 1 }],
+    });
+    try {
+      const fail = (path: string) => {
+        const payload = new TypeError(`Failed to fetch dynamically imported module: ${path}`);
+        window.dispatchEvent(
+          Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload })
+        );
+        return payload;
+      };
+      const page = fail("/assets/page.js");
+      const script = fail(link.href);
+      entries.push({ responseStatus: 502, startTime: 3, initiatorType: "fetch" });
+      expect(beforeSend({}, { originalException: script })).toEqual({
+        tags: { "resource.kind": "chunk_js", "resource.http_status": "403" },
+      });
+      expect(beforeSend({}, { originalException: page })).toEqual({
+        tags: {
+          "resource.kind": "chunk_js",
+          "resource.http_status": "200",
+          "resource.dependency_http_status": "403",
+        },
+      });
+    } finally {
+      link.remove();
+      uninstall();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("模块脚本解析失败在事件组装阶段被丢弃，业务异常不受影响", () => {
     const mockDriver = createMockDriver();
     initClientSentry({ dsn: "https://mockkey@o000000.ingest.sentry.io/100001" }, mockDriver);

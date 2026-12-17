@@ -3,6 +3,7 @@ import {
   type BrowserContext,
   type ConsoleMessage,
   type Page,
+  type Request,
   type Response,
 } from "@playwright/test";
 
@@ -26,6 +27,8 @@ export type PageQuality = {
    * 页面异常、其它控制台错误与非预期 4xx/5xx 对这个页面照常生效。
    */
   muteResourceNoise(page: Page): void;
+  /** 只豁免夹具主动返回错误的那一次请求，重试和同页其它请求仍受检查。 */
+  expectHttpError(request: Request, status: number): void;
   /** 用例跑完才结算：页面坏了却不转红，正是这套守卫要消灭的事。 */
   assert(): void;
 };
@@ -33,6 +36,7 @@ export type PageQuality = {
 export function createPageQuality(): PageQuality {
   const failures = new Map<Page, string[]>();
   const muted = new WeakSet<Page>();
+  const expectedErrors = new Map<Request, number>();
 
   const watch = (page: Page) => {
     const collected: string[] = [];
@@ -47,6 +51,10 @@ export function createPageQuality(): PageQuality {
       collected.push(`console: ${message.text()}`);
     };
     const onResponse = (response: Response) => {
+      if (expectedErrors.get(response.request()) === response.status()) {
+        expectedErrors.delete(response.request());
+        return;
+      }
       const { pathname } = new URL(response.url());
       if (
         pathname === "/api/monitoring/sentry" &&
@@ -71,7 +79,9 @@ export function createPageQuality(): PageQuality {
   return {
     watchContext: (context) => context.on("page", watch),
     muteResourceNoise: (page) => muted.add(page),
+    expectHttpError: (request, status) => expectedErrors.set(request, status),
     assert: () => {
+      expect(expectedErrors.size, "夹具声明的 HTTP 错误应当实际发生").toBe(0);
       const all = [...failures.values()].flat();
       expect(all, all.join("\n")).toEqual([]);
     },

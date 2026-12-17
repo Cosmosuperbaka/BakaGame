@@ -83,12 +83,14 @@ describe("分块加载失败自愈", () => {
 });
 
 describe("loadChunk：动态导入的统一入口", () => {
+  const fetcher = vi.fn<typeof fetch>();
   beforeEach(() => {
+    fetcher.mockReset();
     reload.mockClear();
     window.sessionStorage.clear();
     recovery.resetChunkRecoveryForTest();
     vi.stubGlobal("location", { ...window.location, reload });
-    uninstall = recovery.installChunkLoadRecovery();
+    uninstall = recovery.installChunkLoadRecovery(fetcher);
   });
 
   afterEach(() => {
@@ -102,6 +104,158 @@ describe("loadChunk：动态导入的统一入口", () => {
     );
     return Promise.reject(error);
   };
+
+  describe("同源分块的 403 恢复", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.stubGlobal("performance", { getEntriesByName: () => [{ responseStatus: 403 }] });
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    it.each([
+      ["Failed to fetch dynamically imported module:", "/assets/page-x.js"],
+      ["Unable to preload CSS for", "/assets/page-x.css"],
+    ])("首次失败时更新 %s 对应的缓存，再交回原加载器", async (message, path) => {
+      const error = new TypeError(`${message} ${path}`);
+      const load = vi
+        .fn()
+        .mockImplementationOnce(() => viteFailure(error))
+        .mockResolvedValue("ok");
+      fetcher.mockResolvedValue(new Response("content"));
+      const result = recovery.loadChunk(load);
+      await vi.runAllTimersAsync();
+      expect(reload).not.toHaveBeenCalled();
+      expect(window.sessionStorage.getItem("bakagame:chunk-retry")).toBeNull();
+      expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+        new URL(path, window.location.href).href,
+        expect.objectContaining({ cache: "reload", mode: "same-origin", redirect: "error" })
+      );
+      await expect(result).resolves.toBe("ok");
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    it("刷新缓存仍被拒绝时保留原始分块异常，不再反复请求或重载", async () => {
+      window.sessionStorage.setItem("bakagame:chunk-retry", "1");
+      const error = new TypeError("Failed to fetch dynamically imported module: /assets/page.js");
+      const load = vi.fn(() => viteFailure(error));
+      fetcher.mockResolvedValue(new Response(null, { status: 403 }));
+      const rejected = expect(recovery.loadChunk(load)).rejects.toBe(error);
+      await vi.runAllTimersAsync();
+      await rejected;
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect((error.cause as Error).stack).toContain("ChunkRecovery.test.ts");
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it("并发导入只更新一次缓存，读完响应两边才继续，下一次故障仍可恢复", async () => {
+      const body = new TransformStream<Uint8Array>();
+      fetcher
+        .mockResolvedValueOnce(new Response(body.readable))
+        .mockResolvedValueOnce(new Response("ok"));
+      const attempt = () => {
+        const error = new TypeError("Failed to fetch dynamically imported module: /assets/page.js");
+        const load = vi
+          .fn()
+          .mockImplementationOnce(() => viteFailure(error))
+          .mockResolvedValue("ok");
+        return { load, result: recovery.loadChunk(load) };
+      };
+      const first = attempt();
+      const second = attempt();
+      await vi.runAllTimersAsync();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(first.load).toHaveBeenCalledTimes(1);
+      expect(second.load).toHaveBeenCalledTimes(1);
+      await body.writable.close();
+      await expect(Promise.all([first.result, second.result])).resolves.toEqual(["ok", "ok"]);
+      const next = attempt();
+      await vi.runAllTimersAsync();
+      await expect(next.result).resolves.toBe("ok");
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+
+    it("补载中断仍抛出原始错误，保留原响应状态", async () => {
+      const error = new TypeError("Failed to fetch dynamically imported module: /assets/page.js");
+      fetcher.mockRejectedValue(new DOMException("timeout", "TimeoutError"));
+      const rejected = expect(recovery.loadChunk(() => viteFailure(error))).rejects.toBe(error);
+      await vi.runAllTimersAsync();
+      await rejected;
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(recovery.getChunkFailure(error)).toMatchObject({ kind: "chunk_js", status: 403 });
+    });
+
+    it("入口返回 200 时只更新本轮仍被拒绝的同源模块，不碰旧请求和普通 fetch", async () => {
+      const entries = new Map<
+        string,
+        { responseStatus: number; startTime: number; initiatorType: string }[]
+      >();
+      const links: HTMLLinkElement[] = [];
+      const preload = (
+        path: string,
+        startTime: number,
+        statuses: number[],
+        initiatorType = "script"
+      ) => {
+        const link = document.createElement("link");
+        link.rel = "modulepreload";
+        link.href = path;
+        document.head.append(link);
+        links.push(link);
+        entries.set(
+          link.href,
+          statuses.map((responseStatus) => ({ startTime, initiatorType, responseStatus }))
+        );
+        return link.href;
+      };
+      vi.stubGlobal("performance", { getEntriesByName: (href: string) => entries.get(href) ?? [] });
+      try {
+        preload("/assets/previous.js", 1, [403]);
+        const page = preload("/assets/page.js", 2, [200]);
+        const dependency = preload("/assets/shared.js", 3, [403, 403]);
+        preload("/assets/recovered.js", 3, [403, 200]);
+        preload("/assets/check.js", 3, [403], "fetch");
+        preload("https://example.org/assets/foreign.js", 3, [403]);
+        const error = new TypeError(`Failed to fetch dynamically imported module: ${page}`);
+        const load = vi
+          .fn()
+          .mockImplementationOnce(() => viteFailure(error))
+          .mockResolvedValue("ok");
+        fetcher.mockResolvedValue(new Response("content"));
+        const result = recovery.loadChunk(load);
+        await vi.runAllTimersAsync();
+        expect(reload).not.toHaveBeenCalled();
+        expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+          dependency,
+          expect.objectContaining({ cache: "reload" })
+        );
+        expect(recovery.getChunkFailure(error)).toMatchObject({
+          status: 200,
+          dependencyStatus: 403,
+        });
+        await expect(result).resolves.toBe("ok");
+      } finally {
+        for (const link of links) link.remove();
+      }
+    });
+
+    it.each(["https://example.org/assets/page.js", "/api/test.js", "/assets/page.js?x=1"])(
+      "不按异常文案额外请求 %s",
+      async (address) => {
+        window.sessionStorage.setItem("bakagame:chunk-retry", "1");
+        const error = new TypeError(`Failed to fetch dynamically imported module: ${address}`);
+        const load = vi
+          .fn()
+          .mockImplementationOnce(() => viteFailure(error))
+          .mockResolvedValue("ok");
+        const result = recovery.loadChunk(load);
+        await vi.runAllTimersAsync();
+        await expect(result).resolves.toBe("ok");
+        expect(fetcher).not.toHaveBeenCalled();
+      }
+    );
+  });
 
   it("重载过后 CSS 可原位恢复，并且不再刷新页面", async () => {
     window.sessionStorage.setItem("bakagame:chunk-retry", "1");

@@ -5,7 +5,7 @@ import { currentCommit } from "virtual:build-info";
 // 展示版本号构建期从 changelog.json 解析，遥测初始化不背整份日志。
 import appVersion from "virtual:app-version";
 import { resolveServerUrl } from "@/lib/ServerEndpoint";
-import { isChunkDownloadFailure, isChunkRecoveryReloading, loadChunk } from "@/lib/ChunkRecovery";
+import { getChunkFailure, isChunkRecoveryReloading, loadChunk } from "@/lib/ChunkRecovery";
 import { bakaChannel, bakaClientType } from "@/lib/BakaChannel";
 import { formatReleaseName } from "@/lib/ReleaseName";
 
@@ -136,28 +136,17 @@ const isModuleScriptParseFailure = (event: Sentry.Event): boolean =>
       (value.stacktrace?.frames ?? []).some((frame) => frame.function === "parseModule")
   );
 
-/** 只读取浏览器已经记录的同源资源状态，不重发请求，不把 URL 或查询参数写入标签。 */
-const chunkResponseStatus = (message: string): number | undefined => {
-  try {
-    const url = new URL(message.split(" ").at(-1) ?? "", window.location.href);
-    if (url.origin !== window.location.origin || !url.pathname.startsWith("/assets/")) return;
-    const entry = performance.getEntriesByName(url.href, "resource").at(-1) as
-      PerformanceResourceTiming | undefined;
-    const status = entry?.responseStatus;
-    if (status !== undefined && status >= 100 && status <= 599) return status;
-  } catch {
-    // 旧浏览器可能无法读取资源计时，不能因此丢弃异常。
-  }
-  return undefined;
-};
-
 const tagResourceFailure = (event: Sentry.Event, error: unknown): void => {
-  if (isChunkDownloadFailure(error)) {
-    const status = chunkResponseStatus(error.message);
+  const failure = getChunkFailure(error);
+  if (failure) {
+    // 只传原下载的类型与状态，补载地址不进标签。
     event.tags = {
       ...event.tags,
-      "resource.kind": error.message.startsWith("Unable to preload CSS") ? "chunk_css" : "chunk_js",
-      ...(status ? { "resource.http_status": String(status) } : {}),
+      "resource.kind": failure.kind,
+      ...(failure.status ? { "resource.http_status": String(failure.status) } : {}),
+      ...(failure.dependencyStatus
+        ? { "resource.dependency_http_status": String(failure.dependencyStatus) }
+        : {}),
     };
     return;
   }
@@ -270,9 +259,7 @@ const buildInitOptions = (
       "ResizeObserver loop completed with undelivered notifications",
       "The play() request was interrupted by a new load request.",
       "The play() request was interrupted by a call to pause().",
-      // 分块加载失败不在名单里：能自愈的（会话首次）由 `ChunkRecovery` 取消预加载失败事件后
-      // 重载，错误根本不会抛出，被取消的导入经 `loadChunk` 挂起等重载；自愈之后仍失败的是
-      // 玩家真正看得见的故障，必须照报。
+      // 分块加载失败不在名单里：由 ChunkRecovery 原位恢复或重载，最终失败必须照报。
       // Firefox/Safari 的通用网络失败文案（"NetworkError when attempting to fetch
       // resource." / "Load failed"）同样不收进名单：它们也由普通 API fetch 失败抛出，
       // 入名单会让弱网、CORS 与边缘故障在这两个引擎整体失明。
