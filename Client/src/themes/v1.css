@@ -92,13 +92,13 @@
     "LXGW Neo XiHei Plus", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
     "Noto Color Emoji";
   --font-mono: "JetBrains Mono Variable", "LXGW WenKai Mono", "LXGW WenKai", monospace;
-  /* 文楷有原生中黑。控件与标题用新致宋，给细横画多留一点墨量，Libre 收轻。 */
+  /* 文楷使用原生中等字重。新致宋的细横画与撇捺保留边缘的灰阶过渡。 */
   --weight-medium: 460;
   --weight-semibold: 520;
   --weight-bold: 660;
   --ink-medium: none;
-  --ink-control: 0 0 0 color-mix(in srgb, currentColor 60%, transparent);
-  --ink-semibold: 0 0 0 currentColor, 0 0 0 color-mix(in srgb, currentColor 65%, transparent);
+  --ink-control: 0 0 0 color-mix(in srgb, currentColor 18%, transparent);
+  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 45%, transparent);
   --radius: 0.25rem;
   --radius-step: 2px;
   --shadow-2xs: 2px 3px 5px 0px hsl(28 13% 20% / 0.06);
@@ -129,8 +129,8 @@
 .dark [data-theme="v1"] {
   color-scheme: dark;
   --ink-medium: none;
-  --ink-control: 0 0 0 color-mix(in srgb, currentColor 45%, transparent);
-  --ink-semibold: 0 0 0 currentColor, 0 0 0 color-mix(in srgb, currentColor 20%, transparent);
+  --ink-control: 0 0 0 color-mix(in srgb, currentColor 12%, transparent);
+  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 30%, transparent);
   --background: oklch(0.2747 0.0139 57.6523);
   --foreground: oklch(0.9239 0.019 83.0636);
   --card: oklch(0.3237 0.0155 59.0603);

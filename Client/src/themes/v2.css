@@ -79,13 +79,13 @@
     "Noto Color Emoji";
   --font-ui: var(--font-sans);
   --font-mono: "JetBrains Mono Variable", "LXGW Neo XiHei Plus", monospace;
-  /* 正文强调与标题照顾宋体的细横画，黑体控件减轻一些。 */
+  /* 宋体正文强调与标题保留边缘的灰阶过渡，黑体控件单独标定。 */
   --weight-medium: 465;
   --weight-semibold: 520;
   --weight-bold: 660;
-  --ink-medium: 0 0 0 color-mix(in srgb, currentColor 60%, transparent);
+  --ink-medium: 0 0 0 color-mix(in srgb, currentColor 18%, transparent);
   --ink-control: 0 0 0 color-mix(in srgb, currentColor 42%, transparent);
-  --ink-semibold: 0 0 0 currentColor, 0 0 0 color-mix(in srgb, currentColor 65%, transparent);
+  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 45%, transparent);
   --radius: 0.5rem;
   --radius-step: 2px;
   /* 流内无影；浮层只有一层很轻、很散的暖影，菜单与提示比弹窗更贴近页面。 */
@@ -111,9 +111,9 @@
 .dark[data-theme="v2"],
 .dark [data-theme="v2"] {
   color-scheme: dark;
-  --ink-medium: 0 0 0 color-mix(in srgb, currentColor 45%, transparent);
+  --ink-medium: 0 0 0 color-mix(in srgb, currentColor 12%, transparent);
   --ink-control: 0 0 0 color-mix(in srgb, currentColor 30%, transparent);
-  --ink-semibold: 0 0 0 currentColor, 0 0 0 color-mix(in srgb, currentColor 20%, transparent);
+  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 30%, transparent);
   --background: oklch(0.255 0.004 85);
   --foreground: oklch(0.945 0.006 88);
   --card: oklch(0.3 0.005 85);

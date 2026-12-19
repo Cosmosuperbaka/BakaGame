@@ -195,7 +195,7 @@ describe("主题令牌完整性", () => {
       expect(darkNames).toEqual(modeTokens);
     });
 
-    it(`${id}：字重逐档递增，笔画补偿不产生位移或模糊`, () => {
+    it(`${id}：字重逐档递增，笔画补偿至多一层且不产生位移或模糊`, () => {
       const { light, dark } = themeBlocks(id);
       const weights = tokensOf(light);
       const medium = Number(weights["weight-medium"]);
@@ -209,9 +209,9 @@ describe("主题令牌完整性", () => {
         for (const key of ["ink-medium", "ink-control", "ink-semibold"]) {
           const value = tokens[key];
           if (value === "none" || value === "var(--ink-control)") continue;
-          for (const layer of value.split(/,\s*(?![^()]*\))/)) {
-            expect(layer).toMatch(/^0 0 0 (currentColor|color-mix\()/i);
-          }
+          // color-mix 内部的逗号属于颜色表达式。重复叠印会吃掉笔画边缘的灰阶。
+          const shadow = value.replace(/color-mix\([^()]*\)/gi, "color");
+          expect(shadow, key).toMatch(/^0 0 0 (currentColor|color)$/i);
         }
       }
     });

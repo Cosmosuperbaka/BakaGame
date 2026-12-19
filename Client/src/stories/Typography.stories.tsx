@@ -110,6 +110,11 @@ function TypographySpecimen() {
               <p className="font-sans">房间内有 8 位玩家，正在等待房主开始游戏。</p>
             </div>
           ))}
+          <div className="space-y-1 text-sm">
+            <p className="font-serif">创建房间 · 玩家设置 · 开源致谢</p>
+            <p className="font-ui font-medium">创建房间 · 玩家设置 · 开源致谢</p>
+            <p className="font-semibold">创建房间 · 玩家设置 · 开源致谢</p>
+          </div>
         </section>
 
         <section className="space-y-3">
