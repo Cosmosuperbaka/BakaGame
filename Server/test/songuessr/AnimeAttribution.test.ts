@@ -39,6 +39,119 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("专辑名充当片头曲条目时，只放行同盘、同歌手且本番明确标注的片头曲", () => {
+    const source = { title: "VLP", kind: "opening" as const, artist: "LEO今井" };
+    const single = (credit: string, album = "VLP", artist = "LEO今井") =>
+      normalizeSong({
+        id: 301,
+        name: "Bite",
+        ar: [{ name: artist }],
+        al: { name: album },
+        alia: [credit],
+      })!;
+    const yes = single("TV动画《MEGALO BOX》片头曲");
+    expect(ranked([yes], source, ["MEGALO BOX"])).toEqual([yes.id]);
+    for (const other of [
+      single("TV动画《MEGALO BOX》片尾曲"),
+      single("TV动画《MEGALO BOX》片尾曲 | TV动画《其他番》片头曲"),
+      single("TV动画《其他番》片头曲"),
+      single("TV动画《MEGALO BOX》片头曲", "别的专辑"),
+      single("TV动画《MEGALO BOX》片头曲", "VLP", "别的艺人"),
+      single(""),
+    ])
+      expect(ranked([other], source, ["MEGALO BOX"])).toEqual([]);
+  });
+
+  test("署名同名专辑须由歌手、本番和片头片尾互证，不能借同一歌手的其他歌", () => {
+    const album = { title: "Nino", kind: "opening" as const, artist: "ROUND TABLE featuring Nino" };
+    const single = normalizeSearchSong({
+      mid: "op",
+      title: "パズル",
+      singer: [{ name: "ROUND TABLE" }],
+      album: { name: "Singles" },
+      subtitle: "《欢迎加入NHK》TV动画第1-12集片头曲",
+    })!;
+    const names = ["欢迎加入NHK！"];
+    expect(ranked([single], album, names)).toEqual([single.id]);
+    expect(ranked([single], { ...album, title: "别的单曲" }, names)).toEqual([]);
+    expect(ranked([{ ...single, artist: "别的歌手" }], album, names)).toEqual([]);
+    expect(ranked([single], { ...album, kind: "ending" }, names)).toEqual([]);
+  });
+
+  test("原声带可对齐完整番名的中外文盘名，不跨系列、季度或卷号", () => {
+    const ost = { title: "吊带袜天使 OST", kind: "ost" as const, artist: "制作人" };
+    const shows = ["吊带袜天使", "Panty & Stocking with Garterbelt"];
+    const song = {
+      id: "ost",
+      title: "Fly Away",
+      artist: "TeddyLoid",
+      album: "Panty & Stocking with Garterbelt The Original Soundtrack",
+    };
+    expect(ranked([song], ost, shows)).toEqual(["ost"]);
+    expect(ranked([{ ...song, album: "新吊带袜天使 原声带" }], ost, shows)).toEqual([]);
+    expect(ranked([{ ...song, album: song.album + " 2" }], ost, shows)).toEqual([]);
+    expect(ranked([song], { ...ost, title: "吊带袜天使 OST Vol.2" }, shows)).toEqual([]);
+    expect(ranked([song], { ...ost, title: "Fly", kind: "opening" }, shows)).toEqual([]);
+  });
+
+  test("收录本作标题的角色专辑必须精确对盘和歌手，不能借给明确的单曲", () => {
+    const disc = {
+      title: "Letters and Doll ~Looking back on the memories of Violet Evergarden~",
+      kind: "theme" as const,
+      artist: "石川由依",
+    };
+    const shows = ["Violet Evergarden the Movie"];
+    const song = { id: "disc", album: disc.title, artist: disc.artist, title: "Colored Memories" };
+    expect(ranked([song], disc, shows)).toEqual(["disc"]);
+    expect(ranked([{ ...song, artist: "別人" }], disc, shows)).toEqual([]);
+    expect(ranked([song], disc, ["另一部电影"])).toEqual([]);
+    expect(ranked([song], { ...disc, kind: "opening" }, shows)).toEqual([]);
+  });
+
+  test("一首歌标了两部作品时，不把甲的片尾标注借给乙的片头", () => {
+    const hit = normalizeSong({
+      id: 303,
+      name: "Track",
+      ar: [{ name: "Singer" }],
+      alia: ["TV动画《甲作品》片尾曲 / TV动画《乙作品》片头曲"],
+    })!;
+    expect(ranked([hit], { title: "甲作品 OP", kind: "opening" }, ["甲作品"])).toEqual([]);
+    expect(ranked([hit], { title: "乙作品 OP", kind: "opening" }, ["乙作品"])).toEqual([hit.id]);
+  });
+
+  test("同一首配乐只归属完整番名，候选缺盘名时也要复核歌曲详情", async () => {
+    const song = {
+      ...songs.answer,
+      title: "男子高校生と愉快な仲間",
+      artist: "Audio Highs",
+      album: "「男子高校生の日常」オリジナルサウンドトラック",
+    };
+    const names = ["日常", "男子高校生の日常"];
+    for (const name of names) {
+      const subject = {
+        ...anime,
+        name,
+        nameCn: name,
+        musicTracks: [{ title: "未收录", kind: "theme" as const }],
+      };
+      const run = startAnimeSolo({
+        musicProvider: {
+          ...provider,
+          search: async () => [{ ...song, title: "未收录", album: undefined }],
+          getSong: async () => song,
+        },
+        bangumiProvider: fakeBangumiProvider({
+          getSubject: async () => subject,
+          searchSubjects: async () => [subject],
+        }),
+        connectionId: "album-final",
+        roomId: "8881",
+      });
+      if (name === "日常") await expect(run).rejects.toMatchObject({ code: "BANGUMI_NO_MUSIC" });
+      else expect((await run).chosenId).toEqual(song.id);
+    }
+  });
+
   test("只有番名加用途的译名须同时对上番名和片头片尾，普通曲名不能借用用途", () => {
     const role = { title: "东之伊甸 ED", kind: "ending" as const };
     const ending = normalizeSong({

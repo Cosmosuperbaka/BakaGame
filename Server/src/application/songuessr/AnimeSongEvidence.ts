@@ -61,6 +61,28 @@ const creditKey = (name: string) =>
 const SERIES_PREFIX = /^[A-Za-z][A-Za-z .'-]*\s+(?=\p{Script=Han}{4})/u;
 const CREDIT_NAME = /[《「『]([^》」』\n]{1,180})[》」』]/gu;
 
+const creditMatches = (title: string, names: readonly string[]) => {
+  const key = creditKey(title);
+  return (
+    Boolean(key) &&
+    names.some(
+      (name) => creditKey(name) === key || creditKey(name.replace(SERIES_PREFIX, "")) === key
+    )
+  );
+};
+
+/** 用途只属于紧挨的作品名，不跨到后一条署名。 */
+function* animeCredits(candidate: SongSearchResult) {
+  for (const text of [candidate.title, candidate.album ?? "", ...songMatchHints(candidate)]) {
+    for (const match of text.matchAll(CREDIT_NAME)) {
+      const after = text.slice(match.index + match[0].length).split(/[《「『|｜;\n]/u, 1)[0]!;
+      if (CREDIT_PREFIX.test(text.slice(0, match.index)) || CREDIT_SUFFIX.test(after)) {
+        yield { title: match[1]!, after };
+      }
+    }
+  }
+}
+
 /** 多部作品共用一首歌时允许任一完整署名。没有出处与明确写了另一部作品分开处理。 */
 export const animeAttribution = (
   candidate: SongSearchResult,
@@ -69,23 +91,9 @@ export const animeAttribution = (
   if (!names.length) return undefined;
   const album = candidate.album ?? "";
   let credited = false;
-  for (const text of [candidate.title, album, ...songMatchHints(candidate)]) {
-    for (const match of text.matchAll(CREDIT_NAME)) {
-      if (
-        !CREDIT_PREFIX.test(text.slice(0, match.index)) &&
-        !CREDIT_SUFFIX.test(text.slice(match.index + match[0].length))
-      )
-        continue;
-      credited = true;
-      const key = creditKey(match[1]!);
-      if (
-        key &&
-        names.some(
-          (name) => creditKey(name) === key || creditKey(name.replace(SERIES_PREFIX, "")) === key
-        )
-      )
-        return true;
-    }
+  for (const { title } of animeCredits(candidate)) {
+    credited = true;
+    if (creditMatches(title, names)) return true;
   }
   if (credited || hasEmbeddedAnimeName(album, names)) return false;
   if (
@@ -123,7 +131,7 @@ type EvidenceOptions = {
 };
 
 const COLLECTION_TITLE =
-  /特典|サウンドトラック|原[声聲]|キャラクターソング|コレクション|アルバム|合[辑輯]|(?:op|ed|主[题題]歌|歌曲)集|CD\s*(?:Vol\.?\s*)?\d+|\b(?:ost|album|collection|soundtrack)\b/iu;
+  /特典|サウンドトラック|原[声聲]|キャラクターソング|コレクション|アルバム|歌もの|合[辑輯]|(?:op|ed|主[题題]歌|歌曲)集|CD\s*(?:Vol\.?\s*)?\d+|\b(?:ost|album|collection|soundtrack)\b/iu;
 
 export const namesSpecificSong = (track: BangumiMusicTrack): boolean =>
   ["opening", "ending", "insert", "theme"].includes(track.kind) &&
@@ -144,24 +152,11 @@ const supportsTrack = (
   evidence: SongEvidence
 ): boolean => {
   const { titleScore, alias, sameAlbum, overlap, attribution } = evidence;
-  if (!titleScore && !alias && !sameAlbum) {
-    if (!attribution) return false;
-    if (hasRoleLabel(candidate, track, options.animeNames ?? [])) return overlap !== false;
-    return (
-      overlap === true &&
-      songMatchHints(candidate).some((hint) =>
-        closeTranslation(normalizeSongText(hint), normalizeSongText(track.title))
-      )
-    );
-  }
-  const supported = overlap === true || attribution === true;
   if (!titleScore) {
-    return (
-      (alias && supported) ||
-      (sameAlbum && !namesSpecificSong(track) && (overlap !== false || attribution === true))
-    );
+    if (alias && (overlap || attribution)) return true;
+    if (sameAlbum && !namesSpecificSong(track) && (overlap !== false || attribution)) return true;
+    return supportsRelease(candidate, track, options.animeNames ?? [], evidence);
   }
-  if (supported) return true;
   const markedCover =
     COVER_MARKER_PATTERN.test(candidate.title) &&
     songTitleSimilarity(
@@ -169,6 +164,10 @@ const supportsTrack = (
       track.title
     ) === 2;
   if (markedCover) return true;
+  // 极短曲名只是更长标题的一部分且歌手相悖时，同番名不能把它们变成同一首歌。
+  if (titleScore === 1 && !alias && overlap === false && normalizeSongText(track.title).length <= 3)
+    return false;
+  if (overlap || attribution) return true;
   if (titleScore === 2) {
     // 同名单曲的盘名常与歌名重复。仅在带番名的检索独有该盘时，保留异名歌手的窄兜底。
     return overlap !== false || (sameAlbum && options.onlyScoped === true);
@@ -203,21 +202,85 @@ const ROLE_CREDITS = {
   ending: /片尾曲|エンディング|\bending\b|\bed\d*\b/iu,
 };
 
-const hasRoleLabel = (
+const hasReleaseRoleEvidence = (
   candidate: SongSearchResult,
   track: BangumiMusicTrack,
-  names: readonly string[]
+  names: readonly string[],
+  { sameAlbum, overlap }: SongEvidence
 ): boolean => {
   if (track.kind !== "opening" && track.kind !== "ending") return false;
   const suffix =
     track.kind === "opening" ? /(?:op|片头曲|opening)集?$/u : /(?:ed|片尾曲|ending)集?$/u;
   const label = normalizeSongText(track.title);
   const name = label.replace(suffix, "");
-  if (!name || name === label || !names.some((item) => normalizeSongText(item) === name))
+  const labeled = Boolean(
+    name && name !== label && names.some((item) => normalizeSongText(item) === name)
+  );
+  // 专辑可能与组合中的歌手同名。只有完整署名、歌手交集和本番的明确用途一起才能补足曲名。
+  if (
+    !labeled &&
+    !(
+      overlap &&
+      (sameAlbum ||
+        artistCreditNames(track.artist ?? "").some((artist) => normalizeSongText(artist) === label))
+    )
+  )
     return false;
   const role = ROLE_CREDITS[track.kind];
-  return [candidate.title, candidate.album ?? "", ...songMatchHints(candidate)].some((text) =>
-    role.test(text)
+  let credited = false;
+  for (const credit of animeCredits(candidate)) {
+    credited = true;
+    if (creditMatches(credit.title, names) && role.test(credit.after)) return true;
+  }
+  return !credited && labeled && role.test(candidate.album ?? "");
+};
+
+// 中、日、英的“本番原声带”可用不同标题。去掉固定后缀后必须对上本番的完整名称，
+// 不能丢掉卷号或截去另一部作品的前后缀。
+const SOUNDTRACK_SUFFIX =
+  /(?:(?:the)?(?:original)?soundtrack|(?:オリジナル)?サウンドトラック|原声带?(?:ost)?|ost)$/u;
+const sameSoundtrack = (album: string, title: string, names: readonly string[]) => {
+  const source = normalizeSongText(album).replace(/^(?:tv)?(?:アニメ|动画)/u, "");
+  const expected = normalizeSongText(title);
+  if (!SOUNDTRACK_SUFFIX.test(source) || !SOUNDTRACK_SUFFIX.test(expected)) return false;
+  const base = source.replace(SOUNDTRACK_SUFFIX, "");
+  const local = expected.replace(SOUNDTRACK_SUFFIX, "");
+  return (
+    base.length >= 4 &&
+    local.length >= 4 &&
+    names.some((name) => normalizeSongText(name) === base) &&
+    names.some(
+      (name) =>
+        normalizeSongText(name) === local || normalizeSongText(name.split(/\s+/u)[0]!) === local
+    )
+  );
+};
+
+/** 曲名与发行物名称不同时，仅凭同盘不能证明选中的是片头、片尾或插曲。 */
+const supportsRelease = (
+  candidate: SongSearchResult,
+  track: BangumiMusicTrack,
+  names: readonly string[],
+  evidence: SongEvidence
+): boolean => {
+  const { overlap, attribution, sameAlbum } = evidence;
+  if (track.kind === "theme" && sameAlbum && overlap) {
+    const title = normalizeSongText(track.title);
+    return names.some((name) => {
+      const work = normalizeSongText(name.replace(/\s+the movie$/iu, ""));
+      return work.length >= 8 && title.includes(work) && title !== work;
+    });
+  }
+  if (!attribution) return false;
+  if (track.kind === "ost" && sameSoundtrack(candidate.album ?? "", track.title, names))
+    return true;
+  if (overlap === false) return false;
+  if (hasReleaseRoleEvidence(candidate, track, names, evidence)) return true;
+  return Boolean(
+    overlap &&
+    songMatchHints(candidate).some((hint) =>
+      closeTranslation(normalizeSongText(hint), normalizeSongText(track.title))
+    )
   );
 };
 
