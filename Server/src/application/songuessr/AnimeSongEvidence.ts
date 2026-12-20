@@ -30,7 +30,12 @@ import {
 } from "./SongTitleMatching";
 
 export const ALTERNATE_VERSION_PATTERN =
-  /\b(?:re)?mix(?:ed)?\b|\b(?:a\s*cappella|bossa nova|nightcore|sped up|edit)\b|リミックス|双声道|雙聲道|\bthe first take\b|\b(?:tv(?:[-\s]*anime)?|game|anime|short|movie)[-\s]*(?:size|edit|ver(?:sion)?)\b/iu;
+  /\b(?:re)?mix(?:ed)?\b|\b(?:a\s*cappella|bossa nova|nightcore|sped up|edit)\b|リミックス|双声道|雙聲道|\bthe first take\b|\b(?:tv(?:[-\s]*anime)?|game|anime|short|movie)[-\s]*(?:(?:size|edit|ver(?:sion)?)\b|サイズ)/iu;
+
+/** 合辑中的配乐、串烧可能仍有歌声。没有曲名互证时排在普通分轨之后。 */
+export const isSecondaryAlbumTrack = (title: string): boolean =>
+  ALTERNATE_VERSION_PATTERN.test(title) ||
+  /ノンストップメドレー|\bnon[-\s]*stop\s+medley\b|^theme\s+of\s|\bbgm\b|劇伴/iu.test(title);
 
 /**
  * 该曲名是否属于**根本没有歌声**的音轨（台词轨 / 电台谈话 / 伴奏 / 纯音乐 / 卡拉 OK）。
@@ -85,7 +90,12 @@ export const animeAttribution = (
   if (credited || hasEmbeddedAnimeName(album, names)) return false;
   if (
     ANIME_RELEASE_CONTEXT_PATTERN.test(album) &&
-    names.some((name) => name && album.includes(name))
+    names.some((name) => {
+      const key = normalizeSongText(name);
+      return key.length >= 4
+        ? normalizeSongText(album).includes(key)
+        : Boolean(name && album.includes(name));
+    })
   )
     return true;
   return undefined;
@@ -112,11 +122,12 @@ type EvidenceOptions = {
   animeNames?: readonly string[];
 };
 
+const COLLECTION_TITLE =
+  /特典|サウンドトラック|原[声聲]|キャラクターソング|コレクション|アルバム|合[辑輯]|(?:op|ed|主[题題]歌|歌曲)集|CD\s*(?:Vol\.?\s*)?\d+|\b(?:ost|album|collection|soundtrack)\b/iu;
+
 export const namesSpecificSong = (track: BangumiMusicTrack): boolean =>
   ["opening", "ending", "insert", "theme"].includes(track.kind) &&
-  !/特典|サウンドトラック|原[声聲]|キャラクターソング|コレクション|アルバム|\b(?:ost|album|collection|soundtrack)\b/iu.test(
-    track.title
-  );
+  !trackTitles(track).some((title) => COLLECTION_TITLE.test(title));
 
 type SongEvidence = {
   titleScore: number;
@@ -135,7 +146,10 @@ const supportsTrack = (
   const { titleScore, alias, sameAlbum, overlap, attribution } = evidence;
   const supported = overlap === true || attribution === true;
   if (!titleScore) {
-    return (alias && supported) || (sameAlbum && !namesSpecificSong(track) && overlap !== false);
+    return (
+      (alias && supported) ||
+      (sameAlbum && !namesSpecificSong(track) && (overlap !== false || attribution === true))
+    );
   }
   if (supported) return true;
   const markedCover =
@@ -206,6 +220,7 @@ const titleEvidenceScore = (
     return undefined;
   }
   let score = alias ? 2 : titleScore;
+  if (!titleScore && !alias && isSecondaryAlbumTrack(candidate.title)) score -= 4;
   if (sameAlbum) score += 2;
   if (overlap !== undefined) score += overlap ? 8 : -5;
   if (attribution) score += 4;

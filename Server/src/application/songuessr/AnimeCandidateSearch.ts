@@ -8,7 +8,7 @@ import {
 } from "../../shared/Index";
 import type { MusicCookieInput, MusicProvider } from "../../infrastructure/music/MusicProvider";
 import {
-  ALTERNATE_VERSION_PATTERN,
+  isSecondaryAlbumTrack,
   animeAttribution,
   hasAnimeSongEvidence,
   isNonVocalTrack,
@@ -186,8 +186,8 @@ export const resolveAlbumTrackCandidates = async (
   });
   // 原版优先：同盘里的 Remix / TV Size 分轨只是「版本不同」（整盘都是版本分轨时
   // 兜底可出），但原版存在时不得随机抢先。
-  const originals = playable.filter((song) => !ALTERNATE_VERSION_PATTERN.test(song.title));
-  const alternates = playable.filter((song) => ALTERNATE_VERSION_PATTERN.test(song.title));
+  const originals = playable.filter((song) => !isSecondaryAlbumTrack(song.title));
+  const alternates = playable.filter((song) => isSecondaryAlbumTrack(song.title));
   return [...shuffle(originals, ctx.random), ...shuffle(alternates, ctx.random)];
 };
 

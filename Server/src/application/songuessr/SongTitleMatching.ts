@@ -132,7 +132,7 @@ export const NON_ORIGINAL_VERSION_PATTERN = new RegExp(
  * 玩家根本无从猜起。注意「ドラマチック / ドラマティック」（dramatic）是正常曲名，必须排除。
  */
 export const DRAMA_TRACK_PATTERN =
-  /ドラマ(?!チック|ティック|ツルギー)|sound\s*drama|voice\s*drama|audio\s*drama|\bdrama\s*(?:cd|part|track)\b|ミニドラマ|ボイスドラマ|短編ドラマ|台詞|セリフ/iu;
+  /ドラマ(?!チック|ティック|ツルギー)|(?:sound|mini)\s*drama|口白|对白轨|對白軌|voice\s*drama|audio\s*drama|\bdrama\s*(?:cd|part|track)\b|ミニドラマ|ボイスドラマ|短編ドラマ|台詞|セリフ/iu;
 /**
  * 电台 / 谈话节目分轨标记：玩家听到一段谈话根本无从猜番，与台词轨同类。
  * 只认「节目分轨」形态（ラジオ + 出張版 / 第 N 回 / #NN），不碰叫《ラジオ》的正常歌名。
@@ -169,6 +169,22 @@ export const NON_ORIGINAL_MARKERS: ReadonlyArray<readonly [RegExp, number]> = [
   [INSTRUMENTAL_ARRANGEMENT_PATTERN, 5],
 ];
 
+/** 同一发行物常有动画前缀和卷号标法的差别。只剥固定包装，保留作品名、卷数和副标题。 */
+const releaseName = (name: string) =>
+  normalizeSongTitle(
+    name
+      .normalize("NFKC")
+      .replace(/^TV(?:アニメ(?:ーション)?|动画|動畫)\s*/iu, "")
+      .replace(/CD\s*Vol(?:ume)?\.?\s*(?=\d)/iu, "CD")
+  );
+
+const releaseVolume = (name: string): number | undefined => {
+  const hit = name
+    .normalize("NFKC")
+    .match(/(?:第\s*(\d+)\s*[卷巻]|(?:cd\s*(?:vol(?:ume)?\.?)?|vol(?:ume)?\.?)\s*(\d+))/iu);
+  return hit ? Number(hit[1] ?? hit[2]) : undefined;
+};
+
 /**
  * 候选歌曲的专辑名与 Bangumi 曲目名完全一致（规范化后）时，视为「原版发行」特征。
  *
@@ -186,8 +202,8 @@ export const isSongAlbumMatch = (
   expectedTitle: string
 ): boolean => {
   if (!candidateAlbum) return false;
-  const normalizedAlbum = normalizeSongTitle(candidateAlbum);
-  const normalizedTitle = normalizeSongTitle(expectedTitle);
+  const normalizedAlbum = releaseName(candidateAlbum);
+  const normalizedTitle = releaseName(expectedTitle);
   return Boolean(normalizedAlbum) && normalizedAlbum === normalizedTitle;
 };
 
@@ -373,8 +389,12 @@ export const albumNameScore = (
    */
   albumArtistMatches = false
 ): number => {
-  const normalizedAlbum = normalizeSongTitle(albumName);
-  const normalizedTitle = normalizeSongTitle(trackTitle);
+  const albumVolume = releaseVolume(albumName);
+  const trackVolume = releaseVolume(trackTitle);
+  if (albumVolume !== undefined && trackVolume !== undefined && albumVolume !== trackVolume)
+    return 0;
+  const normalizedAlbum = releaseName(albumName);
+  const normalizedTitle = releaseName(trackTitle);
   if (!normalizedAlbum || !normalizedTitle) return 0;
   if (hasEmbeddedAnimeName(albumName, animeNames)) return 0;
   if (normalizedAlbum === normalizedTitle) return ALBUM_NAME_EXACT_SCORE;

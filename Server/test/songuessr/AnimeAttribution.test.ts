@@ -5,7 +5,11 @@ import {
   rankEvidencedCandidates,
 } from "../../src/application/songuessr/AnimeSongEvidence";
 import { resolveAnimeLevelCandidates } from "../../src/application/songuessr/AnimeCandidateSearch";
-import { artistOverlap, attributionNames } from "../../src/application/songuessr/SongTitleMatching";
+import {
+  albumNameScore,
+  artistOverlap,
+  attributionNames,
+} from "../../src/application/songuessr/SongTitleMatching";
 import { normalizeSong } from "../../src/infrastructure/music/netease/NeteaseResponse";
 import { normalizeSearchSong } from "../../src/infrastructure/music/qq/QQResponse";
 import type { BangumiMusicTrack, SongSearchResult } from "../../src/shared/Index";
@@ -35,6 +39,41 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("合辑可从单曲搜索的盘名命中，不能串卷、串季度或选中广播剧", () => {
+    const collection = {
+      title: "动画 ED集",
+      originalTitle: "「そらのおとしもの」 エンディングテーマ・コレクション",
+      kind: "ending" as const,
+    };
+    const single = {
+      id: "single",
+      title: "岬めぐり",
+      artist: "美名",
+      album: "TVアニメーション“そらのおとしもの” エンディングテーマ・コレクション",
+    };
+    const sequel = {
+      ...single,
+      id: "other",
+      album: "TVアニメーション“そらのおとしものf” エンディングテーマ・コレクション",
+    };
+    expect(ranked([sequel, single], collection, ["そらのおとしもの"])).toEqual([single.id]);
+    const disc = {
+      title: "作品标题 スーツ CD 8 特别篇",
+      artist: "ドラマ",
+      kind: "insert" as const,
+    };
+    const entry = {
+      id: "vocal",
+      title: "Quiet Night",
+      album: "作品标题 スーツ CD Vol.8 特别篇",
+      artist: "歌手",
+    };
+    const drama = { ...entry, id: "talk", title: "SUIT MINI DRAMA「秘策」 (口白)" };
+    expect(ranked([drama, entry], disc, ["作品标题"])).toEqual([entry.id]);
+    expect(albumNameScore(entry.album, disc.title, ["作品标题"])).toBeGreaterThan(0);
+    expect(albumNameScore(entry.album.replace("Vol.8", "Vol.6"), disc.title, ["作品标题"])).toBe(0);
+  });
+
   test("两部动画共用同一音乐编号时仅认同曲同歌手，不能借走对方整张盘", async () => {
     const entry = { ...track, originalTitle: "コネクト", sharedWith: ["另一部动画"] };
     const shared = normalizeSong({
