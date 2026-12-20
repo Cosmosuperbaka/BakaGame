@@ -154,6 +154,15 @@ export const namesSpecificSong = (track: BangumiMusicTrack): boolean =>
   ["opening", "ending", "insert", "theme"].includes(track.kind) &&
   !trackTitles(track).some((title) => COLLECTION_TITLE.test(title));
 
+export const needsRecordingCredit = (track: BangumiMusicTrack): boolean =>
+  track.kind === "arrange" || track.kind === "artistAlbum";
+
+/** 演奏会、个人专辑常横跨多部作品。曲目本身以完整作品名命名时才可用它作证。 */
+const namedAfterAnime = (song: SongSearchResult, names: readonly string[]): boolean => {
+  const key = creditKey(song.title.split(/[(（]/u, 1)[0]!);
+  return key.length >= 2 && names.some((name) => creditKey(name) === key);
+};
+
 type SongEvidence = {
   titleScore: number;
   alias: boolean;
@@ -169,6 +178,9 @@ const supportsTrack = (
   evidence: SongEvidence
 ): boolean => {
   const { titleScore, alias, sameAlbum, overlap, attribution } = evidence;
+  if (needsRecordingCredit(track) && sameAlbum && !titleScore && !alias) {
+    return attribution === true || namedAfterAnime(candidate, options.animeNames ?? []);
+  }
   if (!titleScore) {
     if (alias && (overlap || attribution)) return true;
     if (sameAlbum && !namesSpecificSong(track) && (overlap !== false || attribution)) return true;
@@ -217,6 +229,18 @@ const versionPenalty = (candidate: SongSearchResult, track: BangumiMusicTrack): 
 const ROLE_CREDITS = {
   opening: /片[头頭]曲|オープニング|\bopening\b|\bop\d*\b/iu,
   ending: /片尾曲|エンディング|\bending\b|\bed\d*\b/iu,
+};
+
+const creditedForRole = (
+  song: SongSearchResult,
+  track: BangumiMusicTrack,
+  names: readonly string[]
+) => {
+  if (track.kind !== "opening" && track.kind !== "ending") return false;
+  const role = ROLE_CREDITS[track.kind];
+  return [...animeCredits(song)].some(
+    (credit) => role.test(credit.after) && creditMatches(credit, names)
+  );
 };
 
 /** 用于番剧级兜底排序，明确标了用途的原唱优先于只对上专辑的分轨。 */
@@ -362,9 +386,12 @@ const titleEvidenceScore = (
   if (sameAlbum) score += 2;
   if (overlap !== undefined) score += overlap ? 8 : -5;
   if (attribution) score += 4;
+  const penalty = versionPenalty(candidate, track);
+  if (sameAlbum && !penalty && creditedForRole(candidate, track, options.animeNames ?? []))
+    score += 3;
   if (candidate.playable === false) score -= 2;
   if (options.animeScoped) score += ANIME_SCOPED_BONUS;
-  return score - versionPenalty(candidate, track);
+  return score - penalty;
 };
 
 const evidenceScore = (
@@ -438,13 +465,10 @@ const confirmedRoleTracks = (
 ): Set<string> | undefined => {
   if ((track.kind !== "opening" && track.kind !== "ending") || !track.artist || !names.length)
     return;
-  const role = ROLE_CREDITS[track.kind];
   const titles = trackTitles(track);
   const credited = pool.filter(
     (song) =>
-      [...animeCredits(song)].some(
-        (credit) => role.test(credit.after) && creditMatches(credit, names)
-      ) &&
+      creditedForRole(song, track, names) &&
       !isNonVocalTrack(song.title) &&
       artistOverlap(song, track) === true
   );

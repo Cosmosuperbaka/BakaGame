@@ -14,6 +14,7 @@ import {
   hasAnimeSongEvidence,
   isNonVocalTrack,
   namesSpecificSong,
+  needsRecordingCredit,
 } from "./AnimeSongEvidence";
 import { ANIME_SONG_SEARCH_LIMIT, isUnusableSongCandidate } from "./Records";
 import {
@@ -187,7 +188,8 @@ export const resolveAlbumTrackCandidates = async (
   }
   const playable = songs.filter((song) => {
     if (isUnplayableAlbumTrack(song.title) || isNonVocalTrack(song.title)) return false;
-    if (namesSpecificSong(track)) return hasAnimeSongEvidence(song, track, { animeNames });
+    if (namesSpecificSong(track) || needsRecordingCredit(track))
+      return hasAnimeSongEvidence(song, track, { animeNames });
     return animeAttribution(song, animeNames) !== false;
   });
   // 原版优先：同盘里的 Remix / TV Size 分轨只是「版本不同」（整盘都是版本分轨时

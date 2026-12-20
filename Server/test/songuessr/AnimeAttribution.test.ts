@@ -5,7 +5,10 @@ import {
   hasAnimeSongEvidence,
   rankEvidencedCandidates,
 } from "../../src/application/songuessr/AnimeSongEvidence";
-import { resolveAnimeLevelCandidates } from "../../src/application/songuessr/AnimeCandidateSearch";
+import {
+  resolveAnimeLevelCandidates,
+  resolveAlbumTrackCandidates,
+} from "../../src/application/songuessr/AnimeCandidateSearch";
 import {
   albumNameScore,
   artistOverlap,
@@ -40,6 +43,68 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("翻唱盘写了动画用途也不能抢在未写用途的原版前面", () => {
+    const original = {
+      id: "original",
+      title: "Single",
+      artist: "原版歌手",
+      album: "Singles Collection",
+    };
+    const cover = normalizeSong({
+      id: 82,
+      name: "Single",
+      ar: [{ name: "翻唱者" }],
+      al: { name: "カバー楽曲集" },
+      alia: ["TV动画《动画原作》片头曲"],
+    })!;
+    expect(ranked([cover, original], { title: "Single", kind: "opening" }, ["动画原作"])[0]).toBe(
+      original.id
+    );
+  });
+
+  test("双 A 面同时收录片头和片尾时，优先符合当前用途的那首", () => {
+    const single = (title: string, role: string) =>
+      normalizeSearchSong({
+        mid: role,
+        title,
+        album: { name: "One / Two" },
+        singer: [{ name: "组合" }],
+        subtitle: "《同一作品》TV动画" + role,
+      })!;
+    const op = single("One", "片头曲");
+    const ed = single("Two", "片尾曲");
+    const work = { title: "One / Two", artist: "组合", kind: "opening" as const };
+    expect(ranked([ed, op], work, ["同一作品"])[0]).toBe(op.id);
+    expect(ranked([op, ed], { ...work, kind: "ending" }, ["同一作品"])[0]).toBe(ed.id);
+  });
+
+  test("跨作品的演奏会和艺人专辑不能用整盘归属代替分轨出处", async () => {
+    const album = "WORKS II Orchestra Nights";
+    const artist = "演奏者";
+    const score = { album, artist, id: "one", title: "もののけ姫 (同~もののけ姫)" };
+    const second = { ...score, id: "two", title: "另一首歌" };
+    const wrong = { ...score, id: "three", title: "新もののけ姫的故事" };
+    for (const kind of ["arrange", "artistAlbum"] as const) {
+      const release = { title: album, artist, kind };
+      expect(ranked([second, wrong, score], release, ["もののけ姫"])).toEqual([score.id]);
+      expect(ranked([score], release, ["紅の豚"])).toEqual([]);
+      const subject = { ...anime, name: "もののけ姫", nameCn: "幽灵公主", musicTracks: [release] };
+      const result = await resolveAlbumTrackCandidates(
+        { random: { nextInt: () => 0 } },
+        {
+          ...provider,
+          searchAlbums: async () => [{ id: "album", name: album, artist }],
+          getAlbumSongs: async () => [wrong, second, score],
+        },
+        release,
+        subject,
+        undefined,
+        { search: 10 }
+      );
+      expect(result.map((song) => song.id)).toEqual([score.id]);
+    }
+  });
+
   test("电影标记可在书名号里外或片名中间，但必须保留完整系列和副标题", () => {
     const movie = ["游戏王剧场版 光之金字塔", "遊☆戯☆王デュエルモンスターズ 光のピラミッド"];
     const hit = (subtitle: string) =>
