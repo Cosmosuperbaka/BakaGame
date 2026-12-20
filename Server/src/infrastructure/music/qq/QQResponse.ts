@@ -89,6 +89,14 @@ export const mapQqSong = (fields: QqSongFields): SongSearchResult => {
   };
 };
 
+/** 搜索和详情选用的展示标题可能不同，歌手的另一种书写也常在 title 里。 */
+export const withQqMatchHints = (song: SongSearchResult, item: Record<string, unknown>) =>
+  withSongMatchHints(
+    song,
+    [stripHtmlTags(item.name), stripHtmlTags(item.title), stripHtmlTags(item.subtitle)],
+    asArray(item.singer).map((entry) => stripHtmlTags(asRecord(entry).title))
+  );
+
 /** 检索结果条目（`body.songs` / `data.body.item_song` 两种形状归一后）。 */
 export const normalizeSearchSong = (item: Record<string, unknown>): SongSearchResult => {
   const album = asRecord(item.album);
@@ -101,7 +109,7 @@ export const normalizeSearchSong = (item: Record<string, unknown>): SongSearchRe
     intervalSec: item.interval,
     pay: asRecord(item.pay),
   });
-  return withSongMatchHints(song, [stripHtmlTags(item.name), stripHtmlTags(item.subtitle)]);
+  return withQqMatchHints(song, item);
 };
 
 /** 歌单曲目条目（`songmid` / `songname` 老字段优先）。 */

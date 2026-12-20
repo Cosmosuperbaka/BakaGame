@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildTrackQueries,
   hasAnimeSongEvidence,
   rankEvidencedCandidates,
 } from "../../src/application/songuessr/AnimeSongEvidence";
 import { resolveAnimeLevelCandidates } from "../../src/application/songuessr/AnimeCandidateSearch";
-import { artistOverlap } from "../../src/application/songuessr/SongTitleMatching";
+import { artistOverlap, attributionNames } from "../../src/application/songuessr/SongTitleMatching";
 import { normalizeSong } from "../../src/infrastructure/music/netease/NeteaseResponse";
 import { normalizeSearchSong } from "../../src/infrastructure/music/qq/QQResponse";
 import type { BangumiMusicTrack, SongSearchResult } from "../../src/shared/Index";
@@ -34,6 +35,98 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("原唱剪辑仍优先于注明作品名的器乐改编，完整原唱最先选", () => {
+    const full = { id: "full", title: track.title, artist: track.artist!, durationMs: 240000 };
+    const clip = { ...full, id: "short", album: "DJ Mix", durationMs: 87000 };
+    const band = normalizeSong({
+      id: 22,
+      name: track.title,
+      ar: [{ name: "吹奏楽団" }],
+      alia: ["TV动画《魔法少女小圆》片头曲"],
+    })!;
+    expect(ranked([band, clip, full])).toEqual([full.id, clip.id, band.id]);
+  });
+
+  test("同一关联保留原名和译名，双 A 面分曲检索，别名只核对不额外请求", () => {
+    const entry = { ...track, title: "主题曲 / 另一曲", originalTitle: "Theme / Another" };
+    const subject = { ...anime, aliases: ["作品的另一译名"], musicTracks: [entry] };
+    const { queries, scopeQueries } = buildTrackQueries(entry, subject);
+    expect(queries).toContain("Theme ClariS");
+    expect(queries).toContain("Another ClariS");
+    expect(queries).toContain("Theme");
+    expect(queries.length).toBeLessThanOrEqual(4);
+    expect(queries.some((query) => query.includes("作品的另一译名"))).toBe(false);
+    expect(scopeQueries.every((query) => queries.includes(query))).toBe(true);
+    const single = normalizeSearchSong({
+      mid: "double",
+      title: "Theme (主题曲)",
+      name: "Theme",
+      singer: [{ name: "ClariS" }],
+      subtitle: "《作品的另一译名》TV动画片头曲",
+    });
+    expect(ranked([single], entry, attributionNames(subject))).toEqual([single.id]);
+    expect(ranked([{ id: "second", title: "另一曲", artist: "ClariS" }], entry)).toEqual([
+      "second",
+    ]);
+  });
+
+  test("跨文字的歌手别名来自平台，歌手名不作曲名", () => {
+    const target = { ...track, title: "虹", artist: "コブクロ" };
+    const qqSinger = normalizeSearchSong({
+      mid: "singer",
+      title: "虹",
+      singer: [{ name: "Kobukuro", title: "Kobukuro (コブクロ)" }],
+    });
+    const neteaseSinger = normalizeSong({
+      id: 91,
+      name: "虹",
+      ar: [{ name: "コブクロ", alias: ["KOBUKURO"], tns: ["可苦可乐"] }],
+    })!;
+    expect(ranked([qqSinger], target)).toEqual([qqSinger.id]);
+    expect(ranked([neteaseSinger], { ...target, artist: "Kobukuro" })).toEqual([neteaseSinger.id]);
+    expect(ranked([neteaseSinger], { ...target, title: "可苦可乐" })).toEqual([]);
+    expect(JSON.stringify(qqSinger)).not.toContain("コブクロ");
+    expect(JSON.stringify(neteaseSinger)).not.toContain("可苦可乐");
+  });
+
+  test("相同连接词的不同写法仍要核对完整作品名", () => {
+    const single = normalizeSong({
+      id: 92,
+      name: "おひさま",
+      ar: [{ name: "雨先案内人" }],
+      alia: ["TV动画《男子高校生的日常》ED"],
+    })!;
+    const target = { title: "おひさま／イエーイ!!", artist: "雨先案内人", kind: "ending" as const };
+    expect(ranked([single], target, ["男子高校生の日常", "男子高中生的日常"])).toEqual([single.id]);
+    expect(ranked([single], target, ["日常"])).toEqual([]);
+  });
+
+  test("可以从只有译名的关联找到未标译名的原版，原版优先于剪辑", async () => {
+    const entry = { ...track, originalTitle: "コネクト" };
+    const subject = { ...anime, musicTracks: [entry] };
+    const full = {
+      ...songs.answer,
+      id: "original",
+      title: entry.originalTitle,
+      artist: "ClariS",
+      durationMs: 260000,
+    };
+    const short = { ...full, id: "edit", durationMs: 91000, title: "コネクト -TV Edit-" };
+    const { chosenId } = await startAnimeSolo({
+      musicProvider: {
+        ...provider,
+        search: async (query) => (query === "コネクト ClariS" ? [short, full] : []),
+        getSong: async (id) => (id === short.id ? short : full),
+      },
+      bangumiProvider: fakeBangumiProvider({
+        getSubject: async () => subject,
+        searchSubjects: async () => [subject],
+      }),
+      connectionId: "original-title",
+      roomId: "8913",
+    });
+    expect(chosenId).toBe(full.id);
+  });
   test("网易云的译名与作品标注让日文原版胜过中文同名曲，不下发检索注释", async () => {
     const wrong = { ...songs.answer, title: "羁绊", artist: "别的歌手", album: "羁绊" };
     const subject = { ...anime, name: names[0], nameCn: names[1], musicTracks: [track] };

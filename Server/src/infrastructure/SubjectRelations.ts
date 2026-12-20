@@ -63,8 +63,8 @@ export interface RelationLists {
 export interface RelationDetails {
   /** 库里还没有的角色的详情；上游 404 的角色不在其中。 */
   characterDetails: Map<number, ApiCharacter>;
-  /** 该作品尚未关联的音乐条目的详情，键为条目编号；上游 404 记为 null。 */
-  musicDetails: Map<number, ApiSubject | null>;
+  /** 只收动画关联音乐。已有关系不再拉详情，记为 undefined，上游 404 记为 null。 */
+  musicDetails: Map<number, ApiSubject | null | undefined>;
 }
 
 /** 写库结果：新角色要进搜索索引，计数给运维摘要。 */
@@ -142,7 +142,7 @@ export async function fetchRelationDetails(
   const subjectId = subject.id;
   const queue = new PQueue({ concurrency: BANGUMI_DISCOVERY_CONCURRENCY });
   const characterDetails = new Map<number, ApiCharacter>();
-  const musicDetails = new Map<number, ApiSubject | null>();
+  const musicDetails = new Map<number, ApiSubject | null | undefined>();
   const requested = new Set<number>();
   const jobs: Array<Promise<void>> = [];
   for (const row of lists.characterRows) {
@@ -158,7 +158,10 @@ export async function fetchRelationDetails(
     );
   }
   for (const musicId of keepsMusic(subject.type) ? musicIdsOf(lists) : []) {
-    if (hasMusicLink(db, subjectId, musicId)) continue;
+    if (hasMusicLink(db, subjectId, musicId)) {
+      musicDetails.set(musicId, undefined);
+      continue;
+    }
     jobs.push(
       queue.add(async () => {
         musicDetails.set(musicId, await getJson<ApiSubject>(`/v0/subjects/${musicId}`));
@@ -233,13 +236,29 @@ function writeMusicRelations(
   lists: RelationLists,
   details: RelationDetails
 ): number {
+  if (!details.musicDetails.size) return 0;
+  // 原名是上游原始字段。单独按音乐编号保留有译名的条目，让已有基线也能在例行刷新时补齐。
+  db.run(
+    "CREATE TABLE IF NOT EXISTS music_original_titles (music_id INTEGER PRIMARY KEY, title TEXT NOT NULL)"
+  );
+  const saveOriginal = db.query(
+    `INSERT INTO music_original_titles (music_id, title)
+       SELECT music_id, ? FROM subject_music_relations
+       WHERE subject_id = ? AND music_id = ? AND title <> ?
+       ON CONFLICT(music_id) DO UPDATE SET title = excluded.title
+       WHERE title <> excluded.title`
+  );
   let added = 0;
   for (const [order, row] of lists.relationRows.entries()) {
     if (Number(row.type) !== MUSIC_SUBJECT_TYPE) continue;
     const musicId = positiveId(row.id);
-    // 已关联的音乐没有抓详情，这里也不碰。
     if (musicId === undefined || !details.musicDetails.has(musicId)) continue;
     const music = details.musicDetails.get(musicId);
+    const original = String(music?.name || row.name || "").trim();
+    if (music === undefined) {
+      if (original) saveOriginal.run(original, subjectId, musicId, original);
+      continue;
+    }
     const title = String(music?.name_cn || music?.name || row.name_cn || row.name || "");
     if (!title) continue;
     const relationType = MUSIC_RELATIONS[String(row.relation ?? "")] ?? OTHER_MUSIC_RELATION;
@@ -254,6 +273,7 @@ function writeMusicRelations(
         infoboxField(music?.infobox, ["艺术家", "歌手", "演唱"]).join("、") || null,
         MUSIC_KINDS[relationType] ?? "theme"
       ).changes;
+    if (original && original !== title) saveOriginal.run(original, subjectId, musicId, original);
   }
   return added;
 }

@@ -31,7 +31,13 @@ import {
   isUnusableSongCandidate,
   type SonGuessrRoomRecord,
 } from "./Records";
-import { artistOverlap, isAlbumLikeTrackKind, songTitleSimilarity } from "./SongTitleMatching";
+import {
+  artistOverlap,
+  attributionNames,
+  trackTitles,
+  isAlbumLikeTrackKind,
+  songTitleSimilarity,
+} from "./SongTitleMatching";
 import type { SonGuessrContext } from "./Context";
 import {
   searchAnimeTrackCandidates,
@@ -50,7 +56,7 @@ export const resolveAnimeSong = async (
     throw new AppError("BANGUMI_NO_MUSIC", "该番剧没有可识别的主题曲信息");
   }
   // 番剧名（原名 + 中文名）：既用于拼检索词，也用于「候选是否确属本番」的锚点判定。
-  const animeNames = [anime.name, anime.nameCn].filter((name): name is string => Boolean(name));
+  const animeNames = attributionNames(anime);
   const filters =
     room.settings.questionMode === "automatic"
       ? (room.settings.animeAutoFilters ?? DEFAULT_SETTINGS.animeAutoFilters!)
@@ -136,7 +142,7 @@ export const resolveTrackSong = async (
     const cover = matched.candidates.find(
       (candidate) =>
         candidate.originCoverType === 2 &&
-        songTitleSimilarity(candidate.title, track.title) === 2 &&
+        trackTitles(track).some((title) => songTitleSimilarity(candidate.title, title) === 2) &&
         animeAttribution(candidate, animeNames) !== false
     );
     if (cover) {

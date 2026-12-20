@@ -125,6 +125,9 @@ describe("LocalBangumiProvider", () => {
     );
     songDb.run("INSERT INTO subject_search(rowid,name,name_cn) VALUES (1,'Test','测试中心')");
     songDb.run("INSERT INTO subject_music_relations VALUES (1,2,0,0,'主题曲','歌手','opening')");
+    songDb.run("INSERT INTO subjects (id, type, name) VALUES (2, 3, '曲目原名')");
+    songDb.run("ALTER TABLE subjects ADD COLUMN aliases TEXT");
+    songDb.run("UPDATE subjects SET aliases = ? WHERE id=1", [JSON.stringify(["作品别名"])]);
     songDb.close();
     new Database(characterPath).close();
     const provider = new LocalBangumiProvider({ dbPath: songPath });
@@ -133,7 +136,19 @@ describe("LocalBangumiProvider", () => {
     expect(rows[0].id).toMatch(/^\d+$/);
     expect(rows[0].imageUrl).toBeUndefined();
     const detail = await provider.getSubject(rows[0].id);
-    expect(detail.musicTracks).toBeArray();
+    expect(detail.musicTracks).toHaveLength(1);
+    expect(detail.musicTracks[0]).toMatchObject({ title: "主题曲", originalTitle: "曲目原名" });
+    expect(detail.aliases).toEqual(["作品别名"]);
+    // 后台首次核对关联后，已经打开的读取端也能拿到补上的音乐原名。
+    const refreshDb = new Database(songPath);
+    refreshDb.run(
+      "CREATE TABLE music_original_titles (music_id INTEGER PRIMARY KEY, title TEXT NOT NULL)"
+    );
+    refreshDb.run("INSERT INTO music_original_titles VALUES (2,'更新后的原名')");
+    refreshDb.close();
+    expect((await provider.getSubject("1")).musicTracks).toEqual([
+      { ...detail.musicTracks[0], originalTitle: "更新后的原名" },
+    ]);
     provider.close();
     for (const path of [songPath, characterPath])
       try {

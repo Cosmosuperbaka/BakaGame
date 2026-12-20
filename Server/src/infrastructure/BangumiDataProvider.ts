@@ -1,8 +1,19 @@
 import type {
   AnimeAutoFilters,
+  BangumiMusicTrack,
   BangumiSubjectDetails,
   BangumiSubjectSearchResult,
 } from "../shared/Index";
+
+/** 数据集工作线程与服务端之间的检索资料。原名和译名共用同一条关联。 */
+export interface CatalogMusicTrack extends BangumiMusicTrack {
+  originalTitle?: string;
+}
+
+export interface CatalogSubject extends BangumiSubjectDetails {
+  aliases?: string[];
+  musicTracks: CatalogMusicTrack[];
+}
 
 export interface BangumiGetSubjectOptions {
   waitForImage?: boolean;
@@ -20,7 +31,7 @@ export interface BangumiDataProvider {
    * 封面在后台补取落库；出题这类可以等一下的调用方传 `waitForImage` 换完整封面。
    * 在线 provider 的详情本就带封面，忽略该选项。
    */
-  getSubject(subjectId: string, options?: BangumiGetSubjectOptions): Promise<BangumiSubjectDetails>;
+  getSubject(subjectId: string, options?: BangumiGetSubjectOptions): Promise<CatalogSubject>;
   /** 角色立绘：本地数据集不含图片，只能回源取，结果写进回填缓存。 */
   resolveCharacterImage(characterId: number): Promise<string | undefined>;
   /**

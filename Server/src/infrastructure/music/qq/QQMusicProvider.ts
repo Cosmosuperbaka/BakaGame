@@ -33,7 +33,6 @@ import {
 } from "./QQAudioQuality";
 import { audioCacheScope, extractQqCookie } from "./QQCookie";
 import { QQLogin } from "./QQLogin";
-import { withSongMatchHints } from "../SongMatchHints";
 import { QQLyricChain } from "./QQLyrics";
 import {
   firstRecord,
@@ -44,6 +43,7 @@ import {
   readRecords,
   readText,
   stripHtmlTags,
+  withQqMatchHints,
 } from "./QQResponse";
 import type { QQMusicProviderOptions } from "./QQTypes";
 import { QQUpstream } from "./QQUpstream";
@@ -400,7 +400,7 @@ export class QQMusicProvider implements MusicProvider {
       : undefined;
 
     const baseDetails: SongDetails = {
-      ...withSongMatchHints(
+      ...withQqMatchHints(
         mapQqSong({
           mid,
           rawTitle: title,
@@ -410,7 +410,7 @@ export class QQMusicProvider implements MusicProvider {
           intervalSec: rawTrack.interval,
           pay: asRecord(rawTrack.pay),
         }),
-        [stripHtmlTags(rawTrack.title), stripHtmlTags(rawTrack.subtitle)]
+        rawTrack
       ),
       audioUrl: "",
       lyrics: [],

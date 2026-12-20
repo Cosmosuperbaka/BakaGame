@@ -177,7 +177,13 @@ export const normalizeSong = (value: unknown): SongSearchResult | undefined => {
       originSongTitle: readString(originCover.name),
       originSongArtist: originCover.artists ? artistNames(originCover) : undefined,
     },
-    mergeSongAliases(song, title, undefined)
+    mergeSongAliases(song, title, undefined),
+    asArray(song.ar ?? song.artists ?? song.artist).flatMap((entry) => {
+      const artist = asRecord(entry);
+      return [...asArray(artist.tns), ...asArray(artist.alia ?? artist.alias)].filter(
+        (name): name is string => typeof name === "string"
+      );
+    })
   );
 };
 

@@ -20,6 +20,9 @@ import {
   TRACK_NUMBER_TITLE_PATTERN,
   albumAnchorsWork,
   artistOverlap,
+  artistCreditNames,
+  normalizedArtists,
+  trackTitles,
   hasEmbeddedAnimeName,
   isSongAlbumMatch,
   normalizeSongText,
@@ -27,7 +30,7 @@ import {
 } from "./SongTitleMatching";
 
 export const ALTERNATE_VERSION_PATTERN =
-  /\b(?:re)?mix(?:ed)?\b|リミックス|双声道|雙聲道|\bthe first take\b|\b(?:tv(?:[-\s]*anime)?|game|anime|short|movie)[-\s]*(?:size|edit|ver(?:sion)?)\b/iu;
+  /\b(?:re)?mix(?:ed)?\b|\b(?:a\s*cappella|bossa nova|nightcore|sped up|edit)\b|リミックス|双声道|雙聲道|\bthe first take\b|\b(?:tv(?:[-\s]*anime)?|game|anime|short|movie)[-\s]*(?:size|edit|ver(?:sion)?)\b/iu;
 
 /**
  * 该曲名是否属于**根本没有歌声**的音轨（台词轨 / 电台谈话 / 伴奏 / 纯音乐 / 卡拉 OK）。
@@ -47,6 +50,10 @@ export const isNonVocalTrack = (title: string): boolean =>
 const CREDIT_PREFIX = /(?:アニメ|动画|動畫|动漫|動漫|剧场版|劇場版|映画|动画电影)\s*$/iu;
 const CREDIT_SUFFIX =
   /^\s*(?:(?:tv)?(?:アニメ|动画|動畫|动漫|動漫)|剧场版|劇場版|片头曲|片尾曲|插曲|主题曲|主題歌|(?:op|ed)\d*\b|より)/iu;
+// 中日文混排时的连接词不同。允许平台省略拉丁文系列名，但不能让两个不同系列丢掉前缀后互相命中。
+const creditKey = (name: string) =>
+  normalizeSongText(name).replace(/(\p{Script=Han})の(?=\p{Script=Han})/gu, "$1的");
+const SERIES_PREFIX = /^[A-Za-z][A-Za-z .'-]*\s+(?=\p{Script=Han}{4})/u;
 const CREDIT_NAME = /[《「『]([^》」』\n]{1,180})[》」』]/gu;
 
 /** 多部作品共用一首歌时允许任一完整署名。没有出处与明确写了另一部作品分开处理。 */
@@ -65,8 +72,14 @@ export const animeAttribution = (
       )
         continue;
       credited = true;
-      const key = normalizeSongText(match[1]!);
-      if (key && names.some((name) => normalizeSongText(name) === key)) return true;
+      const key = creditKey(match[1]!);
+      if (
+        key &&
+        names.some(
+          (name) => creditKey(name) === key || creditKey(name.replace(SERIES_PREFIX, "")) === key
+        )
+      )
+        return true;
     }
   }
   if (credited || hasEmbeddedAnimeName(album, names)) return false;
@@ -128,7 +141,7 @@ const supportsTrack = (
 
 const versionPenalty = (candidate: SongSearchResult, track: BangumiMusicTrack): number => {
   let penalty = 0;
-  const descriptiveText = candidate.title + " " + (candidate.album ?? "");
+  const descriptiveText = [candidate.title, candidate.album, candidate.artist].join(" ");
   const expectedText = track.title + " " + (track.artist ?? "");
   for (const [pattern, weight] of NON_ORIGINAL_MARKERS) {
     if (pattern.test(descriptiveText) && !pattern.test(expectedText)) penalty += weight;
@@ -138,26 +151,32 @@ const versionPenalty = (candidate: SongSearchResult, track: BangumiMusicTrack): 
     !ALTERNATE_VERSION_PATTERN.test(track.title)
   )
     penalty += 5;
-  if (candidate.durationMs && candidate.durationMs < 115_000) penalty += 4;
+  // 同一份短剪辑可能同时带有串烧盘标记，避免为同一原因重复扣分。
+  if (/\b(?:mixed by|dj\s*mix)|\bdj.*mix\b/iu.test(candidate.album ?? "")) penalty += 5;
+  else if (candidate.durationMs && candidate.durationMs < 120_000) penalty += 4;
   if (candidate.originCoverType === 2) penalty += 5;
   return penalty;
 };
 
 /** 一次核对身份与版本。无法证明归属时不返回分数，任何排序加分都不能越过准入条件。 */
-const evidenceScore = (
+const titleEvidenceScore = (
   candidate: SongSearchResult,
   track: BangumiMusicTrack,
   options: EvidenceOptions
 ): number | undefined => {
   if (isNonVocalTrack(candidate.title)) return undefined;
-  const names = options.animeNames ?? [];
-  const attribution = animeAttribution(candidate, names);
-  if (attribution === false) return undefined;
   const titleScore = songTitleSimilarity(candidate.title, track.title);
   const alias =
     titleScore < 2 &&
-    songMatchHints(candidate).some((hint) => songTitleSimilarity(hint, track.title) === 2);
+    songMatchHints(candidate).some(
+      (hint) =>
+        track.title.split(/[/／]/u).some((part) => songTitleSimilarity(hint, part) === 2) ||
+        songTitleSimilarity(hint, track.title) === 2
+    );
   const sameAlbum = isSongAlbumMatch(candidate.album, track.title);
+  if (!titleScore && !alias && !sameAlbum) return undefined;
+  const attribution = animeAttribution(candidate, options.animeNames ?? []);
+  if (attribution === false) return undefined;
   const overlap = artistOverlap(candidate, track);
   if (
     !supportsTrack(candidate, track, options, {
@@ -172,10 +191,27 @@ const evidenceScore = (
   }
   let score = alias ? 2 : titleScore;
   if (sameAlbum) score += 2;
-  if (overlap !== undefined) score += overlap ? 5 : -3;
+  if (overlap !== undefined) score += overlap ? 8 : -5;
   if (attribution) score += 4;
   if (options.animeScoped) score += ANIME_SCOPED_BONUS;
   return score - versionPenalty(candidate, track);
+};
+
+const evidenceScore = (
+  candidate: SongSearchResult,
+  track: BangumiMusicTrack,
+  options: EvidenceOptions
+): number | undefined => {
+  let best: number | undefined;
+  for (const title of trackTitles(track)) {
+    const score = titleEvidenceScore(
+      candidate,
+      title === track.title ? track : { ...track, title },
+      options
+    );
+    if (score !== undefined && (best === undefined || score > best)) best = score;
+  }
+  return best;
 };
 
 export const hasAnimeSongEvidence = (
@@ -193,25 +229,34 @@ export const buildTrackQueries = (
   track: BangumiMusicTrack,
   anime: BangumiSubjectDetails
 ): { queries: string[]; scopeQueries: string[] } => {
-  const queries: string[] = [];
-  // 歌手名只在**足够短**时才拼进检索词：Bangumi 的 artist 常是整串声优列表
-  // （「A、B、C、D、E、F」这种），拼进去等于把检索词毁掉，网易云什么都搜不到。
-  // 这时退回番剧名（原名往往是英文，与中文 / 日文名都不一样）。
-  const artistQuery =
-    track.artist && track.artist.trim().length <= MAX_ARTIST_QUERY_LENGTH
-      ? track.artist.trim()
-      : "";
-  if (artistQuery) queries.push(`${track.title} ${artistQuery}`);
-  if (anime.name) queries.push(`${track.title} ${anime.name}`);
-  if (anime.nameCn && anime.nameCn !== anime.name) queries.push(`${track.title} ${anime.nameCn}`);
-  queries.push(track.title);
-
-  const scopeQueries = [
-    anime.name ? `${track.title} ${anime.name}` : "",
-    anime.nameCn && anime.nameCn !== anime.name ? `${track.title} ${anime.nameCn}` : "",
+  const [original, translated] = trackTitles(track);
+  const artists = track.artist ? artistCreditNames(track.artist) : [];
+  const artist = artists.find(
+    (name) => name.length <= MAX_ARTIST_QUERY_LENGTH && normalizedArtists(name).size
+  );
+  const parts = original
+    .split(/[/／]/u)
+    .map((part) => part.trim())
+    .filter((part) => part.length >= 2);
+  const [primary, second] = parts.length === 2 ? parts : [original];
+  const translatedPart = translated?.split(/[/／]/u)[0]?.trim();
+  const scopes = [
+    anime.name ? primary + " " + anime.name : "",
+    anime.nameCn ? (translatedPart || primary) + " " + anime.nameCn : "",
   ].filter(Boolean);
-
-  return { queries, scopeQueries };
+  const scopeQueries = [...new Set(scopes)];
+  const queries = [
+    ...new Set(
+      [
+        artist ? primary + " " + artist : "",
+        second ? (artist ? second + " " + artist : second) : "",
+        ...(second ? scopeQueries.slice(-1) : scopeQueries),
+        primary,
+        translated ?? "",
+      ].filter(Boolean)
+    ),
+  ].slice(0, 4);
+  return { queries, scopeQueries: scopeQueries.filter((word) => queries.includes(word)) };
 };
 
 /** 仅在已通过身份核对的候选之间比较版本，同分沿用平台顺序。 */

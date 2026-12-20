@@ -968,8 +968,48 @@ test("近期作品刷新时补上上游新加的角色与主题曲，新角色�
 
     // 再刷一次：角色与曲目都已在库，只拉作品与两张清单，不重复拉详情。
     calls.length = 0;
+    payloads[`${API}/v0/subjects/61/subjects`] = [
+      { id: 801, type: 3, relation: "片头曲", name: "原题" },
+    ];
     expect(await updater.refresh(61)).toBe(true);
     expect(calls).toHaveLength(3);
+    expect(db.query("SELECT * FROM music_original_titles").all()).toEqual([
+      { music_id: 801, title: "原题" },
+    ]);
+    expect(db.query("SELECT title,artist FROM subject_music_relations").all()).toEqual([
+      { title: "OP", artist: "歌手甲" },
+    ]);
+    db.close();
+  });
+});
+
+test("新音乐条目的译名和原名指向同一条关联，重复刷新不增行", async () => {
+  await withTemp(async (directory) => {
+    const db = withRelationTables(dataset(directory, [{ id: 61, heat: 10 }]));
+    seedAiring(db);
+    const payloads = airingPayloads();
+    payloads[`${API}/v0/subjects/801`] = { id: 801, type: 3, name: "OP", name_cn: "译名" };
+    const { fetcher } = upstream((url) =>
+      url in payloads ? { body: payloads[url] } : { status: 404 }
+    );
+    const updater = new SubjectUpdater({
+      db,
+      base: API,
+      search: searchStub().index,
+      fetcher,
+      logger: { info: () => {} },
+      now: () => NOW_2026,
+      sleep: () => Promise.resolve(),
+    });
+    expect(await updater.refresh(61)).toBe(true);
+    expect(await updater.refresh(61)).toBe(true);
+    expect(
+      db
+        .query(
+          "SELECT r.title, o.title AS original FROM subject_music_relations r JOIN music_original_titles o USING(music_id)"
+        )
+        .all()
+    ).toEqual([{ title: "译名", original: "OP" }]);
     db.close();
   });
 });

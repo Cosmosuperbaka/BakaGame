@@ -7,11 +7,10 @@ import { detectTrackKindFromText, isBangumiCreditsEntry } from "../shared/Index"
 import type {
   AnimeAutoFilters,
   BangumiMusicTrack,
-  BangumiSubjectDetails,
   BangumiSubjectSearchResult,
 } from "../shared/Index";
 import { BangumiSearchIndex, parseJsonStrings } from "./BangumiSearchIndex";
-import type { BangumiDataProvider } from "./BangumiDataProvider";
+import type { BangumiDataProvider, CatalogMusicTrack, CatalogSubject } from "./BangumiDataProvider";
 import { SONG_SUBJECT_LIMIT_BOUNDS } from "../shared/SettingBounds";
 import { escapeLike, ftsPhrase } from "./db/FtsQuery";
 import type { BangumiSearchOptions } from "./BangumiSearchIndex";
@@ -49,6 +48,7 @@ export interface SubjectRow {
   id: number | string;
   name: string;
   name_cn?: string | null;
+  aliases?: string | null;
   image?: string | null;
   date?: string | null;
   score?: number | null;
@@ -70,6 +70,7 @@ export interface SubjectRow {
  */
 export interface MusicRelationRow {
   title: string;
+  original_title?: string | null;
   artist?: string | null;
   relation_type?: number | null;
   relation_order?: number | null;
@@ -361,7 +362,7 @@ export class LocalBangumiProvider implements BangumiDataProvider {
   async getSubject(
     subjectId: string,
     options: { waitForImage?: boolean } = {}
-  ): Promise<BangumiSubjectDetails> {
+  ): Promise<CatalogSubject> {
     const id = Number(subjectId);
     if (!Number.isInteger(id) || id <= 0)
       throw new AppError("BANGUMI_SUBJECT_NOT_FOUND", "番剧条目不存在");
@@ -374,21 +375,36 @@ export class LocalBangumiProvider implements BangumiDataProvider {
     // 合成占位行——版权署名、制作委员会、动画师/作家署名等，会被标成 opening
     // 并排在真实曲目之前，不剔除会拿与番剧无关的歌当 OP。文本规则
     // isBangumiCreditsEntry 作为第二道防线，同时覆盖联网 API 路径。
+    const hasOriginals = this.db
+      .query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='music_original_titles'")
+      .get();
     const relations = this.db
       .query(
-        "SELECT r.title, r.artist, r.relation_type, r.relation_order FROM subject_music_relations r WHERE r.subject_id=? AND r.music_id > 0 ORDER BY r.relation_order, r.music_id"
+        `SELECT r.title, r.artist, r.relation_type, r.relation_order,
+                ${hasOriginals ? "coalesce(o.title, m.name)" : "m.name"} AS original_title
+           FROM subject_music_relations r
+           LEFT JOIN subjects m ON m.id = r.music_id AND m.type = 3
+           ${hasOriginals ? "LEFT JOIN music_original_titles o ON o.music_id = r.music_id" : ""}
+          WHERE r.subject_id=? AND r.music_id > 0 ORDER BY r.relation_order, r.music_id`
       )
       .all(id) as MusicRelationRow[];
     const seen = new Set<string>();
-    const musicTracks: BangumiMusicTrack[] = relations
+    const musicTracks: CatalogMusicTrack[] = relations
       .filter(
         (m) => typeof m.title === "string" && m.title.trim() && !isBangumiCreditsEntry(m.title)
       )
-      .map((m) => ({
-        title: m.title.trim(),
-        artist: m.artist || undefined,
-        kind: normalizeKind(m.title.trim(), Number(m.relation_type)),
-      }))
+      .map((m) => {
+        const title = m.title.trim();
+        const original = m.original_title?.trim();
+        return {
+          title,
+          ...(original && original !== title && !isBangumiCreditsEntry(original)
+            ? { originalTitle: original }
+            : {}),
+          artist: m.artist || undefined,
+          kind: normalizeKind(title, Number(m.relation_type)),
+        };
+      })
       .filter((m) => {
         const key = `${m.kind}:${m.title.toLowerCase()}:${m.artist?.toLowerCase() ?? ""}`;
         if (seen.has(key)) return false;
@@ -400,6 +416,7 @@ export class LocalBangumiProvider implements BangumiDataProvider {
       ...toResult({ ...row, image: imageUrl }, ""),
       summary: row.summary || undefined,
       locked: false,
+      aliases: parseJsonStrings(row.aliases),
       musicTracks,
     };
   }

@@ -19,6 +19,8 @@ import {
   ALBUM_SEARCH_LIMIT,
   ANIME_RELEASE_CONTEXT_PATTERN,
   albumNameScore,
+  attributionNames,
+  trackTitles,
   buildAlbumQueries,
   isUnplayableAlbumTrack,
   normalizeSongTitle,
@@ -96,7 +98,7 @@ export const resolveAlbumTrackCandidates = async (
 ): Promise<SongSearchResult[]> => {
   // 供应商不支持专辑能力时静默跳过（接口方法都是可选的）。
   if (!provider.searchAlbums || !provider.getAlbumSongs) return [];
-  const animeNames = [...new Set([anime.name, anime.nameCn].filter(Boolean))];
+  const animeNames = attributionNames(anime);
 
   // 同一条目的多个检索词之间没有依赖，**必须并行回源**（与 searchAnimeTrackCandidates 一致）：
   // 串行发会把专辑路径变成 3~6 次顺序等待，自动出题的等待时间直接翻倍。
@@ -129,7 +131,11 @@ export const resolveAlbumTrackCandidates = async (
       return {
         entry,
         artistMatches,
-        score: albumNameScore(entry.name, track.title, animeNames, artistMatches),
+        score: Math.max(
+          ...trackTitles(track).map((title) =>
+            albumNameScore(entry.name, title, animeNames, artistMatches)
+          )
+        ),
       };
     })
     .filter((item) => {
@@ -204,11 +210,11 @@ export const resolveAnimeLevelCandidates = async (
   cookie: MusicCookieInput | undefined,
   budget: { search: number }
 ): Promise<SongSearchResult[]> => {
-  const animeNames = [...new Set([anime.name, anime.nameCn].filter(Boolean))];
+  const animeNames = attributionNames(anime);
   if (animeNames.length === 0) return [];
   // 同样并行回源（见 resolveAlbumTrackCandidates 的说明）：番剧名与中文名之间无依赖。
   const searches = await Promise.all(
-    animeNames.map(async (name) => {
+    [...new Set([anime.name, anime.nameCn].filter(Boolean))].map(async (name) => {
       if (budget.search <= 0) return [] as SongSearchResult[];
       budget.search -= 1;
       try {

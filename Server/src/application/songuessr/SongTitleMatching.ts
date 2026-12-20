@@ -1,4 +1,6 @@
 /** 曲名/专辑/歌手的归一、相似度与匹配门禁（出题候选过滤的纯函数）。 */
+import type { CatalogMusicTrack, CatalogSubject } from "../../infrastructure/BangumiDataProvider";
+import { artistMatchHints } from "../../infrastructure/music/SongMatchHints";
 import { AppError } from "../../domain/Errors";
 import { stripVersionInfo } from "../../domain/TitlePatterns";
 import {
@@ -26,6 +28,23 @@ import {
 export const normalizeSongText = (value: string) => normalizeComparableText(value);
 
 export const normalizeSongTitle = (value: string) => normalizeSongText(stripVersionInfo(value));
+
+/** 原始标题优先，译名仍参与召回、核对和展示。两者不能拆成两份抽签权重。 */
+export const trackTitles = (track: CatalogMusicTrack): string[] =>
+  track.originalTitle && track.originalTitle !== track.title
+    ? [track.originalTitle, track.title]
+    : [track.title];
+
+/** 作品别名只用于核对，不用来扩张上游请求或给短缩写做子串匹配。 */
+export const attributionNames = (anime: CatalogSubject): string[] => [
+  ...new Set(
+    [
+      anime.name,
+      anime.nameCn,
+      ...(anime.aliases ?? []).filter((alias) => normalizeSongText(alias).length >= 4),
+    ].filter(Boolean)
+  ),
+];
 
 /**
  * 「候选名是期望名的截断」这一方向的匹配门槛：截断名既够长、又占原名足够比例才算匹配。
@@ -169,7 +188,7 @@ export const ANIME_RELEASE_CONTEXT_PATTERN =
  * 完全不是同一次录音，即使曲名一模一样也必须排在原版之后。
  */
 export const INSTRUMENTAL_ARRANGEMENT_PATTERN =
-  /交响|交響|管弦|オーケストラ|\borchestra\b|吹奏楽|吹奏乐|弦乐|弦樂|钢琴|鋼琴|ピアノ|\bpiano\b|八音盒|音乐盒|音樂盒|オルゴール|music\s*box|演奏|器乐版|純器樂|instrumental|アレンジ|\barra[gn]\w*|改编|改編|アコースティック/iu;
+  /交响|交響|管弦|オーケストラ|\borchestra\b|吹奏楽|吹奏乐|すいそうがく団|弦乐|弦樂|钢琴|鋼琴|ピアノ|\bpiano\b|八音盒|音乐盒|音樂盒|オルゴール|music\s*box|演奏|器乐版|純器樂|instrumental|アレンジ|\barra[gn]\w*|改编|改編|アコースティック/iu;
 /**
  * 非原唱标记与其降权分。命中即降权，但**只在 Bangumi 曲目自身没有该标记时生效**：
  * 题面本身就是 Cover / Arrange / Remix 版本时，不该把候选都当成「非原版」罚一遍
@@ -211,6 +230,9 @@ export const artistOverlap = (
   const trackArtists = track.artist ? normalizedArtists(track.artist) : new Set<string>();
   if (trackArtists.size === 0) return undefined;
   const candidateArtists = normalizedArtists(candidate.artist);
+  for (const credit of artistMatchHints(candidate)) {
+    for (const name of normalizedArtists(credit)) candidateArtists.add(name);
+  }
   if (candidateArtists.size === 0) return undefined;
   return [...trackArtists].some((artist) => candidateArtists.has(artist));
 };
@@ -492,9 +514,12 @@ export const buildAlbumQueries = (
     const trimmed = value.trim();
     if (trimmed && !queries.includes(trimmed)) queries.push(trimmed);
   };
-  push(track.title);
-  push(stripAnimeWrapper(track.title, animeNames));
-  const kindKeyword = ALBUM_KIND_KEYWORDS.find((keyword) => track.title.includes(keyword));
+  const titles = trackTitles(track);
+  for (const title of titles) push(title);
+  push(stripAnimeWrapper(titles[0], animeNames));
+  const kindKeyword = ALBUM_KIND_KEYWORDS.find((keyword) =>
+    titles.some((title) => title.includes(keyword))
+  );
   if (kindKeyword) {
     for (const name of animeNames) push(`${name} ${kindKeyword}`);
   }

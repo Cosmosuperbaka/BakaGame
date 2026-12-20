@@ -23,7 +23,7 @@ import {
   isUnusableSongCandidate,
   type SonGuessrRoomRecord,
 } from "./Records";
-import { isAlbumLikeTrackKind } from "./SongTitleMatching";
+import { attributionNames, isAlbumLikeTrackKind } from "./SongTitleMatching";
 import { isSameSongWork } from "../../infrastructure/music/MusicDeduplicator";
 import type { SonGuessrContext } from "./Context";
 import { refineTrackKind } from "./AnimeAutoPick";
@@ -69,7 +69,7 @@ export const resolveSpecifiedAnimeSong = async (
     if (!isUnusableSongCandidate(error)) throw error;
     throw new AppError("BANGUMI_NO_MUSIC", "所选歌曲无法播放或获取音频失败");
   }
-  const animeNames = [anime.name, anime.nameCn].filter(Boolean);
+  const animeNames = attributionNames(anime);
   const attribution = animeAttribution(song, animeNames);
   const choices = lastChoices.get(connection);
   const selected =
@@ -100,7 +100,7 @@ export const resolveAnimeMatchedSongs = async (
   const { room } = requireRoomPlayer(ctx, connection);
   if (anime.musicTracks.length === 0) return [];
   // 与自动出题同源：番剧名既用于拼检索词，也用于「候选是否确属本番」的锚点判定。
-  const animeNames = [anime.name, anime.nameCn].filter((name): name is string => Boolean(name));
+  const animeNames = attributionNames(anime);
 
   const budget = { search: ANIME_SONG_SEARCH_BUDGET, detail: ANIME_SONG_DETAIL_BUDGET };
   // 与自动出题同口径按成败归还租约，凭据失效才能在这里摘号。
@@ -188,7 +188,8 @@ export const registerMatchedSongs = (
     // 类型同样按「歌曲自身文本」细化（与自动出题的 refineTrackKind 同源）。
     match.results.push({
       track: {
-        ...track,
+        title: track.title,
+        artist: track.artist,
         kind: refineTrackKindByText(track.kind, `${song.title} ${song.album ?? ""}`),
       },
       song,
