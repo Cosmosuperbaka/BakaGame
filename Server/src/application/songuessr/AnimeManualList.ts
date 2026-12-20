@@ -2,7 +2,6 @@ import { AppError } from "../../domain/Errors";
 import {
   refineTrackKindByText,
   type BangumiMusicTrack,
-  type BangumiMusicTrackKind,
   type BangumiSongCandidate,
   type BangumiSubjectDetails,
   type ConnectionRecord,
@@ -10,7 +9,13 @@ import {
   type SongSearchResult,
 } from "../../shared/Index";
 import type { MusicCookieInput, MusicProvider } from "../../infrastructure/music/MusicProvider";
-import { buildTrackQueries, rankEvidencedCandidates } from "./AnimeSongEvidence";
+import {
+  animeAttribution,
+  buildTrackQueries,
+  hasAnimeSongEvidence,
+  isNonVocalTrack,
+  rankEvidencedCandidates,
+} from "./AnimeSongEvidence";
 import { withAggregatedAccounts, withSongAccount } from "./MusicPool";
 import {
   ANIME_SONG_DETAIL_BUDGET,
@@ -18,7 +23,8 @@ import {
   isUnusableSongCandidate,
   type SonGuessrRoomRecord,
 } from "./Records";
-import { isAlbumLikeTrackKind, isAlbumNameMatch, isSongTitleMatch } from "./SongTitleMatching";
+import { isAlbumLikeTrackKind } from "./SongTitleMatching";
+import { isSameSongWork } from "../../infrastructure/music/MusicDeduplicator";
 import type { SonGuessrContext } from "./Context";
 import { refineTrackKind } from "./AnimeAutoPick";
 import {
@@ -41,11 +47,19 @@ interface AnimeTrackMatchContext {
   seenSongIds: Set<string>;
 }
 
+// 详情接口可能省略搜索时的歌名译文、出处和专辑信息。只保留该连接最近一次
+// 经服务端核对的列表，换番或断线后可由详情重新证明归属，不依赖客户端回传的曲目。
+const lastChoices = new WeakMap<
+  ConnectionRecord,
+  { subjectId: string; results: BangumiSongCandidate[] }
+>();
+
 export const resolveSpecifiedAnimeSong = async (
   ctx: SonGuessrContext,
   room: SonGuessrRoomRecord,
   anime: BangumiSubjectDetails,
-  songId: string
+  songId: string,
+  connection: ConnectionRecord
 ): Promise<{ song: SongDetails; track: BangumiMusicTrack }> => {
   const provider = ctx.options.musicProvider;
   let song: SongDetails;
@@ -55,20 +69,25 @@ export const resolveSpecifiedAnimeSong = async (
     if (!isUnusableSongCandidate(error)) throw error;
     throw new AppError("BANGUMI_NO_MUSIC", "所选歌曲无法播放或获取音频失败");
   }
-  const matchedTrack = anime.musicTracks.find((t) => isSongTitleMatch(song.title, t.title)) ??
-    (song.album
-      ? anime.musicTracks.find((t) => isAlbumNameMatch(song.album!, t.title))
-      : undefined) ??
-    anime.musicTracks.find((t) => t.artist && song.artist.includes(t.artist)) ??
-    anime.musicTracks[0] ?? {
-      title: song.title,
-      artist: song.artist,
-      kind: "theme" as BangumiMusicTrackKind,
-    };
-  const trackKind = refineTrackKind(matchedTrack.kind, song);
+  const animeNames = [anime.name, anime.nameCn].filter(Boolean);
+  const attribution = animeAttribution(song, animeNames);
+  const choices = lastChoices.get(connection);
+  const selected =
+    choices?.subjectId === anime.id
+      ? choices.results.find((entry) => entry.song.id === songId)
+      : undefined;
+  const matchedTrack =
+    selected && isSameSongWork(selected.song, song)
+      ? selected.track
+      : anime.musicTracks.find((track) => hasAnimeSongEvidence(song, track, { animeNames }));
+  if (isNonVocalTrack(song.title) || attribution === false || (!matchedTrack && !attribution)) {
+    throw new AppError("BANGUMI_NO_MUSIC", "无法确认所选歌曲属于该番剧，请重新选择关联歌曲");
+  }
+  const track = matchedTrack ?? { title: song.title, artist: song.artist, kind: "theme" };
+  const trackKind = refineTrackKind(track.kind, song);
   return {
     song,
-    track: { ...matchedTrack, kind: trackKind },
+    track: { title: track.title, artist: track.artist, kind: trackKind },
   };
 };
 
@@ -100,6 +119,7 @@ export const resolveAnimeMatchedSongs = async (
       await matchAnimeTrack(ctx, match, track);
     }
     await fillAnimeLevelFallback(ctx, match);
+    lastChoices.set(connection, { subjectId: anime.id, results: match.results });
     return match.results;
   });
 };
@@ -117,7 +137,6 @@ export const matchAnimeTrack = async (
     const matched = await searchAnimeTrackCandidates(
       match.provider,
       queries,
-      track,
       match.cookie,
       match.budget,
       scopeQueries

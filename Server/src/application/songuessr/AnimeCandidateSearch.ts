@@ -6,7 +6,13 @@ import {
   type SongSearchResult,
 } from "../../shared/Index";
 import type { MusicCookieInput, MusicProvider } from "../../infrastructure/music/MusicProvider";
-import { ALTERNATE_VERSION_PATTERN } from "./AnimeSongEvidence";
+import {
+  ALTERNATE_VERSION_PATTERN,
+  animeAttribution,
+  hasAnimeSongEvidence,
+  isNonVocalTrack,
+  namesSpecificSong,
+} from "./AnimeSongEvidence";
 import { ANIME_SONG_SEARCH_LIMIT, isUnusableSongCandidate } from "./Records";
 import {
   ALBUM_NAME_EXACT_SCORE,
@@ -14,9 +20,6 @@ import {
   ANIME_RELEASE_CONTEXT_PATTERN,
   albumNameScore,
   buildAlbumQueries,
-  hasEmbeddedAnimeName,
-  isSongCandidateMatch,
-  isSongTitleMatch,
   isUnplayableAlbumTrack,
   normalizeSongTitle,
   normalizedArtists,
@@ -26,20 +29,19 @@ import type { SonGuessrContext } from "./Context";
 
 /** 猜番候选检索：按曲目、专辑与番剧级三种口径向音乐上游检索候选。 */
 
-/**
- * 用同一曲目的多个检索词并行回源，合并去重后只保留与曲目相关的候选。
- * 命中的判定同时接受「曲名命中」与「专辑名与原曲目名完全一致」——后者用于
- * 召回挂在整张原声带专辑下的官方原版（见 `isSongAlbumMatch`）。
- */
+/** 并行检索并去重。身份交给统一评分核对，避免预筛时漏掉仅译名命中的曲目。 */
 export const searchAnimeTrackCandidates = async (
   provider: MusicProvider,
   queries: string[],
-  track: BangumiMusicTrack,
   cookie: MusicCookieInput | undefined,
   budget: { search: number },
   /** 带番剧名/中文名的检索词：命中它们的候选标记为「番剧上下文命中」。 */
   scopeQueries: readonly string[] = []
-): Promise<{ candidates: SongSearchResult[]; animeScopedIds: Set<string> }> => {
+): Promise<{
+  candidates: SongSearchResult[];
+  animeScopedIds: Set<string>;
+  onlyScopedIds: Set<string>;
+}> => {
   const searches = await Promise.all(
     queries.map(async (query) => {
       if (budget.search <= 0) return { query, results: [] as SongSearchResult[] };
@@ -55,18 +57,22 @@ export const searchAnimeTrackCandidates = async (
 
   const merged = new Map<string, SongSearchResult>();
   const animeScopedIds = new Set<string>();
+  const generalIds = new Set<string>();
   for (const { query, results } of searches) {
     // 标记必须做在「已合并」判断**之前**：候选可能先在裸曲名检索里进池、
     // 之后才在带番剧名的检索里出现，那一次出现才是「属于本番」的证据。
     const scoped = scopeQueries.includes(query);
     for (const candidate of results) {
       if (scoped) animeScopedIds.add(candidate.id);
+      else generalIds.add(candidate.id);
       if (merged.has(candidate.id)) continue;
-      if (!isSongCandidateMatch(candidate, track.title)) continue;
       merged.set(candidate.id, candidate);
     }
   }
-  return { candidates: [...merged.values()], animeScopedIds };
+  const onlyScopedIds = new Set(
+    [...animeScopedIds].filter((id) => generalIds.size && !generalIds.has(id))
+  );
+  return { candidates: [...merged.values()], animeScopedIds, onlyScopedIds };
 };
 
 /**
@@ -81,7 +87,7 @@ export const searchAnimeTrackCandidates = async (
  * 它们不是可出的原曲；剩下的顺序随机，避免每次都从专辑第一轨出题。
  */
 export const resolveAlbumTrackCandidates = async (
-  ctx: SonGuessrContext,
+  ctx: Pick<SonGuessrContext, "random">,
   provider: MusicProvider,
   track: BangumiMusicTrack,
   anime: BangumiSubjectDetails,
@@ -90,7 +96,7 @@ export const resolveAlbumTrackCandidates = async (
 ): Promise<SongSearchResult[]> => {
   // 供应商不支持专辑能力时静默跳过（接口方法都是可选的）。
   if (!provider.searchAlbums || !provider.getAlbumSongs) return [];
-  const animeNames = [anime.name, anime.nameCn].filter((name): name is string => Boolean(name));
+  const animeNames = [...new Set([anime.name, anime.nameCn].filter(Boolean))];
 
   // 同一条目的多个检索词之间没有依赖，**必须并行回源**（与 searchAnimeTrackCandidates 一致）：
   // 串行发会把专辑路径变成 3~6 次顺序等待，自动出题的等待时间直接翻倍。
@@ -135,7 +141,11 @@ export const resolveAlbumTrackCandidates = async (
       // 实测事故：条目《TVアニメ Summer Pockets "leave a mark"》（角色歌集，艺人
       // 是本作 CV）被 LUREKS 2026 年的无关同名专辑《Leave a Mark》以 60 分顶替，
       // 专辑曲目直接出题。与 resolveAnimeLevelCandidates 的 belongsToAnime 同口径。
-      if (item.score >= ALBUM_NAME_EXACT_SCORE) return true;
+      if (
+        item.score >= ALBUM_NAME_EXACT_SCORE &&
+        (!trackArtists.size || !normalizedArtists(item.entry.artist ?? "").size)
+      )
+        return true;
       const normalizedEntry = normalizeSongTitle(item.entry.name);
       return animeNames.some((name) => {
         const normalizedName = normalizeSongTitle(name);
@@ -163,7 +173,11 @@ export const resolveAlbumTrackCandidates = async (
     if (!isUnusableSongCandidate(error)) throw error;
     return [];
   }
-  const playable = songs.filter((song) => !isUnplayableAlbumTrack(song.title));
+  const playable = songs.filter((song) => {
+    if (isUnplayableAlbumTrack(song.title) || isNonVocalTrack(song.title)) return false;
+    if (namesSpecificSong(track)) return hasAnimeSongEvidence(song, track, { animeNames });
+    return animeAttribution(song, animeNames) !== false;
+  });
   // 原版优先：同盘里的 Remix / TV Size 分轨只是「版本不同」（整盘都是版本分轨时
   // 兜底可出），但原版存在时不得随机抢先。
   const originals = playable.filter((song) => !ALTERNATE_VERSION_PATTERN.test(song.title));
@@ -178,21 +192,19 @@ export const resolveAlbumTrackCandidates = async (
  * （《「クラスターエッジ」キャラクターコレクション》搜专辑一张都搜不到，但用番剧
  * **原名** `CLUSTER EDGE` 能搜出该番的《ココロのつぼみ》《FLY HIGH》）。
  *
- * 只保留两种能证明「属于本番」的候选：
- * - 专辑名含番剧名（任一形态）；
- * - 歌名与该番任一 Bangumi 曲目标题一致（跨条目互证）。
+ * 平台标明了本番出处，或与本番某条曲目通过相同的归属核对，才可出题。
  *
  * 因此可能出到该番的**其它**曲目而非条目指名的那张专辑，这是有意的取舍：猜番模式下
  * 玩家猜的是番剧名，出一首确实属于该番的歌远好于整条出不了题。
  */
 export const resolveAnimeLevelCandidates = async (
-  ctx: SonGuessrContext,
+  ctx: Pick<SonGuessrContext, "random">,
   provider: MusicProvider,
   anime: BangumiSubjectDetails,
   cookie: MusicCookieInput | undefined,
   budget: { search: number }
 ): Promise<SongSearchResult[]> => {
-  const animeNames = [anime.name, anime.nameCn].filter((name): name is string => Boolean(name));
+  const animeNames = [...new Set([anime.name, anime.nameCn].filter(Boolean))];
   if (animeNames.length === 0) return [];
   // 同样并行回源（见 resolveAlbumTrackCandidates 的说明）：番剧名与中文名之间无依赖。
   const searches = await Promise.all(
@@ -212,19 +224,13 @@ export const resolveAnimeLevelCandidates = async (
     for (const candidate of found)
       if (!collected.has(candidate.id)) collected.set(candidate.id, candidate);
   }
-  const otherTrackTitles = anime.musicTracks.map((entry) => entry.title);
   const belongsToAnime = (candidate: SongSearchResult): boolean => {
-    const album = candidate.album ?? "";
-    if (hasEmbeddedAnimeName(album, animeNames)) return false;
-    // 专辑名含番剧名**还不够**：番剧名撞车的外文歌/同名歌，专辑名往往也叫同一个名字。
-    // 必须再有一层发行上下文（动画 / 原声带 / 主题歌 / 角色歌 …）才算证据。
-    if (
-      animeNames.some((name) => album.includes(name)) &&
-      ANIME_RELEASE_CONTEXT_PATTERN.test(album)
-    ) {
-      return true;
-    }
-    return otherTrackTitles.some((title) => isSongTitleMatch(candidate.title, title));
+    if (isNonVocalTrack(candidate.title)) return false;
+    const attribution = animeAttribution(candidate, animeNames);
+    if (attribution !== undefined) return attribution;
+    return anime.musicTracks.some((track) =>
+      hasAnimeSongEvidence(candidate, track, { animeNames })
+    );
   };
   return shuffle([...collected.values()].filter(belongsToAnime), ctx.random);
 };

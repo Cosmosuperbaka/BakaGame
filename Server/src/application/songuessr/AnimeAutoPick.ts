@@ -11,6 +11,7 @@ import {
 } from "../../shared/Index";
 import {
   buildTrackQueries,
+  animeAttribution,
   fallbackKindOfSong,
   isBelowMinPopularity,
   isNonVocalTrack,
@@ -30,7 +31,7 @@ import {
   isUnusableSongCandidate,
   type SonGuessrRoomRecord,
 } from "./Records";
-import { isAlbumLikeTrackKind } from "./SongTitleMatching";
+import { artistOverlap, isAlbumLikeTrackKind, songTitleSimilarity } from "./SongTitleMatching";
 import type { SonGuessrContext } from "./Context";
 import {
   searchAnimeTrackCandidates,
@@ -126,17 +127,27 @@ export const resolveTrackSong = async (
   const { queries, scopeQueries } = buildTrackQueries(track, lookup.anime);
   // 同一曲目的多个检索词之间没有依赖，并行回源把最坏等待压到一次上游往返。
   // 带番剧名的检索词单独标出来：命中它们的候选是「确实属于本番」的强证据。
-  const matched = await searchAnimeTrackCandidates(
-    provider,
-    queries,
-    track,
-    cookie,
-    budget,
-    scopeQueries
-  );
+  const matched = await searchAnimeTrackCandidates(provider, queries, cookie, budget, scopeQueries);
   // 网易云会把翻唱、器乐改编、伴奏等版本混排在原版之前；先按「原版优先」评分
   // 降序排列，再依次验证可播放性，确保原版存在时不会被翻唱版抢占。
   const ranked = rankEvidencedCandidates(matched, track, animeNames);
+  // 同名翻唱本身没有归属证据时，只借它的原曲指针，不能把翻唱直接当题目。
+  if (!ranked.length && track.artist && budget.detail > 0) {
+    const cover = matched.candidates.find(
+      (candidate) =>
+        candidate.originCoverType === 2 &&
+        songTitleSimilarity(candidate.title, track.title) === 2 &&
+        animeAttribution(candidate, animeNames) !== false
+    );
+    if (cover) {
+      const originalId =
+        cover.originSongId ?? (await loadPlayableSong(ctx, lookup, cover.id))?.originSongId;
+      if (originalId && originalId !== cover.id && !lookup.originRetryIds.has(originalId)) {
+        lookup.originRetryIds.add(originalId);
+        ranked.push({ id: originalId, title: track.title, artist: track.artist });
+      }
+    }
+  }
   const pool = await resolveTrackPool(ctx, lookup, track, ranked);
   // 三条路都没拿到可出的歌时换下一首关联曲目，绝不硬塞弱候选。
   if (pool.list.length === 0) return undefined;
@@ -206,7 +217,14 @@ export const verifyTrackPool = async (
     // 台词轨 / 伴奏 / 纯音乐一律否决，且**不占验证名额**：特典 CD 里它们常成批
     // 排在前面，若让它们吃掉 ANIME_TRACK_DETAIL_ATTEMPTS，真正的歌连被验证的机会都没有。
     // 宁可这部番出不了题，也不能放一段对白让玩家猜。
-    if (isNonVocalTrack(song.title)) {
+    const attribution = animeAttribution(song, lookup.animeNames);
+    if (
+      isNonVocalTrack(song.title) ||
+      attribution === false ||
+      (lookup.originRetryIds.has(candidate.id) &&
+        !attribution &&
+        artistOverlap(song, pool.track) === false)
+    ) {
       attempts -= 1;
       continue;
     }
@@ -243,6 +261,7 @@ export const loadPlayableSong = async (
   lookup: AnimeSongLookup,
   songId: string
 ): Promise<SongDetails | undefined> => {
+  if (lookup.budget.detail <= 0) return undefined;
   lookup.budget.detail -= 1;
   try {
     return await lookup.provider.getSong(songId, lookup.cookie);
@@ -264,7 +283,8 @@ export const buildTrackPick = (
   return {
     song,
     track: {
-      ...track,
+      title: fromAnimeLevel ? song.title : track.title,
+      artist: fromAnimeLevel ? song.artist : track.artist,
       kind: refineTrackKind(fromAnimeLevel ? "theme" : track.kind, song),
     },
   };

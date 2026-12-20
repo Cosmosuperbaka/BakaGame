@@ -33,6 +33,7 @@ import {
 } from "./QQAudioQuality";
 import { audioCacheScope, extractQqCookie } from "./QQCookie";
 import { QQLogin } from "./QQLogin";
+import { withSongMatchHints } from "../SongMatchHints";
 import { QQLyricChain } from "./QQLyrics";
 import {
   firstRecord,
@@ -399,15 +400,18 @@ export class QQMusicProvider implements MusicProvider {
       : undefined;
 
     const baseDetails: SongDetails = {
-      ...mapQqSong({
-        mid,
-        rawTitle: title,
-        singer: rawTrack.singer,
-        rawAlbum: album.name || album.title || undefined,
-        albumId: Number(album.id),
-        intervalSec: rawTrack.interval,
-        pay: asRecord(rawTrack.pay),
-      }),
+      ...withSongMatchHints(
+        mapQqSong({
+          mid,
+          rawTitle: title,
+          singer: rawTrack.singer,
+          rawAlbum: album.name || album.title || undefined,
+          albumId: Number(album.id),
+          intervalSec: rawTrack.interval,
+          pay: asRecord(rawTrack.pay),
+        }),
+        [stripHtmlTags(rawTrack.title), stripHtmlTags(rawTrack.subtitle)]
+      ),
       audioUrl: "",
       lyrics: [],
       releaseYear: Number.isFinite(releaseYear) ? releaseYear : undefined,

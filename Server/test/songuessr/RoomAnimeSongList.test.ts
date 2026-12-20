@@ -50,7 +50,10 @@ describe("SonGuessrService", () => {
         if (keyword.includes("第二首曲目")) return [secondSong];
         return [songs.answer];
       },
-      getSong: async (id: string) => (id === "song-second" ? secondSong : songs.answer),
+      getSong: async (id: string) => {
+        if (id === "song-second") return secondSong;
+        return id === "answer" ? songs.answer : songs.wrong;
+      },
     };
     const customBangumiProvider = fakeBangumiProvider({
       getSubject: async (id: string) => (id === "anime-multi" ? multiTrackAnime : anime),
@@ -103,6 +106,16 @@ describe("SonGuessrService", () => {
     });
     expect(queryResult.results).toHaveLength(2);
     expect(queryResult.results.map((r) => r.song.id)).toEqual(["answer", "song-second"]);
+
+    // 相同歌手的另一首歌不能套用第一条曲目信息。拒绝后出题人仍能正常选曲。
+    await expect(
+      execute(service, host, {
+        id: "submit-unrelated-song",
+        type: "song.game.submitAnime",
+        roomId: "1234",
+        payload: { subjectId: "anime-multi", songId: songs.wrong.id },
+      })
+    ).rejects.toMatchObject({ code: "BANGUMI_NO_MUSIC" });
 
     // 2. 出题人自主选择第二首歌作为目标关联曲出题
     await execute(service, host, {

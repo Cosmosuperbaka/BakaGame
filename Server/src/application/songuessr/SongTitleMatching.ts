@@ -3,6 +3,8 @@ import { AppError } from "../../domain/Errors";
 import { stripVersionInfo } from "../../domain/TitlePatterns";
 import {
   artistsOverlap,
+  canonicalArtistToken,
+  knownArtistTokens,
   extractArtistTokens,
   extractCanonicalTitle,
   normalizeComparableText,
@@ -43,33 +45,36 @@ export const TITLE_SEGMENT_SEPARATOR_PATTERN = /[/／・]|\bfeat(?:uring)?\.?\b|
 export const splitTitleSegments = (value: string): string[] =>
   value.split(TITLE_SEGMENT_SEPARATOR_PATTERN).map(normalizeSongTitle).filter(Boolean);
 
-export const isSongTitleMatch = (candidateTitle: string, expectedTitle: string): boolean => {
+export const songTitleSimilarity = (candidateTitle: string, expectedTitle: string): number => {
   // 版权署名 / 制作委员会条目不是歌曲，直接判不匹配。
-  if (isBangumiCreditsEntry(candidateTitle) || isBangumiCreditsEntry(expectedTitle)) return false;
+  if (isBangumiCreditsEntry(candidateTitle) || isBangumiCreditsEntry(expectedTitle)) return 0;
   const normCandidate = normalizeSongTitle(candidateTitle);
   const normExpected = normalizeSongTitle(expectedTitle);
-  if (!normCandidate || !normExpected) return false;
-  if (normCandidate === normExpected) return true;
+  if (!normCandidate || !normExpected) return 0;
+  if (normCandidate === normExpected) return 2;
   // 多曲并列：条目名或候选名拆段后任一段完全一致，即视为同一首。
   const expectedSegments = splitTitleSegments(expectedTitle);
   if (expectedSegments.length > 1) {
     const candidateSegments = new Set(splitTitleSegments(candidateTitle));
     if (expectedSegments.some((segment) => segment.length >= 2 && candidateSegments.has(segment))) {
-      return true;
+      return 1;
     }
   }
   const minLen = Math.min(normCandidate.length, normExpected.length);
-  if (minLen < 2) return false;
+  if (minLen < 2) return 0;
   // 候选名更长：`曲名 - 番剧名` / `曲名 (TV Size)` 这类合法形态，照旧放行。
-  if (normCandidate.includes(normExpected)) return true;
+  if (normCandidate.includes(normExpected)) return 1;
   // 候选名更短：只接受「截断得不多」的情形（见上面的门槛注释）。
   const maxLen = Math.max(normCandidate.length, normExpected.length);
-  return (
+  return Number(
     normExpected.includes(normCandidate) &&
-    minLen >= MIN_TRUNCATED_TITLE_LENGTH &&
-    minLen / maxLen >= MIN_TRUNCATED_TITLE_RATIO
+      minLen >= MIN_TRUNCATED_TITLE_LENGTH &&
+      minLen / maxLen >= MIN_TRUNCATED_TITLE_RATIO
   );
 };
+
+export const isSongTitleMatch = (candidateTitle: string, expectedTitle: string): boolean =>
+  songTitleSimilarity(candidateTitle, expectedTitle) > 0;
 
 /**
  * 判对用的曲名键：先去掉版本后缀，再走聚合去重同一套归一（繁简、全半角、标点）。
@@ -99,39 +104,39 @@ export const isSameAnswerSong = (
  * 平台上可能只记其中一个名字；艺名后括注读音或本名（`Aimer(エメ)`）也是同一个人。
  */
 const BRACKETED_CREDIT_PATTERN =
-  /^(.+?)\s*[(（]\s*(?:(?:voice|cv|c\.v\.|vo|声|聲)\s*[.．:：]?\s*)?([^()（）]+?)\s*[)）]\s*$/iu;
+  /[([]\s*(?:(?:voice|cv|c\.v\.|vo|声|聲)\s*[.:]?\s*)?([^()[\]]+?)\s*[)\]]/giu;
 
-/** 一段歌手署名的全部可比写法：整串，以及括号内外各自的名字（单字残段不要）。 */
+const CREDIT_SEPARATOR = /\s*(?:[,、&/;×+]|\bx\b|\bfeat(?:uring)?\b\.?|\bwith\b)\s*/iu;
+
+/** 先分开团名、角色和括号中的演唱者，再拆并列署名，避免斜杠拆坏括号。 */
 export const artistCreditNames = (credit: string): string[] => {
-  const trimmed = credit.trim();
-  if (!trimmed) return [];
-  const parts = trimmed.match(BRACKETED_CREDIT_PATTERN);
-  if (!parts) return [trimmed];
-  return [trimmed, ...[parts[1]!, parts[2]!].filter((name) => normalizeSongText(name).length >= 2)];
+  const names: string[] = [];
+  const outer = credit
+    .normalize("NFKC")
+    .replace(BRACKETED_CREDIT_PATTERN, (_, name: string) => {
+      names.push(name);
+      return "";
+    })
+    .replace(/[()[\]]/gu, "/");
+  return [outer, ...names]
+    .flatMap((name) => name.split(CREDIT_SEPARATOR))
+    .map((name) => name.trim())
+    .filter(Boolean);
 };
 
-/**
- * Bangumi 歌手字段与候选歌手的词元集合（按全等比较，不做子串包含，所以括号内外的名字
- * 要单独拆出来，见 `artistCreditNames`）。
- */
+/** 占位署名不参与比对。仅认全等和已登记的别名，避免把声优姓氏误判为同一人。 */
 export const normalizedArtists = (value: string) =>
-  new Set(
-    value
-      .split(/\s*(?:,|，|、|&|＆|\/|／|;|；|\bx\b|\bfeat(?:uring)?\.?\b|\bwith\b)\s*/iu)
-      .flatMap(artistCreditNames)
-      .map(normalizeSongText)
-      .filter(Boolean)
-  );
+  new Set(artistCreditNames(value).flatMap(knownArtistTokens).map(canonicalArtistToken));
 
 /** 明确指向翻唱、改编或非原唱的标记（标题、专辑与标签通用）。 */
 export const COVER_MARKER_PATTERN =
   /翻唱|翻錄|翻录|カバー|커버|\bcover(?:ed|s|ing)?\b|重唱|再唱|自翻|试唱|試唱|模仿|リミックス|カヴァー/iu;
 /** 没有人声的版本标记：伴奏、纯音乐、卡拉 OK —— 这类音轨根本无法当题面。 */
 export const NO_VOCAL_VERSION_PATTERN =
-  /伴奏|純伴奏|纯伴奏|纯音乐|纯音楽|純音樂|純音楽|off\s*vocal|インスト|karaoke|カラオケ|伴唱|和声伴奏|ボーカルレス|\binstrumental\b/iu;
+  /伴奏|純伴奏|纯伴奏|纯音乐|纯音楽|純音樂|純音楽|(?:off|without|no)[\s-]*vocals?\b|インスト|karaoke|カラオケ|伴唱|和声伴奏|ボーカルレス|\binstrumental\b|\binst\.?(?=\s*[)）\]】]|$)/iu;
 /** 非原唱演绎版本标记：无人声版本 + 现场 / 不插电 / demo 等演绎形态。 */
 export const NON_ORIGINAL_VERSION_PATTERN = new RegExp(
-  `${NO_VOCAL_VERSION_PATTERN.source}|live|现场|現場|演唱会|演唱會|acoustic|不插电|不插電|demo|试听|試聽`,
+  `${NO_VOCAL_VERSION_PATTERN.source}|\\blive\\b|现场|現場|演唱会|演唱會|acoustic|不插电|不插電|demo|试听|試聽`,
   "iu"
 );
 /**
@@ -176,33 +181,6 @@ export const NON_ORIGINAL_MARKERS: ReadonlyArray<readonly [RegExp, number]> = [
   [INSTRUMENTAL_ARRANGEMENT_PATTERN, 5],
 ];
 
-export const songTitleSimilarity = (candidateTitle: string, expectedTitle: string): number => {
-  const normCandidate = normalizeSongTitle(candidateTitle);
-  const normExpected = normalizeSongTitle(expectedTitle);
-  if (!normCandidate || !normExpected) return 0;
-  if (normCandidate === normExpected) return 2;
-  // 候选名只是「长条目名里的一小截」时不给分 —— 必须复用 `isSongTitleMatch` 的截断
-  // 门槛，两处口径必须一致。
-  if (
-    normExpected.includes(normCandidate) &&
-    (normCandidate.length < MIN_TRUNCATED_TITLE_LENGTH ||
-      normCandidate.length / normExpected.length < MIN_TRUNCATED_TITLE_RATIO)
-  ) {
-    // 双 A 面单曲例外：条目名拆段后整段完全一致仍是同一首（见 isSongTitleMatch）。
-    const expectedSegments = splitTitleSegments(expectedTitle);
-    if (expectedSegments.length > 1) {
-      const candidateSegments = new Set(splitTitleSegments(candidateTitle));
-      if (
-        expectedSegments.some((segment) => segment.length >= 2 && candidateSegments.has(segment))
-      ) {
-        return 1;
-      }
-    }
-    return 0;
-  }
-  return normCandidate.includes(normExpected) || normExpected.includes(normCandidate) ? 1 : 0;
-};
-
 /**
  * 候选歌曲的专辑名与 Bangumi 曲目名完全一致（规范化后）时，视为「原版发行」特征。
  *
@@ -225,15 +203,6 @@ export const isSongAlbumMatch = (
   return Boolean(normalizedAlbum) && normalizedAlbum === normalizedTitle;
 };
 
-/**
- * 候选是否与 Bangumi 曲目相关：曲名命中，或专辑名与原曲目名完全一致。
- * 比 isSongTitleMatch 宽松一档，专供关联曲目解析使用（结算展示与手动猜歌门禁
- * 仍走严格曲名判定）。
- */
-export const isSongCandidateMatch = (candidate: SongSearchResult, expectedTitle: string): boolean =>
-  isSongTitleMatch(candidate.title, expectedTitle) ||
-  isSongAlbumMatch(candidate.album, expectedTitle);
-
 /** 歌手名是否与 Bangumi 记录有交集，无记录时返回 undefined（不参与加减分）。 */
 export const artistOverlap = (
   candidate: SongSearchResult,
@@ -242,6 +211,7 @@ export const artistOverlap = (
   const trackArtists = track.artist ? normalizedArtists(track.artist) : new Set<string>();
   if (trackArtists.size === 0) return undefined;
   const candidateArtists = normalizedArtists(candidate.artist);
+  if (candidateArtists.size === 0) return undefined;
   return [...trackArtists].some((artist) => candidateArtists.has(artist));
 };
 

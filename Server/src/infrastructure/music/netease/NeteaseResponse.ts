@@ -2,6 +2,7 @@ import { AppError } from "../../../domain/Errors";
 import { asArray, asRecord, readNumber, readString } from "../../JsonReaders";
 import { isCreditLyricLine } from "../lyrics/LyricCreditClassifier";
 import { normalizeComparableText } from "../MusicDeduplicator";
+import { withSongMatchHints } from "../SongMatchHints";
 import type {
   SongEncyclopedia,
   SongSearchResult,
@@ -162,19 +163,22 @@ export const normalizeSong = (value: unknown): SongSearchResult | undefined => {
   // 版本关系（1=原唱 / 2=翻唱）只有详情接口稳定返回，检索结果里通常缺席。
   // 必须原样带出去：它是「原版优先」排序在验证阶段唯一能用的硬信号。
   const originCover = asRecord(song.originSongSimpleData);
-  return {
-    id,
-    title,
-    artist: artistNames(song),
-    album: readString(album.name),
-    pictureUrl: normalizeHttpsUrl(album.picUrl ?? album.pic),
-    durationMs: readNumber(song.dt ?? song.duration),
-    requiresVip: fee === 1,
-    originCoverType: readNumber(song.originCoverType),
-    originSongId: readString(originCover.songId),
-    originSongTitle: readString(originCover.name),
-    originSongArtist: originCover.artists ? artistNames(originCover) : undefined,
-  };
+  return withSongMatchHints(
+    {
+      id,
+      title,
+      artist: artistNames(song),
+      album: readString(album.name),
+      pictureUrl: normalizeHttpsUrl(album.picUrl ?? album.pic),
+      durationMs: readNumber(song.dt ?? song.duration),
+      requiresVip: fee === 1,
+      originCoverType: readNumber(song.originCoverType),
+      originSongId: readString(originCover.songId),
+      originSongTitle: readString(originCover.name),
+      originSongArtist: originCover.artists ? artistNames(originCover) : undefined,
+    },
+    mergeSongAliases(song, title, undefined)
+  );
 };
 
 /**

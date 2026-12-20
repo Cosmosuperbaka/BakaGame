@@ -1,5 +1,6 @@
 import { asArray, asRecord } from "../../JsonReaders";
 import { buildSongUrn } from "../MusicUrn";
+import { withSongMatchHints } from "../SongMatchHints";
 import type { SongSearchResult } from "../../../shared/SonGuessr";
 
 // QQ 音乐上游返回的是未标注类型的 JSON：通用窄化助手取自 JsonReaders（与网易云
@@ -91,7 +92,7 @@ export const mapQqSong = (fields: QqSongFields): SongSearchResult => {
 /** 检索结果条目（`body.songs` / `data.body.item_song` 两种形状归一后）。 */
 export const normalizeSearchSong = (item: Record<string, unknown>): SongSearchResult => {
   const album = asRecord(item.album);
-  return mapQqSong({
+  const song = mapQqSong({
     mid: readText(item.mid || item.songmid),
     rawTitle: readText(item.title || item.name || item.songname),
     singer: item.singer,
@@ -100,6 +101,7 @@ export const normalizeSearchSong = (item: Record<string, unknown>): SongSearchRe
     intervalSec: item.interval,
     pay: asRecord(item.pay),
   });
+  return withSongMatchHints(song, [stripHtmlTags(item.name), stripHtmlTags(item.subtitle)]);
 };
 
 /** 歌单曲目条目（`songmid` / `songname` 老字段优先）。 */

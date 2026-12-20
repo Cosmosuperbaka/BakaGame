@@ -138,7 +138,7 @@ export async function submitAnime(
   extendSubmitterDeadline(ctx, room);
   const anime = await provider.getSubject(subjectId, { waitForImage: true });
   const resolved = songId
-    ? await resolveSpecifiedAnimeSong(ctx, room, anime, songId)
+    ? await resolveSpecifiedAnimeSong(ctx, room, anime, songId, at.connection)
     : await resolveAnimeSong(ctx, room, anime);
   if (!isCurrent()) return { ignored: true };
   const roundNumber = installRound(ctx, room, resolved.song, player.id, anime, resolved.track);
