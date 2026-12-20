@@ -1,5 +1,9 @@
-import { artistCreditNames, normalizedArtists } from "../../infrastructure/music/RecordingMatch";
 /** 番剧歌曲归属证据评分与非人声音轨否决的纯函数。 */
+import {
+  artistCreditNames,
+  canSubstituteRecording,
+  normalizedArtists,
+} from "../../infrastructure/music/RecordingMatch";
 import { songMatchHints } from "../../infrastructure/music/SongMatchHints";
 import type { CatalogMusicTrack } from "../../infrastructure/BangumiDataProvider";
 import { isReleaseYearOffTarget } from "./Records";
@@ -395,6 +399,56 @@ export const buildTrackQueries = (
   return { queries, scopeQueries: scopeQueries.filter((word) => queries.includes(word)) };
 };
 
+// Bangumi 记的是发行物，有时真正用于动画的是第二轨。精选辑补了用途而原盘没有时，
+// 必须有两份同录音的证据。已确认分轨后不能在它不可播时退回同名主打歌。
+const confirmedRoleTracks = (
+  pool: SongSearchResult[],
+  track: BangumiMusicTrack,
+  names: readonly string[]
+): Set<string> | undefined => {
+  if ((track.kind !== "opening" && track.kind !== "ending") || !track.artist || !names.length)
+    return;
+  const role = ROLE_CREDITS[track.kind];
+  const titles = trackTitles(track);
+  const credited = pool.filter(
+    (song) =>
+      [...animeCredits(song)].some(
+        (credit) => role.test(credit.after) && creditMatches(credit.title, names)
+      ) &&
+      !isNonVocalTrack(song.title) &&
+      artistOverlap(song, track) === true
+  );
+  if (!credited.length) return;
+  const onDisc = pool.filter(
+    (song) =>
+      titles.some((title) => isSongAlbumMatch(song.album, title)) &&
+      !isNonVocalTrack(song.title) &&
+      artistOverlap(song, track) === true &&
+      animeAttribution(song, names) !== false
+  );
+  const confirmed = new Set<string>();
+  for (const song of credited) {
+    for (const cut of onDisc) {
+      if (
+        song.id === cut.id ||
+        (song.durationMs && cut.durationMs && canSubstituteRecording(song, cut))
+      ) {
+        confirmed.add(song.id);
+        confirmed.add(cut.id);
+      }
+    }
+  }
+  // 普通的同名单曲仍按版本优先级排序，保留其他盘的完整原唱。
+  if (
+    credited.some(
+      (song) =>
+        confirmed.has(song.id) && titles.every((title) => !songTitleSimilarity(song.title, title))
+    )
+  )
+    return confirmed;
+  return undefined;
+};
+
 /** 仅在已通过身份核对的候选之间比较版本，同分沿用平台顺序。 */
 export const rankEvidencedCandidates = (
   matched: {
@@ -404,9 +458,15 @@ export const rankEvidencedCandidates = (
   },
   track: BangumiMusicTrack,
   animeNames: string[]
-): SongSearchResult[] =>
-  matched.candidates
+): SongSearchResult[] => {
+  const confirmed = confirmedRoleTracks(matched.candidates, track, animeNames);
+  return matched.candidates
     .flatMap((candidate) => {
+      if (confirmed && !confirmed.has(candidate.id)) return [];
+      if (confirmed) {
+        const score = (candidate.playable === false ? -2 : 0) - versionPenalty(candidate, track);
+        return [{ candidate, score }];
+      }
       const score = evidenceScore(candidate, track, {
         animeScoped: matched.animeScopedIds.has(candidate.id),
         onlyScoped: matched.onlyScopedIds?.has(candidate.id),
@@ -416,6 +476,7 @@ export const rankEvidencedCandidates = (
     })
     .sort((left, right) => right.score - left.score)
     .map((entry) => entry.candidate);
+};
 
 /** 自动出题的一条「番剧 → 可出歌曲」结果。 */
 export type AnimeSongPick = { song: SongDetails; track: BangumiMusicTrack };

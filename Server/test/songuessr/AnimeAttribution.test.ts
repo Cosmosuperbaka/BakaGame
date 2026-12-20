@@ -39,6 +39,51 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("同盘另一首歌被标为本番片头时，不能再把同名主打曲当后备", () => {
+    const title = { id: "title", title: "虹", artist: "コブクロ", album: "虹", durationMs: 305000 };
+    const opening = normalizeSong({
+      id: 451,
+      name: "Summer rain",
+      ar: [{ name: "コブクロ" }],
+      al: { name: "虹" },
+      alia: ["TV动画《四叶游戏》片头曲"],
+      dt: 314000,
+    })!;
+    const disc = { title: "虹", artist: "コブクロ", kind: "opening" as const };
+    expect(ranked([title, opening], disc, ["四叶游戏"])).toEqual([opening.id]);
+    expect(ranked([title, { ...opening, playable: false }], disc, ["四叶游戏"])).toEqual([
+      opening.id,
+    ]);
+  });
+
+  test("精选辑里的出处只能用同曲同歌手同时长的原盘录音互证", () => {
+    const work = { title: "虹", artist: "Kobukuro", kind: "opening" as const };
+    const lead = {
+      id: "lead",
+      title: "虹",
+      artist: work.artist,
+      album: work.title,
+      durationMs: 305000,
+    };
+    const cut = { ...lead, id: "cut", title: "Summer rain", durationMs: 314000 };
+    const credited = normalizeSearchSong({
+      mid: "best",
+      title: "Summer Rain",
+      singer: [{ name: work.artist }],
+      album: { name: "All Singles Best" },
+      interval: 314,
+      subtitle: "《四叶游戏》TV动画片头曲",
+    })!;
+    const select = (song: SongSearchResult) => ranked([lead, song, credited], work, ["四叶游戏"]);
+    expect(select(cut)).toContain(credited.id);
+    expect(select(cut)).toContain(cut.id);
+    expect(select(cut)).not.toContain(lead.id);
+    expect(select({ ...cut, artist: "别的歌手" })).toEqual([lead.id]);
+    expect(select({ ...cut, durationMs: 90000 })).toEqual([lead.id]);
+    expect(select({ ...cut, title: "另一首歌" })).toEqual([lead.id]);
+    expect(select({ ...cut, album: "其他专辑" })).toEqual([lead.id]);
+  });
+
   test("专辑名充当片头曲条目时，只放行同盘、同歌手且本番明确标注的片头曲", () => {
     const source = { title: "VLP", kind: "opening" as const, artist: "LEO今井" };
     const single = (credit: string, album = "VLP", artist = "LEO今井") =>
