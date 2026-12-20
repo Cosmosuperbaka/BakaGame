@@ -1,4 +1,5 @@
 import { AppError } from "../../domain/Errors";
+import type { CatalogMusicTrack } from "../../infrastructure/BangumiDataProvider";
 import { shuffle } from "../../domain/Rules";
 import {
   ALL_BANGUMI_TRACK_KINDS,
@@ -16,6 +17,7 @@ import {
   isBelowMinPopularity,
   isNonVocalTrack,
   isSharedRecording,
+  matchesCreditedRecording,
   rankEvidencedCandidates,
   type AnimeSongLookup,
   type AnimeSongPick,
@@ -128,7 +130,7 @@ const pickAnimeSong = async (
 export const resolveTrackSong = async (
   ctx: SonGuessrContext,
   lookup: AnimeSongLookup,
-  track: BangumiMusicTrack
+  track: CatalogMusicTrack
 ): Promise<AnimeSongPick | undefined> => {
   const { provider, cookie, budget, animeNames } = lookup;
   const { queries, scopeQueries } = buildTrackQueries(track, lookup.anime);
@@ -139,7 +141,7 @@ export const resolveTrackSong = async (
   // 降序排列，再依次验证可播放性，确保原版存在时不会被翻唱版抢占。
   const ranked = rankEvidencedCandidates(matched, track, animeNames);
   // 同名翻唱本身没有归属证据时，只借它的原曲指针，不能把翻唱直接当题目。
-  if (!ranked.length && track.artist && budget.detail > 0) {
+  if (!ranked.length && !track.recordings?.length && track.artist && budget.detail > 0) {
     const cover = matched.candidates.find(
       (candidate) =>
         candidate.originCoverType === 2 &&
@@ -227,6 +229,7 @@ export const verifyTrackPool = async (
     const attribution = animeAttribution(song, lookup.animeNames);
     if (
       isNonVocalTrack(song.title) ||
+      (!pool.fromAnimeLevel && matchesCreditedRecording(song, pool.track, attribution) === false) ||
       (attribution === false &&
         !(pool.fromAnimeLevel ? lookup.anime.musicTracks : [pool.track]).some((track) =>
           isSharedRecording(song, track)

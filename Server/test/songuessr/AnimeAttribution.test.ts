@@ -16,6 +16,8 @@ import {
 } from "../../src/application/songuessr/SongTitleMatching";
 import { normalizeSong } from "../../src/infrastructure/music/netease/NeteaseResponse";
 import { normalizeSearchSong } from "../../src/infrastructure/music/qq/QQResponse";
+import { recordingCredits } from "../../src/infrastructure/BangumiRecordingCredits";
+import { extractBangumiMusicTracks } from "../../src/infrastructure/BangumiMusicParsing";
 import type { BangumiMusicTrack, SongSearchResult } from "../../src/shared/Index";
 import { fakeBangumiProvider } from "../support/Providers";
 import { anime, provider, songs, startAnimeSolo } from "./Fixtures";
@@ -43,6 +45,80 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("同张唱片按动画分配已核实的曲目，不增加抽签权重或跨番借歌", () => {
+    const release = [{ type: 3, id: 60263, name: "Nino", relation: "片头曲" }];
+    const song = { id: "a", title: "パズル", artist: "ROUND TABLE", album: "Nino" };
+    const other = { ...song, id: "b", title: "Groovin' Magic" };
+    const first = extractBangumiMusicTracks([], release, [], 995);
+    const second = extractBangumiMusicTracks([], release, [], 768);
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(ranked([other, song], first[0])).toEqual(["a"]);
+    expect(ranked([song, other], second[0])).toEqual(["b"]);
+    expect(ranked([{ ...song, artist: "另一位歌手" }], first[0])).toEqual([]);
+    expect(extractBangumiMusicTracks([], release, [], 111)[0]).not.toHaveProperty("recordings");
+    expect(recordingCredits(995, 1)).toEqual({});
+    const { queries } = buildTrackQueries(first[0]!, anime);
+    expect(queries[0]).toBe("パズル ROUND TABLE");
+    expect(queries).toContain("Nino");
+    expect(queries.length).toBeLessThanOrEqual(4);
+  });
+
+  test("曲目表核实了非主打曲后，平台丢失动画署名也不会回退到主打曲", () => {
+    const entry = { ...track, title: "虹", artist: "コブクロ", ...recordingCredits(1443, 8905) };
+    const lead = { id: "lead", title: "虹", album: "虹", artist: "Kobukuro" };
+    const opening = { ...lead, id: "opening", title: "Summer rain" };
+    expect(ranked([lead], entry)).toEqual([]);
+    expect(ranked([lead, opening], entry)).toEqual(["opening"]);
+    expect(ranked([{ ...opening, album: "TVアニメ「他の作品」原声带" }], entry)).toEqual([]);
+    expect(ranked([{ ...opening, title: "Summer rain (Instrumental)" }], entry)).toEqual([]);
+  });
+
+  test("跨片合盘须同时核对分轨、艺人、盘名和时长，并在详情层再次检查", async () => {
+    const entry = {
+      title: "MADE IN ABYSS ORIGINAL SOUNDTRACK 2",
+      kind: "ost" as const,
+      ...recordingCredits(240798, 294206),
+    };
+    const other = { ...entry, ...recordingCredits(240799, 294206) };
+    const cut = {
+      id: "cut",
+      title: "Echos",
+      artist: "Kevin Penkin",
+      durationMs: 224000,
+      album:
+        "劇場版「メイドインアビス 深き魂の黎明」オリジナルサウンドトラック\n音楽：Kevin Penkin",
+    };
+    const alt = { ...cut, id: "wrong", title: "reBirth ft. Takeshi Saito", durationMs: 278000 };
+    expect(ranked([cut, alt], entry)).toEqual(["cut"]);
+    expect(ranked([{ ...cut, album: cut.album.replace("\n", "\\n") }], entry)).toEqual(["cut"]);
+    expect(ranked([cut, alt], other)).toEqual(["wrong"]);
+    for (const variant of [
+      { title: "Echos Remix" },
+      { artist: "他人" },
+      { durationMs: 210000 },
+      { durationMs: undefined },
+      { album: cut.album.replace("音楽：Kevin Penkin", "Vol. 3") },
+      { album: "劇場版「メイドインアビス 別の作品」オリジナルサウンドトラック" },
+    ])
+      expect(ranked([{ ...cut, ...variant }], entry), JSON.stringify(variant)).toEqual([]);
+    const subject = { ...anime, musicTracks: [entry] };
+    const { chosenId } = await startAnimeSolo({
+      musicProvider: {
+        ...provider,
+        search: async () => [{ ...cut, id: "changed" }, cut],
+        getSong: async (id) => ({ ...songs.answer, ...(id === "changed" ? alt : cut), id }),
+      },
+      bangumiProvider: fakeBangumiProvider({
+        getSubject: async () => subject,
+        searchSubjects: async () => [subject],
+      }),
+      roomId: "8836",
+      connectionId: "album-credits",
+    });
+    expect(chosenId).toBe("cut");
+  });
+
   test("翻唱盘写了动画用途也不能抢在未写用途的原版前面", () => {
     const original = {
       id: "original",

@@ -5,6 +5,7 @@ import {
   normalizedArtists,
 } from "../../infrastructure/music/RecordingMatch";
 import { songMatchHints } from "../../infrastructure/music/SongMatchHints";
+import { durationMatches } from "../../infrastructure/music/MusicDeduplicator";
 import type { CatalogMusicTrack } from "../../infrastructure/BangumiDataProvider";
 import { isReleaseYearOffTarget } from "./Records";
 import { MusicCookieInput, MusicProvider } from "../../infrastructure/music/MusicProvider";
@@ -30,6 +31,7 @@ import {
   hasEmbeddedAnimeName,
   isSongAlbumMatch,
   normalizeSongText,
+  stripAlbumCredit,
   songTitleSimilarity,
 } from "./SongTitleMatching";
 
@@ -126,12 +128,43 @@ export const animeAttribution = (
   return undefined;
 };
 
+/** 无分轨资料时沿用普通归属核对。已核实分轨时，专辑名不能代替实际曲名。 */
+export const matchesCreditedRecording = (
+  song: SongSearchResult,
+  track: CatalogMusicTrack,
+  attribution: boolean | undefined
+): boolean | undefined => {
+  if (!track.recordings?.length) return undefined;
+  if (isNonVocalTrack(song.title)) return false;
+  return track.recordings.some(({ title, artist, sharedRelease }) => {
+    if (artistOverlap(song, { ...track, artist }) !== true) return false;
+    if (sharedRelease && normalizeSongText(song.title) !== normalizeSongText(title)) return false;
+    if (
+      ![song.title, ...songMatchHints(song)].some(
+        (label) => songTitleSimilarity(label, title) === 2
+      )
+    )
+      return false;
+    if (!sharedRelease) return attribution !== false;
+    // 合盘按另一部电影冠名。只对已核对的发行物和原录音放行，不共享整部作品的别名。
+    if (!song.durationMs || !durationMatches(song.durationMs, sharedRelease.durationMs))
+      return false;
+    return (
+      isSongAlbumMatch(song.album, sharedRelease.album) ||
+      (attribution !== false &&
+        trackTitles(track).some((name) => isSongAlbumMatch(song.album, name)))
+    );
+  });
+};
+
 // 同一音乐条目可同时是 TV 动画和剧场版的主题曲。只对这首歌放行另一个出处，
 // 不能把另一部动画当成本番的别名，更不能凭系列名或歌手相同跨作品借歌。
 export const isSharedRecording = (
   candidate: SongSearchResult,
   track: CatalogMusicTrack
 ): boolean => {
+  const reviewed = matchesCreditedRecording(candidate, track, false);
+  if (reviewed !== undefined) return reviewed;
   if (!track.sharedWith?.length || artistOverlap(candidate, track) !== true) return false;
   const titles = [candidate.title, ...songMatchHints(candidate)];
   return (
@@ -298,7 +331,7 @@ const hasReleaseRoleEvidence = (
 const SOUNDTRACK_SUFFIX =
   /(?:(?:the)?(?:original)?soundtrack|(?:オリジナル)?サウンドトラック|原声带?(?:ost)?|ost)$/u;
 const sameSoundtrack = (album: string, title: string, names: readonly string[]) => {
-  const source = normalizeSongText(album).replace(/^(?:tv)?(?:アニメ|动画)/u, "");
+  const source = normalizeSongText(stripAlbumCredit(album)).replace(/^(?:tv)?(?:アニメ|动画)/u, "");
   const expected = normalizeSongText(title);
   if (!SOUNDTRACK_SUFFIX.test(source) || !SOUNDTRACK_SUFFIX.test(expected)) return false;
   const base = source.replace(SOUNDTRACK_SUFFIX, "");
@@ -396,9 +429,20 @@ const titleEvidenceScore = (
 
 const evidenceScore = (
   candidate: SongSearchResult,
-  track: BangumiMusicTrack,
+  track: CatalogMusicTrack,
   options: EvidenceOptions
 ): number | undefined => {
+  if (track.recordings?.length) {
+    const attribution = animeAttribution(candidate, options.animeNames ?? []);
+    if (!matchesCreditedRecording(candidate, track, attribution)) return undefined;
+    const album = trackTitles(track).some((name) => isSongAlbumMatch(candidate.album, name));
+    return (
+      (album ? 2 : 0) +
+      (attribution ? 2 : 0) -
+      (candidate.playable === false ? 2 : 0) -
+      versionPenalty(candidate, track)
+    );
+  }
   let best: number | undefined;
   for (const title of trackTitles(track)) {
     const score = titleEvidenceScore(
@@ -423,10 +467,20 @@ export const hasAnimeSongEvidence = (
  * 返回的两个数组按原顺序逐条消耗检索预算，顺序即优先级，不可重排。
  */
 export const buildTrackQueries = (
-  track: BangumiMusicTrack,
+  track: CatalogMusicTrack,
   anime: BangumiSubjectDetails
 ): { queries: string[]; scopeQueries: string[] } => {
   const [original, translated] = trackTitles(track);
+  const limit = 4;
+  if (track.recordings?.length) {
+    const titles = track.recordings.map(
+      ({ title, artist }) => title + " " + artistCreditNames(artist)[0]
+    );
+    const primary = track.recordings[0]!.title;
+    const scope = primary + " " + anime.name;
+    const queries = [...new Set([...titles, original, scope, primary])].slice(0, limit);
+    return { queries, scopeQueries: queries.includes(scope) ? [scope] : [] };
+  }
   const artists = track.artist ? artistCreditNames(track.artist) : [];
   const artist = artists.find(
     (name) => name.length <= MAX_ARTIST_QUERY_LENGTH && normalizedArtists(name).size
@@ -452,7 +506,7 @@ export const buildTrackQueries = (
         translated ?? "",
       ].filter(Boolean)
     ),
-  ].slice(0, 4);
+  ].slice(0, limit);
   return { queries, scopeQueries: scopeQueries.filter((word) => queries.includes(word)) };
 };
 
@@ -510,10 +564,12 @@ export const rankEvidencedCandidates = (
     animeScopedIds: Set<string>;
     onlyScopedIds?: Set<string>;
   },
-  track: BangumiMusicTrack,
+  track: CatalogMusicTrack,
   animeNames: string[]
 ): SongSearchResult[] => {
-  const confirmed = confirmedRoleTracks(matched.candidates, track, animeNames);
+  const confirmed = track.recordings?.length
+    ? undefined
+    : confirmedRoleTracks(matched.candidates, track, animeNames);
   return matched.candidates
     .flatMap((candidate) => {
       if (confirmed && !confirmed.has(candidate.id)) return [];

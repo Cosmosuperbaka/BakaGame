@@ -1,7 +1,7 @@
 import { normalizedArtists } from "../../infrastructure/music/RecordingMatch";
+import type { CatalogMusicTrack } from "../../infrastructure/BangumiDataProvider";
 import { shuffle } from "../../domain/Rules";
 import {
-  type BangumiMusicTrack,
   type BangumiSubjectDetails,
   type SongAlbumSearchResult,
   type SongSearchResult,
@@ -98,7 +98,7 @@ export const searchAnimeTrackCandidates = async (
 export const resolveAlbumTrackCandidates = async (
   ctx: Pick<SonGuessrContext, "random">,
   provider: MusicProvider,
-  track: BangumiMusicTrack,
+  track: CatalogMusicTrack,
   anime: BangumiSubjectDetails,
   cookie: MusicCookieInput | undefined,
   budget: { search: number }
@@ -188,7 +188,7 @@ export const resolveAlbumTrackCandidates = async (
   }
   const playable = songs.filter((song) => {
     if (isUnplayableAlbumTrack(song.title) || isNonVocalTrack(song.title)) return false;
-    if (namesSpecificSong(track) || needsRecordingCredit(track))
+    if (track.recordings?.length || namesSpecificSong(track) || needsRecordingCredit(track))
       return hasAnimeSongEvidence(song, track, { animeNames });
     return animeAttribution(song, animeNames) !== false;
   });

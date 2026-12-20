@@ -164,7 +164,12 @@ export class BangumiProvider {
         ...subject,
         summary: readString(asRecord(body).summary),
         locked: asRecord(body).locked === true,
-        musicTracks: extractBangumiMusicTracks(asRecord(body).infobox, relationsBody, performers),
+        musicTracks: extractBangumiMusicTracks(
+          asRecord(body).infobox,
+          relationsBody,
+          performers,
+          Number(subject.id)
+        ),
       };
     });
   }

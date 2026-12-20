@@ -2,6 +2,7 @@ import { stripVersionInfo } from "../domain/TitlePatterns";
 import { isBangumiCreditsEntry } from "../shared/Index";
 import type { BangumiMusicTrack, BangumiMusicTrackKind } from "../shared/Index";
 import { asArray, asRecord, readString } from "./JsonReaders";
+import { recordingCredits } from "./BangumiRecordingCredits";
 
 const STAFF_KEY_PATTERN =
   /分[镜鏡]|演出|作画|動画|动画|制作|製作|设定|設定|设计|設計|监[督修]|企画|企划|录音|録音|混音|音效|音响|音響|选曲|選曲|协助|協力|协力|角色[设設]|主要角色|CAST|STAFF|作[词詞]|作曲|编曲|編曲|制作人|制片人/i;
@@ -128,7 +129,8 @@ const relatedMusicTracksFor = (
 
 const extractRelatedMusicTracks = (
   relations: unknown,
-  performers: string[] = []
+  performers: string[],
+  subjectId?: number
 ): BangumiMusicTrack[] => {
   const tracks: BangumiMusicTrack[] = [];
   for (const item of asArray(relations)) {
@@ -139,9 +141,14 @@ const extractRelatedMusicTracks = (
     if (!rawName) continue;
     // 版权署名 / 制作委员会伪条目不是歌曲，混进曲目池会被当成 OP 拿去联网搜歌。
     if (isBangumiCreditsEntry(rawName)) continue;
-    tracks.push(
-      ...relatedMusicTracksFor(rawName, refineRelatedMusicKind(relation, rawName), performers)
-    );
+    const kind = refineRelatedMusicKind(relation, rawName);
+    const credits = subjectId && recordingCredits(subjectId, Number(record.id));
+    if (credits && credits.recordings) {
+      // 已有确切曲目表，发行名中的斜杠与引号不再拆出额外的候选。
+      tracks.push({ title: rawName, kind, ...credits });
+    } else {
+      tracks.push(...relatedMusicTracksFor(rawName, kind, performers));
+    }
   }
   return tracks;
 };
@@ -274,11 +281,12 @@ const dedupeMusicTracks = (tracks: BangumiMusicTrack[]): BangumiMusicTrack[] => 
 export const extractBangumiMusicTracks = (
   infobox: unknown,
   relations?: unknown,
-  performers: string[] = []
+  performers: string[] = [],
+  subjectId?: number
 ): BangumiMusicTrack[] => {
   const tracks: BangumiMusicTrack[] = [];
   if (relations) {
-    tracks.push(...extractRelatedMusicTracks(relations, performers));
+    tracks.push(...extractRelatedMusicTracks(relations, performers, subjectId));
   }
 
   for (const entry of asArray(infobox)) {

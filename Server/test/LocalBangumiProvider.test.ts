@@ -154,7 +154,14 @@ describe("LocalBangumiProvider", () => {
     refreshDb.run(
       "INSERT INTO subject_music_relations VALUES (3,2,0,0,'主题曲','歌手','opening'),(4,2,0,0,'主题曲','歌手','opening')"
     );
+    refreshDb.run("INSERT INTO subjects(id,type,name,nsfw) VALUES (1443,2,'クロスゲーム',0)");
+    refreshDb.run(
+      "INSERT INTO subject_music_relations VALUES (1443,8905,3003,1,'虹','コブクロ','opening')"
+    );
     refreshDb.close();
+    expect((await provider.getSubject("1443")).musicTracks).toMatchObject([
+      { title: "虹", kind: "opening", recordings: [{ title: "Summer rain" }] },
+    ]);
     expect((await provider.getSubject("1")).musicTracks).toEqual([
       { ...detail.musicTracks[0], originalTitle: "更新后的原名", sharedWith: ["Movie", "剧场版"] },
     ]);

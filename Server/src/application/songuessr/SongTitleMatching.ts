@@ -169,10 +169,14 @@ export const NON_ORIGINAL_MARKERS: ReadonlyArray<readonly [RegExp, number]> = [
   [INSTRUMENTAL_ARRANGEMENT_PATTERN, 5],
 ];
 
+/** 同一唱片在搜索中可能带字面量换行，详情中则真的换行。只去掉末行的作曲署名。 */
+export const stripAlbumCredit = (name: string): string =>
+  name.replace(/(?:\r?\n|\\n)\s*(?:音[楽乐樂]|作曲|music)\s*[:：][^\r\n\\]+$/iu, "");
+
 /** 同一发行物常有动画前缀和卷号标法的差别。只剥固定包装，保留作品名、卷数和副标题。 */
 const releaseName = (name: string) =>
   normalizeSongTitle(
-    name
+    stripAlbumCredit(name)
       .normalize("NFKC")
       .replace(/^TV(?:アニメ(?:ーション)?|动画|動畫)\s*/iu, "")
       .replace(/CD\s*Vol(?:ume)?\.?\s*(?=\d)/iu, "CD")

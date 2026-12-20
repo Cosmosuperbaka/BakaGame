@@ -10,6 +10,7 @@ import type {
   BangumiSubjectSearchResult,
 } from "../shared/Index";
 import { BangumiSearchIndex, parseJsonStrings } from "./BangumiSearchIndex";
+import { recordingCredits } from "./BangumiRecordingCredits";
 import type { BangumiDataProvider, CatalogMusicTrack, CatalogSubject } from "./BangumiDataProvider";
 import { SONG_SUBJECT_LIMIT_BOUNDS } from "../shared/SettingBounds";
 import { escapeLike, ftsPhrase } from "./db/FtsQuery";
@@ -69,6 +70,7 @@ export interface SubjectRow {
  * 现算，避免「库里是主题曲、接口说原声带」这种双真相源。
  */
 export interface MusicRelationRow {
+  music_id: number;
   title: string;
   original_title?: string | null;
   shared_names?: string | null;
@@ -393,7 +395,7 @@ export class LocalBangumiProvider implements BangumiDataProvider {
       : "NULL";
     const relations = this.db
       .query(
-        `SELECT r.title, r.artist, r.relation_type, r.relation_order,
+        `SELECT r.music_id, r.title, r.artist, r.relation_type, r.relation_order,
                 ${hasOriginals ? "coalesce(o.title, m.name)" : "m.name"} AS original_title,
                 ${sharedNames} AS shared_names
            FROM subject_music_relations r
@@ -413,6 +415,7 @@ export class LocalBangumiProvider implements BangumiDataProvider {
         const sharedWith = m.shared_names ? parseJsonStrings(m.shared_names).filter(Boolean) : [];
         return {
           title,
+          ...recordingCredits(id, m.music_id),
           ...(sharedWith.length ? { sharedWith } : {}),
           ...(original && original !== title && !isBangumiCreditsEntry(original)
             ? { originalTitle: original }
