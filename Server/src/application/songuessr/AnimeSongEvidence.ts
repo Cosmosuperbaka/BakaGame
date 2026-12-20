@@ -1,3 +1,4 @@
+import { artistCreditNames, normalizedArtists } from "../../infrastructure/music/RecordingMatch";
 /** 番剧歌曲归属证据评分与非人声音轨否决的纯函数。 */
 import { songMatchHints } from "../../infrastructure/music/SongMatchHints";
 import type { CatalogMusicTrack } from "../../infrastructure/BangumiDataProvider";
@@ -21,8 +22,6 @@ import {
   TRACK_NUMBER_TITLE_PATTERN,
   albumAnchorsWork,
   artistOverlap,
-  artistCreditNames,
-  normalizedArtists,
   trackTitles,
   hasEmbeddedAnimeName,
   isSongAlbumMatch,

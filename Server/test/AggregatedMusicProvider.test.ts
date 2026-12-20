@@ -460,6 +460,9 @@ describe("AggregatedMusicProvider", () => {
     });
     const qqMock = createMockProvider("qq", {
       search: mock(async () => [
+        { id: "qq:other", title: "另一首歌", artist: "周杰伦", durationMs: 258000 },
+        { id: "qq:instrumental", title: "反方向的钟 (伴奏)", artist: "周杰伦", durationMs: 258000 },
+        { id: "qq:homonym", title: "反方向的钟", artist: "另一位歌手" },
         { id: "qq:hit", title: "反方向的钟", artist: "周杰伦", durationMs: 258500 },
       ]),
       getSong: mock(async (id: string) => ({
@@ -477,7 +480,49 @@ describe("AggregatedMusicProvider", () => {
     const agg = new AggregatedMusicProvider({ neteaseProvider: neteaseMock, qqProvider: qqMock });
     const song = await agg.getSong("netease:1001");
     expect(song.audioUrl).toBe("https://cdn.example/qq-failover.mp3");
+    expect(song.id).toBe("qq:hit");
     expect(qqMock.search).toHaveBeenCalled();
+  });
+
+  test.each([
+    { title: "同名", artist: "别人", durationMs: 201000 },
+    { title: "同名", artist: "原歌手", durationMs: 263000 },
+    { title: "同名的另一首", artist: "原歌手", durationMs: 200000 },
+    { title: "同名", artist: "未知歌手" },
+    { title: "同名 (without vocal)", artist: "原歌手", durationMs: 200000 },
+  ])("音源兜底没有同一录音时不取搜索首项 %j", async (candidate) => {
+    const original = new Error("primary unavailable");
+    const neteaseProvider = createMockProvider("netease", {
+      getSong: mock(async () => {
+        throw original;
+      }),
+    });
+    const qqProvider = createMockProvider("qq", {
+      search: mock(async () => [{ id: "qq:wrong", ...candidate }]),
+    });
+    const agg = new AggregatedMusicProvider({ neteaseProvider, qqProvider });
+    await expect(
+      agg.getSong("netease:1", undefined, {
+        hint: { title: "同名", artist: "原歌手", durationMs: 200000 },
+      })
+    ).rejects.toBe(original);
+    expect(qqProvider.getSong).not.toHaveBeenCalled();
+  });
+
+  test("检索命中后备用源的详情与原歌曲冲突也不换歌", async () => {
+    const original = new Error("primary unavailable");
+    const neteaseProvider = createMockProvider("netease", {
+      getSong: mock(async () => {
+        throw original;
+      }),
+    });
+    const hint = { title: "原曲", artist: "原歌手", durationMs: 200000 };
+    const qqProvider = createMockProvider("qq", {
+      search: mock(async () => [{ id: "qq:hit", ...hint }]),
+    });
+    const agg = new AggregatedMusicProvider({ neteaseProvider, qqProvider });
+    await expect(agg.getSong("netease:1", undefined, { hint })).rejects.toBe(original);
+    expect(qqProvider.getSong).toHaveBeenCalledTimes(1);
   });
 
   test("getSong 带曲目提示时，原平台被限流也能跨平台兜底，且不再回源取元数据", async () => {

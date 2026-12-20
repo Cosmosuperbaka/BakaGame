@@ -1,3 +1,4 @@
+import { normalizedArtists } from "../../infrastructure/music/RecordingMatch";
 import { shuffle } from "../../domain/Rules";
 import {
   type BangumiMusicTrack,
@@ -24,7 +25,6 @@ import {
   buildAlbumQueries,
   isUnplayableAlbumTrack,
   normalizeSongTitle,
-  normalizedArtists,
   retryOnce,
 } from "./SongTitleMatching";
 import type { SonGuessrContext } from "./Context";

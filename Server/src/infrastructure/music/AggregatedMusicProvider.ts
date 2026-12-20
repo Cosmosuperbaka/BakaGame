@@ -2,6 +2,7 @@ import { AppError } from "../../domain/Errors";
 import { describeError, type EventLogger } from "../EventLogger";
 import { parseSongUrn, withSongUrns, withUrn } from "./MusicUrn";
 import { resolvePlatformCookie } from "./MusicCookieResolver";
+import { canSubstituteRecording } from "./RecordingMatch";
 import { raceWithTimeout } from "./RaceTimeout";
 import {
   aggregateAndDeduplicateSongs,
@@ -247,21 +248,19 @@ export class AggregatedMusicProvider implements MusicProvider {
       );
       if (!candidates || candidates.length === 0) return null;
 
-      // 3. 寻找时长匹配的候选曲
-      const matched = candidates.find((c) => {
-        if (typeof originMeta.durationMs === "number" && typeof c.durationMs === "number") {
-          return Math.abs(originMeta.durationMs - c.durationMs) <= 3000;
-        }
-        return true;
-      });
-
-      const bestCandidate = matched || candidates[0];
+      // 同时长或排在第一位都不能证明是原曲。搜索结果和最终取到的录音分别核对。
+      const source = { ...originMeta, id: originalSongId };
+      const bestCandidate = candidates.find((candidate) =>
+        canSubstituteRecording(source, candidate)
+      );
+      if (!bestCandidate) return null;
       // 目标平台自己的 provider 检索返回裸标识（网易云）或带前缀的标识（QQ）：
       // 两种都要接受，返回给调用方的 id 一律补成统一 URN，否则后续刷新播放地址会解析失败。
       const rawId = bestCandidate.id.includes(":")
         ? parseSongUrn(bestCandidate.id).rawId
         : bestCandidate.id;
       const details = await targetProvider.getSong(rawId, targetCookie);
+      if (!canSubstituteRecording(source, details)) return null;
       return withSongUrns(targetPlatform, details, rawId);
     } catch (error) {
       // 兜底失败不改变语义（调用方照旧抛原错误），但吞掉的错误要留痕：上游瞬态失败是信息级。

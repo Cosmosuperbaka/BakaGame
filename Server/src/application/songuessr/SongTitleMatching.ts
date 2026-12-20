@@ -1,12 +1,10 @@
 /** 曲名/专辑/歌手的归一、相似度与匹配门禁（出题候选过滤的纯函数）。 */
 import type { CatalogMusicTrack, CatalogSubject } from "../../infrastructure/BangumiDataProvider";
-import { artistMatchHints } from "../../infrastructure/music/SongMatchHints";
+import { normalizedArtists, recordingArtists } from "../../infrastructure/music/RecordingMatch";
 import { AppError } from "../../domain/Errors";
 import { stripVersionInfo } from "../../domain/TitlePatterns";
 import {
   artistsOverlap,
-  canonicalArtistToken,
-  knownArtistTokens,
   extractArtistTokens,
   extractCanonicalTitle,
   normalizeComparableText,
@@ -118,35 +116,6 @@ export const isSameAnswerSong = (
   return artistsOverlap(extractArtistTokens(guess.artist), extractArtistTokens(answer.artist));
 };
 
-/**
- * 歌手署名末尾的括号段：Bangumi 的角色歌写成「角色名(声优名)」或「角色名(CV.声优名)」，
- * 平台上可能只记其中一个名字；艺名后括注读音或本名（`Aimer(エメ)`）也是同一个人。
- */
-const BRACKETED_CREDIT_PATTERN =
-  /[([]\s*(?:(?:voice|cv|c\.v\.|vo|声|聲)\s*[.:]?\s*)?([^()[\]]+?)\s*[)\]]/giu;
-
-const CREDIT_SEPARATOR = /\s*(?:[,、&/;×+]|\bx\b|\bfeat(?:uring)?\b\.?|\bwith\b)\s*/iu;
-
-/** 先分开团名、角色和括号中的演唱者，再拆并列署名，避免斜杠拆坏括号。 */
-export const artistCreditNames = (credit: string): string[] => {
-  const names: string[] = [];
-  const outer = credit
-    .normalize("NFKC")
-    .replace(BRACKETED_CREDIT_PATTERN, (_, name: string) => {
-      names.push(name);
-      return "";
-    })
-    .replace(/[()[\]]/gu, "/");
-  return [outer, ...names]
-    .flatMap((name) => name.split(CREDIT_SEPARATOR))
-    .map((name) => name.trim())
-    .filter(Boolean);
-};
-
-/** 占位署名不参与比对。仅认全等和已登记的别名，避免把声优姓氏误判为同一人。 */
-export const normalizedArtists = (value: string) =>
-  new Set(artistCreditNames(value).flatMap(knownArtistTokens).map(canonicalArtistToken));
-
 /** 明确指向翻唱、改编或非原唱的标记（标题、专辑与标签通用）。 */
 export const COVER_MARKER_PATTERN =
   /翻唱|翻錄|翻录|カバー|커버|\bcover(?:ed|s|ing)?\b|重唱|再唱|自翻|试唱|試唱|模仿|リミックス|カヴァー/iu;
@@ -229,10 +198,7 @@ export const artistOverlap = (
 ): boolean | undefined => {
   const trackArtists = track.artist ? normalizedArtists(track.artist) : new Set<string>();
   if (trackArtists.size === 0) return undefined;
-  const candidateArtists = normalizedArtists(candidate.artist);
-  for (const credit of artistMatchHints(candidate)) {
-    for (const name of normalizedArtists(credit)) candidateArtists.add(name);
-  }
+  const candidateArtists = recordingArtists(candidate);
   if (candidateArtists.size === 0) return undefined;
   return [...trackArtists].some((artist) => candidateArtists.has(artist));
 };
