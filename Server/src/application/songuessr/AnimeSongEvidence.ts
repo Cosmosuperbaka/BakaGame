@@ -1,5 +1,6 @@
 /** 番剧歌曲归属证据评分与非人声音轨否决的纯函数。 */
 import { songMatchHints } from "../../infrastructure/music/SongMatchHints";
+import type { CatalogMusicTrack } from "../../infrastructure/BangumiDataProvider";
 import { isReleaseYearOffTarget } from "./Records";
 import { MusicCookieInput, MusicProvider } from "../../infrastructure/music/MusicProvider";
 import {
@@ -91,6 +92,21 @@ export const animeAttribution = (
   return undefined;
 };
 
+// 同一音乐条目可同时是 TV 动画和剧场版的主题曲。只对这首歌放行另一个出处，
+// 不能把另一部动画当成本番的别名，更不能凭系列名或歌手相同跨作品借歌。
+export const isSharedRecording = (
+  candidate: SongSearchResult,
+  track: CatalogMusicTrack
+): boolean => {
+  if (!track.sharedWith?.length || artistOverlap(candidate, track) !== true) return false;
+  const titles = [candidate.title, ...songMatchHints(candidate)];
+  return (
+    trackTitles(track).some((title) =>
+      titles.some((name) => songTitleSimilarity(name, title) === 2)
+    ) && animeAttribution(candidate, track.sharedWith) === true
+  );
+};
+
 type EvidenceOptions = {
   animeScoped?: boolean;
   onlyScoped?: boolean;
@@ -175,7 +191,8 @@ const titleEvidenceScore = (
     );
   const sameAlbum = isSongAlbumMatch(candidate.album, track.title);
   if (!titleScore && !alias && !sameAlbum) return undefined;
-  const attribution = animeAttribution(candidate, options.animeNames ?? []);
+  const direct = animeAttribution(candidate, options.animeNames ?? []);
+  const attribution = direct === false ? isSharedRecording(candidate, track) : direct;
   if (attribution === false) return undefined;
   const overlap = artistOverlap(candidate, track);
   if (

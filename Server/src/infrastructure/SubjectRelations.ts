@@ -237,6 +237,10 @@ function writeMusicRelations(
   details: RelationDetails
 ): number {
   if (!details.musicDetails.size) return 0;
+  // 主键按动画编号排，按音乐编号反查共用的作品需要反向索引。
+  db.run(
+    "CREATE INDEX IF NOT EXISTS relations_music_subject ON subject_music_relations(music_id, subject_id) WHERE music_id > 0"
+  );
   // 原名是上游原始字段。单独按音乐编号保留有译名的条目，让已有基线也能在例行刷新时补齐。
   db.run(
     "CREATE TABLE IF NOT EXISTS music_original_titles (music_id INTEGER PRIMARY KEY, title TEXT NOT NULL)"

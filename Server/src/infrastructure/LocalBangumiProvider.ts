@@ -71,6 +71,7 @@ export interface SubjectRow {
 export interface MusicRelationRow {
   title: string;
   original_title?: string | null;
+  shared_names?: string | null;
   artist?: string | null;
   relation_type?: number | null;
   relation_order?: number | null;
@@ -375,13 +376,26 @@ export class LocalBangumiProvider implements BangumiDataProvider {
     // 合成占位行——版权署名、制作委员会、动画师/作家署名等，会被标成 opening
     // 并排在真实曲目之前，不剔除会拿与番剧无关的歌当 OP。文本规则
     // isBangumiCreditsEntry 作为第二道防线，同时覆盖联网 API 路径。
-    const hasOriginals = this.db
-      .query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='music_original_titles'")
-      .get();
+    const extensions = this.db
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE name IN ('music_original_titles', 'relations_music_subject')"
+      )
+      .all()
+      .map((entry) => entry.name);
+    const hasOriginals = extensions.includes("music_original_titles");
+    // 只读端等写入侧建好反向索引再启用反查，不能为每条曲目扫全表。
+    const sharedNames = extensions.includes("relations_music_subject")
+      ? `(SELECT json_group_array(n.value)
+            FROM subject_music_relations link JOIN subjects s ON s.id = link.subject_id
+            JOIN json_each(json_array(s.name, s.name_cn)) n
+           WHERE link.music_id > 0 AND link.music_id = r.music_id
+             AND link.subject_id <> r.subject_id AND s.type = 2 AND s.nsfw = 0)`
+      : "NULL";
     const relations = this.db
       .query(
         `SELECT r.title, r.artist, r.relation_type, r.relation_order,
-                ${hasOriginals ? "coalesce(o.title, m.name)" : "m.name"} AS original_title
+                ${hasOriginals ? "coalesce(o.title, m.name)" : "m.name"} AS original_title,
+                ${sharedNames} AS shared_names
            FROM subject_music_relations r
            LEFT JOIN subjects m ON m.id = r.music_id AND m.type = 3
            ${hasOriginals ? "LEFT JOIN music_original_titles o ON o.music_id = r.music_id" : ""}
@@ -396,8 +410,10 @@ export class LocalBangumiProvider implements BangumiDataProvider {
       .map((m) => {
         const title = m.title.trim();
         const original = m.original_title?.trim();
+        const sharedWith = m.shared_names ? parseJsonStrings(m.shared_names).filter(Boolean) : [];
         return {
           title,
+          ...(sharedWith.length ? { sharedWith } : {}),
           ...(original && original !== title && !isBangumiCreditsEntry(original)
             ? { originalTitle: original }
             : {}),

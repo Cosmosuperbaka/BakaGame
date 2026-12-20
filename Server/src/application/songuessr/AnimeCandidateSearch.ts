@@ -233,7 +233,7 @@ export const resolveAnimeLevelCandidates = async (
   const belongsToAnime = (candidate: SongSearchResult): boolean => {
     if (isNonVocalTrack(candidate.title)) return false;
     const attribution = animeAttribution(candidate, animeNames);
-    if (attribution !== undefined) return attribution;
+    if (attribution === true) return true;
     return anime.musicTracks.some((track) =>
       hasAnimeSongEvidence(candidate, track, { animeNames })
     );

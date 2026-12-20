@@ -145,9 +145,18 @@ describe("LocalBangumiProvider", () => {
       "CREATE TABLE music_original_titles (music_id INTEGER PRIMARY KEY, title TEXT NOT NULL)"
     );
     refreshDb.run("INSERT INTO music_original_titles VALUES (2,'更新后的原名')");
+    refreshDb.run(
+      "CREATE INDEX relations_music_subject ON subject_music_relations(music_id,subject_id) WHERE music_id > 0"
+    );
+    refreshDb.run(
+      "INSERT INTO subjects(id,type,name,name_cn,nsfw) VALUES (3,2,'Movie','剧场版',0),(4,2,'Hidden','隐藏作品',1)"
+    );
+    refreshDb.run(
+      "INSERT INTO subject_music_relations VALUES (3,2,0,0,'主题曲','歌手','opening'),(4,2,0,0,'主题曲','歌手','opening')"
+    );
     refreshDb.close();
     expect((await provider.getSubject("1")).musicTracks).toEqual([
-      { ...detail.musicTracks[0], originalTitle: "更新后的原名" },
+      { ...detail.musicTracks[0], originalTitle: "更新后的原名", sharedWith: ["Movie", "剧场版"] },
     ]);
     provider.close();
     for (const path of [songPath, characterPath])

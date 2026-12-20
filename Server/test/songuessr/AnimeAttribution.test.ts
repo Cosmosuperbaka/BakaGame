@@ -35,6 +35,37 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("两部动画共用同一音乐编号时仅认同曲同歌手，不能借走对方整张盘", async () => {
+    const entry = { ...track, originalTitle: "コネクト", sharedWith: ["另一部动画"] };
+    const shared = normalizeSong({
+      id: 50,
+      name: "コネクト",
+      ar: [{ name: "ClariS" }],
+      alia: ["TV动画《另一部动画》片尾曲"],
+    })!;
+    expect(ranked([shared], entry)).toEqual([shared.id]);
+    expect(ranked([shared], { ...track, title: "コネクト" })).toEqual([]);
+    expect(ranked([{ ...shared, artist: "不相关的艺人" }], entry)).toEqual([]);
+    expect(
+      ranked([{ ...shared, title: "同一张盘的其他歌", album: entry.originalTitle }], entry)
+    ).toEqual([]);
+    const subject = { ...anime, musicTracks: [entry] };
+    const { chosenId } = await startAnimeSolo({
+      musicProvider: {
+        ...provider,
+        search: async () => [shared],
+        getSong: async () => ({ ...songs.answer, ...shared }),
+      },
+      bangumiProvider: fakeBangumiProvider({
+        getSubject: async () => subject,
+        searchSubjects: async () => [subject],
+      }),
+      connectionId: "shared-music",
+      roomId: "8914",
+    });
+    expect(chosenId).toBe(shared.id);
+  });
+
   test("原唱剪辑仍优先于注明作品名的器乐改编，完整原唱最先选", () => {
     const full = { id: "full", title: track.title, artist: track.artist!, durationMs: 240000 };
     const clip = { ...full, id: "short", album: "DJ Mix", durationMs: 87000 };

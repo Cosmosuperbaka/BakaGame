@@ -77,10 +77,10 @@ export const resolveSpecifiedAnimeSong = async (
       ? choices.results.find((entry) => entry.song.id === songId)
       : undefined;
   const matchedTrack =
-    selected && isSameSongWork(selected.song, song)
+    selected && attribution !== false && isSameSongWork(selected.song, song)
       ? selected.track
       : anime.musicTracks.find((track) => hasAnimeSongEvidence(song, track, { animeNames }));
-  if (isNonVocalTrack(song.title) || attribution === false || (!matchedTrack && !attribution)) {
+  if (isNonVocalTrack(song.title) || (!matchedTrack && !attribution)) {
     throw new AppError("BANGUMI_NO_MUSIC", "无法确认所选歌曲属于该番剧，请重新选择关联歌曲");
   }
   const track = matchedTrack ?? { title: song.title, artist: song.artist, kind: "theme" };

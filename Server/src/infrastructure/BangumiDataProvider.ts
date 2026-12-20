@@ -8,6 +8,8 @@ import type {
 /** 数据集工作线程与服务端之间的检索资料。原名和译名共用同一条关联。 */
 export interface CatalogMusicTrack extends BangumiMusicTrack {
   originalTitle?: string;
+  /** 仅同一音乐编号的其他关联动画，不是本番别名。 */
+  sharedWith?: string[];
 }
 
 export interface CatalogSubject extends BangumiSubjectDetails {

@@ -15,6 +15,7 @@ import {
   fallbackKindOfSong,
   isBelowMinPopularity,
   isNonVocalTrack,
+  isSharedRecording,
   rankEvidencedCandidates,
   type AnimeSongLookup,
   type AnimeSongPick,
@@ -226,7 +227,10 @@ export const verifyTrackPool = async (
     const attribution = animeAttribution(song, lookup.animeNames);
     if (
       isNonVocalTrack(song.title) ||
-      attribution === false ||
+      (attribution === false &&
+        !(pool.fromAnimeLevel ? lookup.anime.musicTracks : [pool.track]).some((track) =>
+          isSharedRecording(song, track)
+        )) ||
       (lookup.originRetryIds.has(candidate.id) &&
         !attribution &&
         artistOverlap(song, pool.track) === false)
