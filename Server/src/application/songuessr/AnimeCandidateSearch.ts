@@ -49,7 +49,12 @@ export const searchAnimeTrackCandidates = async (
       if (budget.search <= 0) return { query, results: [] as SongSearchResult[] };
       budget.search -= 1;
       try {
-        return { query, results: await provider.search(query, ANIME_SONG_SEARCH_LIMIT, cookie) };
+        return {
+          query,
+          results: await provider.search(query, ANIME_SONG_SEARCH_LIMIT, cookie, {
+            separateRecordings: true,
+          }),
+        };
       } catch (error) {
         if (!isUnusableSongCandidate(error)) throw error;
         return { query, results: [] as SongSearchResult[] };

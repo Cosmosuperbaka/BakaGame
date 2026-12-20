@@ -20,6 +20,8 @@ export type MusicCookieInput = string | Partial<Record<"netease" | "qq", string>
 export type MusicPlatform = "netease" | "qq";
 
 export interface MusicSearchOptions {
+  /** 猜番要逐条核对各平台的出处。常规搜索仍以同作品的单一代表展示。 */
+  separateRecordings?: boolean;
   /**
    * 池内至少有一个会员账号的平台。只有 QQ 用得上：会员专享曲目拿到非会员账号时
    * 取不到直链，结果需标「不可播放」；网易云走解灰兜底，不按会员档判可用性。

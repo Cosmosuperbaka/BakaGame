@@ -178,6 +178,16 @@ export class AggregatedMusicProvider implements MusicProvider {
 
     const allCandidates = [...neteaseSongs, ...qqSongs];
     if (allCandidates.length === 0) return [];
+    if (options.separateRecordings) {
+      // 同一录音在两边的署名、译名和片尾出处未必齐全，先按各自的标识交错保留。
+      return mergeSearchLists(
+        neteaseSongs,
+        qqSongs,
+        (song) => song.id,
+        options.platformPreference,
+        limit
+      );
+    }
 
     // 执行三级指纹去重、实体合流与多维度综合打分排序
     return aggregateAndDeduplicateSongs(

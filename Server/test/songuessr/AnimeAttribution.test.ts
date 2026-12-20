@@ -39,6 +39,44 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("只有番名加用途的译名须同时对上番名和片头片尾，普通曲名不能借用用途", () => {
+    const role = { title: "东之伊甸 ED", kind: "ending" as const };
+    const ending = normalizeSong({
+      id: 201,
+      name: "futuristic imagination",
+      ar: [{ name: "School Food Punishment" }],
+      alia: ["TV动画《东之伊甸》片尾曲"],
+    })!;
+    const opening = normalizeSong({
+      id: 202,
+      name: "other",
+      ar: [{ name: "其他歌手" }],
+      alia: ["TV动画《东之伊甸》片头曲"],
+    })!;
+    const other = normalizeSong({
+      id: 203,
+      name: "another",
+      ar: [{ name: "其他歌手" }],
+      alia: ["TV动画《其他作品》ED"],
+    })!;
+    expect(ranked([opening, other, ending], role, ["东之伊甸"])).toEqual([ending.id]);
+    expect(ranked([ending], { ...role, title: "另一首歌" }, ["东之伊甸"])).toEqual([]);
+  });
+
+  test("汉字译名一字增减只有歌手和完整出处同时命中才能召回", () => {
+    const local = { title: "神的恶作剧", artist: "中島愛", kind: "ending" as const };
+    const original = normalizeSong({
+      id: 221,
+      name: "神様のいたずら",
+      ar: [{ name: "中島愛" }],
+      tns: ["神明的恶作剧"],
+      alia: ["TVアニメ「たまゆら」ED"],
+    })!;
+    expect(ranked([original], local, ["たまゆら"])).toEqual([original.id]);
+    expect(ranked([original], local, ["其他作品"])).toEqual([]);
+    expect(ranked([{ ...original, artist: "同名翻唱者" }], local, ["たまゆら"])).toEqual([]);
+    expect(ranked([original], { ...local, title: "神明的恶作剧集" }, ["たまゆら"])).toEqual([]);
+  });
   test("合辑可从单曲搜索的盘名命中，不能串卷、串季度或选中广播剧", () => {
     const collection = {
       title: "动画 ED集",

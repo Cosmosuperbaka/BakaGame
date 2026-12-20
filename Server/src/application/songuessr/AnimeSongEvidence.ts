@@ -144,6 +144,16 @@ const supportsTrack = (
   evidence: SongEvidence
 ): boolean => {
   const { titleScore, alias, sameAlbum, overlap, attribution } = evidence;
+  if (!titleScore && !alias && !sameAlbum) {
+    if (!attribution) return false;
+    if (hasRoleLabel(candidate, track, options.animeNames ?? [])) return overlap !== false;
+    return (
+      overlap === true &&
+      songMatchHints(candidate).some((hint) =>
+        closeTranslation(normalizeSongText(hint), normalizeSongText(track.title))
+      )
+    );
+  }
   const supported = overlap === true || attribution === true;
   if (!titleScore) {
     return (
@@ -187,6 +197,38 @@ const versionPenalty = (candidate: SongSearchResult, track: BangumiMusicTrack): 
   return penalty;
 };
 
+// 某些关联展示名只记录“番名 + OP/ED”。没有曲名时，必须由平台同时给出本番出处与该用途。
+const ROLE_CREDITS = {
+  opening: /片[头頭]曲|オープニング|\bopening\b|\bop\d*\b/iu,
+  ending: /片尾曲|エンディング|\bending\b|\bed\d*\b/iu,
+};
+
+const hasRoleLabel = (
+  candidate: SongSearchResult,
+  track: BangumiMusicTrack,
+  names: readonly string[]
+): boolean => {
+  if (track.kind !== "opening" && track.kind !== "ending") return false;
+  const suffix =
+    track.kind === "opening" ? /(?:op|片头曲|opening)集?$/u : /(?:ed|片尾曲|ending)集?$/u;
+  const label = normalizeSongText(track.title);
+  const name = label.replace(suffix, "");
+  if (!name || name === label || !names.some((item) => normalizeSongText(item) === name))
+    return false;
+  const role = ROLE_CREDITS[track.kind];
+  return [candidate.title, candidate.album ?? "", ...songMatchHints(candidate)].some((text) =>
+    role.test(text)
+  );
+};
+
+// 同一译名偶有一字增减。只接受较长汉字标题的内部单字差异，必须由真实歌手和完整出处双重确认。
+const closeTranslation = (left: string, right: string): boolean => {
+  const [a, b] = left.length < right.length ? [left, right] : [right, left];
+  if (a.length < 5 || b.length !== a.length + 1 || !/^\p{Script=Han}+$/u.test(a + b)) return false;
+  for (let i = 1; i < b.length - 1; i += 1) if (b.slice(0, i) + b.slice(i + 1) === a) return true;
+  return false;
+};
+
 /** 一次核对身份与版本。无法证明归属时不返回分数，任何排序加分都不能越过准入条件。 */
 const titleEvidenceScore = (
   candidate: SongSearchResult,
@@ -203,7 +245,6 @@ const titleEvidenceScore = (
         songTitleSimilarity(hint, track.title) === 2
     );
   const sameAlbum = isSongAlbumMatch(candidate.album, track.title);
-  if (!titleScore && !alias && !sameAlbum) return undefined;
   const direct = animeAttribution(candidate, options.animeNames ?? []);
   const attribution = direct === false ? isSharedRecording(candidate, track) : direct;
   if (attribution === false) return undefined;
@@ -224,6 +265,7 @@ const titleEvidenceScore = (
   if (sameAlbum) score += 2;
   if (overlap !== undefined) score += overlap ? 8 : -5;
   if (attribution) score += 4;
+  if (candidate.playable === false) score -= 2;
   if (options.animeScoped) score += ANIME_SCOPED_BONUS;
   return score - versionPenalty(candidate, track);
 };

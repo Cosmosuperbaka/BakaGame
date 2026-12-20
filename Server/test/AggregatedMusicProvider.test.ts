@@ -49,6 +49,28 @@ function createMockProvider(platform: "netease" | "qq", overrides: Partial<Music
 }
 
 describe("AggregatedMusicProvider", () => {
+  test("猜番保留两边各自的出处，普通搜索仍然合并同一录音，不追加上游请求", async () => {
+    const base = { title: "同一首歌", artist: "同一歌手", durationMs: 220000 };
+    const neteaseProvider = createMockProvider("netease", {
+      search: mock(async () => [{ id: "1", ...base }]),
+    });
+    const qqProvider = createMockProvider("qq", {
+      search: mock(async () => [{ id: "qq:2", ...base }]),
+    });
+    const agg = new AggregatedMusicProvider({ neteaseProvider, qqProvider });
+    const separate = await agg.search(base.title, 2, undefined, { separateRecordings: true });
+    expect(separate.map((song) => song.id)).toEqual(["netease:1", "qq:2"]);
+    expect(neteaseProvider.search).toHaveBeenCalledTimes(1);
+    expect(qqProvider.search).toHaveBeenCalledTimes(1);
+    expect(await agg.search(base.title, 2)).toHaveLength(1);
+    expect(
+      await agg.search(base.title, 1, undefined, {
+        separateRecordings: true,
+        platformPreference: ["qq", "netease"],
+      })
+    ).toMatchObject([{ id: "qq:2" }]);
+  });
+
   test("search 并行调用双平台并进行聚合去重", async () => {
     const neteaseMock = createMockProvider("netease", {
       search: mock(async () => [
