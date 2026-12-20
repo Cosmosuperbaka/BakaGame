@@ -247,6 +247,19 @@ export function staticShellPlugin() {
 
       writeRuntimeShells(distDir, original);
 
+      // ESA 在未命中静态资源时运行边缘函数；直接携带同一次构建的外壳，
+      // 避免边缘静态资源子请求受重写、鉴权或重定向行为影响。
+      const esaShells: Record<string, string> = Object.fromEntries(
+        pages.map((page) => [page.path, page.html])
+      );
+      for (const page of RUNTIME_PAGES) {
+        const game = /^(whoisfaker|songuessr|cee)\/room\.html$/.exec(page.file)?.[1];
+        const key = game ? `@room/${game}` : page.file === "404.html" ? "@404" : "@runtime";
+        esaShells[key] = fs.readFileSync(path.join(distDir, page.file), "utf8");
+      }
+      const esaModule = path.resolve(import.meta.dirname, "../../esa/shells.generated.mjs");
+      fs.writeFileSync(esaModule, `export const shells = ${JSON.stringify(esaShells)};\n`);
+
       // 产物冒烟的期望值与外壳同源：把登记的路径、标题、正文 H1 与 canonical 序列化出去，
       // asset-smoke 读它来核对产物，免得在脚本里再手抄一份站名、标题与站点地图地址。
       const shellManifest = {
