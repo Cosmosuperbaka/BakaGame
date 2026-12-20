@@ -58,19 +58,42 @@ export const isNonVocalTrack = (title: string): boolean =>
   TRACK_NUMBER_TITLE_PATTERN.test(title);
 
 // 书名号也可包住歌名。必须与动画、片头片尾等出处词相邻才能认作作品名。
-const CREDIT_PREFIX = /(?:アニメ|动画|動畫|动漫|動漫|剧场版|劇場版|映画|动画电影)\s*$/iu;
+const CREDIT_PREFIX =
+  /(?:アニメ(?:ーション)?|动画|動畫|动漫|動漫|剧场版|劇場版|映画|动画电影)\s*$/iu;
 const CREDIT_SUFFIX =
   /^\s*(?:(?:tv)?(?:アニメ|动画|動畫|动漫|動漫)|剧场版|劇場版|片头曲|片尾曲|插曲|主题曲|主題歌|(?:op|ed)\d*\b|より|(?:the\s+)?(?:original\s+)?soundtrack|原[声聲]带|ost\b|(?:オリジナル)?サウンドトラック)/iu;
+// 作品标题同时用于游戏和动画时，游戏的 OP/ED 不能充当动画署名。
+const GAME_BEFORE = /(?:游戏|遊戲|ゲーム|video\s+game)(?:版)?\s*$/iu;
+const GAME_AFTER = /^\s*(?:游戏|遊戲|ゲーム|video\s+game)(?:版)?/iu;
+const SEASON_AFTER =
+  /^\s*(?:(?:tv)?(?:アニメ|动画|動畫|动漫|動漫)\s*)?(第\s*[\d０-９一二三四五六七八九十]+\s*[季期]|season\s*\d+)/iu;
+// 只归一明确的季数或独立的罗马数字后缀，不能删掉季数，也不动标题中的普通字母。
+const SEASON_NUMERALS = "〇一二三四五六七八九十";
+const ROMAN_NUMERALS = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+const seasonKey = (name: string) =>
+  name
+    .normalize("NFKC")
+    .replace(
+      /(?<=[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\s])([IVX]{2,4})(?=$|[\s\p{P}\p{S}])/gu,
+      (mark) => (ROMAN_NUMERALS.includes(mark) ? "第" + ROMAN_NUMERALS.indexOf(mark) + "季" : mark)
+    )
+    .replace(
+      /第\s*([一二三四五六七八九十]|\d+)\s*[季期]/gu,
+      (_, mark: string) =>
+        "第" + (SEASON_NUMERALS.includes(mark) ? SEASON_NUMERALS.indexOf(mark) : mark) + "季"
+    );
+
 // 中日文混排时的连接词不同。允许平台省略拉丁文系列名，但不能让两个不同系列丢掉前缀后互相命中。
 const creditKey = (name: string) =>
-  normalizeSongText(name).replace(/(\p{Script=Han})の(?=\p{Script=Han})/gu, "$1的");
+  normalizeSongText(seasonKey(name)).replace(/(\p{Script=Han})の(?=\p{Script=Han})/gu, "$1的");
 const SERIES_PREFIX = /^[A-Za-z][A-Za-z .'-]*\s+(?=\p{Script=Han}{4})/u;
-const CREDIT_NAME = /[《「『]([^》」』\n]{1,180})[》」』]/gu;
+const CREDIT_NAME = /[《「『“]([^》」』”\n]{1,180})[》」』”]/gu;
 
 const MOVIE_MARKER = /剧场版|劇場版|映画|\bthe\s+movie\b/iu;
-type AnimeCredit = { title: string; after: string; movie: boolean };
+type AnimeCredit = { title: string; after: string; movie: boolean; game: boolean };
 
-const creditMatches = ({ title, movie }: AnimeCredit, names: readonly string[]) => {
+const creditMatches = ({ title, movie, game }: AnimeCredit, names: readonly string[]) => {
+  if (game) return false;
   const key = creditKey(title);
   if (!key) return false;
   if (
@@ -91,16 +114,38 @@ const creditMatches = ({ title, movie }: AnimeCredit, names: readonly string[]) 
 function* animeCredits(candidate: SongSearchResult): Generator<AnimeCredit> {
   for (const text of [candidate.title, candidate.album ?? "", ...songMatchHints(candidate)]) {
     for (const match of text.matchAll(CREDIT_NAME)) {
-      const after = text.slice(match.index + match[0].length).split(/[《「『|｜;\n]/u, 1)[0]!;
-      const before = text.slice(0, match.index).match(CREDIT_PREFIX)?.[0] ?? "";
+      const after = text.slice(match.index + match[0].length).split(/[《「『“|｜;\n]/u, 1)[0]!;
+      const prefix = text.slice(0, match.index);
+      const before = prefix.match(CREDIT_PREFIX)?.[0] ?? "";
       const suffix = after.match(CREDIT_SUFFIX)?.[0] ?? "";
-      if (before || suffix) {
-        const title = match[1]!;
-        yield { title, after, movie: MOVIE_MARKER.test(before + title + suffix) };
+      const game = GAME_BEFORE.test(prefix) || GAME_AFTER.test(after);
+      const season = after.match(SEASON_AFTER);
+      if (
+        before ||
+        suffix ||
+        game ||
+        (season && CREDIT_SUFFIX.test(after.slice(season[0].length)))
+      ) {
+        // 「作品」第 2 期中的季数仍属于作品名，不能截成第一季。
+        const title =
+          match[1]! +
+          (season && !creditKey(match[1]!).endsWith(creditKey(season[1]!)) ? season[1] : "");
+        yield { title, after, movie: MOVIE_MARKER.test(before + title + suffix), game };
       }
     }
   }
 }
+
+/** 番名检索时，另一平台明确指出这张唱片有游戏曲目，不能再单靠盘名把分轨全算给动画。 */
+export const gameAlbumNames = (songs: Iterable<SongSearchResult>) => {
+  const names = new Set<string>();
+  for (const song of songs) {
+    if (song.album && [...animeCredits(song)].some((credit) => credit.game)) {
+      names.add(normalizeSongText(song.album));
+    }
+  }
+  return names;
+};
 
 /** 多部作品共用一首歌时允许任一完整署名。没有出处与明确写了另一部作品分开处理。 */
 export const animeAttribution = (
@@ -301,12 +346,12 @@ const hasReleaseRoleEvidence = (
 ): boolean => {
   if (track.kind !== "opening" && track.kind !== "ending") return false;
   const suffix =
-    track.kind === "opening" ? /(?:op|片头曲|opening)集?$/u : /(?:ed|片尾曲|ending)集?$/u;
-  const label = normalizeSongText(track.title);
+    track.kind === "opening"
+      ? /(?:(?:op|片头曲|opening)集?|openingthemecollection|オープニングテーマコレクション)$/u
+      : /(?:(?:ed|片尾曲|ending)集?|endingthemecollection|エンディングテーマコレクション)$/u;
+  const label = creditKey(track.title).replace(/^(?:tv)?(?:アニメ|动画)/u, "");
   const name = label.replace(suffix, "");
-  const labeled = Boolean(
-    name && name !== label && names.some((item) => normalizeSongText(item) === name)
-  );
+  const labeled = Boolean(name && name !== label && names.some((item) => creditKey(item) === name));
   // 专辑可能与组合中的歌手同名。只有完整署名、歌手交集和本番的明确用途一起才能补足曲名。
   if (
     !labeled &&
@@ -323,19 +368,21 @@ const hasReleaseRoleEvidence = (
     credited = true;
     if (creditMatches(credit, names) && role.test(credit.after)) return true;
   }
-  return !credited && labeled && role.test(candidate.album ?? "");
+  return !credited && labeled && sameAlbum && role.test(candidate.album ?? "");
 };
 
 // 中、日、英的“本番原声带”可用不同标题。去掉固定后缀后必须对上本番的完整名称，
 // 不能丢掉卷号或截去另一部作品的前后缀。
 const SOUNDTRACK_SUFFIX =
-  /(?:(?:the)?(?:original)?soundtrack|(?:オリジナル)?サウンドトラック|原声带?(?:ost)?|ost)$/u;
+  /(?:(?:the)?(?:original)?soundtrack|(?:オリジナル)?サウンドトラック|原声带?(?:ost)?|ost)(?:(?:vol(?:ume)?|cd)?(\d+))?$/u;
 const sameSoundtrack = (album: string, title: string, names: readonly string[]) => {
   const source = normalizeSongText(stripAlbumCredit(album)).replace(/^(?:tv)?(?:アニメ|动画)/u, "");
   const expected = normalizeSongText(title);
-  if (!SOUNDTRACK_SUFFIX.test(source) || !SOUNDTRACK_SUFFIX.test(expected)) return false;
-  const base = source.replace(SOUNDTRACK_SUFFIX, "");
-  const local = expected.replace(SOUNDTRACK_SUFFIX, "");
+  const actual = source.match(SOUNDTRACK_SUFFIX);
+  const wanted = expected.match(SOUNDTRACK_SUFFIX);
+  if (!actual || !wanted || actual[1] !== wanted[1]) return false;
+  const base = source.slice(0, actual.index);
+  const local = expected.slice(0, wanted.index);
   return (
     base.length >= 4 &&
     local.length >= 4 &&

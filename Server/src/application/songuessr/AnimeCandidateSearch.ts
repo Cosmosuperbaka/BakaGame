@@ -10,6 +10,7 @@ import type { MusicCookieInput, MusicProvider } from "../../infrastructure/music
 import {
   isSecondaryAlbumTrack,
   animeAttribution,
+  gameAlbumNames,
   hasAnimeThemeCredit,
   hasAnimeSongEvidence,
   isNonVocalTrack,
@@ -27,6 +28,7 @@ import {
   buildAlbumQueries,
   isUnplayableAlbumTrack,
   normalizeSongTitle,
+  normalizeSongText,
   retryOnce,
 } from "./SongTitleMatching";
 import type { SonGuessrContext } from "./Context";
@@ -240,8 +242,15 @@ export const resolveAnimeLevelCandidates = async (
     for (const candidate of found)
       if (!collected.has(candidate.id)) collected.set(candidate.id, candidate);
   }
+  const mixedAlbums = gameAlbumNames(collected.values());
   const belongsToAnime = (candidate: SongSearchResult): boolean => {
     if (isNonVocalTrack(candidate.title)) return false;
+    if (
+      candidate.album &&
+      mixedAlbums.has(normalizeSongText(candidate.album)) &&
+      !hasAnimeThemeCredit(candidate, animeNames)
+    )
+      return false;
     const attribution = animeAttribution(candidate, animeNames);
     if (attribution === true) return true;
     return anime.musicTracks.some((track) =>

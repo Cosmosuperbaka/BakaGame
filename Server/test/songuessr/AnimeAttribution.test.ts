@@ -333,6 +333,83 @@ describe("猜番按歌曲出处核对作品", () => {
     expect(ranked([{ ...song, album: song.album + " 2" }], ost, shows)).toEqual([]);
     expect(ranked([song], { ...ost, title: "吊带袜天使 OST Vol.2" }, shows)).toEqual([]);
     expect(ranked([song], { ...ost, title: "Fly", kind: "opening" }, shows)).toEqual([]);
+    const second = { ...ost, title: "吊带袜天使 原声OST2" };
+    expect(ranked([{ ...song, album: song.album + " Vol. 2" }], second, shows)).toEqual(["ost"]);
+    expect(ranked([{ ...song, album: song.album + " Vol. 3" }], second, shows)).toEqual([]);
+    expect(ranked([song], second, shows)).toEqual([]);
+  });
+
+  test("番名外的季度也参与署名比对，集数不是季度", () => {
+    const candidate = {
+      id: "a",
+      title: "配乐",
+      artist: "歌手",
+      album: "TVアニメ『作品』第2期 特典CD",
+    };
+    expect(animeAttribution(candidate, ["作品"])).toBe(false);
+    expect(animeAttribution(candidate, ["作品 第2期"])).toBe(true);
+    expect(animeAttribution(candidate, ["作品 第三季"])).toBe(false);
+    expect(animeAttribution({ ...candidate, album: "TVアニメ「作品 X」" }, ["作品 第十季"])).toBe(
+      false
+    );
+    expect(animeAttribution({ ...candidate, album: "《作品》第二季片尾曲" }, ["作品Ⅱ"])).toBe(true);
+    expect(animeAttribution({ ...candidate, album: "《作品》TV动画第2集片尾曲" }, ["作品"])).toBe(
+      true
+    );
+  });
+
+  test("发行条目写成片尾合辑时仍需对上同季作品的片尾署名", () => {
+    const entry = {
+      title: "『作品Ⅱ ～副标题～』Ending Theme Collection",
+      artist: "歌手",
+      kind: "ending" as const,
+    };
+    const credited = (label: string) =>
+      normalizeSong({
+        id: 32,
+        name: "歌名",
+        ar: [{ name: "歌手" }],
+        alia: [label],
+      })!;
+    const song = credited("TV动画《作品II ～副标题～》片尾曲");
+    const aliases = ["作品 第二季 ～副标题～"];
+    expect(ranked([song], entry, aliases)).toEqual([song.id]);
+    expect(ranked([song], entry, ["作品 第一季 ～副标题～"])).toEqual([]);
+    expect(ranked([credited("TV动画《作品II ～副标题～》片头曲")], entry, aliases)).toEqual([]);
+    expect(ranked([song], entry, ["作品 第二季 ～另一部～"])).toEqual([]);
+  });
+
+  test("游戏和同名动画共用合盘时，不能借游戏的用途和缺失的卷号", async () => {
+    const name = "Example World";
+    const album = name + " Vocal Collection";
+    const game = normalizeSong({
+      id: 42,
+      name: "游戏曲",
+      ar: [{ name: "歌手" }],
+      al: { name: album },
+      alia: ["游戏《Example World》OP2 / ゲーム「Example World」OP2テーマ"],
+    })!;
+    const bare = { id: "other", title: "同盘其他歌", album, artist: "歌手" };
+    const animation = normalizeSearchSong({
+      mid: "ok",
+      title: "片尾",
+      album: { name: album },
+      subtitle: "《Example World》TV动画片尾曲",
+      singer: [{ name: "歌手" }],
+    });
+    expect(animeAttribution(game, [name])).toBe(false);
+    expect(animeAttribution(animation, [name])).toBe(true);
+    expect(
+      albumNameScore(name + " Original Soundtracks", name + " Private Song Vol.7", [name])
+    ).toBe(0);
+    const pool = await resolveAnimeLevelCandidates(
+      { random: { nextInt: () => 0 } },
+      { ...provider, search: async () => [bare, game, animation] },
+      { ...anime, name, nameCn: name, musicTracks: [] },
+      undefined,
+      { search: 1 }
+    );
+    expect(pool.map((s) => s.id)).toEqual([animation.id]);
   });
 
   test("收录本作标题的角色专辑必须精确对盘和歌手，不能借给明确的单曲", () => {

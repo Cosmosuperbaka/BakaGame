@@ -185,7 +185,9 @@ const releaseName = (name: string) =>
 const releaseVolume = (name: string): number | undefined => {
   const hit = name
     .normalize("NFKC")
-    .match(/(?:第\s*(\d+)\s*[卷巻]|(?:cd\s*(?:vol(?:ume)?\.?)?|vol(?:ume)?\.?)\s*(\d+))/iu);
+    .match(
+      /(?:第\s*(\d+)\s*[卷巻]|(?:cd\s*(?:vol(?:ume)?\.?)?|vol(?:ume)?\.?|サウンドトラック|sound\s*track|\bost|原[声聲]带?)\s*(\d+))/iu
+    );
   return hit ? Number(hit[1] ?? hit[2]) : undefined;
 };
 
@@ -395,11 +397,17 @@ export const albumNameScore = (
 ): number => {
   const albumVolume = releaseVolume(albumName);
   const trackVolume = releaseVolume(trackTitle);
-  if (albumVolume !== undefined && trackVolume !== undefined && albumVolume !== trackVolume)
-    return 0;
   const normalizedAlbum = releaseName(albumName);
   const normalizedTitle = releaseName(trackTitle);
   if (!normalizedAlbum || !normalizedTitle) return 0;
+  // 平台会省略末尾卷号。只允许完整前缀继续接受下方的发行与歌手校验；
+  // 仅共享系列词元的另一张专辑不能顶替指定的卷，两个明确卷号也不能相悖。
+  if (
+    trackVolume !== undefined &&
+    albumVolume !== trackVolume &&
+    (albumVolume !== undefined || !normalizedTitle.startsWith(normalizedAlbum))
+  )
+    return 0;
   if (hasEmbeddedAnimeName(albumName, animeNames)) return 0;
   if (normalizedAlbum === normalizedTitle) return ALBUM_NAME_EXACT_SCORE;
   // 泛用名撞车：专辑名恰好等于**番剧名**（且完全没有发行上下文、歌手也对不上）时，
