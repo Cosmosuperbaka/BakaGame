@@ -253,7 +253,7 @@ export const ANIME_SCOPED_BONUS = 3;
  * 「非音乐」曲目 kind：条目本身是广播剧 / 电台 / 朗读，走专辑路径会把分轨对白当歌出题。
  * 其余 kind 一律允许专辑兜底（**黑名单制**）：看似「单曲型」的 `opening` / `ending`
  * 条目里同样可能塞着整张角色歌 CD，排除它们会让这些条目永远零候选；撞名风险由
- * 「仅常规检索完全无候选时才走这条路 + 专辑名与条目名对得上（`isAlbumNameMatch`）」压住。
+ * 「仅常规检索完全无候选时才走这条路 + 专辑名与条目名对得上（`albumNameScore`）」压住。
  */
 export const NON_MUSIC_TRACK_KINDS: ReadonlySet<BangumiMusicTrackKind> =
   new Set<BangumiMusicTrackKind>(["drama", "radio", "reading"]);
@@ -424,16 +424,6 @@ export const albumNameScore = (
   const digitHit = [...nameDigits(trackTitle)].some((digits) => albumDigits.has(digits)) ? 20 : 0;
   return 10 + shared.length * 5 + digitHit;
 };
-
-/**
- * 专辑名与条目名是否指向同一张专辑（`albumNameScore` 的布尔形态）。
- * 判定细节见 `albumNameScore`，保留这个包装是为了让调用点读起来仍是「是否匹配」。
- */
-export const isAlbumNameMatch = (
-  albumName: string,
-  trackTitle: string,
-  animeNames: readonly string[] = []
-): boolean => albumNameScore(albumName, trackTitle, animeNames) > 0;
 
 /**
  * 歌手名作为检索词的长度上限：Bangumi 的 `artist` 常是整串声优列表，拼进检索词后
