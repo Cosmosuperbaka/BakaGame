@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  animeAttribution,
   buildTrackQueries,
   hasAnimeSongEvidence,
   rankEvidencedCandidates,
@@ -39,6 +40,60 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("电影标记可在书名号里外或片名中间，但必须保留完整系列和副标题", () => {
+    const movie = ["游戏王剧场版 光之金字塔", "遊☆戯☆王デュエルモンスターズ 光のピラミッド"];
+    const hit = (subtitle: string) =>
+      normalizeSearchSong({ mid: "movie", title: "Fire", subtitle, singer: [{ name: "BLAZE" }] })!;
+    expect(animeAttribution(hit("《游戏王 光之金字塔》剧场版主题曲"), movie)).toBe(true);
+    expect(animeAttribution(hit("剧场版《游戏王 光之金字塔》主题曲"), movie)).toBe(true);
+    expect(
+      animeAttribution(
+        hit("TVSPアニメ「遊☆戯☆王デュエルモンスターズ THE MOVIE-光のピラミッド」EDテーマ"),
+        movie
+      )
+    ).toBe(true);
+    for (const text of [
+      "《游戏王》剧场版主题曲",
+      "《游戏王 GX 光之金字塔》剧场版主题曲",
+      "《游戏王 光之金字塔》TV动画主题曲",
+      "《游戏王 光之金字塔 2》剧场版主题曲",
+    ]) {
+      expect(animeAttribution(hit(text), movie)).toBe(false);
+    }
+    expect(animeAttribution(hit("《游戏王 光之金字塔》剧场版主题曲"), ["游戏王"])).toBe(false);
+  });
+
+  test("番剧兜底优先明确署名的主题曲，保留同番原声作后备，排除另一部电影", async () => {
+    const theme = normalizeSong({
+      id: 81,
+      name: "往け",
+      ar: [{ name: "LiSA" }],
+      alia: ["剧场版《刀剑神域 -进击篇- 无星之夜的咏叹调》主题曲"],
+    })!;
+    const name = "剧场版 刀剑神域 进击篇 无星之夜的咏叹调";
+    const backup = {
+      id: "backup",
+      title: "别的曲目",
+      artist: "作曲者",
+      album: name + " Original Soundtrack",
+    };
+    const wrong = { ...backup, id: "foreign", album: "「新" + name + "」Original Soundtrack" };
+    const subject = {
+      ...anime,
+      name,
+      nameCn: name,
+      musicTracks: [{ title: "未收录", kind: "theme" as const }],
+    };
+    const candidates = await resolveAnimeLevelCandidates(
+      { random: { nextInt: () => 0 } },
+      { ...provider, search: async () => [theme, backup, wrong] },
+      subject,
+      undefined,
+      { search: 1 }
+    );
+    expect(candidates.map((x) => x.id)).toEqual([theme.id, backup.id]);
+  });
+
   test("同盘另一首歌被标为本番片头时，不能再把同名主打曲当后备", () => {
     const title = { id: "title", title: "虹", artist: "コブクロ", album: "虹", durationMs: 305000 };
     const opening = normalizeSong({

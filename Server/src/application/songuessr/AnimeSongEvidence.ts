@@ -58,30 +58,43 @@ export const isNonVocalTrack = (title: string): boolean =>
 // 书名号也可包住歌名。必须与动画、片头片尾等出处词相邻才能认作作品名。
 const CREDIT_PREFIX = /(?:アニメ|动画|動畫|动漫|動漫|剧场版|劇場版|映画|动画电影)\s*$/iu;
 const CREDIT_SUFFIX =
-  /^\s*(?:(?:tv)?(?:アニメ|动画|動畫|动漫|動漫)|剧场版|劇場版|片头曲|片尾曲|插曲|主题曲|主題歌|(?:op|ed)\d*\b|より)/iu;
+  /^\s*(?:(?:tv)?(?:アニメ|动画|動畫|动漫|動漫)|剧场版|劇場版|片头曲|片尾曲|插曲|主题曲|主題歌|(?:op|ed)\d*\b|より|(?:the\s+)?(?:original\s+)?soundtrack|原[声聲]带|ost\b|(?:オリジナル)?サウンドトラック)/iu;
 // 中日文混排时的连接词不同。允许平台省略拉丁文系列名，但不能让两个不同系列丢掉前缀后互相命中。
 const creditKey = (name: string) =>
   normalizeSongText(name).replace(/(\p{Script=Han})の(?=\p{Script=Han})/gu, "$1的");
 const SERIES_PREFIX = /^[A-Za-z][A-Za-z .'-]*\s+(?=\p{Script=Han}{4})/u;
 const CREDIT_NAME = /[《「『]([^》」』\n]{1,180})[》」』]/gu;
 
-const creditMatches = (title: string, names: readonly string[]) => {
+const MOVIE_MARKER = /剧场版|劇場版|映画|\bthe\s+movie\b/iu;
+type AnimeCredit = { title: string; after: string; movie: boolean };
+
+const creditMatches = ({ title, movie }: AnimeCredit, names: readonly string[]) => {
   const key = creditKey(title);
-  return (
-    Boolean(key) &&
+  if (!key) return false;
+  if (
     names.some(
       (name) => creditKey(name) === key || creditKey(name.replace(SERIES_PREFIX, "")) === key
     )
+  )
+    return true;
+  // 两边都明确写了电影时才准许移动电影标记。保留系列、季数、副标题的全部正文。
+  if (!movie || !names.some((name) => MOVIE_MARKER.test(name))) return false;
+  const film = creditKey(title.replace(MOVIE_MARKER, ""));
+  return (
+    film.length >= 4 && names.some((name) => creditKey(name.replace(MOVIE_MARKER, "")) === film)
   );
 };
 
 /** 用途只属于紧挨的作品名，不跨到后一条署名。 */
-function* animeCredits(candidate: SongSearchResult) {
+function* animeCredits(candidate: SongSearchResult): Generator<AnimeCredit> {
   for (const text of [candidate.title, candidate.album ?? "", ...songMatchHints(candidate)]) {
     for (const match of text.matchAll(CREDIT_NAME)) {
       const after = text.slice(match.index + match[0].length).split(/[《「『|｜;\n]/u, 1)[0]!;
-      if (CREDIT_PREFIX.test(text.slice(0, match.index)) || CREDIT_SUFFIX.test(after)) {
-        yield { title: match[1]!, after };
+      const before = text.slice(0, match.index).match(CREDIT_PREFIX)?.[0] ?? "";
+      const suffix = after.match(CREDIT_SUFFIX)?.[0] ?? "";
+      if (before || suffix) {
+        const title = match[1]!;
+        yield { title, after, movie: MOVIE_MARKER.test(before + title + suffix) };
       }
     }
   }
@@ -95,9 +108,9 @@ export const animeAttribution = (
   if (!names.length) return undefined;
   const album = candidate.album ?? "";
   let credited = false;
-  for (const { title } of animeCredits(candidate)) {
+  for (const credit of animeCredits(candidate)) {
     credited = true;
-    if (creditMatches(title, names)) return true;
+    if (creditMatches(credit, names)) return true;
   }
   if (credited || hasEmbeddedAnimeName(album, names)) return false;
   if (
@@ -206,6 +219,23 @@ const ROLE_CREDITS = {
   ending: /片尾曲|エンディング|\bending\b|\bed\d*\b/iu,
 };
 
+/** 用于番剧级兜底排序，明确标了用途的原唱优先于只对上专辑的分轨。 */
+export const hasAnimeThemeCredit = (song: SongSearchResult, names: readonly string[]): boolean => {
+  const description = [song.artist, song.title, song.album].join(" ");
+  if (
+    song.originCoverType === 2 ||
+    NON_ORIGINAL_MARKERS.some(([pattern]) => pattern.test(description))
+  )
+    return false;
+  return [...animeCredits(song)].some(
+    (credit) =>
+      creditMatches(credit, names) &&
+      (ROLE_CREDITS.opening.test(credit.after) ||
+        ROLE_CREDITS.ending.test(credit.after) ||
+        /主[题題][歌曲]|插曲|挿入歌/u.test(credit.after))
+  );
+};
+
 const hasReleaseRoleEvidence = (
   candidate: SongSearchResult,
   track: BangumiMusicTrack,
@@ -234,7 +264,7 @@ const hasReleaseRoleEvidence = (
   let credited = false;
   for (const credit of animeCredits(candidate)) {
     credited = true;
-    if (creditMatches(credit.title, names) && role.test(credit.after)) return true;
+    if (creditMatches(credit, names) && role.test(credit.after)) return true;
   }
   return !credited && labeled && role.test(candidate.album ?? "");
 };
@@ -413,7 +443,7 @@ const confirmedRoleTracks = (
   const credited = pool.filter(
     (song) =>
       [...animeCredits(song)].some(
-        (credit) => role.test(credit.after) && creditMatches(credit.title, names)
+        (credit) => role.test(credit.after) && creditMatches(credit, names)
       ) &&
       !isNonVocalTrack(song.title) &&
       artistOverlap(song, track) === true

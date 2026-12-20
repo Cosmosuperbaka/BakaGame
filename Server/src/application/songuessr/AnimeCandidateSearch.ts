@@ -10,6 +10,7 @@ import type { MusicCookieInput, MusicProvider } from "../../infrastructure/music
 import {
   isSecondaryAlbumTrack,
   animeAttribution,
+  hasAnimeThemeCredit,
   hasAnimeSongEvidence,
   isNonVocalTrack,
   namesSpecificSong,
@@ -223,7 +224,9 @@ export const resolveAnimeLevelCandidates = async (
       if (budget.search <= 0) return [] as SongSearchResult[];
       budget.search -= 1;
       try {
-        return await retryOnce(() => provider.search(name, ANIME_SONG_SEARCH_LIMIT, cookie));
+        return await retryOnce(() =>
+          provider.search(name, ANIME_SONG_SEARCH_LIMIT, cookie, { separateRecordings: true })
+        );
       } catch (error) {
         if (!isUnusableSongCandidate(error)) throw error;
         return [] as SongSearchResult[];
@@ -243,5 +246,12 @@ export const resolveAnimeLevelCandidates = async (
       hasAnimeSongEvidence(candidate, track, { animeNames })
     );
   };
-  return shuffle([...collected.values()].filter(belongsToAnime), ctx.random);
+  const themes: SongSearchResult[] = [];
+  const others: SongSearchResult[] = [];
+  for (const song of collected.values()) {
+    if (!belongsToAnime(song)) continue;
+    if (hasAnimeThemeCredit(song, animeNames)) themes.push(song);
+    else others.push(song);
+  }
+  return [...shuffle(themes, ctx.random), ...shuffle(others, ctx.random)];
 };
