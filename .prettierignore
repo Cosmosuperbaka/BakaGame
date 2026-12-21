@@ -6,6 +6,7 @@ tasks/
 # 构建产物与缓存
 .qoder-credits/
 Client/dist/
+Client/esa/shells.generated.mjs
 Client/coverage/
 Client/storybook-static/
 Client/storybook-shots/

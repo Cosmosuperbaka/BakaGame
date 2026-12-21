@@ -1,10 +1,22 @@
 import { shells } from "./shells.generated.mjs";
 
 const publicPages = new Set([
-  "/", "/whoisfaker", "/songuessr", "/cee", "/abouts",
-  "/abouts/changelog", "/abouts/privacy", "/abouts/terms",
+  "/",
+  "/whoisfaker",
+  "/songuessr",
+  "/cee",
+  "/abouts",
+  "/abouts/changelog",
+  "/abouts/privacy",
+  "/abouts/terms",
 ]);
-const runtimePages = new Set(["/admin", "/status", "/songuessr/solo", "/cee/ranked", "/animecharguessr"]);
+const runtimePages = new Set([
+  "/admin",
+  "/status",
+  "/songuessr/solo",
+  "/cee/ranked",
+  "/animecharguessr",
+]);
 
 export function shellKey(pathname) {
   const normalized = pathname.replace(/\/+$/, "").toLowerCase() || "/";
