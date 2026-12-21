@@ -144,7 +144,7 @@ export const RADIO_TALK_TRACK_PATTERN =
  * 玩家听到的是一段配乐而不是一首歌。
  */
 export const TRACK_NUMBER_TITLE_PATTERN =
-  /^\s*(?:m|track|inst|bgm|音轨|音軌|トラック)[\s\-_#.]*\d{1,4}\s*$/iu;
+  /^\s*(?:(?:m|track|inst|bgm|音轨|音軌|トラック)[\s\-_#.]*\d{1,4}|\d+[a-z]?m\d{1,3}_[a-z]\d{1,3})\s*$/iu;
 /**
  * 专辑名里能证明「这是动画的盘」的发行上下文。
  * 用于番剧级兜底：**专辑名含番剧名**本身不足以证明归属（泛用名会撞车），

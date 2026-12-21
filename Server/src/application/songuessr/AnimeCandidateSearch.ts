@@ -13,10 +13,13 @@ import {
   gameAlbumNames,
   hasAnimeThemeCredit,
   hasAnimeSongEvidence,
+  isAnimeScore,
   isNonVocalTrack,
+  rankEvidencedCandidates,
   namesSpecificSong,
   needsRecordingCredit,
 } from "./AnimeSongEvidence";
+import { isNamedRelease } from "./AnimeReleaseMatch";
 import { ANIME_SONG_SEARCH_LIMIT, isUnusableSongCandidate } from "./Records";
 import {
   ALBUM_NAME_EXACT_SCORE,
@@ -42,7 +45,8 @@ export const searchAnimeTrackCandidates = async (
   cookie: MusicCookieInput | undefined,
   budget: { search: number },
   /** 带番剧名/中文名的检索词：命中它们的候选标记为「番剧上下文命中」。 */
-  scopeQueries: readonly string[] = []
+  scopeQueries: readonly string[] = [],
+  previous?: Map<string, SongSearchResult[]>
 ): Promise<{
   candidates: SongSearchResult[];
   animeScopedIds: Set<string>;
@@ -50,15 +54,16 @@ export const searchAnimeTrackCandidates = async (
 }> => {
   const searches = await Promise.all(
     queries.map(async (query) => {
+      const cached = previous?.get(query);
+      if (cached) return { query, results: cached };
       if (budget.search <= 0) return { query, results: [] as SongSearchResult[] };
       budget.search -= 1;
       try {
-        return {
-          query,
-          results: await provider.search(query, ANIME_SONG_SEARCH_LIMIT, cookie, {
-            separateRecordings: true,
-          }),
-        };
+        const results = await provider.search(query, ANIME_SONG_SEARCH_LIMIT, cookie, {
+          separateRecordings: true,
+        });
+        previous?.set(query, results);
+        return { query, results };
       } catch (error) {
         if (!isUnusableSongCandidate(error)) throw error;
         return { query, results: [] as SongSearchResult[] };
@@ -188,12 +193,27 @@ export const resolveAlbumTrackCandidates = async (
     if (!isUnusableSongCandidate(error)) throw error;
     return [];
   }
+  const release = Boolean(track.recordings?.length) || isNamedRelease(track, animeNames);
   const playable = songs.filter((song) => {
-    if (isUnplayableAlbumTrack(song.title) || isNonVocalTrack(song.title)) return false;
-    if (track.recordings?.length || namesSpecificSong(track) || needsRecordingCredit(track))
+    if (
+      isUnplayableAlbumTrack(song.title) ||
+      isNonVocalTrack(song.title) ||
+      isAnimeScore(song, animeNames)
+    )
+      return false;
+    if (release) return true;
+    if (namesSpecificSong(track) || needsRecordingCredit(track))
       return hasAnimeSongEvidence(song, track, { animeNames });
     return animeAttribution(song, animeNames) !== false;
   });
+  if (release) {
+    return rankEvidencedCandidates(
+      { candidates: playable, animeScopedIds: new Set() },
+      track,
+      animeNames,
+      anime.musicTracks
+    );
+  }
   // 原版优先：同盘里的 Remix / TV Size 分轨只是「版本不同」（整盘都是版本分轨时
   // 兜底可出），但原版存在时不得随机抢先。
   const originals = playable.filter((song) => !isSecondaryAlbumTrack(song.title));
@@ -218,19 +238,24 @@ export const resolveAnimeLevelCandidates = async (
   provider: MusicProvider,
   anime: BangumiSubjectDetails,
   cookie: MusicCookieInput | undefined,
-  budget: { search: number }
+  budget: { search: number },
+  previous?: Map<string, SongSearchResult[]>
 ): Promise<SongSearchResult[]> => {
   const animeNames = attributionNames(anime);
   if (animeNames.length === 0) return [];
   // 同样并行回源（见 resolveAlbumTrackCandidates 的说明）：番剧名与中文名之间无依赖。
   const searches = await Promise.all(
     [...new Set([anime.name, anime.nameCn].filter(Boolean))].map(async (name) => {
+      const cached = previous?.get(name);
+      if (cached) return cached;
       if (budget.search <= 0) return [] as SongSearchResult[];
       budget.search -= 1;
       try {
-        return await retryOnce(() =>
+        const results = await retryOnce(() =>
           provider.search(name, ANIME_SONG_SEARCH_LIMIT, cookie, { separateRecordings: true })
         );
+        previous?.set(name, results);
+        return results;
       } catch (error) {
         if (!isUnusableSongCandidate(error)) throw error;
         return [] as SongSearchResult[];
@@ -243,6 +268,7 @@ export const resolveAnimeLevelCandidates = async (
       if (!collected.has(candidate.id)) collected.set(candidate.id, candidate);
   }
   const mixedAlbums = gameAlbumNames(collected.values());
+  const constrained = requiresTrackEvidence(anime, animeNames);
   const belongsToAnime = (candidate: SongSearchResult): boolean => {
     if (isNonVocalTrack(candidate.title)) return false;
     if (
@@ -251,11 +277,7 @@ export const resolveAnimeLevelCandidates = async (
       !hasAnimeThemeCredit(candidate, animeNames)
     )
       return false;
-    const attribution = animeAttribution(candidate, animeNames);
-    if (attribution === true) return true;
-    return anime.musicTracks.some((track) =>
-      hasAnimeSongEvidence(candidate, track, { animeNames })
-    );
+    return hasAnimeFallbackEvidence(candidate, anime, animeNames, constrained);
   };
   const themes: SongSearchResult[] = [];
   const others: SongSearchResult[] = [];
@@ -265,4 +287,24 @@ export const resolveAnimeLevelCandidates = async (
     else others.push(song);
   }
   return [...shuffle(themes, ctx.random), ...shuffle(others, ctx.random)];
+};
+
+const requiresTrackEvidence = (anime: BangumiSubjectDetails, names: string[]) =>
+  anime.musicTracks.length > 0 &&
+  anime.musicTracks.every(
+    (track: CatalogMusicTrack) => track.recordings?.length || isNamedRelease(track, names)
+  );
+
+/** 认得唱片不等于认得分轨。所有关联都已有分轨约束时，整番兜底也要遵守。 */
+export const hasAnimeFallbackEvidence = (
+  song: SongSearchResult,
+  anime: BangumiSubjectDetails,
+  names: string[],
+  constrained = requiresTrackEvidence(anime, names)
+): boolean => {
+  if (isNonVocalTrack(song.title) || isAnimeScore(song, names)) return false;
+  return (
+    (!constrained && animeAttribution(song, names) === true) ||
+    anime.musicTracks.some((track) => hasAnimeSongEvidence(song, track, { animeNames: names }))
+  );
 };

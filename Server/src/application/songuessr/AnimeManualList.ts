@@ -13,8 +13,10 @@ import {
   animeAttribution,
   buildTrackQueries,
   hasAnimeSongEvidence,
+  isAnimeScore,
   isNonVocalTrack,
   rankEvidencedCandidates,
+  releasePenalty,
 } from "./AnimeSongEvidence";
 import { withAggregatedAccounts, withSongAccount } from "./MusicPool";
 import {
@@ -28,6 +30,13 @@ import { isSameSongWork } from "../../infrastructure/music/MusicDeduplicator";
 import type { SonGuessrContext } from "./Context";
 import { refineTrackKind } from "./AnimeAutoPick";
 import {
+  groupReleaseSongs,
+  isMultiSongRelease,
+  releaseSongTitle,
+  sameReleaseSong,
+} from "./AnimeReleaseMatch";
+import {
+  hasAnimeFallbackEvidence,
   searchAnimeTrackCandidates,
   resolveAlbumTrackCandidates,
   resolveAnimeLevelCandidates,
@@ -45,13 +54,15 @@ interface AnimeTrackMatchContext {
   budget: { search: number; detail: number };
   results: BangumiSongCandidate[];
   seenSongIds: Set<string>;
+  searches?: Map<string, SongSearchResult[]>;
+  releaseSongs?: Set<string>;
 }
 
 // 详情接口可能省略搜索时的歌名译文、出处和专辑信息。只保留该连接最近一次
 // 经服务端核对的列表，换番或断线后可由详情重新证明归属，不依赖客户端回传的曲目。
 const lastChoices = new WeakMap<
   ConnectionRecord,
-  { subjectId: string; results: BangumiSongCandidate[] }
+  { subjectId: string; results: BangumiSongCandidate[]; releaseSongs?: Set<string> }
 >();
 
 export const resolveSpecifiedAnimeSong = async (
@@ -76,18 +87,27 @@ export const resolveSpecifiedAnimeSong = async (
     choices?.subjectId === anime.id
       ? choices.results.find((entry) => entry.song.id === songId)
       : undefined;
+  if (selected && choices?.releaseSongs?.has(songId) && !sameReleaseSong(selected.song, song)) {
+    throw new AppError("BANGUMI_NO_MUSIC", "所选歌曲与检索到的分轨不符，请重新选择关联歌曲");
+  }
   const matchedTrack =
     selected && attribution !== false && isSameSongWork(selected.song, song)
       ? selected.track
       : anime.musicTracks.find((track) => hasAnimeSongEvidence(song, track, { animeNames }));
-  if (isNonVocalTrack(song.title) || (!matchedTrack && !attribution)) {
+  if (
+    isNonVocalTrack(song.title) ||
+    isAnimeScore(song, animeNames) ||
+    (!matchedTrack && !hasAnimeFallbackEvidence(song, anime, animeNames))
+  ) {
     throw new AppError("BANGUMI_NO_MUSIC", "无法确认所选歌曲属于该番剧，请重新选择关联歌曲");
   }
   const track = matchedTrack ?? { title: song.title, artist: song.artist, kind: "theme" };
   const trackKind = refineTrackKind(track.kind, song);
   return {
     song,
-    track: { title: track.title, artist: track.artist, kind: trackKind },
+    track: isMultiSongRelease(track, animeNames)
+      ? { title: releaseSongTitle(song), artist: song.artist, kind: trackKind }
+      : { title: track.title, artist: track.artist, kind: trackKind },
   };
 };
 
@@ -119,7 +139,11 @@ export const resolveAnimeMatchedSongs = async (
       await matchAnimeTrack(ctx, match, track);
     }
     await fillAnimeLevelFallback(ctx, match);
-    lastChoices.set(connection, { subjectId: anime.id, results: match.results });
+    lastChoices.set(connection, {
+      subjectId: anime.id,
+      results: match.results,
+      releaseSongs: match.releaseSongs,
+    });
     return match.results;
   });
 };
@@ -139,9 +163,15 @@ export const matchAnimeTrack = async (
       queries,
       match.cookie,
       match.budget,
-      scopeQueries
+      scopeQueries,
+      (match.searches ??= new Map())
     );
-    matchedCandidates = rankEvidencedCandidates(matched, track, match.animeNames);
+    matchedCandidates = rankEvidencedCandidates(
+      matched,
+      track,
+      match.animeNames,
+      match.anime.musicTracks
+    );
   } catch (error) {
     if (!isUnusableSongCandidate(error)) throw error;
   }
@@ -164,6 +194,11 @@ export const matchAnimeTrack = async (
     }
   }
 
+  if (isMultiSongRelease(track, match.animeNames)) {
+    const songs = groupReleaseSongs(matchedCandidates, track).map((group) => group[0]!);
+    registerMatchedSongs(match, track, songs);
+    return;
+  }
   // 手动选曲列表的展示规则：常规检索的候选已按原版优先分降序排列，每个条目只保留
   // **最高分的那一个** —— 同一首歌在网易云常有原版 / 翻唱 / 现场 / 器乐等多个版本，
   // 全部列出会把列表刷成「好几首一样的 OP」并把翻唱混进来（用户实测反馈）。
@@ -176,24 +211,38 @@ export const matchAnimeTrack = async (
   );
 };
 
-/** 把条目候选写进手动选曲列表；已在别的条目出现过的歌曲直接跳过。 */
+/** 同一首歌在单曲与原声带重复出现时，完整版原位替换剪辑版，不增添选项。 */
 export const registerMatchedSongs = (
   match: AnimeTrackMatchContext,
   track: BangumiMusicTrack,
   candidates: SongSearchResult[]
 ): void => {
+  const multi = isMultiSongRelease(track, match.animeNames);
   for (const song of candidates) {
     if (match.seenSongIds.has(song.id)) continue;
+    const previous = match.results.find(
+      (entry) =>
+        (multi || match.releaseSongs?.has(entry.song.id)) &&
+        sameReleaseSong(entry.song, song, track)
+    );
+    if (
+      previous &&
+      releasePenalty(previous.song, previous.track) <= releasePenalty(song, previous.track)
+    )
+      continue;
     match.seenSongIds.add(song.id);
+    if (multi || previous) (match.releaseSongs ??= new Set()).add(song.id);
     // 类型同样按「歌曲自身文本」细化（与自动出题的 refineTrackKind 同源）。
-    match.results.push({
+    const entry = {
       track: {
-        title: track.title,
-        artist: track.artist,
+        title: multi ? releaseSongTitle(song) : track.title,
+        artist: multi ? song.artist : track.artist,
         kind: refineTrackKindByText(track.kind, `${song.title} ${song.album ?? ""}`),
       },
       song,
-    });
+    };
+    if (previous) Object.assign(previous, entry);
+    else match.results.push(entry);
   }
 };
 
@@ -210,7 +259,8 @@ export const fillAnimeLevelFallback = async (
       match.provider,
       match.anime,
       match.cookie,
-      match.budget
+      match.budget,
+      match.searches
     );
     for (const song of animeLevelSongs) {
       if (match.seenSongIds.has(song.id)) continue;

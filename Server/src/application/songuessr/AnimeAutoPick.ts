@@ -14,6 +14,7 @@ import {
   buildTrackQueries,
   animeAttribution,
   fallbackKindOfSong,
+  isAnimeScore,
   isBelowMinPopularity,
   isNonVocalTrack,
   isSharedRecording,
@@ -24,6 +25,12 @@ import {
   type FallbackPickEntry,
   type TrackCandidatePool,
 } from "./AnimeSongEvidence";
+import {
+  drawReleaseSongs,
+  isMultiSongRelease,
+  releaseSongTitle,
+  sameReleaseSong,
+} from "./AnimeReleaseMatch";
 import { withAggregatedAccounts } from "./MusicPool";
 import {
   ANIME_SONG_DETAIL_BUDGET,
@@ -136,10 +143,17 @@ export const resolveTrackSong = async (
   const { queries, scopeQueries } = buildTrackQueries(track, lookup.anime);
   // 同一曲目的多个检索词之间没有依赖，并行回源把最坏等待压到一次上游往返。
   // 带番剧名的检索词单独标出来：命中它们的候选是「确实属于本番」的强证据。
-  const matched = await searchAnimeTrackCandidates(provider, queries, cookie, budget, scopeQueries);
+  const matched = await searchAnimeTrackCandidates(
+    provider,
+    queries,
+    cookie,
+    budget,
+    scopeQueries,
+    (lookup.searches ??= new Map())
+  );
   // 网易云会把翻唱、器乐改编、伴奏等版本混排在原版之前；先按「原版优先」评分
   // 降序排列，再依次验证可播放性，确保原版存在时不会被翻唱版抢占。
-  const ranked = rankEvidencedCandidates(matched, track, animeNames);
+  const ranked = rankEvidencedCandidates(matched, track, animeNames, lookup.anime.musicTracks);
   // 同名翻唱本身没有归属证据时，只借它的原曲指针，不能把翻唱直接当题目。
   if (!ranked.length && !track.recordings?.length && track.artist && budget.detail > 0) {
     const cover = matched.candidates.find(
@@ -160,6 +174,9 @@ export const resolveTrackSong = async (
   const pool = await resolveTrackPool(ctx, lookup, track, ranked);
   // 三条路都没拿到可出的歌时换下一首关联曲目，绝不硬塞弱候选。
   if (pool.list.length === 0) return undefined;
+  if (isMultiSongRelease(track, animeNames)) {
+    pool.list = drawReleaseSongs(pool.list, track, lookup.recentSongIds, ctx.random);
+  }
   return verifyTrackPool(ctx, lookup, pool);
 };
 
@@ -195,8 +212,38 @@ export const resolveTrackPool = async (
   // 这条路拿到的歌**与本条目无关**（只是同一部番的其它曲目），因此条目分类也不能再用 ——
   // 实测《四月は君の嘘 第8巻 特典CD》条目下的歌曲实际来自 OST 专辑，却因条目分类
   // 显示成「Radio」。
-  const animePool = await resolveAnimeLevelCandidates(ctx, provider, anime, cookie, budget);
+  const animePool = await resolveAnimeLevelCandidates(
+    ctx,
+    provider,
+    anime,
+    cookie,
+    budget,
+    lookup.searches
+  );
   return { track, list: animePool, fromAnimeLevel: true, looseFallback: false };
+};
+
+/** 搜索命中的歌曲在详情里可能改名或补上别的作品署名。 */
+const acceptsSongDetails = (
+  lookup: AnimeSongLookup,
+  pool: TrackCandidatePool,
+  candidate: SongSearchResult,
+  song: SongDetails,
+  multi: boolean
+): boolean => {
+  if (isNonVocalTrack(song.title) || isAnimeScore(song, lookup.animeNames)) return false;
+  if (multi && !sameReleaseSong(candidate, song)) return false;
+  const attribution = animeAttribution(song, lookup.animeNames);
+  if (!pool.fromAnimeLevel && matchesCreditedRecording(song, pool.track, attribution) === false)
+    return false;
+  const tracks = pool.fromAnimeLevel ? lookup.anime.musicTracks : [pool.track];
+  if (attribution === false && !tracks.some((track) => isSharedRecording(song, track)))
+    return false;
+  return (
+    !lookup.originRetryIds.has(candidate.id) ||
+    Boolean(attribution) ||
+    artistOverlap(song, pool.track) !== false
+  );
 };
 
 /**
@@ -211,6 +258,7 @@ export const verifyTrackPool = async (
   pool: TrackCandidatePool
 ): Promise<AnimeSongPick | undefined> => {
   const { budget } = lookup;
+  const multi = isMultiSongRelease(pool.track, lookup.animeNames);
   let attempts = 0;
   // 用索引循环而非 for...of：翻唱自带原曲 ID，需要把原版插到队首交给下一次迭代验证。
   for (let index = 0; index < pool.list.length; index += 1) {
@@ -226,22 +274,14 @@ export const verifyTrackPool = async (
     // 台词轨 / 伴奏 / 纯音乐一律否决，且**不占验证名额**：特典 CD 里它们常成批
     // 排在前面，若让它们吃掉 ANIME_TRACK_DETAIL_ATTEMPTS，真正的歌连被验证的机会都没有。
     // 宁可这部番出不了题，也不能放一段对白让玩家猜。
-    const attribution = animeAttribution(song, lookup.animeNames);
-    if (
-      isNonVocalTrack(song.title) ||
-      (!pool.fromAnimeLevel && matchesCreditedRecording(song, pool.track, attribution) === false) ||
-      (attribution === false &&
-        !(pool.fromAnimeLevel ? lookup.anime.musicTracks : [pool.track]).some((track) =>
-          isSharedRecording(song, track)
-        )) ||
-      (lookup.originRetryIds.has(candidate.id) &&
-        !attribution &&
-        artistOverlap(song, pool.track) === false)
-    ) {
+    if (!acceptsSongDetails(lookup, pool, candidate, song, multi)) {
       attempts -= 1;
       continue;
     }
-    const pick = buildTrackPick(pool.track, song, pool.fromAnimeLevel);
+    const track = multi
+      ? { ...pool.track, title: releaseSongTitle(song), artist: song.artist }
+      : pool.track;
+    const pick = buildTrackPick(track, song, pool.fromAnimeLevel);
     const kind = fallbackKindOfSong(song, lookup.anime, lookup.recentSongIds);
     if (!kind) return pick;
     recordFallbackPick(lookup, pool, { index, candidate, kind, pick });

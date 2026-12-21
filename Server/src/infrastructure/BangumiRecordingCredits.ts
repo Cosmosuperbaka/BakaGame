@@ -6,6 +6,8 @@
 export interface RecordingCredit {
   title: string;
   artist: string;
+  /** 发行方明确列出的同曲异名（例如另一种演唱语言）。 */
+  aliases?: readonly string[];
   /** 另一部作品冠名的合盘还须核对盘名与录音时长。 */
   sharedRelease?: { album: string; durationMs: number };
 }
@@ -22,7 +24,20 @@ const soundtrack = (title: string, durationMs: number): RecordingCredit => ({
   },
 });
 
+// https://radwimps.jp/music/8451/ 与 https://radwimps.jp/music/8929/
+// 有的平台把包含纯配乐的多条分轨都标成插曲，按发行方公布的四首主題歌核对。
+const yourName = [
+  { title: "夢灯籠", aliases: ["Dream lantern"], artist: "RADWIMPS" },
+  { title: "前前前世", aliases: ["Zenzenzense"], artist: "RADWIMPS" },
+  { title: "スパークル", aliases: ["Sparkle"], artist: "RADWIMPS" },
+  { title: "なんでもないや", aliases: ["Nandemonaiya"], artist: "RADWIMPS" },
+] as const;
+
 const credits = new Map<string, readonly RecordingCredit[]>([
+  ["160209:187695", yourName],
+  ["160209:207556", yourName],
+  // https://radwimps.jp/ningenkaika/
+  ["160209:198229", [yourName[1], yourName[2]]],
   // https://kobukuro.com/discography/detail/6050/
   ["1443:8905", [{ title: "Summer rain", artist: "コブクロ / Kobukuro" }]],
   // https://www.jvcmusic.co.jp/round/index.html
