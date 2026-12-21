@@ -1,5 +1,6 @@
 import { LRUCache } from "lru-cache";
 import { runWithAnonymousMusicIpScope } from "./MusicIpScope";
+import { cloneMusicPayload } from "./SongMatchHints";
 
 /**
  * 音乐上游数据的软/硬双 TTL 缓存：软过期后台静默刷新、硬过期回源，带并发去重与
@@ -93,13 +94,13 @@ export class MusicCache {
             options.priority ?? entry.priority,
             options.ttlForResult as ((value: unknown) => number) | undefined
           );
-        return structuredClone(entry.value as T);
+        return cloneMusicPayload(entry.value as T);
       }
       this.cache.delete(key);
       this.refreshers.delete(key);
     }
     const existing = this.inFlight.get(key) as Promise<T> | undefined;
-    if (existing) return structuredClone(await existing);
+    if (existing) return cloneMusicPayload(await existing);
 
     const allowNegative = options.cacheNegative !== false;
     this.refreshers.set(key, {
@@ -134,7 +135,7 @@ export class MusicCache {
         if (this.inFlight.get(key) === request) this.inFlight.delete(key);
       });
     this.inFlight.set(key, request);
-    return structuredClone(await request);
+    return cloneMusicPayload(await request);
   }
 
   /** 立即丢弃一个键的缓存与刷新器（下次读取强制回源）。 */
@@ -151,7 +152,7 @@ export class MusicCache {
   peek<T>(key: string): T | undefined {
     const entry = this.cache.get(key);
     if (!entry || this.now() >= entry.hardExpireAt) return undefined;
-    return structuredClone(entry.value as T);
+    return cloneMusicPayload(entry.value as T);
   }
 
   private async refreshCacheEntry(

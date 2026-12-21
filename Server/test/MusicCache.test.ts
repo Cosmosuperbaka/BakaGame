@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { MusicCache } from "../src/infrastructure/music/MusicCache";
+import { artistMatchHints, songMatchHints } from "../src/infrastructure/music/SongMatchHints";
+import { normalizeSong } from "../src/infrastructure/music/netease/NeteaseResponse";
+import { normalizeSearchSong } from "../src/infrastructure/music/qq/QQResponse";
 
 type CacheOptions = ConstructorParameters<typeof MusicCache>[0];
 
@@ -33,6 +36,40 @@ const createCache = (options: CacheOptions) => {
 };
 
 describe("MusicCache 软/硬 TTL", () => {
+  test("两端曲目注释在首查、合并请求、命中与探测后仍可匹配，不进入玩家协议", async () => {
+    const { cache } = createCache({ now: () => 0, isUpstreamBusy: () => false });
+    const songs = [
+      normalizeSong({
+        id: 1,
+        name: "花",
+        tns: ["花朵"],
+        alia: ["动画《春天》片头曲"],
+        ar: [{ name: "歌手", alia: ["艺名"] }],
+      })!,
+      normalizeSearchSong({
+        mid: "two",
+        name: "雨",
+        title: "雨 (小雨)",
+        subtitle: "动画《夏天》片尾曲",
+        singer: [{ name: "歌手", title: "另一艺名" }],
+      }),
+    ];
+    const load = () => cache.cached("songs", 1000, async () => songs);
+    const results = await Promise.all([load(), load()]);
+    results.push(await load(), cache.peek<typeof songs>("songs")!);
+    for (const list of results) {
+      expect(songMatchHints(list[0]!)).toEqual(["花朵", "动画《春天》片头曲"]);
+      expect(songMatchHints(list[1]!)).toEqual(["雨", "动画《夏天》片尾曲"]);
+      expect(artistMatchHints(list[0]!)).toEqual(["艺名"]);
+      expect(artistMatchHints(list[1]!)).toEqual(["另一艺名"]);
+      expect(JSON.stringify(list)).not.toMatch(/动画|艺名|花朵/u);
+    }
+    const detail = await cache.cached("detail", 1000, async () => songs[0]!);
+    const playlist = await cache.cached("playlist", 1000, async () => ({ songs }));
+    expect(songMatchHints(detail)).toEqual(songMatchHints(songs[0]!));
+    expect(artistMatchHints(playlist.songs[1]!)).toEqual(["另一艺名"]);
+  });
+
   test("命中缓存不重复回源，返回值是克隆，调用方改动不污染缓存", async () => {
     const now = 0;
     let calls = 0;
