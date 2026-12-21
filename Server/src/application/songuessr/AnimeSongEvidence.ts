@@ -190,7 +190,11 @@ export const matchesCreditedRecording = (
   if (isNonVocalTrack(song.title)) return false;
   return track.recordings.some(({ title, artist, sharedRelease, aliases }) => {
     if (artistOverlap(song, { ...track, artist }) !== true) return false;
-    if (sharedRelease && normalizeSongText(song.title) !== normalizeSongText(title)) return false;
+    if (
+      sharedRelease &&
+      (song.originCoverType === 2 || normalizeSongText(song.title) !== normalizeSongText(title))
+    )
+      return false;
     if (
       ![song.title, ...songMatchHints(song)].some(
         (label) =>
@@ -200,7 +204,7 @@ export const matchesCreditedRecording = (
     )
       return false;
     if (!sharedRelease) return attribution !== false;
-    // 合盘按另一部电影冠名。只对已核对的发行物和原录音放行，不共享整部作品的别名。
+    // 合盘可能以其他作品冠名。只对已核对的发行物和原录音放行，不共享整部作品的别名。
     if (!song.durationMs || !durationMatches(song.durationMs, sharedRelease.durationMs))
       return false;
     return (

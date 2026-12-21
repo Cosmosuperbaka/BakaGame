@@ -38,6 +38,21 @@ const credits = new Map<string, readonly RecordingCredit[]>([
   ["160209:207556", yourName],
   // https://radwimps.jp/ningenkaika/
   ["160209:198229", [yourName[1], yourName[2]]],
+  // https://shingeki.tv/season3/music/soundtrack.php 和 https://times.abema.tv/articles/-/10035872
+  // 外传的两集使用女声版片尾，原声带同时收录了伴奏，不能按主系列名借整张盘。
+  [
+    "221781:283383",
+    [
+      {
+        title: "Call your name <Gv>",
+        artist: "Gemie",
+        sharedRelease: {
+          album: "「進撃の巨人」Season 3 オリジナルサウンドトラック",
+          durationMs: 259000,
+        },
+      },
+    ],
+  ],
   // https://kobukuro.com/discography/detail/6050/
   ["1443:8905", [{ title: "Summer rain", artist: "コブクロ / Kobukuro" }]],
   // https://www.jvcmusic.co.jp/round/index.html

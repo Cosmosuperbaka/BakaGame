@@ -126,6 +126,39 @@ describe("猜番按歌曲出处核对作品", () => {
     expect(ranked([{ ...opening, title: "Summer rain (Instrumental)" }], entry)).toEqual([]);
   });
 
+  test("外传片尾收录在正篇原声时不能混入男声版、配乐或另一季原声", () => {
+    const work = ["進撃の巨人 LOST GIRLS", "进击的巨人 LOST GIRLS"];
+    const album = "「進撃の巨人」Season 3 オリジナルサウンドトラック";
+    const ending = { title: album, kind: "ending" as const, ...recordingCredits(221781, 283383) };
+    const cut = normalizeSong({
+      id: 301,
+      name: "Call your name <Gv>",
+      ar: [{ name: "澤野弘之" }, { name: "R!N/Gemie" }],
+      al: { name: "「進撃の巨人」Season3 オリジナル・サウンドトラック" },
+      dt: 259720,
+      alia: ["OAD《进击的巨人 LOST GIRLS：阿尼外传》片尾曲"],
+    })!;
+    const qqCut = normalizeSearchSong({
+      mid: "301",
+      title: "Call your name (Gv)",
+      subtitle: "《进击的巨人 LOST GIRLS：阿尼外传》OAD动画片尾曲",
+      singer: [{ name: "澤野弘之" }, { name: "R!N/Gemie" }],
+      interval: 259,
+      album: { name: album },
+    })!;
+    expect(ranked([cut, qqCut], ending, work).sort()).toEqual([cut.id, qqCut.id].sort());
+    for (const other of [
+      { ...cut, title: "Call your name" },
+      { ...cut, title: "Call your name <Gv> (Instrumental)" },
+      { ...cut, artist: "澤野弘之" },
+      { ...cut, album: album.replace("3", "2") },
+      { ...cut, durationMs: 198000 },
+      { ...cut, originCoverType: 2 as const },
+    ])
+      expect(ranked([other], ending, work)).toEqual([]);
+    expect(recordingCredits(221781, 1)).toEqual({});
+  });
+
   test("跨片合盘须同时核对分轨、艺人、盘名和时长，并在详情层再次检查", async () => {
     const entry = {
       title: "MADE IN ABYSS ORIGINAL SOUNDTRACK 2",
