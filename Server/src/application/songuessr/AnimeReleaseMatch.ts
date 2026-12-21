@@ -41,7 +41,7 @@ export const isWorkSoundtrack = (
     : album;
   const label = normalizeSongText(stripAlbumCredit(title))
     .replace(/^(?:tv)?(?:アニメ|动画)/u, "")
-    .replace(/specialedition$/u, "");
+    .replace(/(?:(?:asia)?specialedition|deluxeedition|デラックスエディション|bgm集)$/u, "");
   const work = label.replace(SOUNDTRACK, "");
   if (work === label || work.length < 2) return false;
   return names.some((name) => {
@@ -63,6 +63,20 @@ export const isNamedRelease = (track: CatalogMusicTrack, names: readonly string[
 
 export const isMultiSongRelease = (track: CatalogMusicTrack, names: readonly string[]) =>
   track.recordings?.length ? track.recordings.length > 1 : isNamedRelease(track, names);
+
+/** 短篇的片头可能以片名的主标题单独发行。只接受分隔符前的完整主标题与带完整片名的原声。 */
+export const isMainTitleSong = (song: SongSearchResult, track: CatalogMusicTrack): boolean => {
+  if (track.kind !== "theme" || !song.album || !/[:：]/u.test(track.title)) return false;
+  const main = normalizeSongText(track.title.split(/[:：]/u, 1)[0]!);
+  if (main.length < 4 || normalizeSongText(song.title) !== main) return false;
+  const album = song.album.match(/[《「『“]([^》」』”]+)[》」』”]\s*(.+)$/u);
+  return Boolean(
+    album &&
+    normalizeSongText(album[1]!) === normalizeSongText(track.title) &&
+    normalizeSongText(album[2]!).replace(SOUNDTRACK, "") === "" &&
+    artistOverlap(song, track) === true
+  );
+};
 
 /** 同一部作品的原盘与完整版共用检索。单独的语言版维持自己的范围。 */
 export const namedReleaseQueries = (track: CatalogMusicTrack, anime: BangumiSubjectDetails) => {

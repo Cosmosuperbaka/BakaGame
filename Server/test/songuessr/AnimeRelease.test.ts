@@ -7,6 +7,7 @@ import {
 import {
   groupReleaseSongs,
   isNamedRelease,
+  isWorkSoundtrack,
   matchesReleaseDetails,
   sameReleaseSong,
 } from "../../src/application/songuessr/AnimeReleaseMatch";
@@ -92,6 +93,91 @@ const fixture = (list: SongSearchResult[]) => {
 };
 
 describe("片名发行物的歌曲识别", () => {
+  test("同名动画可用完整电影原声盘和用途互证，保留续作、其他作品和配乐的边界", async () => {
+    const title = "Blue Lake";
+    const labels = [title, "蓝湖奇遇"];
+    const track = { title, artist: "Soundtrack", kind: "theme" as const };
+    const album = title + " (Original Motion Picture Soundtrack / Deluxe Edition)";
+    const make = (id: string, role: string, artist = "演唱者") => ({
+      ...song(id, id, "《蓝湖奇遇》电影" + role),
+      artist,
+      album,
+    });
+    const good = make("Sky", "插曲");
+    const themeSong = make("Air", "主题曲", "同盘作曲家");
+    const score = make("Chase", "配乐", "同盘作曲家");
+    const mislabeled = make("Interlude", "插曲", "同盘作曲家");
+    const unrelated = { ...good, id: "sequel", album: album.replace(title, title + " 2") };
+    const part2 = { ...song("part2", "Next", "《蓝湖奇遇2》中文推广曲"), album: unrelated.album };
+    const foreign = { ...song("foreign", "Next", "《蓝湖奇遇2》电影插曲"), album };
+    const other = { ...good, id: "other", album: "Greatest Hits" };
+    expect(isWorkSoundtrack(album, labels)).toBe(true);
+    expect(isWorkSoundtrack(album.replace("Deluxe Edition", "Asia Special Edition"), labels)).toBe(
+      true
+    );
+    expect(isWorkSoundtrack(unrelated.album, labels)).toBe(false);
+    const list = [score, mislabeled, good, unrelated, foreign, part2, other, themeSong];
+    const ids = rankEvidencedCandidates(
+      { candidates: list, animeScopedIds: new Set() },
+      track,
+      labels
+    ).map((s) => s.id);
+    expect(ids.sort()).toEqual(["Air", "Sky"]);
+    const unmarked = { ...song("lost", "Chorus"), album: unrelated.album };
+    const subject = {
+      ...film,
+      name: title,
+      nameCn: labels[1]!,
+      musicTracks: [track, { ...track, kind: "ost" as const, title: "Other album" }],
+    };
+    expect(
+      await resolveAnimeLevelCandidates(
+        context(),
+        { ...provider, search: async () => [part2, unmarked] },
+        subject,
+        undefined,
+        { search: 2 }
+      )
+    ).toEqual([]);
+  });
+
+  test("带副标题的冠名短歌须有完整片名原声盘与歌手佐证，其他短配乐、伴奏与同名翻唱不能借盘名", () => {
+    const title = "蓝色庭院：初夏之约";
+    const track = { ...main, title };
+    const album = "系列「" + title + "」Original Soundtrack";
+    const opening = { ...song("good", "蓝色庭院"), album, durationMs: 53000 };
+    const good = (s: SongSearchResult) => hasAnimeSongEvidence(s, track, { animeNames: [title] });
+    expect(good(opening)).toBe(true);
+    for (const other of [
+      { ...opening, title: "蓝色庭院（伴奏）" },
+      { ...opening, title: "蓝色庭" },
+      { ...opening, title: "开场" },
+      { ...opening, artist: "陌生歌手" },
+      { ...opening, album: "系列「蓝色庭院」Original Soundtrack" },
+      { ...opening, album: "系列「蓝色庭院：初夏之约 第二季」Original Soundtrack" },
+      { ...opening, originCoverType: 2 as const },
+    ])
+      expect(good(other)).toBe(false);
+  });
+
+  test("网络动画用途和电视主题曲可作证，另有明确登记的插曲可用歌手和曲名互证", () => {
+    const track = { title: main.title, kind: "theme" as const };
+    const insert = { ...main, title: "晚安呀", kind: "insert" as const };
+    const single = {
+      ...song("single", insert.title, "《夏天的天空》网络动画插曲"),
+      album: insert.title,
+    };
+    const other = { ...single, id: "wrong", artist: "陌生歌手" };
+    const tv = song("tv", "虹", "《夏天的天空》TV主题曲");
+    const ranked = rankEvidencedCandidates(
+      { candidates: [other, single, tv], animeScopedIds: new Set() },
+      track,
+      names,
+      [track, insert]
+    );
+    expect(ranked.map((s) => s.id).sort()).toEqual(["single", "tv"]);
+  });
+
   test("没有用途注释时，只有两张登记唱片互相印证的电影剪辑和完整版可以配对", async () => {
     const release = { ...song("full", "青と白"), album: complete.title };
     const movie = song("movie", "青と白 (Movie edit)");

@@ -344,9 +344,18 @@ export function hasEmbeddedAnimeName(album: string | undefined, names: readonly 
     const key = name.normalize("NFKC").trim().toLowerCase();
     if (!key) continue;
     for (let at = text.indexOf(key); at !== -1; at = text.indexOf(key, at + key.length)) {
+      const right = text.slice(at + key.length);
+      // 续作编号紧随片名。它与「原声带 Vol. 2」的唱片卷号位置不同。
+      if (
+        /^\s*(?:[2-9]\d?(?!\d)|(?:ii|iii|iv|vi{0,3}|ix|x)\b|第\s*[\d二三四五六七八九十]+\s*[期季部]|season\s*[2-9]\d?\b)/u.test(
+          right
+        )
+      ) {
+        embedded = true;
+        continue;
+      }
       if (key.length >= 4) return false;
       const left = text.slice(0, at).replace(/(?:tv)?(?:アニメ|动画|動畫|动漫|動漫)$/u, "");
-      const right = text.slice(at + key.length);
       const joinedLeft = /[\p{L}\p{N}]$/u.test(left);
       const joinedRight =
         /^[\p{L}\p{N}]/u.test(right) &&
