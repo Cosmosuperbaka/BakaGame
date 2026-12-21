@@ -32,6 +32,7 @@ import { refineTrackKind } from "./AnimeAutoPick";
 import {
   groupReleaseSongs,
   isMultiSongRelease,
+  matchesReleaseDetails,
   releaseSongTitle,
   sameReleaseSong,
 } from "./AnimeReleaseMatch";
@@ -87,7 +88,11 @@ export const resolveSpecifiedAnimeSong = async (
     choices?.subjectId === anime.id
       ? choices.results.find((entry) => entry.song.id === songId)
       : undefined;
-  if (selected && choices?.releaseSongs?.has(songId) && !sameReleaseSong(selected.song, song)) {
+  if (
+    selected &&
+    choices?.releaseSongs?.has(songId) &&
+    !matchesReleaseDetails(selected.song, song)
+  ) {
     throw new AppError("BANGUMI_NO_MUSIC", "所选歌曲与检索到的分轨不符，请重新选择关联歌曲");
   }
   const matchedTrack =

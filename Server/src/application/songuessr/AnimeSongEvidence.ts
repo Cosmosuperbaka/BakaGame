@@ -8,7 +8,12 @@ import { songMatchHints } from "../../infrastructure/music/SongMatchHints";
 import { durationMatches } from "../../infrastructure/music/MusicDeduplicator";
 import type { CatalogMusicTrack } from "../../infrastructure/BangumiDataProvider";
 import { isReleaseYearOffTarget } from "./Records";
-import { isNamedRelease, isWorkSoundtrack, namedReleaseQueries } from "./AnimeReleaseMatch";
+import {
+  isNamedRelease,
+  isWorkSoundtrack,
+  namedReleaseQueries,
+  pairedReleaseSongs,
+} from "./AnimeReleaseMatch";
 import { MusicCookieInput, MusicProvider } from "../../infrastructure/music/MusicProvider";
 import {
   BangumiSubjectDetails,
@@ -370,16 +375,21 @@ export const releasePenalty = (song: SongSearchResult, track: CatalogMusicTrack)
   (/ショートサイズ/u.test(song.title) ? 5 : 0);
 
 // 唱片与片名同名时，曲名包含片名不能作证。用平台给出的完整作品和演唱用途找分轨，
-// 没有用途时只认可歌手一致、标题全等的真正同名单曲。
+// 用途缺失时，须有登记的两张唱片互证，或同盘同歌手且标题全等的同名单曲。
 const namedReleaseScore = (
   song: SongSearchResult,
   track: CatalogMusicTrack,
   names: readonly string[],
-  singles?: ReadonlySet<string>
+  singles?: ReadonlySet<string>,
+  paired = false
 ): number | undefined => {
   if (song.originCoverType === 2 || isNonVocalTrack(song.title)) return;
   const credited = vocalCredit(song, names);
-  if (!credited && (track.kind === "ost" || songTitleSimilarity(song.title, track.title) !== 2))
+  if (
+    !paired &&
+    !credited &&
+    (track.kind === "ost" || songTitleSimilarity(song.title, track.title) !== 2)
+  )
     return;
   // 平台可能把整张电影原声都标为插曲。极短片段须有更具体的片头、片尾或主题歌用途。
   if (song.durationMs && song.durationMs < 120000 && credited !== "theme") return;
@@ -391,11 +401,11 @@ const namedReleaseScore = (
   const character =
     soundtrack && names.some((name) => normalizeSongText(name) === normalizeSongText(song.artist));
   if (overlap === false && !character && !single) return;
-  if (!credited && !(overlap && sameAlbum)) return;
+  if (!credited && !paired && !(overlap && sameAlbum)) return;
   if (!overlap && !sameAlbum && !soundtrack && !single) return;
   if ((!credited && animeAttribution(song, names) === false) || isAnimeScore(song, names)) return;
   return (
-    (credited ? 8 : 0) +
+    (credited || paired ? 8 : 0) +
     (sameAlbum ? 1 : 0) -
     (song.playable === false ? 2 : 0) -
     releasePenalty(song, track)
@@ -466,6 +476,20 @@ const supportsRelease = (
   evidence: SongEvidence
 ): boolean => {
   const { overlap, attribution, sameAlbum } = evidence;
+  if (
+    overlap &&
+    sameAlbum &&
+    (track.kind === "opening" || track.kind === "ending") &&
+    names.some((name) => normalizeSongText(name) === normalizeSongText(track.title))
+  ) {
+    const version = candidate.title.match(/[（(]([^()（）]+?)\s+ver(?:sion)?\.?[）)]\s*$/iu);
+    if (
+      version &&
+      normalizeSongText(version[1]!) === normalizeSongText(track.title) &&
+      candidate.originCoverType !== 2
+    )
+      return true;
+  }
   if (
     track.kind === "ost" &&
     overlap &&
@@ -705,6 +729,23 @@ export const rankEvidencedCandidates = (
 ): SongSearchResult[] => {
   const namedRelease = !track.recordings?.length && isNamedRelease(track, animeNames);
   if (namedRelease) {
+    const paired =
+      track.kind === "ost"
+        ? undefined
+        : pairedReleaseSongs(
+            matched.candidates,
+            related,
+            animeNames,
+            (song) =>
+              !isNonVocalTrack(song.title) &&
+              !isAnimeScore(song, animeNames) &&
+              song.originCoverType !== 2 &&
+              animeAttribution(song, animeNames) !== false &&
+              !LANGUAGE_VERSION.test(song.title) &&
+              !NON_ORIGINAL_MARKERS.some(([pattern]) =>
+                pattern.test(song.title + " " + song.artist)
+              )
+          );
     // 原声带可能只记作曲者，另一条片头或片尾关系给出了准确曲名。仍须由平台同时指明动画与用途。
     const singles = new Set(
       related
@@ -713,8 +754,10 @@ export const rankEvidencedCandidates = (
         .map(normalizeSongText)
         .filter((key) => key.length >= 4)
     );
-    const vocal = matched.candidates.flatMap((candidate) => {
-      const score = namedReleaseScore(candidate, track, animeNames, singles);
+    const vocal = matched.candidates.flatMap((song) => {
+      const pair = paired?.get(song.id);
+      const candidate = pair ?? song;
+      const score = namedReleaseScore(candidate, track, animeNames, singles, Boolean(pair));
       return score === undefined ? [] : [{ candidate, score }];
     });
     // 没有分轨用途时保留普通原声带路径，避免把依赖缺失当成整部作品无歌。

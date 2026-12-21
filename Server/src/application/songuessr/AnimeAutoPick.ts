@@ -29,7 +29,7 @@ import {
   drawReleaseSongs,
   isMultiSongRelease,
   releaseSongTitle,
-  sameReleaseSong,
+  matchesReleaseDetails,
 } from "./AnimeReleaseMatch";
 import { withAggregatedAccounts } from "./MusicPool";
 import {
@@ -232,7 +232,7 @@ const acceptsSongDetails = (
   multi: boolean
 ): boolean => {
   if (isNonVocalTrack(song.title) || isAnimeScore(song, lookup.animeNames)) return false;
-  if (multi && !sameReleaseSong(candidate, song)) return false;
+  if (multi && !matchesReleaseDetails(candidate, song)) return false;
   const attribution = animeAttribution(song, lookup.animeNames);
   if (!pool.fromAnimeLevel && matchesCreditedRecording(song, pool.track, attribution) === false)
     return false;

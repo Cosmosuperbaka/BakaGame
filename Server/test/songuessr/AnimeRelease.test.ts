@@ -7,6 +7,7 @@ import {
 import {
   groupReleaseSongs,
   isNamedRelease,
+  matchesReleaseDetails,
   sameReleaseSong,
 } from "../../src/application/songuessr/AnimeReleaseMatch";
 import { recordingCredits } from "../../src/infrastructure/BangumiRecordingCredits";
@@ -91,6 +92,76 @@ const fixture = (list: SongSearchResult[]) => {
 };
 
 describe("片名发行物的歌曲识别", () => {
+  test("没有用途注释时，只有两张登记唱片互相印证的电影剪辑和完整版可以配对", async () => {
+    const release = { ...song("full", "青と白"), album: complete.title };
+    const movie = song("movie", "青と白 (Movie edit)");
+    const wrong = { ...song("fake", "青と白 (Movie edit)"), artist: "陌生人" };
+    const stray = { ...release, id: "unrelated", title: "未用于影片的新曲" };
+    const explicit = {
+      ...song("foreign", "青と白", "《别的动画》电影主题曲"),
+      album: complete.title,
+    };
+    const { match } = fixture([movie, wrong, stray, explicit, release]);
+    await matchAnimeTrack(context(), match, main);
+    expect(match.results.map((choice) => choice.song.id)).toEqual(["full"]);
+    const alone = fixture([wrong, release]).match;
+    await matchAnimeTrack(context(), alone, main);
+    expect(alone.results).toEqual([]);
+    const unlinked = fixture([movie, release]).match;
+    unlinked.anime = { ...film, musicTracks: [main] };
+    await matchAnimeTrack(context(), unlinked, main);
+    expect(unlinked.results).toEqual([]);
+  });
+
+  test("同名片尾唱片只收有完整作品版本标注的原唱，不让翻唱凭标题片段抢先", () => {
+    const ending = { ...main, kind: "ending" as const };
+    const original = song("original", "Tomorrow (夏の空 Version)");
+    const cover = {
+      ...song("live", "Tomorrow 夏の空Version / THE FIRST TAKE"),
+      originCoverType: 2 as const,
+    };
+    const wrong = song("unrelated", "Tomorrow (夏の空 第二期 Version)");
+    const ranked = rankEvidencedCandidates(
+      { candidates: [cover, wrong, original], animeScopedIds: new Set() },
+      ending,
+      names
+    );
+    expect(ranked[0]?.id).toBe(original.id);
+    expect(ranked).not.toContain(wrong);
+    expect(
+      hasAnimeSongEvidence({ ...original, artist: "翻唱歌手" }, ending, { animeNames: names })
+    ).toBe(false);
+    expect(
+      hasAnimeSongEvidence({ ...original, album: "另一张盘" }, ending, { animeNames: names })
+    ).toBe(false);
+  });
+
+  test("电影剪辑漏掉原名时，只有另一张登记盘的同歌手原名能佐证括号译名", async () => {
+    const original = { ...song("full", "風の音"), album: complete.title };
+    const localized = song("movie", "風の音 (风的声音) (Movie edit)");
+    const bonus = { ...original, id: "translated", title: "風の音 (风的声音)" };
+    const chapter = song("chapter", "風の音 (后篇) (Movie edit)");
+    const otherPart = song("no", "風の音 (第二乐章) (Movie edit)");
+    const wrong = song("wrong", "風の音 (另一首) (Movie edit)");
+    const unrelated = { ...original, id: "extra", title: "風の音 (不同副题)" };
+    const ranked = (list: SongSearchResult[]) =>
+      rankEvidencedCandidates(
+        { candidates: list, animeScopedIds: new Set() },
+        main,
+        names,
+        film.musicTracks
+      );
+    const pair = ranked([localized, original, chapter, otherPart]);
+    expect(pair.map((s) => s.id)).toEqual(["full", "movie"]);
+    expect(groupReleaseSongs(pair, main)).toHaveLength(1);
+    expect(sameReleaseSong(pair[1]!, localized)).toBe(true);
+    expect(ranked([wrong, unrelated])).toEqual([]);
+    const native = song("native", "風の音 (Movie edit)");
+    const { match } = fixture([localized, native, original, bonus]);
+    await matchAnimeTrack(context(), match, main);
+    expect(match.results.map((s) => s.song.id)).toEqual(["full"]);
+  });
+
   test("多张发行物合用搜索结果，按歌曲挑完整原版，保留第五首且不把注释发给玩家", async () => {
     const more = ["青", "赤", "緑"].map((title) => song(title, title, theme));
     const { match, queries, details } = fixture([...decoys, cut, english, first, second, ...more]);
@@ -145,6 +216,18 @@ describe("片名发行物的歌曲识别", () => {
         )
       )?.song.id
     ).toBe("two");
+  });
+
+  test("搜索和详情之间漏掉译名须核对录音编号、歌手与时长，不能把乐章当作译名", () => {
+    const hit = song("qq:entry", "風の音 (风的声音)");
+    const detail = { ...hit, title: "風の音" };
+    expect(matchesReleaseDetails(hit, detail)).toBe(true);
+    expect(matchesReleaseDetails(detail, hit)).toBe(true);
+    expect(matchesReleaseDetails(hit, { ...detail, id: "qq:other" })).toBe(false);
+    expect(matchesReleaseDetails(hit, { ...detail, artist: "他人" })).toBe(false);
+    expect(matchesReleaseDetails(hit, { ...detail, durationMs: undefined })).toBe(false);
+    expect(matchesReleaseDetails(detail, { ...detail, durationMs: 124000 })).toBe(false);
+    expect(matchesReleaseDetails(detail, { ...hit, title: "風の音 (第二章)" })).toBe(false);
   });
 
   test("详情改成配乐或同歌手的其他曲目时撤销入选，仍可换下一首", async () => {

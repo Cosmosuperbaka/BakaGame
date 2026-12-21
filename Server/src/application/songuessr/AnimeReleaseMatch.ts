@@ -7,10 +7,15 @@ import {
   recordingArtists,
 } from "../../infrastructure/music/RecordingMatch";
 import { durationMatches, songPlatform } from "../../infrastructure/music/MusicDeduplicator";
-import { songMatchHints } from "../../infrastructure/music/SongMatchHints";
+import {
+  artistMatchHints,
+  songMatchHints,
+  withSongMatchHints,
+} from "../../infrastructure/music/SongMatchHints";
 import type { BangumiSubjectDetails, SongSearchResult } from "../../shared/Index";
 import {
   MAX_ARTIST_QUERY_LENGTH,
+  artistOverlap,
   attributionNames,
   normalizeSongText,
   normalizeSongTitle,
@@ -111,12 +116,91 @@ const samePerformer = (a: SongSearchResult, b: SongSearchResult): boolean => {
   return [...recordingArtists(b)].some((name) => artists.has(name));
 };
 
-/** 详情不一定带回搜索时的歌手别名，但不得把另一首或另一位歌手塞给已选曲目。 */
+// 只有一边是日文原名、另一边多附了中文括注时才可能互证。两边副标题不同不能相互抵消。
+const possibleOriginal = (title: string): string | undefined => {
+  const match = title.match(/^(.+?)\s*[（(](\p{Script=Han}{2,})[)）]$/u);
+  if (!match || !/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(match[1]!)) return;
+  const note = match[2]!;
+  if (DISTINCT_PART_PATTERN.test(note) || /[篇章幕编編部集話话版曲]|再现|再現/u.test(note)) return;
+  return match[1]!.trim();
+};
+
+type ReleaseCut = { song: SongSearchResult; title: string; base?: string };
+
+const confirmPair = (cut: ReleaseCut, full: ReleaseCut, result: Map<string, SongSearchResult>) => {
+  if (!samePerformer(cut.song, full.song)) return;
+  const same = normalizeSongText(cut.title) === normalizeSongText(full.title);
+  if (!same && Boolean(cut.base) === Boolean(full.base)) return;
+  for (const { song, base } of [cut, full]) {
+    if (base && !same) {
+      result.set(
+        song.id,
+        withSongMatchHints(song, [...songMatchHints(song), base], artistMatchHints(song))
+      );
+    } else if (!result.has(song.id)) result.set(song.id, song);
+  }
+};
+
+/** 只在已登记的原盘电影剪辑与完整版之间核对。没有对应剪辑的赠曲、配乐不能入选。 */
+export const pairedReleaseSongs = (
+  songs: SongSearchResult[],
+  related: readonly CatalogMusicTrack[],
+  names: readonly string[],
+  accepts: (song: SongSearchResult) => boolean
+): Map<string, SongSearchResult> => {
+  const confirmed = new Map<string, SongSearchResult>();
+  const full = related.find((entry) => COMPLETE.test(entry.title) && isNamedRelease(entry, names));
+  if (!full) return confirmed;
+  const album = normalizeSongText(full.title);
+  const original = normalizeSongText(full.title.replace(COMPLETE, ""));
+  const film = related.find(
+    (entry) =>
+      entry.kind === "theme" &&
+      trackTitles(entry).some((title) => normalizeSongText(title) === original)
+  );
+  if (!film) return confirmed;
+  const groups = new Map<string, { edits: ReleaseCut[]; songs: ReleaseCut[] }>();
+  for (const song of songs) {
+    const disk = normalizeSongText(song.album ?? "");
+    const edit = /\bmovie\s+(?:edit|ver(?:sion)?)\b/iu.test(song.title);
+    if (
+      disk !== (edit ? original : album) ||
+      artistOverlap(song, edit ? film : full) !== true ||
+      !accepts(song)
+    )
+      continue;
+    const title = releaseSongTitle(song);
+    const base = possibleOriginal(title);
+    const key = normalizeSongText(base ?? title);
+    const group = groups.get(key) ?? { edits: [], songs: [] };
+    (edit ? group.edits : group.songs).push({ song, title, base });
+    groups.set(key, group);
+  }
+  for (const { edits, songs: fullSongs } of groups.values()) {
+    for (const cut of edits) for (const song of fullSongs) confirmPair(cut, song, confirmed);
+  }
+  return confirmed;
+};
+
+/** 同一首歌可以有时长不同的电影剪辑和完整版。 */
 export const sameReleaseSong = (
   a: SongSearchResult,
   b: SongSearchResult,
   track?: CatalogMusicTrack
-): boolean => releaseSongKey(a, track) === releaseSongKey(b, track) && samePerformer(a, b);
+): boolean =>
+  (a.title === b.title || releaseSongKey(a, track) === releaseSongKey(b, track)) &&
+  samePerformer(a, b);
+
+/** 详情会省略搜索时附带的译名。仅同一条录音可用原名补证，不扩展到其他版本。 */
+export const matchesReleaseDetails = (hit: SongSearchResult, detail: SongSearchResult): boolean => {
+  if (!durationMatches(hit.durationMs, detail.durationMs)) return false;
+  if (sameReleaseSong(hit, detail)) return true;
+  if (hit.id !== detail.id || !hit.durationMs || !detail.durationMs || !samePerformer(hit, detail))
+    return false;
+  const left = releaseSongTitle(hit);
+  const right = releaseSongTitle(detail);
+  return possibleOriginal(left) === right || possibleOriginal(right) === left;
+};
 
 // 仅供已各自通过同一原声带归属核对的曲目去重。角色署名与演唱者署名可以不同，
 // 跨平台还须同时有完全相同的歌名和一致的录音时长；不用于放宽详情或播放替换。
