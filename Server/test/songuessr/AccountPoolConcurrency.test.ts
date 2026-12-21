@@ -140,7 +140,7 @@ describe("聚合租约按平台归还", () => {
       payload: {
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "qq:42", name: "QQ 歌单", songCount: 1 },
+          playlists: [{ id: "qq:42", name: "QQ 歌单", songCount: 1 }],
           artists: [],
           minPopularity: 0,
         },

@@ -1,3 +1,4 @@
+import { Value } from "@sinclair/typebox/value";
 import {
   hasSnapshotShape,
   adoptRoomCore,
@@ -5,7 +6,9 @@ import {
   restoreRooms,
 } from "../room/RoomSnapshotCodec";
 import type { SnapshottedRoom } from "../../shared/RoomSnapshot";
+import { SongAutoFiltersInputSchema, type SonGuessrSettings } from "../../shared/SonGuessr";
 import { issueAudioTicket } from "./AudioTicket";
+import { normalizeAutoFilters } from "./AutomaticRounds";
 import type { SonGuessrContext } from "./Context";
 import type { SonGuessrRoomRecord } from "./Records";
 
@@ -66,6 +69,14 @@ export function restoreSnapshots(
   );
 }
 
+/** 恢复入口与设置命令共用筛选契约。不能把不认识的屏蔽条件当作未设置。 */
+function restoreFilters(settings: SonGuessrSettings) {
+  if (!Value.Check(SongAutoFiltersInputSchema, settings.autoFilters)) {
+    throw new Error("自动出题筛选条件无效");
+  }
+  settings.autoFilters = normalizeAutoFilters(settings.autoFilters);
+}
+
 function adoptSnapshot(
   raw: SnapshottedRoom,
   now: number,
@@ -73,6 +84,7 @@ function adoptSnapshot(
 ): SonGuessrRoomRecord | undefined {
   if (!hasSnapshotShape(raw)) return undefined;
   const room = raw as unknown as SonGuessrRoomRecord;
+  restoreFilters(room.settings);
 
   // 全员离线、掉线与空房计时从恢复时刻起算；房主此刻必然离线，一律带一段完整的重连宽限，
   // 否则第一个回来的人会因为「离线房主没有截止」而抢走房主。
@@ -85,6 +97,7 @@ function adoptSnapshot(
 
   const round = room.currentRound;
   if (round) {
+    restoreFilters(round.settings);
     // 票据不落盘：恢复时一律重新签发，旧客户端手里的旧地址随停机作废，重连后拿到新的。
     round.audioTicket = issueAudioTicket();
     round.audioPreparationDeadlineAt += pausedMs;

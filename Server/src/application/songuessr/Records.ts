@@ -25,7 +25,7 @@ export const DEFAULT_SETTINGS: SonGuessrSettings = {
   questionMode: "manual",
   autoRotateSubmitter: false,
   allowCustomClip: true,
-  autoFilters: { artists: [], minPopularity: 0 },
+  autoFilters: { playlists: [], excludedPlaylists: [], artists: [], minPopularity: 0 },
   animeAutoFilters: {
     ranking: "all",
     subjectLimit: 50,
@@ -287,10 +287,8 @@ export const cloneSettings = (settings: SonGuessrSettings): SonGuessrSettings =>
   ...settings,
   autoFilters: {
     ...settings.autoFilters,
-    playlist: settings.autoFilters.playlist ? { ...settings.autoFilters.playlist } : undefined,
-    excludedPlaylist: settings.autoFilters.excludedPlaylist && {
-      ...settings.autoFilters.excludedPlaylist,
-    },
+    playlists: settings.autoFilters.playlists.map((playlist) => ({ ...playlist })),
+    excludedPlaylists: settings.autoFilters.excludedPlaylists.map((playlist) => ({ ...playlist })),
     artists: settings.autoFilters.artists.map((artist) => ({ ...artist })),
   },
   animeAutoFilters: settings.animeAutoFilters

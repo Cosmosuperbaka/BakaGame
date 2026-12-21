@@ -870,6 +870,33 @@ test("a decisive vote shows the eliminated player before game over", async ({
   }
 });
 
+/** 只替换第三方歌单查询。设置保存、快照和访客同步均由本地服务处理。 */
+async function stubSongPlaylistLookup(page: Page) {
+  await page.routeWebSocket(
+    (url) => isLoopbackUrl(url) && url.pathname === "/api/ws",
+    (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const command: { type: string; id: string; payload: { value: string } } | undefined =
+          typeof message === "string" ? JSON.parse(message) : undefined;
+        if (command?.type !== "song.music.playlist.resolve") {
+          server.send(message);
+          return;
+        }
+        const id = command.payload.value;
+        socket.send(
+          JSON.stringify({
+            type: "ack",
+            id: command.id,
+            requestType: command.type,
+            payload: { playlist: { id, name: `合辑${id}`, songCount: 3 } },
+          })
+        );
+      });
+    }
+  );
+}
+
 test("two browser sessions can create and join a Songuessr room", async ({
   isolatedContext,
   page,
@@ -879,6 +906,7 @@ test("two browser sessions can create and join a Songuessr room", async ({
   const hostName = `歌房主${unique}`;
   const guestName = `歌访客${unique}`;
 
+  await stubSongPlaylistLookup(page);
   await page.setViewportSize({ width: 1280, height: 400 });
   await page.goto("/songuessr");
   await page.getByPlaceholder("用户名").fill(hostName);
@@ -909,6 +937,31 @@ test("two browser sessions can create and join a Songuessr room", async ({
   await expect(guestPage.getByRole("button", { name: "复制房间链接" })).toHaveCount(0);
   await expect(guestPage.getByRole("button", { name: "复制", exact: true })).toBeVisible();
   await expect(page.getByText(guestName, { exact: true })).toBeVisible();
+  await test.step("房主追加和移除两组歌单，访客同步看到只读列表", async () => {
+    await page
+      .getByRole("radiogroup", { name: "出题方式" })
+      .getByText("自动出题", { exact: true })
+      .click();
+    await guestPage.getByRole("button", { name: "题目设置", exact: true }).click();
+    const guestChip = (id: string) => guestPage.getByText(`合辑${id} · 3 首`, { exact: true });
+    for (const [name, ids] of [
+      ["出题歌单", ["11", "12"]],
+      ["屏蔽歌单", ["21", "22"]],
+    ] as const) {
+      const input = page.getByRole("textbox", { name });
+      for (const id of ids) {
+        await input.fill(id);
+        await input.press("Enter");
+        await expect(input).toHaveValue("");
+      }
+      for (const id of ids) await expect(guestChip(id)).toBeVisible();
+      await expect(guestPage.getByRole("textbox", { name })).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: "移除歌单 合辑11" }).click();
+    await page.getByRole("button", { name: "取消屏蔽歌单 合辑21" }).click();
+    for (const id of ["11", "21"]) await expect(guestChip(id)).toHaveCount(0);
+    for (const id of ["12", "22"]) await expect(guestChip(id)).toBeVisible();
+  });
   await closeIsolatedContext(guestContext);
 });
 

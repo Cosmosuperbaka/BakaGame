@@ -1,4 +1,6 @@
+import { Value } from "@sinclair/typebox/value";
 import { AppError } from "../../domain/Errors";
+import { SongPlaylistFilterSchema } from "../../shared/SonGuessr";
 import { resolveAnimeMatchedSongs } from "./AnimeManualList";
 import { ANIME_SONGS_QUOTA_COST } from "./Records";
 import type { SonGuessrContext } from "./Context";
@@ -52,7 +54,13 @@ export const resolvePlaylist = async (ctx: SonGuessrContext, at: SongCommandAt, 
   const result = await withSongAccount(ctx, room, playlistId, (cookie) =>
     resolve(playlistId, cookie)
   );
-  return { playlist: result.info };
+  // 聚合接口会给网易云补前缀。编辑中的标签与房间快照使用同一个规范化标识。
+  const playlist = { id: playlistId, name: result.info.name, songCount: result.info.songCount };
+  // 一条无法保存的返回值会让整个列表之后的自动保存都失败。
+  if (!Value.Check(SongPlaylistFilterSchema, playlist)) {
+    throw new AppError("INVALID_PLAYLIST", "歌单信息无效，请检查链接或更换歌单");
+  }
+  return { playlist };
 };
 
 export const searchArtists = async (ctx: SonGuessrContext, at: SongCommandAt, keyword: string) => {

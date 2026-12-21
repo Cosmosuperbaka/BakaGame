@@ -60,7 +60,7 @@ const startSoloService = async (
     roomId,
     payload: {
       autoFilters: {
-        playlist: { id: "42", name: "大池", songCount: poolSize },
+        playlists: [{ id: "42", name: "大池", songCount: poolSize }],
         artists: [],
         minPopularity: 0,
       },
@@ -578,7 +578,7 @@ describe("热度筛选与 QQ 候选", () => {
       roomId: "7401",
       payload: {
         autoFilters: {
-          playlist: { id: "42", name: "歌单", songCount: songs.length },
+          playlists: [{ id: "42", name: "歌单", songCount: songs.length }],
           artists: [],
           minPopularity: 1_000,
         },

@@ -88,7 +88,8 @@ describe("room settings memory", () => {
         questionMode: "automatic",
         autoRotateSubmitter: true,
         autoFilters: {
-          playlist: { id: "123", name: "测试歌单", songCount: 20 },
+          playlists: [{ id: "123", name: "测试歌单", songCount: 20 }, { id: "qq:123" }],
+          excludedPlaylists: [{ id: "78" }, { id: "79" }],
           artists: [{ id: "456", name: "测试歌手" }],
           minPopularity: 1000,
         },
@@ -151,6 +152,11 @@ describe("room settings memory", () => {
         ["faker", { revealRoleOnDeath: true, roleConfig, password: "123456" }],
         ["song", { game: { lyricsLineCount: "3" } }],
         ["song", { question: { ...validQuestion, questionType: "weird" } }],
+        ["song", { question: { ...validQuestion, autoFilters: { playlist: { id: "1" } } } }],
+        [
+          "song",
+          { question: { ...validQuestion, autoFilters: { excludedPlaylist: { id: "2" } } } },
+        ],
         ["song", { question: { questionType: "anime" } }],
         ["song", { unknown: {} }],
         ["song", { room: { spectatorsSeeAnswers: "yes" } }],

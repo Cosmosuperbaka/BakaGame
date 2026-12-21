@@ -278,7 +278,7 @@ describe("SonGuessrService", () => {
       payload: {
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "42", name: "自动题库", songCount: 1 },
+          playlists: [{ id: "42", name: "自动题库", songCount: 1 }],
           artists: [],
           minPopularity: 0,
         },

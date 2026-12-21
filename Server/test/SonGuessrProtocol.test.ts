@@ -7,6 +7,7 @@ import {
   type SonGuessrCommand,
 } from "../src/shared/SonGuessr";
 import { parseSonGuessrMessage } from "../src/transport/SonGuessrProtocol";
+import { SONG_PLAYLIST_LIMIT } from "../src/shared/SettingBounds";
 
 test("SonGuessr 协议解析房间设置与游戏命令", () => {
   expect(
@@ -56,7 +57,8 @@ test("SonGuessr 协议解析题目设置与自动筛选", () => {
         questionType: "song",
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "123", name: "测试歌单", songCount: 10 },
+          playlists: [{ id: "123", name: "测试歌单", songCount: 10 }, { id: "qq:123" }],
+          excludedPlaylists: [{ id: "7" }, { id: "8" }],
           artists: [{ id: "7", name: "测试歌手" }],
           minPopularity: 10_000,
         },
@@ -67,12 +69,35 @@ test("SonGuessr 协议解析题目设置与自动筛选", () => {
       questionType: "song",
       questionMode: "automatic",
       autoFilters: {
-        playlist: { id: "123" },
+        playlists: [{ id: "123" }, { id: "qq:123" }],
+        excludedPlaylists: [{ id: "7" }, { id: "8" }],
         artists: [{ id: "7", name: "测试歌手" }],
         minPopularity: 10_000,
       },
     },
   });
+});
+
+test("出题与屏蔽歌单分别限制数量，拒绝单值、旧键和多余字段", () => {
+  const parse = (autoFilters: unknown) =>
+    parseSonGuessrMessage({
+      id: "lists",
+      type: "song.room.updateSettings",
+      payload: { autoFilters },
+    });
+  expect(SONG_PLAYLIST_LIMIT).toBe(10);
+  const full = Array.from({ length: SONG_PLAYLIST_LIMIT }, (_, i) => ({ id: String(i + 1) }));
+  const both = { playlists: full, excludedPlaylists: full };
+  expect(parse(both)).toMatchObject({ payload: { autoFilters: both } });
+  const invalid = expect.objectContaining({ code: "INVALID_MESSAGE" });
+  for (const key of ["playlists", "excludedPlaylists"]) {
+    for (const value of [[...full, { id: "101" }], { id: "1" }, [{ id: "2", extra: true }]]) {
+      expect(() => parse({ [key]: value })).toThrow(invalid);
+    }
+  }
+  for (const key of ["playlist", "excludedPlaylist"]) {
+    expect(() => parse({ [key]: { id: "2" } })).toThrow(invalid);
+  }
 });
 
 test("SonGuessr 热度门槛接受 0 到 1000000 的整数，越界与小数拒收", () => {
@@ -118,7 +143,7 @@ test("SonGuessr 协议的设置与聊天范围就是服务端真正采用的范�
       },
     },
     { autoFilters: { artists: [{ id: "a", name: "名".repeat(80) }] } },
-    { autoFilters: { playlist: { id: "1", name: "名".repeat(120) } } },
+    { autoFilters: { playlists: [{ id: "1", name: "名".repeat(120) }] } },
   ];
   for (const payload of accepted) {
     expect(() => parseSonGuessrMessage(settings(payload))).not.toThrow();
@@ -135,7 +160,7 @@ test("SonGuessr 协议的设置与聊天范围就是服务端真正采用的范�
       },
     },
     { autoFilters: { artists: [{ id: "a", name: "名".repeat(81) }] } },
-    { autoFilters: { playlist: { id: "1", name: "名".repeat(121) } } },
+    { autoFilters: { playlists: [{ id: "1", name: "名".repeat(121) }] } },
   ];
   for (const payload of rejected) {
     expect(() => parseSonGuessrMessage(settings(payload))).toThrow(
@@ -388,7 +413,7 @@ test("局部自动筛选输入和完整房间状态拥有不同契约", async ()
   const { Value } = await import("@sinclair/typebox/value");
   const { SongAutoFiltersSchema, SongAutoFiltersInputSchema } =
     await import("../src/shared/SonGuessrFilters");
-  const partial = { playlist: { id: "1" } };
+  const partial = { playlists: [{ id: "1" }] };
   expect(Value.Check(SongAutoFiltersInputSchema, partial)).toBe(true);
   expect(Value.Check(SongAutoFiltersSchema, partial)).toBe(false);
   expect(

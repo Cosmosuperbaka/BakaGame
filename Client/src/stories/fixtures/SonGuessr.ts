@@ -7,6 +7,7 @@ import type {
   SongGuessAttempt,
   SongLyricClip,
   SongLyricLine,
+  SongPlaylistInfo,
   SongSearchResult,
   SonGuessrMusicAccount,
   SonGuessrPlayerView,
@@ -33,6 +34,14 @@ import { STORY_EPOCH, STORY_PLAYERS, STORY_SPECTATORS, placeholderImage } from "
 
 export const SONG_ROOM_ID = "1234";
 export const SONG_SOLO_ROOM_ID = "5678";
+export const SONG_PLAYLISTS: SongPlaylistInfo[] = [
+  { id: "3778678", name: "夏夜城市流行精选", songCount: 128 },
+  { id: "qq:9274", name: "海边电台", songCount: 46 },
+];
+export const SONG_EXCLUDED_PLAYLISTS: SongPlaylistInfo[] = [
+  { id: "8080", name: "听过了", songCount: 16 },
+  { id: "qq:306", name: "现场版", songCount: 8 },
+];
 export const SONG_ROOM_ROUTER = {
   route: `/songuessr/room/${SONG_ROOM_ID}`,
   path: "/songuessr/room/:roomId",
@@ -99,7 +108,7 @@ export function songSettings(overrides: Partial<SonGuessrSettings> = {}): SonGue
     questionType: "song",
     questionMode: "manual",
     autoRotateSubmitter: false,
-    autoFilters: { artists: [], minPopularity: 0 },
+    autoFilters: { playlists: [], excludedPlaylists: [], artists: [], minPopularity: 0 },
     animeAutoFilters: { ranking: "all", subjectLimit: 50, songMinPopularity: 0 },
     lyricsLineCount: 5,
     showLyrics: true,
@@ -177,6 +186,7 @@ type SongStoreActions = Pick<
   SonGuessrStore,
   | "searchMusic"
   | "searchArtist"
+  | "resolvePlaylist"
   | "searchBangumi"
   | "resolveAnimeSongs"
   | "sendCommand"

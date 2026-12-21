@@ -1165,7 +1165,7 @@ describe("上线前 P0 修复回归", () => {
       roomId: "7799",
       payload: {
         autoFilters: {
-          playlist: { id: "42", name: "大池", songCount: poolSize },
+          playlists: [{ id: "42", name: "大池", songCount: poolSize }],
           artists: [],
           minPopularity: 0,
         },
@@ -1237,7 +1237,7 @@ describe("上线前 P0 修复回归", () => {
       roomId: "7810",
       payload: {
         autoFilters: {
-          playlist: { id: "42", name: "混合池", songCount: pool.length },
+          playlists: [{ id: "42", name: "混合池", songCount: pool.length }],
           artists: [],
           minPopularity: 0,
         },

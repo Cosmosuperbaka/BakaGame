@@ -46,6 +46,7 @@ export { SITE_PAGE_ENTRIES } from "./SitePages";
 export { SENTRY_TUNNEL_PATH, canRetrySentryEvent, waitForSentryRetry } from "./Telemetry";
 export {
   CEE_SETTING_BOUNDS,
+  SONG_PLAYLIST_LIMIT,
   SONG_SUBJECT_LIMIT_BOUNDS,
   SONG_TEAM_BOUNDS,
   SUBJECT_YEAR_BOUNDS,

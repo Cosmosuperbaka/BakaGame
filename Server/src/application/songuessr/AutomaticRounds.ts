@@ -8,10 +8,7 @@ import {
 } from "../../infrastructure/music/MusicDeduplicator";
 import type { BangumiDataProvider } from "../../infrastructure/BangumiDataProvider";
 import { SONG_SUBJECT_LIMIT_BOUNDS } from "../../shared/SettingBounds";
-import type {
-  MusicCookieInput,
-  MusicSearchOptions,
-} from "../../infrastructure/music/MusicProvider";
+import type { MusicCookieInput, MusicPlatform } from "../../infrastructure/music/MusicProvider";
 import {
   ALL_BANGUMI_TRACK_KINDS,
   MAX_MIN_POPULARITY,
@@ -19,6 +16,8 @@ import {
   type SongAutoFilters,
   type SongAutoFiltersInput,
   type SongDetails,
+  type SongPlaylistFilter,
+  type SongPlaylistInfo,
   type SongSearchResult,
 } from "../../shared/Index";
 import { resolveAnimeSong } from "./AnimeAutoPick";
@@ -36,6 +35,7 @@ import {
   AUTO_SONG_CANDIDATE_LIMIT,
   DEFAULT_AUTO_PLAYLIST_ID,
   MAX_UNAVAILABLE_SONG_RECORDS,
+  MUSIC_POOL_MAX_IN_FLIGHT,
   UNAVAILABLE_SONG_TTL_MS,
   SonGuessrRoomRecord,
   clampInt,
@@ -47,27 +47,30 @@ import { parsePlaylistId } from "./PlaylistId";
 import { installRound } from "./RoundInstall";
 import { normalizeSongText } from "./SongTitleMatching";
 
-/** 猜歌自动出题选曲：筛选条件归一化、自动开局候选池构建与逐首重试出题；状态仍由 SonGuessrService 持有，这里只放共享行为。 */
-export const normalizeAutoFilters = (
-  ctx: SonGuessrContext,
-  filters: SongAutoFiltersInput
-): SongAutoFilters => {
-  const normalizePlaylist = (playlist: SongAutoFilters["playlist"]) =>
-    playlist && {
-      id: parsePlaylistId(playlist.id),
-      name: playlist.name?.trim(),
-      songCount: playlist.songCount,
-    };
-  const playlist = normalizePlaylist(filters.playlist);
-  const excludedPlaylist = normalizePlaylist(filters.excludedPlaylist);
+const normalizePlaylists = (playlists: readonly SongPlaylistFilter[] = []) => {
+  const unique = new Map<string, SongPlaylistFilter>();
+  for (const playlist of playlists) {
+    const id = parsePlaylistId(playlist.id);
+    if (!unique.has(id)) {
+      unique.set(id, {
+        id,
+        name: playlist.name?.trim() || undefined,
+        songCount: playlist.songCount,
+      });
+    }
+  }
+  return [...unique.values()];
+};
+
+export const normalizeAutoFilters = (filters: SongAutoFiltersInput): SongAutoFilters => {
   // 数量与长度的上限由入站 Schema 守住，这里只做规范化与去空。
   const artists = (filters.artists ?? [])
     .map((artist) => ({ id: artist.id.trim(), name: normalizeWord(artist.name) }))
     .filter((artist) => artist.id && artist.name);
   const minPopularity = clampInt(filters.minPopularity ?? 0, 0, MAX_MIN_POPULARITY);
   return {
-    playlist,
-    excludedPlaylist,
+    playlists: normalizePlaylists(filters.playlists),
+    excludedPlaylists: normalizePlaylists(filters.excludedPlaylists),
     artists,
     minPopularity,
   };
@@ -535,8 +538,8 @@ export const assertAutomaticFiltersSupported = (
   filters: SonGuessrRoomRecord["settings"]["autoFilters"]
 ): void => {
   if (hasAvailablePoolAccount(ctx, room, "qq")) return;
-  const usesQqPlaylist = [filters.playlist, filters.excludedPlaylist].some((list) =>
-    list?.id.startsWith("qq:")
+  const usesQqPlaylist = [...filters.playlists, ...filters.excludedPlaylists].some(
+    (list) => songPlatformOf(list.id) === "qq"
   );
   const usesQqArtist = filters.artists.some((artist) => artist.id.startsWith("qq:"));
   if (!usesQqPlaylist && !usesQqArtist) return;
@@ -548,65 +551,57 @@ export const assertAutomaticFiltersSupported = (
   );
 };
 
-/**
- * 歌手筛选取歌：歌单与歌手分属不同平台时，按名字在歌单平台找同名歌手并并入。
- *
- * 两个筛选条件最终取交集，ID 又带平台前缀；若只在歌手自己的平台取歌，
- * 「网易云歌单 + QQ 歌手」的交集必然为空。按名字补一次同名歌手是最小代价的修正。
- */
+/** 多个筛选条件共用账号租约。限制同批请求数，失败也要等同批请求全部结束再归还账号。 */
+const readFilterBatches = async <T, R>(
+  items: readonly T[],
+  read: (item: T) => Promise<R>,
+  limit = MUSIC_POOL_MAX_IN_FLIGHT
+) => {
+  const values: R[] = [];
+  for (let i = 0; i < items.length; i += limit) {
+    const results = await Promise.allSettled(items.slice(i, i + limit).map(read));
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+      values.push(result.value);
+    }
+  }
+  return values;
+};
+
+/** 歌曲 ID 含平台前缀。混合歌单按实际有曲目的平台分别找同名歌手，每个平台只查一次。 */
 export const resolveArtistFilterSongs = async (
   ctx: SonGuessrContext,
   room: SonGuessrRoomRecord,
   cookie: MusicCookieInput | undefined,
   filters: SongAutoFilters,
-  playlistSongs?: readonly SongSearchResult[]
+  playlistPlatforms?: ReadonlySet<MusicPlatform>
 ): Promise<SongSearchResult[]> => {
   const provider = ctx.options.musicProvider;
   const getArtistSongs = provider.getArtistSongs?.bind(provider);
   if (!getArtistSongs) return [];
-  const playlistPlatform = filters.playlist
-    ? filters.playlist.id.startsWith("qq:")
-      ? "qq"
-      : "netease"
-    : undefined;
   const searchArtists = provider.searchArtists?.bind(provider);
-  const platforms = playlistSongs && new Set(playlistSongs.map((song) => songPlatformOf(song.id)));
   const options = musicSearchOptions(ctx, room);
-  // 查同名歌手时把歌单平台排到偏好首位：聚合结果会按名字去重，若仍按房间默认偏好，
-  // 「网易云歌单 + QQ 歌手」在两边都有账号时只会留下网易云条目，QQ ID 根本拿不到。
-  const lookupOptions: MusicSearchOptions = {
-    ...options,
-    platformPreference: playlistPlatform === "qq" ? ["qq", "netease"] : ["netease", "qq"],
-  };
-  const perArtist = await Promise.all(
-    filters.artists.map(async (artist) => {
-      const artistPlatform = songPlatformOf(artist.id);
-      // 交集按歌曲 ID（含平台）匹配，歌单里没有这个平台时不必等待其歌手曲库。
-      const primary =
-        !platforms || platforms.has(artistPlatform)
-          ? await onMusicPlatform(artistPlatform, getArtistSongs(artist.id, cookie))
-          : [];
-      if (
-        !playlistPlatform ||
-        !searchArtists ||
-        artistPlatform === playlistPlatform ||
-        (platforms && !platforms.has(playlistPlatform))
-      ) {
-        return primary;
-      }
-      const match = (await searchArtists(artist.name, 10, cookie, lookupOptions)).find(
-        (candidate) =>
-          candidate.id.startsWith(`${playlistPlatform}:`) &&
-          normalizeSongText(candidate.name) === normalizeSongText(artist.name)
-      );
-      if (!match) return primary;
-      return [
-        ...primary,
-        ...(await onMusicPlatform(playlistPlatform, getArtistSongs(match.id, cookie))),
-      ];
-    })
-  );
-  return perArtist.flat();
+  const requests = filters.artists.flatMap((artist) => {
+    const origin = songPlatformOf(artist.id);
+    const platforms = playlistPlatforms ? [...playlistPlatforms] : [origin];
+    return platforms.map((platform) => ({ artist, origin, platform }));
+  });
+  const songs = await readFilterBatches(requests, async ({ artist, origin, platform }) => {
+    if (platform === origin) return onMusicPlatform(platform, getArtistSongs(artist.id, cookie));
+    if (!searchArtists) return [];
+    // 聚合检索按名字去重，必须让目标平台优先，否则同名条目会被原平台挤掉。
+    const matches = await searchArtists(artist.name, 10, cookie, {
+      ...options,
+      platformPreference: [platform, origin],
+    });
+    const match = matches.find(
+      (candidate) =>
+        candidate.id.startsWith(`${platform}:`) &&
+        normalizeSongText(candidate.name) === normalizeSongText(artist.name)
+    );
+    return match ? onMusicPlatform(platform, getArtistSongs(match.id, cookie)) : [];
+  });
+  return songs.flat();
 };
 
 /** 歌单与歌手分属不同平台且交集为空时，给出可操作的原因，而不是泛化的「没有符合条件的歌曲」。 */
@@ -614,28 +609,72 @@ export const assertAutomaticFilterMatch = (
   filters: SongAutoFilters,
   candidateCount: number
 ): void => {
-  if (candidateCount > 0 || !filters.playlist || filters.artists.length === 0) return;
-  const playlistPlatform = filters.playlist.id.startsWith("qq:") ? "qq" : "netease";
-  const hasOtherPlatformArtist = filters.artists.some(
-    (artist) => (artist.id.startsWith("qq:") ? "qq" : "netease") !== playlistPlatform
+  if (candidateCount > 0 || !filters.playlists.length || !filters.artists.length) return;
+  const samePlatform = filters.artists.some((artist) =>
+    filters.playlists.some((playlist) => songPlatformOf(playlist.id) === songPlatformOf(artist.id))
   );
-  if (!hasOtherPlatformArtist) return;
-  throw new AppError(
-    "AUTO_NO_MATCH",
-    "所选歌单与歌手分属不同音源平台，且没有找到同名歌手；请更换筛选"
-  );
+  if (samePlatform) return;
+  throw new AppError("AUTO_NO_MATCH", "所选歌单与歌手分属不同音源平台，未找到匹配歌曲，请更换筛选");
+};
+
+/** 必须逐张核对，合并后的总数既可能掩盖缺页，也可能因重复歌曲而偏少。 */
+const assertCompleteExclusion = (info: SongPlaylistInfo, count: number) => {
+  if (count < info.songCount) {
+    throw new AppError(
+      "INVALID_PLAYLIST",
+      `屏蔽歌单「${info.name || info.id}」未能完整读取，请稍后重试或更换歌单`
+    );
+  }
+};
+
+/** 两组共用一轮读取。同一歌单可同时作为来源和屏蔽，取交集前仍须保留其来源语义。 */
+const readAutomaticPlaylists = async (
+  ctx: SonGuessrContext,
+  filters: SongAutoFilters,
+  cookie: MusicCookieInput | undefined
+) => {
+  const sourceIds = new Set(filters.playlists.map((playlist) => playlist.id));
+  if (!sourceIds.size && !filters.artists.length) sourceIds.add(DEFAULT_AUTO_PLAYLIST_ID);
+  const excludedIds = new Set(filters.excludedPlaylists.map((playlist) => playlist.id));
+  const ids = [...new Set([...sourceIds, ...excludedIds])];
+  const candidates = new Map<string, SongSearchResult>();
+  const excluded: SongSearchResult[][] = [];
+  const platforms = new Set<MusicPlatform>();
+  if (!ids.length) return { candidates, excluded, platforms };
+  const provider = ctx.options.musicProvider;
+  const read = provider.getPlaylistSongs?.bind(provider);
+  if (!read) {
+    throw new AppError("MUSIC_API_UNAVAILABLE", "当前音乐 API 不支持自动题库");
+  }
+  const playlists = await readFilterBatches(ids, async (id) => {
+    const { info, songs } = await onMusicPlatform(songPlatformOf(id), read(id, cookie));
+    if (excludedIds.has(id)) assertCompleteExclusion(info, songs.length);
+    return { id, songs };
+  });
+  for (const { id, songs } of playlists) {
+    if (excludedIds.has(id)) excluded.push(songs);
+    if (!sourceIds.has(id)) continue;
+    for (const song of songs) {
+      candidates.set(song.id, song);
+      platforms.add(songPlatformOf(song.id));
+    }
+  }
+  return { candidates, excluded, platforms };
 };
 
 const removeExcludedSongs = (
   candidates: Map<string, SongSearchResult>,
-  blocked: { info: { songCount: number }; songs: SongSearchResult[] }
+  excluded: SongSearchResult[][]
 ) => {
-  // 正向题库可以降级取部分曲目，屏蔽表缺页却会让原本要跳过的歌曲被抽中。
-  if (blocked.songs.length < blocked.info.songCount) {
-    throw new AppError("INVALID_PLAYLIST", "屏蔽歌单未能完整读取，请稍后重试或更换歌单");
+  const ids = new Set<string>();
+  const works = new Set<string>();
+  for (const playlist of excluded) {
+    for (const song of playlist) {
+      ids.add(song.id);
+      for (const source of song.sources ?? []) ids.add(source);
+      works.add(songWorkKey(song));
+    }
   }
-  const ids = new Set(blocked.songs.flatMap((song) => [song.id, ...(song.sources ?? [])]));
-  const works = new Set(blocked.songs.map(songWorkKey));
   for (const [id, song] of candidates) {
     if (
       ids.has(id) ||
@@ -656,37 +695,46 @@ export const collectAutomaticCandidates = async (
 ): Promise<SongSearchResult[]> => {
   const filters = room.settings.autoFilters;
   assertAutomaticFiltersSupported(ctx, room, filters);
-  const provider = ctx.options.musicProvider;
-  const readPlaylist = (id: string) => {
-    if (!provider.getPlaylistSongs) {
-      throw new AppError("MUSIC_API_UNAVAILABLE", "当前音乐 API 不支持自动题库");
-    }
-    return onMusicPlatform(songPlatformOf(id), provider.getPlaylistSongs(id, cookie));
-  };
-  const sets: SongSearchResult[][] = [];
-  if (filters.playlist) sets.push((await readPlaylist(filters.playlist.id)).songs);
+  const {
+    candidates: pool,
+    excluded,
+    platforms,
+  } = await readAutomaticPlaylists(ctx, filters, cookie);
   if (filters.artists.length > 0) {
-    sets.push(await resolveArtistFilterSongs(ctx, room, cookie, filters, sets[0]));
+    const hasPlaylists = filters.playlists.length > 0;
+    const songs = await resolveArtistFilterSongs(
+      ctx,
+      room,
+      cookie,
+      filters,
+      hasPlaylists ? platforms : undefined
+    );
+    if (hasPlaylists) {
+      const ids = new Set(songs.map((song) => song.id));
+      for (const id of pool.keys()) if (!ids.has(id)) pool.delete(id);
+    } else {
+      for (const song of songs) pool.set(song.id, song);
+    }
   }
-  if (sets.length === 0) sets.push((await readPlaylist(DEFAULT_AUTO_PLAYLIST_ID)).songs);
-  const first = new Map(sets[0].map((song) => [song.id, song]));
-  for (const set of sets.slice(1)) {
-    const ids = new Set(set.map((song) => song.id));
-    for (const id of first.keys()) if (!ids.has(id)) first.delete(id);
-  }
-  assertAutomaticFilterMatch(filters, first.size);
-  if (filters.excludedPlaylist && first.size) {
-    const blocked = await readPlaylist(filters.excludedPlaylist.id);
-    removeExcludedSongs(first, blocked);
-  }
-  const candidates = [...first.values()];
-  if (filters.minPopularity === 0) return candidates;
+  assertAutomaticFilterMatch(filters, pool.size);
+  if (excluded.length && pool.size) removeExcludedSongs(pool, excluded);
+  return filterByPopularity(ctx, [...pool.values()], filters.minPopularity, cookie);
+};
+
+const filterByPopularity = async (
+  ctx: SonGuessrContext,
+  candidates: SongSearchResult[],
+  minPopularity: number,
+  cookie: MusicCookieInput | undefined
+): Promise<SongSearchResult[]> => {
+  if (minPopularity === 0) return candidates;
+  const provider = ctx.options.musicProvider;
   // QQ 已没有热度来源，聚合层对它直接回空；缺热度不是「不热门」，不能判成零而落选，
   // 也不必为它回源。
   const exempt = candidates.filter(hasNoPopularitySource);
   const lookupCandidates = candidates.filter((song) => !hasNoPopularitySource(song));
   const knownMatches = lookupCandidates.filter(
-    (song) => song.popularity !== undefined && song.popularity >= filters.minPopularity
+    (song) => song.popularity !== undefined && song.popularity >= minPopularity
   );
   if (knownMatches.length > 0) return [...knownMatches, ...exempt];
 
@@ -703,18 +751,15 @@ export const collectAutomaticCandidates = async (
     sampled.push(lookupPool.splice(ctx.random.nextInt(lookupPool.length), 1)[0]);
   }
 
-  const enriched: SongSearchResult[] = [];
-  for (let index = 0; index < sampled.length; index += 4) {
-    const batch = sampled.slice(index, index + 4);
-    const values = await Promise.all(
-      batch.map(async (song) => ({
-        ...song,
-        popularity:
-          (await onMusicPlatform(songPlatformOf(song.id), getPopularity(song.id, cookie))) ??
-          song.popularity,
-      }))
-    );
-    enriched.push(...values);
-  }
-  return [...enriched.filter((song) => (song.popularity ?? 0) >= filters.minPopularity), ...exempt];
+  const enriched = await readFilterBatches(
+    sampled,
+    async (song) => ({
+      ...song,
+      popularity:
+        (await onMusicPlatform(songPlatformOf(song.id), getPopularity(song.id, cookie))) ??
+        song.popularity,
+    }),
+    4
+  );
+  return [...enriched.filter((song) => (song.popularity ?? 0) >= minPopularity), ...exempt];
 };

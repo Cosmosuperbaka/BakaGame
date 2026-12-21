@@ -4,6 +4,7 @@ import { Disc3, Eye, EyeOff, ListMusic, Mic2, Tv, X } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { errorText } from "@/lib/ErrorMessage";
 import { useWaitingSettingsSave } from "@/hooks/UseWaitingSettingsSave";
 import type { SegmentedOption } from "@/components/ui/SegmentedControl";
@@ -41,6 +42,7 @@ import { useSonGuessrStore } from "@/stores/UseSonGuessrStore";
 import {
   ALL_BANGUMI_TRACK_KINDS,
   BANGUMI_TRACK_KIND_LABELS,
+  SONG_PLAYLIST_LIMIT,
   SONG_SUBJECT_LIMIT_BOUNDS,
   SUBJECT_YEAR_BOUNDS,
 } from "@bakagame/shared/values";
@@ -48,7 +50,7 @@ import type {
   AnimeAutoFilters,
   BangumiMusicTrackKind,
   SongArtistFilter,
-  SongAutoFilters as AutoFilters,
+  SongPlaylistFilter,
   SongArtistSearchResult,
   SonGuessrRoomSnapshot,
 } from "@bakagame/shared";
@@ -92,8 +94,8 @@ const questionOf = (snapshot: SonGuessrRoomSnapshot) => ({
   questionMode: snapshot.settings.questionMode,
   autoRotateSubmitter: snapshot.settings.autoRotateSubmitter,
   allowCustomClip: snapshot.settings.allowCustomClip !== false,
-  playlist: snapshot.settings.autoFilters.playlist,
-  excludedPlaylist: snapshot.settings.autoFilters.excludedPlaylist,
+  playlists: snapshot.settings.autoFilters.playlists,
+  excludedPlaylists: snapshot.settings.autoFilters.excludedPlaylists,
   artists: snapshot.settings.autoFilters.artists,
   minPopularity: snapshot.settings.autoFilters.minPopularity,
   animeFilters: snapshot.settings.animeAutoFilters ?? {},
@@ -144,8 +146,8 @@ export function SongQuestionSettings({
       autoRotateSubmitter: draft.autoRotateSubmitter,
       allowCustomClip: draft.allowCustomClip,
       autoFilters: {
-        playlist: draft.playlist,
-        excludedPlaylist: draft.excludedPlaylist,
+        playlists: draft.playlists,
+        excludedPlaylists: draft.excludedPlaylists,
         artists: draft.artists,
         minPopularity: draft.minPopularity,
       },
@@ -230,11 +232,13 @@ function FilterChip({
   label,
   removeLabel,
   onRemove,
+  disabled,
 }: {
   icon: typeof X;
   label: string;
   removeLabel: string;
   onRemove?: () => void;
+  disabled?: boolean;
 }) {
   return (
     <motion.span
@@ -247,7 +251,7 @@ function FilterChip({
     >
       <span className="flex min-w-0 items-center gap-1.5 pr-2 pl-2">
         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <Hint label={label}>
+        <Hint label={label} contentClassName="max-w-xs wrap-anywhere">
           <span className="min-w-0 truncate">{label}</span>
         </Hint>
       </span>
@@ -256,8 +260,9 @@ function FilterChip({
           type="button"
           aria-label={removeLabel}
           onClick={onRemove}
+          disabled={disabled}
           // 胶囊外层有 overflow-hidden，焦点环按约定内收 2px 才不会被裁掉；叠加 destructive 底色双重表明按下即移除
-          className="flex w-7 shrink-0 items-center justify-center border-l border-border text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive focus-visible:outline-offset-[-2px]"
+          className="flex w-7 shrink-0 items-center justify-center border-l border-border text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive focus-visible:outline-offset-[-2px] disabled:pointer-events-none disabled:opacity-50"
         >
           <X className="h-3 w-3" />
         </button>
@@ -285,76 +290,118 @@ function ArtistAvatar({ artist }: { artist: SongArtistSearchResult }) {
   );
 }
 
+/** 同名歌单仍可分别辨认和移除。 */
+function playlistName(playlist: SongPlaylistFilter, group: SongPlaylistFilter[]) {
+  if (!playlist.name) return playlist.id;
+  return group.some((other) => other.id !== playlist.id && other.name === playlist.name)
+    ? `${playlist.name}（${playlist.id}）`
+    : playlist.name;
+}
+
 function PlaylistFilter({
   excluded = false,
-  value,
+  playlists,
   onChange,
 }: {
   excluded?: boolean;
-  value: AutoFilters["playlist"];
-  onChange: (value: AutoFilters["playlist"]) => void;
+  playlists: SongPlaylistFilter[];
+  onChange?: (playlists: SongPlaylistFilter[]) => void;
 }) {
-  const resolvePlaylistQuery = useSonGuessrStore((state) => state.resolvePlaylist);
+  const resolvePlaylist = useSonGuessrStore((state) => state.resolvePlaylist);
   const showToast = useSonGuessrStore((state) => state.showToast);
-  const [playlistDraft, setPlaylistDraft] = useState(value?.id ?? "");
-  const [resolvingPlaylist, setResolvingPlaylist] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [resolving, setResolving] = useState(false);
+  const [error, setError] = useState("");
+  const full = playlists.length >= SONG_PLAYLIST_LIMIT;
+  const label = excluded ? "屏蔽歌单" : "出题歌单";
 
-  const resolvePlaylist = async () => {
-    if (resolvingPlaylist || !playlistDraft.trim()) return;
-    setResolvingPlaylist(true);
+  const add = async (form: HTMLFormElement) => {
+    if (!onChange || resolving || full || !draft.trim()) return;
+    setResolving(true);
+    setError("");
     try {
-      // 走 store 封装：同一份链接在复用窗口内不会重复请求上游。
-      const result = await resolvePlaylistQuery(playlistDraft);
-      onChange(result);
-      setPlaylistDraft(result.id);
-      showToast(`已读取歌单 ${result.name}（${result.songCount} 首）`, "success");
-    } catch (error) {
-      showToast(errorText(error, "读取歌单失败"), "error");
+      const result = await resolvePlaylist(draft.trim());
+      if (!form.isConnected) return;
+      if (playlists.some((item) => item.id === result.id)) {
+        setError(excluded ? "已屏蔽这个歌单" : "已添加这个歌单");
+        return;
+      }
+      onChange([...playlists, result]);
+      setDraft("");
+      showToast(
+        `${excluded ? "已屏蔽" : "已添加"}歌单 ${result.name}（${result.songCount} 首）`,
+        "success"
+      );
+    } catch (cause) {
+      setError(errorText(cause, "读取歌单失败"));
     } finally {
-      setResolvingPlaylist(false);
+      setResolving(false);
     }
   };
 
   return (
-    <div className="grid gap-2">
-      <SettingTextField
-        label={excluded ? "屏蔽歌单" : "歌单"}
-        value={playlistDraft}
-        onChange={setPlaylistDraft}
-        disabled={resolvingPlaylist}
-        placeholder={excluded ? "要排除的歌单链接或 ID" : "粘贴网易云或 QQ 音乐歌单链接/ID"}
-        action={
-          <Button
-            type="button"
-            variant="outline"
-            className="h-10 shrink-0"
-            disabled={resolvingPlaylist || !playlistDraft.trim()}
-            loading={resolvingPlaylist}
-            onClick={() => void resolvePlaylist()}
-          >
-            {resolvingPlaylist ? "读取中" : excluded ? "屏蔽" : "读取"}
-          </Button>
-        }
-      />
-      {/* 胶囊退场完才变空，空了就不占网格的间距。 */}
-      <div className="flex empty:hidden">
+    <div className="grid min-w-0 grid-cols-1 gap-2">
+      {onChange ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void add(event.currentTarget);
+          }}
+        >
+          <SettingTextField
+            label={label}
+            value={draft}
+            onChange={(value) => {
+              setDraft(value);
+              setError("");
+            }}
+            disabled={resolving || full}
+            error={error}
+            placeholder="歌单链接或 ID"
+            description={
+              full
+                ? `已达 ${SONG_PLAYLIST_LIMIT} 个上限，移除后可继续添加。`
+                : excluded
+                  ? "可屏蔽多个歌单，跳过其中的所有歌曲。"
+                  : "可添加多个网易云或 QQ 音乐歌单，合并去重后随机抽题。"
+            }
+            action={
+              <Button
+                type="submit"
+                variant="outline"
+                className="h-10 shrink-0"
+                disabled={full || !draft.trim()}
+                loading={resolving}
+              >
+                {resolving ? "读取中" : excluded ? "屏蔽" : "添加"}
+              </Button>
+            }
+          />
+        </form>
+      ) : (
+        <span className="text-sm leading-snug">{label}</span>
+      )}
+      <div className="flex flex-wrap gap-1.5 empty:hidden">
         <AnimatePresence initial={false}>
-          {value ? (
-            <FilterChip
-              key={value.id}
-              icon={ListMusic}
-              label={`${value.name ?? value.id} · ${value.songCount ?? "?"} 首`}
-              removeLabel={excluded ? "取消屏蔽歌单" : "清除歌单筛选"}
-              onRemove={
-                resolvingPlaylist
-                  ? undefined
-                  : () => {
-                      onChange(undefined);
-                      setPlaylistDraft("");
-                    }
-              }
-            />
-          ) : null}
+          {playlists.map((item) => {
+            const name = playlistName(item, playlists);
+            return (
+              <FilterChip
+                key={item.id}
+                icon={ListMusic}
+                label={`${name} · ${item.songCount ?? "?"} 首`}
+                removeLabel={`${excluded ? "取消屏蔽歌单" : "移除歌单"} ${name}`}
+                disabled={resolving}
+                onRemove={
+                  onChange &&
+                  (() => {
+                    setError("");
+                    onChange(playlists.filter((playlist) => playlist.id !== item.id));
+                  })
+                }
+              />
+            );
+          })}
         </AnimatePresence>
       </div>
     </div>
@@ -364,27 +411,19 @@ function PlaylistFilter({
 function ReadOnlySongFilters({ values }: { values: QuestionDraft }) {
   return (
     <>
-      <SettingValue
-        label="歌单"
-        value={
-          values.playlist
-            ? `${values.playlist.name ?? values.playlist.id}（${values.playlist.songCount ?? "?"} 首）`
-            : values.artists.length
-              ? "不限"
-              : "网易云热歌榜"
-        }
-      />
+      {values.playlists.length ? (
+        <PlaylistFilter playlists={values.playlists} />
+      ) : (
+        <SettingValue label="出题歌单" value={values.artists.length ? "不限" : "网易云热歌榜"} />
+      )}
       <SettingValue
         label="歌手"
         value={
           values.artists.length ? values.artists.map((artist) => artist.name).join("、") : "不限"
         }
       />
-      {values.excludedPlaylist ? (
-        <SettingValue
-          label="屏蔽歌单"
-          value={values.excludedPlaylist.name ?? values.excludedPlaylist.id}
-        />
+      {values.excludedPlaylists.length ? (
+        <PlaylistFilter excluded playlists={values.excludedPlaylists} />
       ) : null}
       <SettingValue label="热度筛选" value={popularityText(values.minPopularity)} />
     </>
@@ -427,7 +466,7 @@ function SongAutoFilters({
 
   return (
     <>
-      <PlaylistFilter value={values.playlist} onChange={(value) => edit("playlist", value)} />
+      <PlaylistFilter playlists={values.playlists} onChange={(value) => edit("playlists", value)} />
 
       <div className="grid gap-2">
         <span className="text-sm leading-snug">
@@ -485,8 +524,8 @@ function SongAutoFilters({
 
       <PlaylistFilter
         excluded
-        value={values.excludedPlaylist}
-        onChange={(value) => edit("excludedPlaylist", value)}
+        playlists={values.excludedPlaylists}
+        onChange={(value) => edit("excludedPlaylists", value)}
       />
 
       <SettingScaleSlider
@@ -498,7 +537,7 @@ function SongAutoFilters({
         formatTick={popularityTick}
         onChange={(value) => edit("minPopularity", value)}
         description={
-          !values.playlist && !values.artists.length
+          !values.playlists.length && !values.artists.length
             ? "未设歌单和歌手时从网易云热歌榜出题。超高热度可能是近似值，按接口返回值判断。"
             : "超高热度可能是近似值，按接口返回值判断。"
         }
@@ -721,18 +760,23 @@ export function SongRoomSettings({ snapshot }: { snapshot: SonGuessrRoomSnapshot
   );
 }
 
-/** 收起时省略歌手和屏蔽歌单的名称，局中展开显示。 */
+/** 收起时多选只报数量，局中按保存顺序显示名称。 */
 function songSourceLines(snapshot: SonGuessrRoomSnapshot, compact: boolean): string[] {
-  const { playlist, artists, excludedPlaylist } = snapshot.settings.autoFilters;
+  const { playlists, artists, excludedPlaylists } = snapshot.settings.autoFilters;
   const lines: string[] = [];
-  if (playlist) lines.push(`歌单 ${playlist.name ?? playlist.id}`);
+  if (compact && playlists.length > 1) lines.push(`${playlists.length} 个歌单`);
+  else lines.push(...playlists.map((item) => `歌单 ${playlistName(item, playlists)}`));
   if (artists.length) {
     if (compact) lines.push(`${artists.length} 位歌手`);
     else lines.push(...artists.map((artist) => `歌手：${artist.name}`));
   }
   if (!lines.length) lines.push(compact ? "热歌榜" : "默认热歌榜");
-  if (excludedPlaylist) {
-    lines.push(compact ? "已屏蔽歌单" : `屏蔽歌单 ${excludedPlaylist.name ?? excludedPlaylist.id}`);
+  if (excludedPlaylists.length) {
+    if (compact) lines.push(`已屏蔽 ${excludedPlaylists.length} 个歌单`);
+    else
+      lines.push(
+        ...excludedPlaylists.map((item) => `屏蔽歌单 ${playlistName(item, excludedPlaylists)}`)
+      );
   }
   return lines;
 }
@@ -790,10 +834,17 @@ export function songSettingsSummary(snapshot: SonGuessrRoomSnapshot) {
 /** 对局中顶部的自动出题筛选摘要：听歌识曲。 */
 export function SongAutoFilterSummary({ snapshot }: { snapshot: SonGuessrRoomSnapshot }) {
   const filters = snapshot.settings.autoFilters;
+  const sources = songSourceLines(snapshot, false);
+  const popularity = popularityText(filters.minPopularity);
   return (
     <FilterSummary
       icon={ListMusic}
-      items={[...songSourceLines(snapshot, false), popularityText(filters.minPopularity)]}
+      items={[...sources, popularity]}
+      compact={
+        sources.length > 4
+          ? [...songSourceLines(snapshot, true), popularity].join(" · ")
+          : undefined
+      }
     />
   );
 }
@@ -824,18 +875,49 @@ export function AnimeAutoFilterSummary({ snapshot }: { snapshot: SonGuessrRoomSn
   );
 }
 
-function FilterSummary({ icon: Icon, items }: { icon: typeof ListMusic; items: string[] }) {
+function FilterSummary({
+  icon: Icon,
+  items,
+  compact,
+}: {
+  icon: typeof ListMusic;
+  items: string[];
+  compact?: string;
+}) {
+  const title = (
+    <span className="flex shrink-0 items-center gap-1 font-medium text-primary">
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      自动出题筛选
+    </span>
+  );
+  const badges = items.filter(Boolean).map((item) => (
+    <Badge key={item} variant="outline" className="max-w-full">
+      <Hint label={item} contentClassName="max-w-xs wrap-anywhere">
+        <span className="truncate">{item}</span>
+      </Hint>
+    </Badge>
+  ));
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-xs">
-      <span className="flex items-center gap-1 font-medium text-primary">
-        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-        自动出题筛选
-      </span>
-      {items.filter(Boolean).map((item) => (
-        <Badge key={item} variant="outline">
-          {item}
-        </Badge>
-      ))}
+      {compact ? (
+        <Collapsible
+          size="sm"
+          className="w-full min-w-0 [&>button]:max-w-full"
+          title={
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-left">
+              {title}
+              <span className="line-clamp-2 min-w-0 wrap-anywhere">{compact}</span>
+            </span>
+          }
+        >
+          <div className="flex flex-wrap gap-1.5">{badges}</div>
+        </Collapsible>
+      ) : (
+        <>
+          {title}
+          {badges}
+        </>
+      )}
     </div>
   );
 }

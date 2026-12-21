@@ -88,7 +88,7 @@ export async function updateSettings(
   await applyRoomAdmission(ctx, next, payload);
   // 口令摘要要跨 await：期间房间可能已开局或关闭，回来先复核再整块覆盖。
   assertSettingsEditable(ctx, room);
-  applyRoundSettings(ctx, next, room.solo, payload);
+  applyRoundSettings(next, room.solo, payload);
 
   room.name = next.name;
   room.visibility = next.visibility;
@@ -138,7 +138,6 @@ async function applyRoomAdmission(
 
 /** 单人房固定由系统出题，不提供手动出题与轮流出题。 */
 function applyRoundSettings(
-  ctx: SonGuessrContext,
   next: Pick<SonGuessrRoomRecord, "settings">,
   solo: boolean,
   payload: SongUpdateSettingsPayload
@@ -153,7 +152,7 @@ function applyRoundSettings(
     settings.allowCustomClip = payload.allowCustomClip;
   }
   if (payload.autoFilters !== undefined)
-    settings.autoFilters = normalizeAutoFilters(ctx, payload.autoFilters);
+    settings.autoFilters = normalizeAutoFilters(payload.autoFilters);
   if (payload.animeAutoFilters !== undefined) {
     settings.animeAutoFilters = normalizeAnimeAutoFilters(payload.animeAutoFilters);
   }

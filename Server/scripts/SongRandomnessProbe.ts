@@ -140,7 +140,7 @@ export async function createProbeRoom(
     type: "song.room.updateSettings",
     roomId: "1234",
     payload: {
-      autoFilters: { playlist, artists: [], minPopularity: 0 },
+      autoFilters: { playlists: [playlist], artists: [], minPopularity: 0 },
     },
   });
   let started = false;

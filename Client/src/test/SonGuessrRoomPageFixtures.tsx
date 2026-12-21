@@ -30,7 +30,7 @@ export const createMockSnapshot = (
     questionType: "song",
     questionMode: "manual",
     autoRotateSubmitter: false,
-    autoFilters: { artists: [], minPopularity: 0 },
+    autoFilters: { playlists: [], excludedPlaylists: [], artists: [], minPopularity: 0 },
     lyricsLineCount: 4,
     showLyrics: true,
     bloodMode: false,

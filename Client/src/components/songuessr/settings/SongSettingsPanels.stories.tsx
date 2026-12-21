@@ -4,7 +4,14 @@ import { screen, userEvent, within } from "storybook/test";
 import { Music2, Search, Settings } from "lucide-react";
 import { SettingsAccordion, SettingsStack } from "@/components/common/room/SettingsAccordion";
 import { dropFocus } from "@/stories/PlayHelpers";
-import { songSettings, songSnapshot, stubSongActions } from "@/stories/fixtures/SonGuessr";
+import {
+  SONG_PLAYLISTS,
+  SONG_EXCLUDED_PLAYLISTS,
+  songSettings,
+  songSnapshot,
+  stubSongActions,
+} from "@/stories/fixtures/SonGuessr";
+import { SONG_PLAYLIST_LIMIT } from "@bakagame/shared/values";
 import {
   AnimeAutoFilterSummary,
   SongAutoFilterSummary,
@@ -31,8 +38,6 @@ type Story = StoryObj<typeof meta>;
 
 const panel = "rounded-md border px-4 py-4";
 
-const PLAYLIST = { id: "3778678", name: "夏夜城市流行精选", songCount: 128 };
-const EXCLUDED = { id: "8080", name: "跳过的歌曲", songCount: 16 };
 const ARTISTS = [
   { id: "artist-yakou", name: "夜行ラジオ" },
   { id: "artist-chenyu", name: "陈屿" },
@@ -113,8 +118,8 @@ export const ReadOnlyQuestion: Story = {
         settings: songSettings({
           questionMode: "automatic",
           autoFilters: {
-            playlist: PLAYLIST,
-            excludedPlaylist: EXCLUDED,
+            playlists: SONG_PLAYLISTS,
+            excludedPlaylists: SONG_EXCLUDED_PLAYLISTS,
             artists: ARTISTS,
             minPopularity: 10_000,
           },
@@ -171,8 +176,8 @@ export const QuestionAutoSong: Story = {
           settings: songSettings({
             questionMode: "automatic",
             autoFilters: {
-              playlist: PLAYLIST,
-              excludedPlaylist: EXCLUDED,
+              playlists: SONG_PLAYLISTS,
+              excludedPlaylists: SONG_EXCLUDED_PLAYLISTS,
               artists: ARTISTS,
               minPopularity: 10_000,
             },
@@ -185,10 +190,48 @@ export const QuestionAutoSong: Story = {
 
 export const QuestionAutoDefault: Story = {
   name: "题目设置 · 自动出题 · 未设筛选",
+  beforeEach: () =>
+    stubSongActions({
+      resolvePlaylist: async (id) => {
+        const playlist = [...SONG_PLAYLISTS, ...SONG_EXCLUDED_PLAYLISTS].find(
+          (item) => item.id === id
+        );
+        if (!playlist) throw new Error("找不到歌单，请检查链接或 ID");
+        return playlist;
+      },
+    }),
   render: () => (
     <div className={panel}>
       <SongQuestionSettings
         snapshot={songSnapshot({ settings: songSettings({ questionMode: "automatic" }) })}
+      />
+    </div>
+  ),
+};
+
+export const QuestionAutoMany: Story = {
+  name: "题目设置 · 自动出题 · 长歌单名与数量上限",
+  render: () => (
+    <div className={panel}>
+      <SongQuestionSettings
+        snapshot={songSnapshot({
+          settings: songSettings({
+            questionMode: "automatic",
+            autoFilters: {
+              playlists: Array.from({ length: SONG_PLAYLIST_LIMIT }, (_, i) => ({
+                id: String(100 + i),
+                name:
+                  i === 0
+                    ? "海边电台 · 从日落到黎明的城市漫游与独立乐队精选合集"
+                    : `夜航电台 第${i}期`,
+                songCount: 10 + i,
+              })),
+              excludedPlaylists: SONG_EXCLUDED_PLAYLISTS,
+              artists: [],
+              minPopularity: 0,
+            },
+          }),
+        })}
       />
     </div>
   ),
@@ -210,7 +253,12 @@ export const QuestionArtistSearch: Story = {
         snapshot={songSnapshot({
           settings: songSettings({
             questionMode: "automatic",
-            autoFilters: { artists: [ARTISTS[0]], minPopularity: 0 },
+            autoFilters: {
+              playlists: [],
+              excludedPlaylists: [],
+              artists: [ARTISTS[0]],
+              minPopularity: 0,
+            },
           }),
         })}
       />
@@ -345,8 +393,8 @@ export const AutoFilterSummaries: Story = {
           settings: songSettings({
             questionMode: "automatic",
             autoFilters: {
-              playlist: PLAYLIST,
-              excludedPlaylist: EXCLUDED,
+              playlists: SONG_PLAYLISTS,
+              excludedPlaylists: SONG_EXCLUDED_PLAYLISTS,
               artists: ARTISTS,
               minPopularity: 100_000,
             },

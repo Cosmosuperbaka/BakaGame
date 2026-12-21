@@ -42,7 +42,7 @@ describe("SonGuessrService", () => {
       payload: {
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "42", name: "测试歌单", songCount: 2 },
+          playlists: [{ id: "42", name: "测试歌单", songCount: 2 }],
           artists: [{ id: "7", name: "测试歌手" }],
           minPopularity: 1_000,
         },
@@ -86,7 +86,7 @@ describe("SonGuessrService", () => {
       payload: {
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "qq:42", name: "QQ 歌单", songCount: 1 },
+          playlists: [{ id: "qq:42", name: "QQ 歌单", songCount: 1 }],
           artists: [],
           minPopularity: 0,
         },
@@ -160,7 +160,7 @@ describe("SonGuessrService", () => {
       payload: {
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "42", name: "网易云歌单", songCount: 1 },
+          playlists: [{ id: "42", name: "网易云歌单", songCount: 1 }],
           artists: [{ id: "qq:artist-qq", name: "测试歌手" }],
           minPopularity: 0,
         },
@@ -235,7 +235,7 @@ describe("SonGuessrService", () => {
       payload: {
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "qq:42", name: "QQ 歌单", songCount: 2 },
+          playlists: [{ id: "qq:42", name: "QQ 歌单", songCount: 2 }],
           artists: [],
           minPopularity: 0,
         },
@@ -292,7 +292,7 @@ describe("SonGuessrService", () => {
       payload: {
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "42", name: "大歌单", songCount: largePlaylist.length },
+          playlists: [{ id: "42", name: "大歌单", songCount: largePlaylist.length }],
           artists: [],
           minPopularity: 1_000,
         },
@@ -339,7 +339,7 @@ describe("SonGuessrService", () => {
       payload: {
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "42", name: "测试歌单", songCount: 1 },
+          playlists: [{ id: "42", name: "测试歌单", songCount: 1 }],
           artists: [],
           minPopularity: 0,
         },
@@ -591,7 +591,7 @@ describe("SonGuessrService", () => {
         maxGuessesPerRound: 1,
         guessDurationSeconds: 10,
         autoFilters: {
-          playlist: { id: "42", name: "测试歌单", songCount: 1 },
+          playlists: [{ id: "42", name: "测试歌单", songCount: 1 }],
           artists: [],
           minPopularity: 0,
         },
@@ -666,7 +666,7 @@ describe("SonGuessrService", () => {
       payload: {
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "42", name: "测试歌单", songCount: 1 },
+          playlists: [{ id: "42", name: "测试歌单", songCount: 1 }],
           artists: [],
           minPopularity: 0,
         },

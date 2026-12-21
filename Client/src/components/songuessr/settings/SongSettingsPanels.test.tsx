@@ -3,8 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsReadOnly } from "@/components/common/room/settings/Layout";
 import { updateRoomSettingsMemory } from "@/lib/RoomSettingsMemory";
 import { useSonGuessrStore } from "@/stores/UseSonGuessrStore";
+import { deferred } from "@/test/Deferred";
 import { songSettings, songSnapshot } from "@/stories/fixtures/SonGuessr";
-import { SONG_SUBJECT_LIMIT_BOUNDS, SUBJECT_YEAR_BOUNDS } from "@bakagame/shared/values";
+import {
+  SONG_PLAYLIST_LIMIT,
+  SONG_SUBJECT_LIMIT_BOUNDS,
+  SUBJECT_YEAR_BOUNDS,
+} from "@bakagame/shared/values";
+import type { SongPlaylistInfo } from "@bakagame/shared";
 import {
   SongGameSettings,
   SongQuestionSettings,
@@ -272,21 +278,157 @@ describe("番剧筛选的数值界限", () => {
   });
 });
 
-describe("屏蔽歌单", () => {
-  const excludedPlaylist = { id: "netease:42", name: "暂时跳过", songCount: 2 };
-  const playlist = { id: "netease:99", name: "出题歌单", songCount: 30 };
-  const auto = (blocked = false) =>
+describe("出题歌单和屏蔽歌单", () => {
+  const excludedPlaylist = { id: "42", name: "暂时跳过", songCount: 2 };
+  const playlist = { id: "99", name: "旅行日记", songCount: 30 };
+  const extra = { id: "qq:99", name: "另一张", songCount: 19 };
+  const blocked = { id: "qq:42", name: "纯音乐", songCount: 7 };
+  const auto = (playlists = [playlist], excludedPlaylists: SongPlaylistInfo[] = []) =>
     songSnapshot({
       settings: songSettings({
         questionMode: "automatic",
         autoFilters: {
-          playlist,
+          playlists,
           artists: [],
           minPopularity: 0,
-          excludedPlaylist: blocked ? excludedPlaylist : undefined,
+          excludedPlaylists,
         },
       }),
     });
+
+  const field = (name: string) => screen.getByRole("textbox", { name });
+  const button = (name: string) => screen.getByRole("button", { name });
+  const add = async (id: string, excluded = false) => {
+    const input = field(excluded ? "屏蔽歌单" : "出题歌单");
+    fireEvent.change(input, { target: { value: id } });
+    await act(async () => {
+      fireEvent.click(button(excluded ? "屏蔽" : "添加"));
+    });
+  };
+
+  it("连续添加两组，分别移除首项，自动保存和下次建房都只保留余下选择", async () => {
+    const resolvePlaylist = vi
+      .fn()
+      .mockResolvedValueOnce(playlist)
+      .mockResolvedValueOnce(extra)
+      .mockResolvedValueOnce(excludedPlaylist)
+      .mockResolvedValueOnce(blocked);
+    useSonGuessrStore.setState({ resolvePlaylist });
+    render(<SongQuestionSettings snapshot={auto([])} />);
+    expect(screen.getByText(/未设歌单和歌手/)).toBeInTheDocument();
+    await add("99");
+    expect(field("出题歌单")).toHaveValue("");
+    await add("qq:99");
+    await add("42", true);
+    await add("qq:42", true);
+    expect(field("屏蔽歌单")).toHaveValue("");
+    expect(screen.queryByText(/未设歌单和歌手/)).toBeNull();
+    await settle();
+    expect(sendCommand).toHaveBeenCalledExactlyOnceWith(
+      "song.room.updateSettings",
+      expect.objectContaining({
+        autoFilters: {
+          playlists: [playlist, extra],
+          excludedPlaylists: [excludedPlaylist, blocked],
+          artists: [],
+          minPopularity: 0,
+        },
+      })
+    );
+    fireEvent.click(button("移除歌单 旅行日记"));
+    fireEvent.click(button("取消屏蔽歌单 暂时跳过"));
+    await settle();
+    const filters = {
+      playlists: [extra],
+      excludedPlaylists: [blocked],
+      artists: [],
+      minPopularity: 0,
+    };
+    expect(sendCommand).toHaveBeenLastCalledWith(
+      "song.room.updateSettings",
+      expect.objectContaining({ autoFilters: filters })
+    );
+    const patch = vi.mocked(updateRoomSettingsMemory).mock.calls.at(-1)![1];
+    expect(patch(null)).toMatchObject({ question: { autoFilters: filters } });
+  });
+
+  it("重复和读取失败都保留原选择，不会触发保存", async () => {
+    const resolvePlaylist = vi
+      .fn()
+      .mockResolvedValueOnce(playlist)
+      .mockResolvedValueOnce(excludedPlaylist)
+      .mockRejectedValueOnce(new Error("无法读取歌单"));
+    useSonGuessrStore.setState({ resolvePlaylist });
+    render(<SongQuestionSettings snapshot={auto([playlist], [excludedPlaylist])} />);
+    await add("https://music.example.com/playlist?id=99");
+    expect(field("出题歌单")).toHaveAccessibleDescription(/已添加这个歌单/);
+    await add("42", true);
+    expect(field("屏蔽歌单")).toHaveAccessibleDescription(/已屏蔽这个歌单/);
+    await add("bad");
+    expect(field("出题歌单")).toHaveAccessibleDescription(/无法读取歌单/);
+    expect(field("出题歌单")).toHaveValue("bad");
+    expect(button("移除歌单 旅行日记")).toBeEnabled();
+    expect(button("取消屏蔽歌单 暂时跳过")).toBeEnabled();
+    await settle();
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it("两组可同时读取，分别锁定本组，结果倒序到达也都保存", async () => {
+    const pending = deferred<SongPlaylistInfo>();
+    const resolvePlaylist = vi
+      .fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(blocked);
+    useSonGuessrStore.setState({ resolvePlaylist });
+    render(<SongQuestionSettings snapshot={auto()} />);
+    await add("qq:99");
+    expect(field("出题歌单")).toBeDisabled();
+    expect(button("读取中")).toBeDisabled();
+    expect(button("移除歌单 旅行日记")).toBeDisabled();
+    await add("qq:42", true);
+    await act(async () => pending.resolve(extra));
+    await settle();
+    expect(sendCommand).toHaveBeenCalledExactlyOnceWith(
+      "song.room.updateSettings",
+      expect.objectContaining({
+        autoFilters: expect.objectContaining({
+          playlists: [playlist, extra],
+          excludedPlaylists: [blocked],
+        }),
+      })
+    );
+  });
+
+  it("保存追加还没回执就删掉新歌单，最终仍保存最初的列表", async () => {
+    const saving = deferred();
+    sendCommand.mockReturnValueOnce(saving.promise);
+    useSonGuessrStore.setState({ resolvePlaylist: vi.fn().mockResolvedValue(extra) });
+    render(<SongQuestionSettings snapshot={auto()} />);
+    await add("qq:99");
+    await settle();
+    fireEvent.click(button("移除歌单 另一张"));
+    await act(async () => saving.resolve());
+    await settle();
+    expect(sendCommand.mock.calls.map(([, payload]) => payload.autoFilters.playlists)).toEqual([
+      [playlist, extra],
+      [playlist],
+    ]);
+  });
+
+  it("两个上限独立，移除后本组恢复输入，同名歌单可按编号选择", () => {
+    const full = Array.from({ length: SONG_PLAYLIST_LIMIT }, (_, i) => ({
+      ...playlist,
+      id: String(i + 1),
+    }));
+    render(<SongQuestionSettings snapshot={auto(full, full)} />);
+    expect(field("出题歌单")).toBeDisabled();
+    expect(field("屏蔽歌单")).toBeDisabled();
+    fireEvent.click(button("移除歌单 旅行日记（1）"));
+    expect(field("出题歌单")).toBeEnabled();
+    expect(field("屏蔽歌单")).toBeDisabled();
+    fireEvent.click(button("取消屏蔽歌单 旅行日记（2）"));
+    expect(field("屏蔽歌单")).toBeEnabled();
+  });
 
   it("自动出题保留歌手筛选，屏蔽与取消屏蔽不影响出题歌单", async () => {
     const resolvePlaylist = vi.fn().mockResolvedValue(excludedPlaylist);
@@ -294,7 +436,7 @@ describe("屏蔽歌单", () => {
     render(<SongQuestionSettings snapshot={auto()} />);
     expect(screen.queryByRole("combobox", { name: "搜索歌曲" })).toBeNull();
     expect(screen.getByRole("combobox", { name: "搜索歌手" })).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText("要排除的歌单链接或 ID"), {
+    fireEvent.change(field("屏蔽歌单"), {
       target: { value: "42" },
     });
     await act(async () => {
@@ -306,36 +448,55 @@ describe("屏蔽歌单", () => {
       "song.room.updateSettings",
       expect.objectContaining({
         autoFilters: {
-          playlist,
+          playlists: [playlist],
           artists: [],
           minPopularity: 0,
-          excludedPlaylist,
+          excludedPlaylists: [excludedPlaylist],
         },
       })
     );
-    fireEvent.click(screen.getByRole("button", { name: "取消屏蔽歌单" }));
+    fireEvent.click(button("取消屏蔽歌单 暂时跳过"));
     await settle();
     expect(sendCommand).toHaveBeenLastCalledWith(
       "song.room.updateSettings",
       expect.objectContaining({
-        autoFilters: expect.objectContaining({ playlist, excludedPlaylist: undefined }),
+        autoFilters: expect.objectContaining({ playlists: [playlist], excludedPlaylists: [] }),
       })
     );
   });
 
-  it("只读面板和局中摘要展示屏蔽歌单，不触发保存", async () => {
-    const room = auto(true);
+  it("歌单较多时局中只显示数量，展开可看每个名称", () => {
+    const room = auto(
+      [playlist, extra, { ...playlist, id: "11", name: "清晨" }],
+      [excludedPlaylist, blocked]
+    );
+    render(<SongAutoFilterSummary snapshot={room} />);
+    const toggle = screen.getByRole("button", { name: /3 个歌单 · 已屏蔽 2 个歌单/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("歌单 清晨")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText("歌单 清晨")).toBeInTheDocument();
+    expect(screen.getByText("屏蔽歌单 纯音乐")).toBeInTheDocument();
+  });
+
+  it("只读面板和局中摘要展示两组歌单，不触发保存", async () => {
+    const room = auto([playlist, extra], [excludedPlaylist, blocked]);
     render(
       <SettingsReadOnly readOnly>
         <SongQuestionSettings snapshot={room} />
         <SongAutoFilterSummary snapshot={room} />
       </SettingsReadOnly>
     );
-    expect(screen.getByText(excludedPlaylist.name)).toBeInTheDocument();
-    expect(screen.getByText(`屏蔽歌单 ${excludedPlaylist.name}`)).toBeInTheDocument();
+    for (const item of [playlist, extra, excludedPlaylist, blocked]) {
+      expect(screen.getByText(`${item.name} · ${item.songCount} 首`)).toBeInTheDocument();
+    }
+    expect(screen.getByText(`歌单 ${extra.name}`)).toBeInTheDocument();
+    expect(screen.getByText(`屏蔽歌单 ${blocked.name}`)).toBeInTheDocument();
     expect(screen.queryByText(/热歌榜/)).toBeNull();
-    expect(songSettingsSummary(room).question).toContain("已屏蔽歌单");
-    expect(screen.queryByRole("button", { name: "取消屏蔽歌单" })).toBeNull();
+    expect(songSettingsSummary(room).question).toContain("2 个歌单");
+    expect(songSettingsSummary(room).question).toContain("已屏蔽 2 个歌单");
+    expect(screen.queryByRole("button", { name: /取消屏蔽歌单|移除歌单/ })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
     await settle();
     expect(sendCommand).not.toHaveBeenCalled();
   });

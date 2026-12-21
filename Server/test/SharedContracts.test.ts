@@ -29,9 +29,14 @@ test("对局记录、后台接口与停机快照的游戏集合都取自协议�
 });
 
 // 编译期夹具和运行时共用源码，避免解析后的类型虚构完整字段。
-const partial: Static<typeof SongAutoFiltersInputSchema> = { playlist: { id: "1" } };
+const partial: Static<typeof SongAutoFiltersInputSchema> = { playlists: [{ id: "1" }] };
 const input: SongAutoFiltersInput = partial;
-const state: Static<typeof SongAutoFiltersSchema> = { artists: [], minPopularity: 0 };
+const state: Static<typeof SongAutoFiltersSchema> = {
+  playlists: [],
+  excludedPlaylists: [],
+  artists: [],
+  minPopularity: 0,
+};
 const complete: SongAutoFilters = state;
 const settings: Extract<SonGuessrClientMessage, { type: "song.room.updateSettings" }> = {
   id: "partial",

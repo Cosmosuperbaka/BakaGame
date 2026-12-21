@@ -1,11 +1,10 @@
 import { AppError } from "../../domain/Errors";
 
-/** 从网易云或 QQ 音乐的歌单链接、分享文本或纯数字里取出歌单 ID。 */
-export const parsePlaylistId = (value: string): string => {
+const extractPlaylistId = (value: string): string => {
   const trimmed = value.trim();
   if (!trimmed) throw new AppError("INVALID_PLAYLIST", "请输入歌单链接或数字 ID");
   if (trimmed.startsWith("qq:") && /^\d+$/.test(trimmed.slice(3))) return trimmed;
-  if (trimmed.startsWith("netease:") && /^\d+$/.test(trimmed.slice(8))) return trimmed;
+  if (trimmed.startsWith("netease:") && /^\d+$/.test(trimmed.slice(8))) return trimmed.slice(8);
   if (/^\d+$/.test(trimmed)) return trimmed;
 
   const parseFromUrl = (url: URL): string | undefined => {
@@ -51,3 +50,7 @@ export const parsePlaylistId = (value: string): string => {
 
   throw new AppError("INVALID_PLAYLIST", "请输入网易云或 QQ 音乐歌单链接或数字 ID");
 };
+
+/** 同一张歌单的链接、带平台前缀的编号和纯数字共用一个标识，QQ 与网易云同号仍分开。 */
+export const parsePlaylistId = (value: string): string =>
+  extractPlaylistId(value).replace(/^(qq:)?0+(?=\d)/, "$1");

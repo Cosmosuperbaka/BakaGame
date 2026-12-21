@@ -721,7 +721,7 @@ describe("SonGuessr service 设置原子更新", () => {
             lyricsLineCount: 10,
             ...(invalid === "password"
               ? { visibility: "private" as const }
-              : { autoFilters: { playlist: { id: "invalid" }, artists: [], minPopularity: 0 } }),
+              : { autoFilters: { playlists: [{ id: "invalid" }], artists: [], minPopularity: 0 } }),
           },
         })
       ).rejects.toMatchObject({
@@ -1007,11 +1007,12 @@ test("局部自动筛选输入归一为完整快照，不要求客户端伪造�
     id: "partial-filters",
     type: "song.room.updateSettings",
     roomId: "1234",
-    payload: { autoFilters: { playlist: { id: "12345" } } },
+    payload: { autoFilters: { playlists: [{ id: "12345" }] } },
   });
   const snapshot = lastEvent<SonGuessrRoomSnapshot>(host, "song.room.snapshot");
   expect(snapshot.settings.autoFilters).toEqual({
-    playlist: { id: "12345", name: undefined, songCount: undefined },
+    playlists: [{ id: "12345", name: undefined, songCount: undefined }],
+    excludedPlaylists: [],
     artists: [],
     minPopularity: 0,
   });

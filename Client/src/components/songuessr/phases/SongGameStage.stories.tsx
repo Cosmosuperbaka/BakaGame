@@ -13,7 +13,9 @@ import {
   playingPlayers,
   playingSnapshot,
   SONG_ATTEMPTS,
+  SONG_EXCLUDED_PLAYLISTS,
   SONG_PEOPLE,
+  SONG_PLAYLISTS,
   SONG_ROOM_ATTEMPTS,
   SONG_SEARCH_RESULTS,
   SONG_STAGE_FRAME,
@@ -249,7 +251,8 @@ export const AutomaticSong: Story = {
       settings: songSettings({
         questionMode: "automatic",
         autoFilters: {
-          playlist: { id: "3778678", name: "夏夜城市流行精选", songCount: 128 },
+          playlists: SONG_PLAYLISTS,
+          excludedPlaylists: SONG_EXCLUDED_PLAYLISTS,
           artists: [],
           minPopularity: 10_000,
         },

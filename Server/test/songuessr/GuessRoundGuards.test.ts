@@ -168,10 +168,10 @@ describe("SonGuessrService", () => {
       id: "filter-num",
       type: "song.room.updateSettings",
       roomId: "1234",
-      payload: { autoFilters: { playlist: { id: "987654321" }, artists: [], minPopularity: 0 } },
+      payload: { autoFilters: { playlists: [{ id: "987654321" }], artists: [], minPopularity: 0 } },
     });
     let snapshot = lastEvent<SonGuessrRoomSnapshot>(host, "song.room.snapshot");
-    expect(snapshot.settings.autoFilters.playlist?.id).toBe("987654321");
+    expect(snapshot.settings.autoFilters.playlists[0]?.id).toBe("987654321");
 
     // 2. 带 Query 参数的标准 URL
     await execute(service, host, {
@@ -180,14 +180,14 @@ describe("SonGuessrService", () => {
       roomId: "1234",
       payload: {
         autoFilters: {
-          playlist: { id: "https://music.163.com/playlist?id=12345678&userid=999" },
+          playlists: [{ id: "https://music.163.com/playlist?id=12345678&userid=999" }],
           artists: [],
           minPopularity: 0,
         },
       },
     });
     snapshot = lastEvent<SonGuessrRoomSnapshot>(host, "song.room.snapshot");
-    expect(snapshot.settings.autoFilters.playlist?.id).toBe("12345678");
+    expect(snapshot.settings.autoFilters.playlists[0]?.id).toBe("12345678");
 
     // 3. SPA Hash 路由 URL
     await execute(service, host, {
@@ -196,14 +196,14 @@ describe("SonGuessrService", () => {
       roomId: "1234",
       payload: {
         autoFilters: {
-          playlist: { id: "https://music.163.com/#/playlist?id=87654321" },
+          playlists: [{ id: "https://music.163.com/#/playlist?id=87654321" }],
           artists: [],
           minPopularity: 0,
         },
       },
     });
     snapshot = lastEvent<SonGuessrRoomSnapshot>(host, "song.room.snapshot");
-    expect(snapshot.settings.autoFilters.playlist?.id).toBe("87654321");
+    expect(snapshot.settings.autoFilters.playlists[0]?.id).toBe("87654321");
   });
 
   test("并发猜歌时前置占锁与配额保护，禁止突破猜测上限", async () => {
