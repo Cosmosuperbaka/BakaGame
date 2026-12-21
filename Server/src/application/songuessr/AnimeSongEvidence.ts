@@ -37,6 +37,7 @@ import {
   hasEmbeddedAnimeName,
   isSongAlbumMatch,
   normalizeSongText,
+  normalizeSongTitle,
   stripAlbumCredit,
   songTitleSimilarity,
 } from "./SongTitleMatching";
@@ -265,6 +266,11 @@ const supportsTrack = (
   evidence: SongEvidence
 ): boolean => {
   const { titleScore, alias, sameAlbum, overlap, attribution } = evidence;
+  const selfTitled =
+    overlap === undefined
+      ? matchSelfTitledTheme(candidate, track, options.animeNames ?? [], attribution)
+      : undefined;
+  if (selfTitled !== undefined) return selfTitled;
   if (needsRecordingCredit(track) && sameAlbum && !titleScore && !alias) {
     return attribution === true || namedAfterAnime(candidate, options.animeNames ?? []);
   }
@@ -328,6 +334,28 @@ const creditedForRole = (
   return [...animeCredits(song)].some(
     (credit) => role.test(credit.after) && creditMatches(credit, names)
   );
+};
+
+// 同名片头片尾缺少歌手时，须核对用途。完全没有出处标记时，可由两种独立的完整名称互证。
+const matchSelfTitledTheme = (
+  song: SongSearchResult,
+  track: BangumiMusicTrack,
+  names: readonly string[],
+  attribution: boolean | undefined
+): boolean | undefined => {
+  if (!names.length || (track.kind !== "opening" && track.kind !== "ending")) return;
+  const keys = new Set(names.map(normalizeSongText));
+  if (!keys.has(normalizeSongText(track.title))) return;
+  if (
+    song.originCoverType === 2 ||
+    NON_ORIGINAL_MARKERS.some(([pattern]) => pattern.test(song.title + " " + song.artist))
+  )
+    return false;
+  const titles = [song.title, ...songMatchHints(song)]
+    .map(normalizeSongTitle)
+    .filter((key) => keys.has(key));
+  if (attribution !== undefined) return titles.length > 0 && creditedForRole(song, track, names);
+  return new Set(titles.filter((key) => key.length >= 4)).size >= 2;
 };
 
 /** 只有同一条署名中的作品和用途可以一起作证。短插曲常是被整盘标记的过场配乐。 */

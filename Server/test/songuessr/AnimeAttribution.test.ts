@@ -45,6 +45,58 @@ const ranked = (candidates: SongSearchResult[], target = track, animeNames = nam
   );
 
 describe("猜番按歌曲出处核对作品", () => {
+  test("片头缺少歌手与用途时，两个独立完整译名可以互证，不能覆盖冲突的用途或翻唱", () => {
+    const work = ["夜空に輝く星", "夜空中闪亮的星", "Stars in the Night"];
+    const opening: BangumiMusicTrack = { title: work[0]!, kind: "opening" };
+    const make = (alia: string[], originCoverType = 0) =>
+      normalizeSong({
+        id: 999,
+        name: work[0],
+        ar: [{ name: "艺人" }],
+        al: { name: "精选辑" },
+        alia,
+        originCoverType,
+      })!;
+    const good = make([work[1]!, work[2]!]);
+    expect(ranked([good], opening, work)).toEqual([good.id]);
+    expect(ranked([make([work[0]! + "。"])], opening, work)).toEqual([]);
+    expect(ranked([make([work[1]!, "《夜空中闪亮的星》片尾曲"])], opening, work)).toEqual([]);
+    expect(ranked([make([work[1]!], 2)], opening, work)).toEqual([]);
+    expect(ranked([make(["夜空中闪亮的星 第二期"])], opening, work)).toEqual([]);
+  });
+
+  test("片头只记作品译名且缺少歌手时，用同一条作品与用途核对原名，不凭同名录音入选", () => {
+    const work = ["青の物語", "蓝色的故事"];
+    const opening: BangumiMusicTrack = { title: work[1]!, kind: "opening" };
+    const song = (mid: string, subtitle: string, title = work[0]!) =>
+      normalizeSearchSong({
+        mid,
+        title,
+        name: title,
+        subtitle,
+        singer: [{ name: "歌手" }],
+      })!;
+    const op = song("right", "《蓝色的故事》TV动画片头曲|《蓝色的故事 第二季》TV动画片尾曲");
+    const same = song("unrelated", "", opening.title);
+    const reversed = song("cross", "《蓝色的故事》片尾曲|《蓝色的故事 第二季》片头曲");
+    const game = song("game", "《蓝色的故事》游戏片头曲");
+    const wrong = song("wrong", "《蓝色的故事》TV动画片头曲", "青の物語 第二季");
+    const incidental = song("other", "《蓝色的故事》TV动画片头曲", "其他片头");
+    expect(ranked([same, reversed, game, wrong, incidental, op], opening, work)).toEqual([op.id]);
+    expect(ranked([same], opening, work)).toEqual([]);
+    expect(ranked([op], { ...opening, kind: "ending" }, work)).toEqual([]);
+    expect(ranked([{ ...op, originCoverType: 2 }], opening, work)).toEqual([]);
+    expect(ranked([op], { ...opening, title: "故事" }, work)).toEqual([]);
+    const alias = normalizeSearchSong({
+      mid: "alias",
+      title: "青の物語 (蓝色的故事)",
+      name: work[0],
+      subtitle: "《蓝色的故事》片头曲",
+      singer: [{ name: "歌手" }],
+    })!;
+    expect(ranked([alias], opening, work)).toEqual([alias.id]);
+  });
+
   test("同张唱片按动画分配已核实的曲目，不增加抽签权重或跨番借歌", () => {
     const release = [{ type: 3, id: 60263, name: "Nino", relation: "片头曲" }];
     const song = { id: "a", title: "パズル", artist: "ROUND TABLE", album: "Nino" };
