@@ -43,6 +43,32 @@ it("在途期间只保留最新草稿，收尾后接力提交且不并发", asyn
   expect(save.mock.calls.map(([value]) => value)).toEqual(["b", "d"]);
 });
 
+it("在途保存成功后，恢复至原值的编辑也要提交", async () => {
+  const first = deferred();
+  const { save, queue } = make();
+  save.mockReturnValueOnce(first.promise);
+  queue.setValue("b");
+  await vi.advanceTimersByTimeAsync(100);
+  queue.setValue("a");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(save).toHaveBeenCalledExactlyOnceWith("b");
+  first.resolve();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(save.mock.calls.map(([value]) => value)).toEqual(["b", "a"]);
+});
+
+it("在途保存失败时，恢复原值不多发一次保存", async () => {
+  const first = deferred();
+  const { save, queue } = make();
+  save.mockReturnValueOnce(first.promise);
+  queue.setValue("b");
+  await vi.advanceTimersByTimeAsync(100);
+  queue.setValue("a");
+  first.reject(new Error("保存失败"));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(save).toHaveBeenCalledExactlyOnceWith("b");
+});
+
 it("失败的值在再次编辑前不重试，并通知 onError", async () => {
   const onError = vi.fn();
   const { save, queue } = make({ onError });

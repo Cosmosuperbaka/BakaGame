@@ -51,6 +51,11 @@ export class SerialSaveQueue<T> {
   /** 草稿变化：值得保存就排一次防抖，否则撤销待提交的草稿。 */
   setValue(value: T): void {
     this.cancelTimer();
+    // 在途保存可能改变基线。即便编辑回原值，也要等回执后再由 afterSave 判断是否需要补发。
+    if (this.saving) {
+      this.pending = { value };
+      return;
+    }
     if (!this.shouldSave(value)) {
       this.pending = null;
       return;
