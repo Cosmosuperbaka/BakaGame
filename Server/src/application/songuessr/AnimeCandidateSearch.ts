@@ -21,7 +21,7 @@ import {
   needsRecordingCredit,
   workTitleRole,
 } from "./AnimeSongEvidence";
-import { isInstrumentalArrangement, isNamedRelease } from "./AnimeReleaseMatch";
+import { isInstrumentalArrangement, isNamedRelease, soundtrackSingle } from "./AnimeReleaseMatch";
 import { ANIME_SONG_SEARCH_LIMIT, isUnusableSongCandidate } from "./Records";
 import {
   ALBUM_NAME_EXACT_SCORE,
@@ -196,7 +196,7 @@ export const resolveAlbumTrackCandidates = async (
     if (!isUnusableSongCandidate(error)) throw error;
     return [];
   }
-  const release = Boolean(track.recordings?.length) || isNamedRelease(track, animeNames);
+  const release = requiresReleaseMatch(track, animeNames);
   const gameAlbum = isGameSoundtrack(album.name, animeNames);
   const playable = songs.filter((song) => {
     if (
@@ -294,11 +294,14 @@ export const resolveAnimeLevelCandidates = async (
   return [...shuffle(themes, ctx.random), ...shuffle(others, ctx.random)];
 };
 
+const requiresReleaseMatch = (track: CatalogMusicTrack, names: string[]) =>
+  Boolean(
+    track.recordings?.length || isNamedRelease(track, names) || soundtrackSingle(track, names)
+  );
+
 const requiresTrackEvidence = (anime: BangumiSubjectDetails, names: string[]) =>
   anime.musicTracks.length > 0 &&
-  anime.musicTracks.every(
-    (track: CatalogMusicTrack) => track.recordings?.length || isNamedRelease(track, names)
-  );
+  anime.musicTracks.every((track) => requiresReleaseMatch(track, names));
 
 /** 认得唱片不等于认得分轨。所有关联都已有分轨约束时，整番兜底也要遵守。 */
 export const hasAnimeFallbackEvidence = (

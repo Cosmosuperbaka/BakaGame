@@ -10,12 +10,14 @@ import type { CatalogMusicTrack } from "../../infrastructure/BangumiDataProvider
 import { isReleaseYearOffTarget } from "./Records";
 import {
   filmRoleCuts,
+  fromWorkTitle,
   isInstrumentalArrangement,
   isMainTitleSong,
   isNamedRelease,
   isWorkSoundtrack,
   namedReleaseQueries,
   pairedReleaseSongs,
+  soundtrackSingle,
 } from "./AnimeReleaseMatch";
 import { MusicCookieInput, MusicProvider } from "../../infrastructure/music/MusicProvider";
 import {
@@ -36,6 +38,7 @@ import {
   TRACK_NUMBER_TITLE_PATTERN,
   albumAnchorsWork,
   artistOverlap,
+  attributionNames,
   trackTitles,
   hasEmbeddedAnimeName,
   isSongAlbumMatch,
@@ -735,6 +738,31 @@ const titleEvidenceScore = (
   return score - penalty;
 };
 
+/** 括号内是出处，不能用整张原声带或裸歌名代替这首歌。 */
+const soundtrackSingleScore = (
+  song: SongSearchResult,
+  track: CatalogMusicTrack,
+  names: readonly string[],
+  title: string
+) => {
+  if (isNonVocalTrack(song.title) || isAnimeScore(song, names)) return;
+  const source = fromWorkTitle(song.title, names);
+  if (
+    ![source ?? song.title, ...songMatchHints(song)].some(
+      (label) => songTitleSimilarity(label, title) === 2
+    )
+  )
+    return;
+  const attribution = animeAttribution(song, names);
+  const overlap = artistOverlap(song, track);
+  if (attribution === false || overlap === false) return;
+  const onSingle = trackTitles(track).some((label) => isSongAlbumMatch(song.album, label));
+  if (!onSingle && !attribution && /[(（]from\s+.+\bsoundtrack[)）]/iu.test(song.album ?? ""))
+    return;
+  if (!onSingle && !source && !attribution && !overlap) return;
+  return (onSingle ? 4 : 0) + (attribution ? 2 : 0) - releasePenalty(song, track);
+};
+
 const evidenceScore = (
   candidate: SongSearchResult,
   track: CatalogMusicTrack,
@@ -752,6 +780,8 @@ const evidenceScore = (
     );
   }
   const names = options.animeNames ?? [];
+  const single = soundtrackSingle(track, names);
+  if (single) return soundtrackSingleScore(candidate, track, names, single);
   if (options.namedRelease ?? isNamedRelease(track, names)) {
     const score = namedReleaseScore(candidate, track, names);
     if (track.kind !== "ost" || score !== undefined) return score;
@@ -786,6 +816,16 @@ export const buildTrackQueries = (
 ): { queries: string[]; scopeQueries: string[] } => {
   const [original, translated] = trackTitles(track);
   const limit = 4;
+  const single = soundtrackSingle(track, attributionNames(anime));
+  if (single) {
+    const scopeQueries = [
+      ...new Set([anime.name, anime.nameCn].filter(Boolean).map((name) => single + " " + name)),
+    ];
+    return {
+      queries: [...new Set([original, ...scopeQueries, single])].slice(0, limit),
+      scopeQueries,
+    };
+  }
   const release = namedReleaseQueries(track, anime);
   if (release) return { queries: release.slice(0, limit), scopeQueries: [] };
   if (track.recordings?.length) {
@@ -928,9 +968,10 @@ export const rankEvidencedCandidates = (
     if (vocal.length || track.kind !== "ost")
       return vocal.sort((a, b) => b.score - a.score).map((item) => item.candidate);
   }
-  const confirmed = track.recordings?.length
-    ? undefined
-    : confirmedRoleTracks(matched.candidates, track, animeNames);
+  const confirmed =
+    track.recordings?.length || soundtrackSingle(track, animeNames)
+      ? undefined
+      : confirmedRoleTracks(matched.candidates, track, animeNames);
   return matched.candidates
     .flatMap((candidate) => {
       if (

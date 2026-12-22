@@ -65,6 +65,29 @@ export const isNamedRelease = (track: CatalogMusicTrack, names: readonly string[
 export const isMultiSongRelease = (track: CatalogMusicTrack, names: readonly string[]) =>
   track.recordings?.length ? track.recordings.length > 1 : isNamedRelease(track, names);
 
+/** 只有 from 后面是完整作品名时才拆开。客串歌手后面的 from 往往指所属乐队。 */
+export const fromWorkTitle = (value: string, names: readonly string[]): string | undefined => {
+  if (!/[(（]from\s/iu.test(value)) return;
+  const entry = /^(.+?)\s*[(（]from\s+([^()（）]+)[)）](?:\s*-\s*single)?$/iu.exec(value);
+  if (!entry) return;
+  const work = normalizeSongText(
+    entry[2]!
+      .replace(/^the\s+(?:[\w-]+\s+)?(?:series|movie|film)\s+(?=["“「『《])/iu, "")
+      .replace(/\s+(?:(?:original|motion|picture)\s+)*(?:sound\s*track|ost)$/iu, "")
+  );
+  if (work.length >= 2 && names.some((name) => normalizeSongText(name) === work))
+    return entry[1]!.trim();
+};
+
+export const soundtrackSingle = (track: CatalogMusicTrack, names: readonly string[]) => {
+  if (track.recordings?.length || !["opening", "ending", "theme", "insert"].includes(track.kind))
+    return;
+  for (const title of trackTitles(track)) {
+    const song = fromWorkTitle(title, names);
+    if (song) return song;
+  }
+};
+
 /** 短篇的片头可能以片名的主标题单独发行。只接受分隔符前的完整主标题与带完整片名的原声。 */
 export const isMainTitleSong = (song: SongSearchResult, track: CatalogMusicTrack): boolean => {
   if (track.kind !== "theme" || !song.album || !/[:：]/u.test(track.title)) return false;

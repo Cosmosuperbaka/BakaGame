@@ -93,6 +93,59 @@ const fixture = (list: SongSearchResult[]) => {
 };
 
 describe("片名发行物的歌曲识别", () => {
+  test("歌名后的原声出处不代表整张唱片，单曲搜索和专辑兜底均须核对曲名与来源", async () => {
+    const track = { title: 'Sky (from "夏天的天空" Soundtrack)', kind: "opening" as const };
+    const subject = { ...film, musicTracks: [track] };
+    const album = film.nameCn + " (Original Series Soundtrack)";
+    const original = { ...song("opening", "Sky"), album };
+    const different = { ...original, id: "other", title: "Elsewhere" };
+    const foreign = { ...original, id: "wrong", album: 'Sky (from "另一部作品" Soundtrack)' };
+    const bare = { ...original, id: "unknown", album: "Sky" };
+    const reprise = { ...original, id: "reprise", title: "Sky (Reprise)" };
+    const edit = { ...original, id: "tv", title: "Sky (TV Size)", durationMs: 89000 };
+    const pool = [different, foreign, bare, reprise, edit, original];
+    const { lookup, match } = fixture([]);
+    lookup.anime = subject;
+    match.anime = subject;
+    lookup.provider.searchAlbums = async () => [{ id: "disc", name: album, artist: "楽団" }];
+    lookup.provider.getAlbumSongs = async () => pool;
+    lookup.provider.getSong = async (id) => ({
+      ...songs.answer,
+      ...original,
+      id,
+      releaseYear: film.year,
+    });
+    await matchAnimeTrack(context(), match, track);
+    expect(match.results.map((entry) => entry.song.id)).toEqual([original.id]);
+    expect((await resolveTrackSong(context(), lookup, track))?.song.id).toBe(original.id);
+    lookup.provider.getSong = async () => ({ ...songs.answer, ...different });
+    expect(
+      await resolveTrackSong(context(), { ...lookup, budget: { search: 20, detail: 5 } }, track)
+    ).toBeUndefined();
+    lookup.provider.getAlbumSongs = async () => [different];
+    lookup.provider.search = async () => [different, foreign, bare, reprise];
+    expect(
+      await resolveTrackSong(context(), { ...lookup, searches: new Map() }, track)
+    ).toBeUndefined();
+    expect(buildTrackQueries(track, subject).queries).toContain("Sky 夏の空");
+    expect(buildTrackQueries(track, subject).queries.length).toBeLessThanOrEqual(4);
+    const byTitle = (title: string) =>
+      hasAnimeSongEvidence(original, { ...track, title }, { animeNames: names });
+    expect(byTitle("Sky (From 夏の空)")).toBe(true);
+    expect(byTitle('Sky (from the Netflix Series "夏天的天空")')).toBe(true);
+    expect(
+      buildTrackQueries({ ...track, title: "Sky feat. Artist (from Band)" }, subject).queries
+    ).not.toContain("Sky 夏の空");
+    const single = { ...original, album: track.title };
+    expect(hasAnimeSongEvidence(single, track, { animeNames: names })).toBe(true);
+    expect(
+      hasAnimeSongEvidence(foreign, { ...track, artist: foreign.artist }, { animeNames: names })
+    ).toBe(false);
+    expect(
+      hasAnimeSongEvidence({ ...single, title: "Elsewhere" }, track, { animeNames: names })
+    ).toBe(false);
+  });
+
   test("片头登记在同名原声里，用同盘电影片头剪辑确认完整版，拒绝八音盒、片尾和变奏", async () => {
     const opening = { ...main, kind: "opening" as const };
     const album = main.title + " オリジナル・サウンドトラック BGM集";

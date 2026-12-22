@@ -36,6 +36,7 @@ import {
   releaseDetailTitle,
   releaseSongTitle,
   sameReleaseSong,
+  soundtrackSingle,
 } from "./AnimeReleaseMatch";
 import {
   hasAnimeFallbackEvidence,
@@ -213,7 +214,9 @@ export const matchAnimeTrack = async (
   registerMatchedSongs(
     match,
     track,
-    albumFallback ? matchedCandidates : matchedCandidates.slice(0, 1)
+    albumFallback && !soundtrackSingle(track, match.animeNames)
+      ? matchedCandidates
+      : matchedCandidates.slice(0, 1)
   );
 };
 
@@ -237,7 +240,8 @@ export const registerMatchedSongs = (
     )
       continue;
     match.seenSongIds.add(song.id);
-    if (multi || previous) (match.releaseSongs ??= new Set()).add(song.id);
+    if (multi || previous || soundtrackSingle(track, match.animeNames))
+      (match.releaseSongs ??= new Set()).add(song.id);
     // 类型同样按「歌曲自身文本」细化（与自动出题的 refineTrackKind 同源）。
     const entry = {
       track: {
