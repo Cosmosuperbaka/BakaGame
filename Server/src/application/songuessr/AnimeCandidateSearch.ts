@@ -19,6 +19,7 @@ import {
   rankEvidencedCandidates,
   namesSpecificSong,
   needsRecordingCredit,
+  workTitleRole,
 } from "./AnimeSongEvidence";
 import { isInstrumentalArrangement, isNamedRelease } from "./AnimeReleaseMatch";
 import { ANIME_SONG_SEARCH_LIMIT, isUnusableSongCandidate } from "./Records";
@@ -33,6 +34,7 @@ import {
   isUnplayableAlbumTrack,
   normalizeSongTitle,
   normalizeSongText,
+  songTitleSimilarity,
   retryOnce,
 } from "./SongTitleMatching";
 import type { SonGuessrContext } from "./Context";
@@ -307,7 +309,12 @@ export const hasAnimeFallbackEvidence = (
 ): boolean => {
   if (isNonVocalTrack(song.title) || isAnimeScore(song, names)) return false;
   return (
-    (!constrained && !isInstrumentalArrangement(song) && animeAttribution(song, names) === true) ||
+    (!constrained &&
+      !isInstrumentalArrangement(song) &&
+      animeAttribution(song, names) === true &&
+      !anime.musicTracks.some(
+        (track) => workTitleRole(track, names) && songTitleSimilarity(song.title, track.title) > 0
+      )) ||
     anime.musicTracks.some((track) => hasAnimeSongEvidence(song, track, { animeNames: names }))
   );
 };

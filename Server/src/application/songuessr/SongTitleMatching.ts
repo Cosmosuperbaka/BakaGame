@@ -222,7 +222,19 @@ export const artistOverlap = (
   if (trackArtists.size === 0) return undefined;
   const candidateArtists = recordingArtists(candidate);
   if (candidateArtists.size === 0) return undefined;
-  return [...trackArtists].some((artist) => candidateArtists.has(artist));
+  for (const artist of trackArtists) {
+    if (candidateArtists.has(artist)) return true;
+    // 「甲と乙 / 乙」可由重复的独立署名划出甲。不能按单个假名拆所有艺名。
+    if (trackArtists.size < 2 || !artist.includes("と")) continue;
+    const pair = /^([^と]{2,})と([^と]{2,})$/u.exec(artist);
+    if (!pair) continue;
+    if (
+      (trackArtists.has(pair[2]!) && candidateArtists.has(pair[1]!)) ||
+      (trackArtists.has(pair[1]!) && candidateArtists.has(pair[2]!))
+    )
+      return true;
+  }
+  return false;
 };
 
 /**

@@ -275,7 +275,11 @@ export const needsRecordingCredit = (track: BangumiMusicTrack): boolean =>
 
 /** 演奏会、个人专辑常横跨多部作品。曲目本身以完整作品名命名时才可用它作证。 */
 const namedAfterAnime = (song: SongSearchResult, names: readonly string[]): boolean => {
-  const key = creditKey(song.title.split(/[(（]/u, 1)[0]!);
+  const key = creditKey(
+    song.title
+      .split(/[(（]/u, 1)[0]!
+      .replace(/\s+(?:ヴォーカル|ボーカル|vocal(?:\s+version)?)$/iu, "")
+  );
   return key.length >= 2 && names.some((name) => creditKey(name) === key);
 };
 
@@ -311,13 +315,17 @@ const supportsTrack = (
 ): boolean => {
   const { titleScore, alias, sameAlbum, overlap, attribution } = evidence;
   if (titleScore === 1 && !overlap && isInstrumentalArrangement(candidate)) return false;
-  const selfTitled =
-    overlap === undefined
-      ? matchSelfTitledTheme(candidate, track, options.animeNames ?? [], attribution)
-      : undefined;
+  const names = options.animeNames ?? [];
+  const selfTitled = overlap ? undefined : matchSelfTitledTheme(candidate, track, names, evidence);
   if (selfTitled !== undefined) return selfTitled;
-  if (!titleScore)
-    return supportsIndirectTitle(candidate, track, options.animeNames ?? [], evidence);
+  if (!titleScore) return supportsIndirectTitle(candidate, track, names, evidence);
+  if (
+    titleScore === 1 &&
+    !alias &&
+    workTitleRole(track, names) &&
+    !namedAfterAnime(candidate, names)
+  )
+    return supportsRelease(candidate, track, names, evidence);
   const markedCover =
     COVER_MARKER_PATTERN.test(candidate.title) &&
     songTitleSimilarity(
@@ -375,12 +383,12 @@ const creditedForRole = (
   );
 };
 
-// 同名片头片尾缺少歌手时，须核对用途。完全没有出处标记时，可由两种独立的完整名称互证。
+// 同名片头片尾缺少歌手或歌手冲突时，须核对用途。双语曲名只能补全未知歌手。
 const matchSelfTitledTheme = (
   song: SongSearchResult,
   track: BangumiMusicTrack,
   names: readonly string[],
-  attribution: boolean | undefined
+  { attribution, overlap }: SongEvidence
 ): boolean | undefined => {
   if (!names.length || (track.kind !== "opening" && track.kind !== "ending")) return;
   const keys = new Set(names.map(normalizeSongText));
@@ -393,7 +401,8 @@ const matchSelfTitledTheme = (
   const titles = [song.title, ...songMatchHints(song)]
     .map(normalizeSongTitle)
     .filter((key) => keys.has(key));
-  if (attribution !== undefined) return titles.length > 0 && creditedForRole(song, track, names);
+  if (attribution !== undefined || overlap === false)
+    return titles.length > 0 && creditedForRole(song, track, names);
   return new Set(titles.filter((key) => key.length >= 4)).size >= 2;
 };
 
@@ -606,7 +615,7 @@ const sameSoundtrack = (album: string, title: string, names: readonly string[]) 
   );
 };
 
-const workTitleRole = (track: BangumiMusicTrack, names: readonly string[]) =>
+export const workTitleRole = (track: BangumiMusicTrack, names: readonly string[]) =>
   (track.kind === "opening" || track.kind === "ending") &&
   names.some((name) => normalizeSongText(name) === normalizeSongText(track.title));
 

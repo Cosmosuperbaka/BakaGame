@@ -98,6 +98,67 @@ describe("猜番按歌曲出处核对作品", () => {
     expect(ranked([alias], opening, work)).toEqual([alias.id]);
   });
 
+  test("片尾与番名重合时，不能借同名原声、同歌手邻轨或仅限范围的检索结果代替原曲", async () => {
+    const name = "Bluebird";
+    const target = { title: name, artist: "The Originals", kind: "ending" as const };
+    const subject = { ...anime, name, nameCn: name, musicTracks: [target] };
+    const original = { id: "original", title: name, album: name, artist: target.artist };
+    const other = { ...original, id: "other", artist: "Someone" };
+    const score = { ...other, id: "score", album: name + " (Original Series Soundtrack)" };
+    const credits = {
+      ...other,
+      id: "credits",
+      title: name + " (Credits)",
+      album: "Author's Bluebird Original Soundtrack",
+    };
+    const nearby = { ...original, id: "other-song", title: "Bluebird Song (House ver.)" };
+    const pool = [other, score, credits, nearby];
+    expect(
+      rankEvidencedCandidates(
+        {
+          candidates: pool,
+          animeScopedIds: new Set([other.id]),
+          onlyScopedIds: new Set([other.id]),
+        },
+        target,
+        [name]
+      )
+    ).toEqual([]);
+    const found = await resolveAnimeLevelCandidates(
+      { random: { nextInt: () => 0 } },
+      { ...provider, search: async () => pool },
+      subject,
+      undefined,
+      { search: 2 }
+    );
+    expect(found).toEqual([]);
+    expect(ranked([...pool, original], target, [name])).toEqual([original.id]);
+    const localized = { ...original, id: "translation", title: name + " (青鸟)" };
+    expect(ranked([localized], target, [name, "青鸟"])).toEqual([localized.id]);
+    const role = normalizeSearchSong({
+      mid: "credit",
+      title: name,
+      subtitle: "《Bluebird》TV动画片尾曲",
+      singer: [{ name: "艺名" }],
+    });
+    expect(ranked([role], target, [name])).toEqual([role.id]);
+  });
+
+  test("合唱署名可用独立列出的成员拆分，保留原声带标为人声的同名歌", () => {
+    const name = "青の空";
+    const single = { title: name, artist: "青空楽団と月の花 / 月の花", kind: "ending" as const };
+    const hit = {
+      id: "vocal",
+      title: name + " ヴォーカル",
+      artist: "青空楽団 / 花",
+      album: name + " サウンドトラック",
+    };
+    expect(artistOverlap(hit, single)).toBe(true);
+    expect(artistOverlap(hit, { ...single, artist: "青空楽団と月の花 / 未知乐团" })).toBe(false);
+    expect(artistOverlap({ ...hit, artist: "青空 / 花" }, single)).toBe(false);
+    expect(ranked([hit], single, [name])).toEqual([hit.id]);
+  });
+
   test("同张唱片按动画分配已核实的曲目，不增加抽签权重或跨番借歌", () => {
     const release = [{ type: 3, id: 60263, name: "Nino", relation: "片头曲" }];
     const song = { id: "a", title: "パズル", artist: "ROUND TABLE", album: "Nino" };
