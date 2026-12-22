@@ -24,6 +24,7 @@ export {
 } from "./Account";
 export { PAGE_REATTACH_GRACE_MS, SITE_PAGE_ACTIONS, isAgentPagePath } from "./AgentPages";
 export { PIONEER_BADGE_LIMIT, badgeDescriptionOf, badgeLabelOf } from "./Badges";
+export { BANGUMI_MAINTENANCE_LABELS } from "./BangumiMirrorValues";
 export { createDefaultCEESettings } from "./CEEDefaults";
 export { isRecord } from "./Json";
 export {

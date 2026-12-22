@@ -29,8 +29,14 @@ const healthy = (): BangumiMirrorAlertInput => ({
     latestSubjectDate: "2026-11-06",
     fileUpdatedAt: NOW - HOUR,
     maintenance: [
-      { task: "backup", finishedAt: NOW - 8 * HOUR, ok: true, summary: "快照已更新", error: null },
-      { task: "discovery", finishedAt: NOW - 8 * HOUR, ok: true, summary: "入库 3", error: null },
+      { task: "backup", finishedAt: NOW - 8 * HOUR, ok: true, summary: "已备份", error: null },
+      {
+        task: "discovery",
+        finishedAt: NOW - 8 * HOUR,
+        ok: true,
+        summary: "新收录 3 部作品",
+        error: null,
+      },
     ],
   },
   updater: {
@@ -102,14 +108,14 @@ describe("镜像告警判定", () => {
       task: "discovery",
       finishedAt: NOW - HOUR,
       ok: false,
-      summary: "新条目发现失败",
+      summary: "收录失败",
       error: "新条目搜索失败：HTTP 503",
     };
     expect(deriveBangumiMirrorAlerts(status, NOW)).toEqual([
       {
         level: "error",
         code: "discovery_failed",
-        message: "新条目发现最近一次未成功：新条目搜索失败：HTTP 503",
+        message: "「收录新作品」上次没有成功：新条目搜索失败：HTTP 503",
       },
     ]);
   });
@@ -120,7 +126,7 @@ describe("镜像告警判定", () => {
       task: "discovery",
       finishedAt: NOW - HOUR,
       ok: false,
-      summary: "候选 10，失败 1",
+      summary: "新收录 9 部作品，1 部没成功",
       error: null,
     };
     expect(deriveBangumiMirrorAlerts(status, NOW)[0]).toMatchObject({

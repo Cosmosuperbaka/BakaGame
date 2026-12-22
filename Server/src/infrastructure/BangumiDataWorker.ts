@@ -271,7 +271,7 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
       onImported: (subjectId) => updater?.markImported([subjectId]),
     });
     const { scan, characterScan } = result;
-    const summary =
+    const detail =
       `窗口自 ${result.window}，候选 ${result.candidates}，入库 ${result.added}，` +
       `跳过 ${result.skipped}（其中近几天查过 ${result.deferred}），失败 ${result.failed}` +
       (scan
@@ -291,19 +291,20 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
     postLog(
       result.failed || result.indexError ? "warn" : "info",
       "maintenance.discoverNewSubjects",
-      `新条目发现：${summary}${sample ? `（${sample}）` : ""}`
+      `新条目发现：${detail}${sample ? `（${sample}）` : ""}`
     );
     updater?.recordMaintenanceRun({
       task: "discovery",
       ok: result.failed === 0,
-      summary,
+      // 后台只看结果；窗口、游标这些排查用的数字留在上面那行日志里。
+      summary: `新收录 ${result.added} 部作品${result.failed ? `，${result.failed} 部没成功` : ""}`,
       error: sample || null,
     });
   } catch (error) {
     updater?.recordMaintenanceRun({
       task: "discovery",
       ok: false,
-      summary: "新条目发现失败",
+      summary: "收录失败",
       error: error instanceof Error ? error.message : String(error),
     });
     throw error;
@@ -327,7 +328,7 @@ const scheduleRuntimeMaintenance = (request: InitRequest): void => {
       updater?.recordMaintenanceRun({
         task: "backup",
         ok,
-        summary: ok ? "快照已更新" : "快照失败",
+        summary: ok ? "已备份" : "备份失败",
         error,
       }),
     // 备份期间停更新器：VACUUM INTO 出一致快照，别让写入拖长它。

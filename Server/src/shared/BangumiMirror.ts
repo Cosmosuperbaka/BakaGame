@@ -3,7 +3,7 @@ import { z } from "zod";
 const moment = z.number().nullable();
 
 export const bangumiMaintenanceRunSchema = z.object({
-  /** `discovery` 新条目发现、`backup` 数据集备份、`tagDiff` 角色标签增量。 */
+  /** 任务标识，界面上的叫法见 `BANGUMI_MAINTENANCE_LABELS`。 */
   task: z.string(),
   finishedAt: z.number(),
   ok: z.boolean(),

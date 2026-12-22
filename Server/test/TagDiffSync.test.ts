@@ -175,9 +175,9 @@ test("每轮结果回报给状态页：已是最新算成功，基线不匹配�
     // 基线对不上又拿不到全量产物（这里的假上游对任何地址都回同一份 diff）：必须报失败，不能静默。
     const stale = await runOnce(respondWith({ baseSha256: "aaa", targetSha256: "v2" }));
     expect(stale.ok).toBe(false);
-    expect(stale.summary).toContain("增量同步失败");
+    expect(stale.summary).toBe("更新失败");
     const failed = await runOnce(fakeFetch(async () => new Response(null, { status: 503 })));
-    expect(failed).toMatchObject({ ok: false, summary: "增量同步失败" });
+    expect(failed).toMatchObject({ ok: false, summary: "更新失败" });
     expect(failed.error).toContain("503");
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -483,7 +483,7 @@ test("某一轮拉取挂起被超时中止后，定时链仍会续排下一轮",
       timeoutMs: 50,
       intervalMs: 1,
     });
-    expect(results[0]).toMatchObject({ ok: false, summary: "增量同步失败" });
+    expect(results[0]).toMatchObject({ ok: false, summary: "更新失败" });
     // 失败之后必须仍排上了下一轮（6 小时）。
     expect(Number(spy.mock.calls.at(-1)![1])).toBe(6 * 60 * 60 * 1_000);
     stop();

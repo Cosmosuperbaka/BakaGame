@@ -255,7 +255,7 @@ describe("Sentry 概览", () => {
       errors24h: 17,
       unresolvedIssues: 42,
       transactions: null,
-      warnings: ["性能：HTTP 403"],
+      warnings: ["接口耗时没取到（HTTP 403）"],
       issues: [{ shortId: "WEB-1", count: 12, project: "web" }],
     });
     expect(JSON.stringify(overview)).not.toContain("tok");
