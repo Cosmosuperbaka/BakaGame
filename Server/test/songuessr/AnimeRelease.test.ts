@@ -93,6 +93,74 @@ const fixture = (list: SongSearchResult[]) => {
 };
 
 describe("片名发行物的歌曲识别", () => {
+  test("片头登记在同名原声里，用同盘电影片头剪辑确认完整版，拒绝八音盒、片尾和变奏", async () => {
+    const opening = { ...main, kind: "opening" as const };
+    const album = main.title + " オリジナル・サウンドトラック BGM集";
+    const original = { ...song("full", "宝石"), album };
+    const edit = { ...song("edit", "宝石 (OP映画サイズ)"), album, durationMs: 118000 };
+    const ed = { ...song("ending", "星空 (ED映画サイズ)"), album };
+    const variation = { ...song("variation", "宝石 バリエーションI"), album };
+    const box = {
+      ...song("box", "宝石 ～「夏の空」より"),
+      artist: "オルゴール",
+      album: "オルゴール コレクション",
+    };
+    const wrong = { ...original, id: "other", artist: "陌生歌手" };
+    const subject = { ...film, musicTracks: [opening] };
+    const pool = [box, wrong, variation, ed, edit, original];
+    const { match, lookup } = fixture(pool);
+    lookup.anime = subject;
+    match.anime = subject;
+    await matchAnimeTrack(context(), match, opening);
+    expect(match.results.map((entry) => entry.song.id)).toEqual(["full"]);
+    expect((await resolveTrackSong(context(), lookup, opening))?.song.id).toBe("full");
+    expect(hasAnimeSongEvidence(box, opening, { animeNames: names })).toBe(false);
+    expect(
+      await resolveAnimeLevelCandidates(
+        context(),
+        { ...provider, search: async () => [box] },
+        subject,
+        undefined,
+        { search: 2 }
+      )
+    ).toEqual([]);
+    const credited = { ...song("theme", "宝石", theme), album };
+    expect(hasAnimeSongEvidence(credited, opening, { animeNames: names })).toBe(true);
+    expect(
+      hasAnimeSongEvidence(
+        { ...song("wrong", "星空", "《夏天的天空》电影片尾曲"), album },
+        opening,
+        { animeNames: names }
+      )
+    ).toBe(false);
+    const otherSeason = { ...edit, album: album.replace(main.title, main.title + " 第二季") };
+    expect(
+      rankEvidencedCandidates(
+        { candidates: [otherSeason, original], animeScopedIds: new Set() },
+        opening,
+        names
+      )
+    ).toEqual([]);
+  });
+
+  test("电视剪辑与已确认同名单曲的不同平台译名只占一格，时长不同时保留不同演唱", () => {
+    const single = { ...song("netease:1", "Blue Sky", theme), album: "Blue Sky", artist: "別名甲" };
+    const alias = { ...single, id: "qq:2", artist: "别名乙", durationMs: 221000 };
+    const tv = {
+      ...single,
+      id: "netease:3",
+      title: "Blue Sky (エンディング?テーマ TV バージョン)",
+      durationMs: 90000,
+    };
+    expect(groupReleaseSongs([single, alias, tv], main)).toHaveLength(1);
+    expect(groupReleaseSongs([single, { ...alias, durationMs: 245000 }], main)).toHaveLength(2);
+    expect(groupReleaseSongs([single, { ...alias, album: "精选集" }], main)).toHaveLength(2);
+    expect(groupReleaseSongs([single, { ...alias, id: "netease:2" }], main)).toHaveLength(2);
+    expect(groupReleaseSongs([single, { ...tv, title: "Blue Sky (Part 2)" }], main)).toHaveLength(
+      2
+    );
+  });
+
   test("同名动画可用完整电影原声盘和用途互证，保留续作、其他作品和配乐的边界", async () => {
     const title = "Blue Lake";
     const labels = [title, "蓝湖奇遇"];

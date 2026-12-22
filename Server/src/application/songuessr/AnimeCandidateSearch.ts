@@ -19,7 +19,7 @@ import {
   namesSpecificSong,
   needsRecordingCredit,
 } from "./AnimeSongEvidence";
-import { isNamedRelease } from "./AnimeReleaseMatch";
+import { isInstrumentalArrangement, isNamedRelease } from "./AnimeReleaseMatch";
 import { ANIME_SONG_SEARCH_LIMIT, isUnusableSongCandidate } from "./Records";
 import {
   ALBUM_NAME_EXACT_SCORE,
@@ -304,7 +304,7 @@ export const hasAnimeFallbackEvidence = (
 ): boolean => {
   if (isNonVocalTrack(song.title) || isAnimeScore(song, names)) return false;
   return (
-    (!constrained && animeAttribution(song, names) === true) ||
+    (!constrained && !isInstrumentalArrangement(song) && animeAttribution(song, names) === true) ||
     anime.musicTracks.some((track) => hasAnimeSongEvidence(song, track, { animeNames: names }))
   );
 };

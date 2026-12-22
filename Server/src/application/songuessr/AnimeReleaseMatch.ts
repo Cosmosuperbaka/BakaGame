@@ -15,6 +15,7 @@ import {
 import type { BangumiSubjectDetails, SongSearchResult } from "../../shared/Index";
 import {
   MAX_ARTIST_QUERY_LENGTH,
+  INSTRUMENTAL_ARRANGEMENT_PATTERN,
   artistOverlap,
   attributionNames,
   normalizeSongText,
@@ -102,10 +103,16 @@ export const namedReleaseQueries = (track: CatalogMusicTrack, anime: BangumiSubj
   return [...new Set(queries.filter((word): word is string => Boolean(word)))];
 };
 
+const FILM_SIZE = /\s*[（(](op|ed)\s*映画サイズ[)）]\s*$/iu;
+const TV_VERSION =
+  /\s*[（(](?:(?:オープニング|エンディング)[?？・\s]*テーマ\s*)?tv\s*バージョン[)）]\s*$/iu;
+
 // QQ 的展示名常多出括注译名，需由同一平台另给的原名作证，禁止泛化截断副标题。
 export const releaseSongTitle = (song: SongSearchResult): string => {
   const title =
     stripVersionInfo(song.title)
+      .replace(FILM_SIZE, "")
+      .replace(TV_VERSION, "")
       .replace(/\s*[(（]encore[)）]$/iu, "")
       .trim() || song.title;
   const localized = title.match(/^(.+?)\s*[（(]([^()（）]+)[)）]$/u);
@@ -116,6 +123,42 @@ export const releaseSongTitle = (song: SongSearchResult): string => {
   }
   return title;
 };
+
+/** 同名的片头片尾唱片上，电影剪辑可以指认同一首完整录音，不能用于相邻变奏或其他专辑。 */
+export const filmRoleCuts = (
+  pool: SongSearchResult[],
+  track: CatalogMusicTrack,
+  names: readonly string[],
+  accepts: (song: SongSearchResult) => boolean
+): Set<string> | undefined => {
+  const role = track.kind === "opening" ? "op" : "ed";
+  const edits = pool.filter(
+    (song) =>
+      song.title.match(FILM_SIZE)?.[1]?.toLowerCase() === role &&
+      isWorkSoundtrack(song.album ?? "", names) &&
+      artistOverlap(song, track) === true &&
+      accepts(song)
+  );
+  if (!edits.length) return;
+  const confirmed = new Set(edits.map((song) => song.id));
+  for (const song of pool) {
+    if (
+      FILM_SIZE.test(song.title) ||
+      !edits.some(
+        (edit) =>
+          normalizeSongText(edit.album!) === normalizeSongText(song.album ?? "") &&
+          normalizeSongText(song.title) === normalizeSongText(releaseSongTitle(edit)) &&
+          samePerformer(song, edit)
+      )
+    )
+      continue;
+    if (accepts(song)) confirmed.add(song.id);
+  }
+  return confirmed;
+};
+
+export const isInstrumentalArrangement = (song: SongSearchResult): boolean =>
+  INSTRUMENTAL_ARRANGEMENT_PATTERN.test([song.title, song.artist, song.album].join(" "));
 
 const releaseSongKey = (song: SongSearchResult, track?: CatalogMusicTrack) => {
   const key = normalizeSongText(releaseSongTitle(song));
@@ -216,10 +259,19 @@ export const matchesReleaseDetails = (hit: SongSearchResult, detail: SongSearchR
   return possibleOriginal(left) === right || possibleOriginal(right) === left;
 };
 
-// 仅供已各自通过同一原声带归属核对的曲目去重。角色署名与演唱者署名可以不同，
+// 仅供已各自通过同一原声带或同名单曲归属核对的曲目去重。角色署名与演唱者署名可以不同，
 // 跨平台还须同时有完全相同的歌名和一致的录音时长；不用于放宽详情或播放替换。
-const sameSoundtrackCut = (a: SongSearchResult, b: SongSearchResult): boolean =>
+const sameSoundtrackCut = (
+  a: SongSearchResult,
+  b: SongSearchResult,
+  track: CatalogMusicTrack,
+  key: string
+): boolean =>
   songPlatform(a.id) !== songPlatform(b.id) &&
+  (track.kind === "ost" ||
+    (key.length >= 4 &&
+      normalizeSongText(a.album ?? "") === key &&
+      normalizeSongText(b.album ?? "") === key)) &&
   Boolean(a.durationMs && b.durationMs && durationMatches(a.durationMs, b.durationMs));
 
 /** 排序已经在组内决定版本先后。每首歌只取一个代表，自动模式保留其余版本供不可播时续试。 */
@@ -233,8 +285,7 @@ export const groupReleaseSongs = (
     const named = groups.get(key) ?? [];
     const group = named.find((versions) =>
       versions.some(
-        (first) =>
-          samePerformer(first, song) || (track.kind === "ost" && sameSoundtrackCut(first, song))
+        (first) => samePerformer(first, song) || sameSoundtrackCut(first, song, track, key)
       )
     );
     if (group) group.push(song);

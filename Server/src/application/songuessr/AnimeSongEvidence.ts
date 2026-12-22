@@ -9,6 +9,8 @@ import { durationMatches } from "../../infrastructure/music/MusicDeduplicator";
 import type { CatalogMusicTrack } from "../../infrastructure/BangumiDataProvider";
 import { isReleaseYearOffTarget } from "./Records";
 import {
+  filmRoleCuts,
+  isInstrumentalArrangement,
   isMainTitleSong,
   isNamedRelease,
   isWorkSoundtrack,
@@ -264,6 +266,22 @@ type SongEvidence = {
   attribution: boolean | undefined;
 };
 
+/** 没有直接的曲名命中时，专辑、艺人和作品用途必须补足归属证据。 */
+const supportsIndirectTitle = (
+  candidate: SongSearchResult,
+  track: BangumiMusicTrack,
+  names: readonly string[],
+  evidence: SongEvidence
+): boolean => {
+  const { alias, sameAlbum, overlap, attribution } = evidence;
+  if (needsRecordingCredit(track) && sameAlbum && !alias) {
+    return attribution === true || namedAfterAnime(candidate, names);
+  }
+  if (alias && (overlap || attribution)) return true;
+  if (sameAlbum && !namesSpecificSong(track) && (overlap !== false || attribution)) return true;
+  return supportsRelease(candidate, track, names, evidence);
+};
+
 const supportsTrack = (
   candidate: SongSearchResult,
   track: BangumiMusicTrack,
@@ -271,19 +289,14 @@ const supportsTrack = (
   evidence: SongEvidence
 ): boolean => {
   const { titleScore, alias, sameAlbum, overlap, attribution } = evidence;
+  if (titleScore === 1 && !overlap && isInstrumentalArrangement(candidate)) return false;
   const selfTitled =
     overlap === undefined
       ? matchSelfTitledTheme(candidate, track, options.animeNames ?? [], attribution)
       : undefined;
   if (selfTitled !== undefined) return selfTitled;
-  if (needsRecordingCredit(track) && sameAlbum && !titleScore && !alias) {
-    return attribution === true || namedAfterAnime(candidate, options.animeNames ?? []);
-  }
-  if (!titleScore) {
-    if (alias && (overlap || attribution)) return true;
-    if (sameAlbum && !namesSpecificSong(track) && (overlap !== false || attribution)) return true;
-    return supportsRelease(candidate, track, options.animeNames ?? [], evidence);
-  }
+  if (!titleScore)
+    return supportsIndirectTitle(candidate, track, options.animeNames ?? [], evidence);
   const markedCover =
     COVER_MARKER_PATTERN.test(candidate.title) &&
     songTitleSimilarity(
@@ -405,7 +418,7 @@ export const releasePenalty = (song: SongSearchResult, track: CatalogMusicTrack)
   (/\b(?:encore|tour)\b/iu.test(song.title + " " + (song.album ?? "")) ? 6 : 0) +
   (LANGUAGE_VERSION.test(song.title) && !LANGUAGE_VERSION.test(track.title) ? 8 : 0) +
   (/\bmovie\s+edit\b/iu.test(song.title) ? 1 : 0) +
-  (/ショートサイズ/u.test(song.title) ? 5 : 0);
+  (/ショートサイズ|映画サイズ|TV\s*バージョン/iu.test(song.title) ? 5 : 0);
 
 type ReleaseSupport = {
   singles: Set<string>;
@@ -558,6 +571,29 @@ const sameSoundtrack = (album: string, title: string, names: readonly string[]) 
   );
 };
 
+const workTitleRole = (track: BangumiMusicTrack, names: readonly string[]) =>
+  (track.kind === "opening" || track.kind === "ending") &&
+  names.some((name) => normalizeSongText(name) === normalizeSongText(track.title));
+
+const supportsWorkEdition = (
+  song: SongSearchResult,
+  track: BangumiMusicTrack,
+  names: readonly string[],
+  sameAlbum: boolean
+) => {
+  if (!workTitleRole(track, names) || song.originCoverType === 2) return false;
+  const version = song.title.match(/[（(]([^()（）]+?)\s+ver(?:sion)?\.?[）)]\s*$/iu);
+  if (sameAlbum && version && normalizeSongText(version[1]!) === normalizeSongText(track.title))
+    return true;
+  if (!isWorkSoundtrack(song.album ?? "", names) || vocalCredit(song, names) !== "theme")
+    return false;
+  const opposite = {
+    ...track,
+    kind: track.kind === "opening" ? ("ending" as const) : ("opening" as const),
+  };
+  return !creditedForRole(song, opposite, names) || creditedForRole(song, track, names);
+};
+
 /** 曲名与发行物名称不同时，仅凭同盘不能证明选中的是片头、片尾或插曲。 */
 const supportsRelease = (
   candidate: SongSearchResult,
@@ -566,20 +602,7 @@ const supportsRelease = (
   evidence: SongEvidence
 ): boolean => {
   const { overlap, attribution, sameAlbum } = evidence;
-  if (
-    overlap &&
-    sameAlbum &&
-    (track.kind === "opening" || track.kind === "ending") &&
-    names.some((name) => normalizeSongText(name) === normalizeSongText(track.title))
-  ) {
-    const version = candidate.title.match(/[（(]([^()（）]+?)\s+ver(?:sion)?\.?[）)]\s*$/iu);
-    if (
-      version &&
-      normalizeSongText(version[1]!) === normalizeSongText(track.title) &&
-      candidate.originCoverType !== 2
-    )
-      return true;
-  }
+  if (overlap && supportsWorkEdition(candidate, track, names, sameAlbum)) return true;
   if (
     track.kind === "ost" &&
     overlap &&
@@ -768,6 +791,20 @@ const confirmedRoleTracks = (
 ): Set<string> | undefined => {
   if ((track.kind !== "opening" && track.kind !== "ending") || !track.artist || !names.length)
     return;
+  if (workTitleRole(track, names)) {
+    const cuts = filmRoleCuts(
+      pool,
+      track,
+      names,
+      (song) =>
+        !isNonVocalTrack(song.title) &&
+        song.originCoverType !== 2 &&
+        !isInstrumentalArrangement(song) &&
+        !isAnimeScore(song, names) &&
+        animeAttribution(song, names) !== false
+    );
+    if (cuts) return cuts;
+  }
   const titles = trackTitles(track);
   const credited = pool.filter(
     (song) =>
@@ -860,7 +897,7 @@ export const rankEvidencedCandidates = (
         return [];
       if (confirmed && !confirmed.has(candidate.id)) return [];
       if (confirmed) {
-        const score = (candidate.playable === false ? -2 : 0) - versionPenalty(candidate, track);
+        const score = (candidate.playable === false ? -2 : 0) - releasePenalty(candidate, track);
         return [{ candidate, score }];
       }
       const score = evidenceScore(candidate, track, {
