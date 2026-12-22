@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { openDataset } from "./OpenDataset";
+import { ensureMusicRelationIndex, openDataset } from "./OpenDataset";
 import { EnrichmentStore, type BangumiEnrichment, type EnrichmentEntity } from "./EnrichmentStore";
 import { bangumiImageUrl } from "./BangumiImagePaths";
 import { AppError, isAppError } from "../domain/Errors";
@@ -159,6 +159,19 @@ export class LocalBangumiProvider implements BangumiDataProvider {
     this.upstream = options.upstream ?? new BangumiUpstream({ fetcher: options.fetcher });
     this.logger = options.logger;
     this.db = openDataset(options.dbPath, options.readonly);
+    if (
+      !options.readonly &&
+      this.db
+        .query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subject_music_relations'")
+        .get()
+    ) {
+      try {
+        ensureMusicRelationIndex(this.db);
+      } catch (error) {
+        // 索引暂不可写时仍能按动画查曲，后续由关系刷新重试。
+        this.warn("共用曲目索引暂不可用，跳过跨作品反查", error);
+      }
+    }
     // 路径配置错误必须在启动时暴露：静默降级会让回填缓存「悄悄不生效」。
     // 使用期的读写异常是另一回事，只记日志、不影响出题（见 read/writeEnrichment）。
     this.enrichment =

@@ -130,7 +130,7 @@ describe("LocalBangumiProvider", () => {
     songDb.run("UPDATE subjects SET aliases = ? WHERE id=1", [JSON.stringify(["作品别名"])]);
     songDb.close();
     new Database(characterPath).close();
-    const provider = new LocalBangumiProvider({ dbPath: songPath });
+    const provider = new LocalBangumiProvider({ dbPath: songPath, readonly: true });
     const rows = await provider.searchSubjects("测试中", 5);
     expect(rows.length).toBeGreaterThan(0);
     expect(rows[0].id).toMatch(/^\d+$/);
@@ -145,9 +145,9 @@ describe("LocalBangumiProvider", () => {
       "CREATE TABLE music_original_titles (music_id INTEGER PRIMARY KEY, title TEXT NOT NULL)"
     );
     refreshDb.run("INSERT INTO music_original_titles VALUES (2,'更新后的原名')");
-    refreshDb.run(
-      "CREATE INDEX relations_music_subject ON subject_music_relations(music_id,subject_id) WHERE music_id > 0"
-    );
+    expect(
+      refreshDb.query("SELECT name FROM sqlite_master WHERE name='relations_music_subject'").get()
+    ).toBeNull();
     refreshDb.run(
       "INSERT INTO subjects(id,type,name,name_cn,nsfw) VALUES (3,2,'Movie','剧场版',0),(4,2,'Hidden','隐藏作品',1)"
     );
@@ -159,6 +159,12 @@ describe("LocalBangumiProvider", () => {
       "INSERT INTO subject_music_relations VALUES (1443,8905,3003,1,'虹','コブクロ','opening')"
     );
     refreshDb.close();
+    // 旧基线没有反向索引。只读端不建索引、不扫全表，可写端启动后已打开的读取端也能反查。
+    expect((await provider.getSubject("1")).musicTracks[0]).not.toHaveProperty("sharedWith");
+    for (let i = 0; i < 2; i++) {
+      const writer = new LocalBangumiProvider({ dbPath: songPath });
+      writer.close();
+    }
     expect((await provider.getSubject("1443")).musicTracks).toMatchObject([
       { title: "虹", kind: "opening", recordings: [{ title: "Summer rain" }] },
     ]);

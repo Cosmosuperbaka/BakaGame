@@ -29,6 +29,13 @@ export function openDataset(path: string, readonly = false): Database {
   return db;
 }
 
+/** 旧基线只有按动画编号排列的主键。可写端在初始化或补录时准备好反向索引。 */
+export const ensureMusicRelationIndex = (db: Database): void => {
+  db.run(
+    "CREATE INDEX IF NOT EXISTS relations_music_subject ON subject_music_relations(music_id, subject_id) WHERE music_id > 0"
+  );
+};
+
 /**
  * 数据集的初始化参数：猜歌与 CEE 共用同一个库、同一个回填缓存与同一套上游配置，
  * 只写一份，由数据线程派生各自链路的选项。只含可结构化克隆的值，所以能跨线程传递。
