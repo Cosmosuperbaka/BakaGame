@@ -57,6 +57,7 @@ const profile = (role: AccountProfile["role"]): AccountProfile => ({
 const overview: AdminOverview = {
   users: { total: 12, admins: 1, banned: 2, newToday: 3 },
   feedback: { open: 4, processing: 1, resolved: 0, closed: 0 },
+  antiCheatOpen: 3,
   live: {
     faker: { rooms: 1, onlinePlayers: 5 },
     song: { rooms: 2, onlinePlayers: 3 },

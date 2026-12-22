@@ -159,6 +159,7 @@ const DAYS = Array.from({ length: 30 }, (_, index) => {
 export const ADMIN_OVERVIEW: AdminOverview = {
   users: { total: 12_486, admins: 2, banned: 17, newToday: 38 },
   feedback: { open: 9, processing: 3, resolved: 142, closed: 27 },
+  antiCheatOpen: 3,
   live: {
     faker: { rooms: 4, onlinePlayers: 23 },
     song: { rooms: 11, onlinePlayers: 57 },

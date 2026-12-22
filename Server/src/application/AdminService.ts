@@ -403,9 +403,11 @@ export class AdminService {
   }
 
   async getFeedback(id: string): Promise<AdminFeedbackDetail> {
-    const record = await this.options.feedback.get(id);
+    const [record, replies] = await Promise.all([
+      this.options.feedback.get(id),
+      this.options.feedback.replies(id),
+    ]);
     if (!record) throw new AppError("NOT_FOUND", "反馈不存在");
-    const replies = await this.options.feedback.replies(id);
     const users = await this.usersById([record.userId, ...replies.map((reply) => reply.authorId)]);
     return {
       ...this.toAdminFeedback(record, users),
@@ -731,21 +733,15 @@ export class AdminService {
     // 北京时间当天 0 点对应的 UTC 时刻：库内时间一律 UTC。
     const startOf = (day: string) => new Date(`${day}T00:00:00+08:00`);
     const today = dayList.at(-1)!;
-    const { internalAdapter } = await this.context();
-    const [total, admins, banned, newToday, feedback, visits, pages, signups, games] =
-      await Promise.all([
-        internalAdapter.countTotalUsers([]),
-        internalAdapter.countTotalUsers([{ field: "role", value: "admin" }]),
-        internalAdapter.countTotalUsers([{ field: "banned", value: true }]),
-        internalAdapter.countTotalUsers([
-          { field: "createdAt", operator: "gte", value: startOf(today) },
-        ]),
-        this.options.feedback.countByStatus(),
-        this.options.siteStats.daily(firstDay),
-        this.options.siteStats.pages(firstDay, 20),
-        this.options.siteStats.newUsers(startOf(firstDay)),
-        this.options.gameRecords.dailyCounts(startOf(firstDay)),
-      ]);
+    const [users, feedback, antiCheatOpen, visits, pages, signups, games] = await Promise.all([
+      this.options.siteStats.userTotals(startOf(today)),
+      this.options.feedback.countByStatus(),
+      this.options.reviews.countOpen(),
+      this.options.siteStats.daily(firstDay),
+      this.options.siteStats.pages(firstDay, 20),
+      this.options.siteStats.newUsers(startOf(firstDay)),
+      this.options.gameRecords.dailyCounts(startOf(firstDay)),
+    ]);
     const visitsByDay = new Map(visits.map((row) => [row.day, row]));
     const signupsByDay = new Map(signups.map((row) => [row.day, row.count]));
     const live = Object.fromEntries(
@@ -765,13 +761,14 @@ export class AdminService {
       })
     ) as AdminOverview["live"];
     return {
-      users: { total, admins, banned, newToday },
+      users,
       feedback: {
         open: feedback.open ?? 0,
         processing: feedback.processing ?? 0,
         resolved: feedback.resolved ?? 0,
         closed: feedback.closed ?? 0,
       },
+      antiCheatOpen,
       live,
       daily: dayList.map((day) => {
         const dayGames = games.filter((row) => row.day === day);

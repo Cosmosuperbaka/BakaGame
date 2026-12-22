@@ -77,6 +77,14 @@ export class AntiCheatReviewRepository implements CEEAntiCheatReviewQueue, CEEAn
       total: Number(totals[0]?.total ?? 0),
     };
   }
+  async countOpen(): Promise<number> {
+    const db = await this.database.client();
+    const [row] = await db
+      .select({ total: sql<number>`count(*)` })
+      .from(ceeAntiCheatReview)
+      .where(eq(ceeAntiCheatReview.status, "open"));
+    return Number(row?.total ?? 0);
+  }
   /**
    * 按队列里已有条目的身份展开近窗条目。
    * 登录的用 `userId`，游客只与其它「同样没有 userId」的同昵称条目比——

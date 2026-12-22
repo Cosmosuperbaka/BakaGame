@@ -258,12 +258,20 @@ export class MemoryFeedbackRepository implements FeedbackRepository {
   }
 }
 
+/** 概览计数用到的账号列；可空列照库里的样子保留 null。 */
+export interface UserCountRow {
+  role?: string | null;
+  banned?: boolean | null;
+  createdAt: Date;
+}
+
 /** 按主键累加，口径同 Drizzle 实现的 `ON DUPLICATE KEY UPDATE`。 */
 export class MemorySiteStatsRepository implements SiteStatsRepository {
   readonly visitors = new Map<string, VisitorDelta>();
   readonly pageRows = new Map<string, PageDelta>();
-  readonly userCreatedAt: Date[] = [];
   failNext = false;
+
+  constructor(private readonly users: () => readonly UserCountRow[] = () => []) {}
 
   async addVisits(visitors: VisitorDelta[], pages: PageDelta[]): Promise<void> {
     if (this.failNext) {
@@ -328,6 +336,16 @@ export class MemorySiteStatsRepository implements SiteStatsRepository {
 
   async newUsers(): Promise<Array<{ day: string; count: number }>> {
     return [];
+  }
+
+  async userTotals(todayStart: Date) {
+    const rows = this.users();
+    return {
+      total: rows.length,
+      admins: rows.filter((row) => row.role === "admin").length,
+      banned: rows.filter((row) => row.banned === true).length,
+      newToday: rows.filter((row) => row.createdAt >= todayStart).length,
+    };
   }
 }
 
@@ -470,7 +488,7 @@ export const createAccountTestApp = (
     now: options.now,
   });
   const audit = new MemoryAuditLogRepository();
-  const siteStats = new MemorySiteStatsRepository();
+  const siteStats = new MemorySiteStatsRepository(() => db.user as UserCountRow[]);
   const antiCheatReviews = new InMemoryAntiCheatReviewQueue();
   const whoIsFakerService = new WhoIsFakerService({ eventLogger: logger });
   const rooms = { faker: whoIsFakerService, song: emptyRooms, cee: emptyRooms, ...options.rooms };

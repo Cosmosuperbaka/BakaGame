@@ -7159,7 +7159,7 @@
         ],
         "operationId": "admin.stats.overview",
         "summary": "admin.stats.overview",
-        "description": "后台概览：账号与反馈量、三款游戏的实时房间，以及按北京时间自然日的访问与对局（`days` 默认 14，上限 90）。",
+        "description": "后台概览：账号与反馈量、反作弊待复核条数、三款游戏的实时房间，以及按北京时间自然日的访问与对局（`days` 默认 14，上限 90）。",
         "security": [
           {
             "sessionCookie": []
@@ -8629,6 +8629,11 @@
               "closed"
             ]
           },
+          "antiCheatOpen": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "live": {
             "type": "object",
             "properties": {
@@ -8767,6 +8772,7 @@
         "required": [
           "users",
           "feedback",
+          "antiCheatOpen",
           "live",
           "daily",
           "pages"

@@ -332,6 +332,8 @@ export const adminOverviewSchema = z.object({
     newToday: z.number(),
   }),
   feedback: z.record(feedbackStatusSchema, z.number()),
+  /** 反作弊复核队列里等人处理的条数。 */
+  antiCheatOpen: z.number().int(),
   live: perGame(z.object({ rooms: z.number(), onlinePlayers: z.number() })),
   /** 按北京时间自然日，升序且不缺日；对局记录永久保留。 */
   daily: z.array(
@@ -643,7 +645,7 @@ const adminContract = {
   },
   stats: {
     overview: op(
-      "后台概览：账号与反馈量、三款游戏的实时房间，以及按北京时间自然日的访问与对局（`days` 默认 14，上限 90）。",
+      "后台概览：账号与反馈量、反作弊待复核条数、三款游戏的实时房间，以及按北京时间自然日的访问与对局（`days` 默认 14，上限 90）。",
       "admin"
     )
       .input(z.object({ days: z.number().int().min(1).max(90).default(14) }))
