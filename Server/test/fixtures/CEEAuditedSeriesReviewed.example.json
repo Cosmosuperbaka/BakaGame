@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "revision": "source-review-example-v1",
+  "reviews": [
+    {
+      "characterId": 19529,
+      "seriesKey": "date-a-live",
+      "relation": "main",
+      "evidence": "https://date-a-live-anime.com/character/character_kurumi.html"
+    },
+    {
+      "characterId": 19529,
+      "seriesKey": "date-a-live",
+      "relation": "main",
+      "evidence": "https://date-a-live4th-anime.com/character/kurumi.html"
+    },
+    {
+      "characterId": 44333,
+      "seriesKey": "date-a-live",
+      "relation": "main",
+      "evidence": "https://date-a-live4th-anime.com/character/mukuro.html"
+    },
+    {
+      "characterId": 44333,
+      "seriesKey": "date-a-live",
+      "relation": "main",
+      "evidence": "https://date-a-live5th-anime.com/character/mukuro.php"
+    },
+    {
+      "characterId": 10596,
+      "seriesKey": "fate-stay-night",
+      "relation": "main",
+      "evidence": "https://www.fatestaynightusa.com/ubw/chara/"
+    },
+    {
+      "characterId": 10596,
+      "seriesKey": "lucky-star",
+      "relation": "cameo",
+      "evidence": "https://bangumi.tv/subject/13557/characters"
+    },
+    {
+      "characterId": 10452,
+      "seriesKey": "lucky-star",
+      "relation": "cameo",
+      "evidence": "https://bangumi.tv/subject/13557/characters"
+    },
+    {
+      "characterId": 1667,
+      "seriesKey": "lucky-star",
+      "relation": "main",
+      "evidence": "https://www.kyotoanimation.co.jp/works/luckystar/"
+    },
+    {
+      "characterId": 1667,
+      "seriesKey": "lucky-star",
+      "relation": "main",
+      "evidence": "https://www.b-ch.com/titles/2502/"
+    }
+  ]
+}
