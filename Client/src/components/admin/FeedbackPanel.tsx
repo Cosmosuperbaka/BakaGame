@@ -11,23 +11,24 @@ import {
   AdminFilterSelect,
   AdminTable,
   AdminToolbar,
-  ListState,
   Pager,
-  QueryStatus,
+  QueryState,
   RowButton,
+  SwitchingContent,
   UserCell,
 } from "@/components/admin/AdminParts";
 import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
 import { useAdminList } from "@/hooks/UseAdminList";
-import { api } from "@/lib/Api";
+import { usePanelDialog } from "@/hooks/UsePanelDialog";
 import { formatDateTime, formatShortDateTime } from "@/lib/AdminFormat";
+import { ADMIN_PAGE_SIZE, QUEUE_STATUS, adminQueries } from "@/lib/AdminQueries";
+import { adminWrites } from "@/lib/AdminWrites";
 import {
   FEEDBACK_KIND_LABELS,
   FEEDBACK_STATUS_BADGE,
   FEEDBACK_STATUS_LABELS,
 } from "@/lib/FeedbackLabels";
 
-const LIMIT = 20;
 const STATUSES = Object.keys(FEEDBACK_STATUS_LABELS) as FeedbackStatus[];
 const STATUS_OPTIONS = STATUSES.map((status) => ({
   value: status,
@@ -42,13 +43,7 @@ const KIND_FILTER = [
   })),
 ];
 
-function FeedbackThread({
-  detail,
-  onChanged,
-}: {
-  detail: AdminFeedbackDetail;
-  onChanged: (detail: AdminFeedbackDetail) => void;
-}) {
+function FeedbackThread({ detail }: { detail: AdminFeedbackDetail }) {
   const [reply, setReply] = useState("");
   const replyId = useId();
   const action = useAdminAction();
@@ -60,19 +55,15 @@ function FeedbackThread({
     if (!content) return;
     const ok = await action.run(
       "reply",
-      async () => onChanged(await api.admin.feedback.reply({ id: detail.id, content })),
+      () => adminWrites.replyFeedback({ id: detail.id, content }),
       "回复失败，请稍后重试"
     );
     if (ok) setReply("");
   };
   const changeStatus = (status: string) => {
-    void action.run("status", async () => {
-      const summary = await api.admin.feedback.setStatus({
-        id: detail.id,
-        status: status as FeedbackStatus,
-      });
-      onChanged({ ...detail, ...summary });
-    });
+    void action.run("status", () =>
+      adminWrites.setFeedbackStatus({ id: detail.id, status: status as FeedbackStatus })
+    );
   };
 
   return (
@@ -173,44 +164,29 @@ function FeedbackThread({
   );
 }
 
-function FeedbackLoader({ id, onChanged }: { id: string; onChanged: () => void }) {
-  const query = useAdminQuery(
-    `feedback:${id}`,
-    () => api.admin.feedback.get({ id }),
-    "反馈加载失败"
-  );
-  // 回复与改状态直接返回新数据，覆盖在读取结果之上，不必重新请求。
-  const [override, setOverride] = useState<AdminFeedbackDetail | null>(null);
-  const detail = override ?? query.data;
+function FeedbackLoader({ id }: { id: string }) {
+  const query = useAdminQuery(adminQueries.feedback(id), "反馈加载失败");
   return (
     <>
-      <QueryStatus query={query} hasData={Boolean(detail)} />
-      {detail ? (
-        <FeedbackThread
-          detail={detail}
-          onChanged={(next) => {
-            setOverride(next);
-            onChanged();
-          }}
-        />
-      ) : null}
+      <QueryState query={query} />
+      {query.data ? <FeedbackThread detail={query.data} /> : null}
     </>
   );
 }
 
 export function FeedbackPanel() {
-  const [status, setStatus] = useState("open");
+  const [status, setStatus] = useState<string>(QUEUE_STATUS);
   const [kind, setKind] = useState("");
-  const [open, setOpen] = useState<{ id: string; title: string } | null>(null);
+  const dialog = usePanelDialog<{ id: string; title: string }>();
+  const open = dialog.value;
   const list = useAdminList({
-    name: "feedback",
+    query: adminQueries.feedbackList,
     filters: {
       ...(status ? { status: status as FeedbackStatus } : {}),
       ...(kind ? { kind: kind as FeedbackKind } : {}),
     },
-    limit: LIMIT,
+    limit: ADMIN_PAGE_SIZE,
     fallback: "反馈列表加载失败",
-    fetch: (input) => api.admin.feedback.list(input),
   });
   const { items } = list;
 
@@ -232,56 +208,59 @@ export function FeedbackPanel() {
           onChange={setKind}
         />
       </AdminToolbar>
-      <ListState list={list} emptyText="没有符合条件的反馈" />
-      {items.length ? (
-        <AdminTable label="反馈列表">
-          <thead>
-            <tr>
-              <th scope="col">标题</th>
-              <th scope="col">类型</th>
-              <th scope="col">状态</th>
-              <th scope="col">提交人</th>
-              <th scope="col">提交时间</th>
-              <th scope="col">最近回复</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td className="max-w-64">
-                  <RowButton onClick={() => setOpen({ id: item.id, title: item.title })}>
-                    <span className="block truncate">{item.title}</span>
-                  </RowButton>
-                </td>
-                <td>{FEEDBACK_KIND_LABELS[item.kind]}</td>
-                <td>
-                  <Badge variant={FEEDBACK_STATUS_BADGE[item.status]} size="xs">
-                    {FEEDBACK_STATUS_LABELS[item.status]}
-                  </Badge>
-                </td>
-                <td>
-                  <UserCell user={item.user} fallback="匿名" />
-                </td>
-                <td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                  {formatShortDateTime(item.createdAt)}
-                </td>
-                <td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                  {item.lastReplyAt ? formatShortDateTime(item.lastReplyAt) : "—"}
-                </td>
+      <SwitchingContent query={list.query}>
+        <QueryState query={list.query} empty={!items.length} emptyText="没有符合条件的反馈" />
+        {items.length ? (
+          <AdminTable label="反馈列表">
+            <thead>
+              <tr>
+                <th scope="col">标题</th>
+                <th scope="col">类型</th>
+                <th scope="col">状态</th>
+                <th scope="col">提交人</th>
+                <th scope="col">提交时间</th>
+                <th scope="col">最近回复</th>
               </tr>
-            ))}
-          </tbody>
-        </AdminTable>
-      ) : null}
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td className="max-w-64">
+                    <RowButton onClick={() => dialog.show({ id: item.id, title: item.title })}>
+                      <span className="block truncate">{item.title}</span>
+                    </RowButton>
+                  </td>
+                  <td>{FEEDBACK_KIND_LABELS[item.kind]}</td>
+                  <td>
+                    <Badge variant={FEEDBACK_STATUS_BADGE[item.status]} size="xs">
+                      {FEEDBACK_STATUS_LABELS[item.status]}
+                    </Badge>
+                  </td>
+                  <td>
+                    <UserCell user={item.user} fallback="匿名" />
+                  </td>
+                  <td className="whitespace-nowrap tabular-nums text-muted-foreground">
+                    {formatShortDateTime(item.createdAt)}
+                  </td>
+                  <td className="whitespace-nowrap tabular-nums text-muted-foreground">
+                    {item.lastReplyAt ? formatShortDateTime(item.lastReplyAt) : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </AdminTable>
+        ) : null}
+      </SwitchingContent>
       <Pager {...list.pager} />
       <AdminDetailDialog
+        key={dialog.key}
         open={open !== null}
-        onClose={() => setOpen(null)}
+        onClose={dialog.close}
         title={open?.title}
         titleClassName="break-words leading-snug"
         description="回复会出现在登录用户的「我的反馈」里；匿名反馈无法收到回复。"
       >
-        {open ? <FeedbackLoader key={open.id} id={open.id} onChanged={list.query.reload} /> : null}
+        {open ? <FeedbackLoader key={open.id} id={open.id} /> : null}
       </AdminDetailDialog>
     </div>
   );

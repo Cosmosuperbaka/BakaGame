@@ -19,7 +19,6 @@ function OpenDetail({ userId }: { userId: string }) {
       onOpenChange={(next) => {
         if (!next) setOpen(null);
       }}
-      onChanged={() => {}}
     />
   );
 }
@@ -29,7 +28,7 @@ const meta = {
   title: "Admin/UserDetailDialog",
   component: UserDetailDialog,
   tags: ["overlay"],
-  args: { userId: ADMIN_USER_FULL.id, onOpenChange: () => {}, onChanged: () => {} },
+  args: { userId: ADMIN_USER_FULL.id, onOpenChange: () => {} },
   render: (args) => <OpenDetail userId={args.userId ?? ADMIN_USER_FULL.id} />,
 } satisfies Meta<typeof UserDetailDialog>;
 

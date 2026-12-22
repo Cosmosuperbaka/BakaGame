@@ -4,8 +4,8 @@ import type { AdminBangumiMirrorStatus } from "@bakagame/shared";
 import { Badge } from "@/components/ui/Badge";
 import { AdminTable, AdminToolbar, QueryState, Stat } from "@/components/admin/AdminParts";
 import { useAdminQuery } from "@/hooks/UseAdminQuery";
-import { api } from "@/lib/Api";
 import { formatDateTime, formatNumber } from "@/lib/AdminFormat";
+import { adminQueries } from "@/lib/AdminQueries";
 import { cn } from "@/lib/Utils";
 
 type Alert = AdminBangumiMirrorStatus["alerts"][number];
@@ -278,26 +278,11 @@ export function BangumiMirrorView({ status }: { status: AdminBangumiMirrorStatus
 }
 
 export function BangumiMirrorPanel() {
-  const query = useAdminQuery(
-    "bangumiMirror",
-    () => api.admin.bangumiMirror.status(),
-    "镜像状态加载失败"
-  );
+  const query = useAdminQuery(adminQueries.bangumiMirror(), "镜像状态加载失败");
   return (
     <div>
-      <AdminToolbar
-        title="Bangumi 镜像"
-        onReload={query.reload}
-        loading={query.loading && Boolean(query.data)}
-      />
-      <QueryState
-        loading={query.loading}
-        error={query.error}
-        empty={false}
-        hasData={Boolean(query.data)}
-        onRetry={query.reload}
-        emptyText="暂无镜像状态"
-      />
+      <AdminToolbar title="Bangumi 镜像" onReload={query.reload} loading={query.refreshing} />
+      <QueryState query={query} />
       {query.data ? <BangumiMirrorView status={query.data} /> : null}
     </div>
   );

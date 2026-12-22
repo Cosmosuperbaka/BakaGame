@@ -9,14 +9,14 @@ import {
   AdminFilterSelect,
   AdminTable,
   AdminToolbar,
-  ListState,
   Pager,
-  QueryStatus,
+  QueryState,
   RowButton,
+  SwitchingContent,
 } from "@/components/admin/AdminParts";
 import { useAdminQuery } from "@/hooks/UseAdminQuery";
 import { useAdminList, useDebouncedValue } from "@/hooks/UseAdminList";
-import { api } from "@/lib/Api";
+import { usePanelDialog } from "@/hooks/UsePanelDialog";
 import {
   GAME_LABELS,
   GAME_OPTIONS,
@@ -24,8 +24,8 @@ import {
   formatDuration,
   formatShortDateTime,
 } from "@/lib/AdminFormat";
+import { ADMIN_PAGE_SIZE, adminQueries } from "@/lib/AdminQueries";
 
-const LIMIT = 20;
 const GAME_FILTER = [{ value: "", label: "全部游戏" }, ...GAME_OPTIONS];
 
 /** 时间线时刻写成距开局的「分:秒」。 */
@@ -136,10 +136,10 @@ function GameDetail({ record }: { record: GameRecordDetail }) {
 }
 
 function GameLoader({ id }: { id: string }) {
-  const query = useAdminQuery(`game:${id}`, () => api.admin.games.get({ id }), "对局详情加载失败");
+  const query = useAdminQuery(adminQueries.game(id), "对局详情加载失败");
   return (
     <>
-      <QueryStatus query={query} />
+      <QueryState query={query} />
       {query.data ? <GameDetail record={query.data} /> : null}
     </>
   );
@@ -148,23 +148,23 @@ function GameLoader({ id }: { id: string }) {
 export function GamesPanel() {
   const [game, setGame] = useState("");
   const [roomId, setRoomId] = useState("");
-  const [open, setOpen] = useState<{
+  const dialog = usePanelDialog<{
     id: string;
     game: RecordedGameKind;
     roomId: string;
     roundCount: number;
-  } | null>(null);
+  }>();
+  const open = dialog.value;
   // 房号是精确匹配，停止输入后再查：输入过程中的中间串不会各发一次请求。
   const room = useDebouncedValue(roomId.trim());
   const list = useAdminList({
-    name: "games",
+    query: adminQueries.games,
     filters: {
       ...(game ? { game: game as RecordedGameKind } : {}),
       ...(room ? { roomId: room } : {}),
     },
-    limit: LIMIT,
+    limit: ADMIN_PAGE_SIZE,
     fallback: "对局记录加载失败",
-    fetch: (input) => api.admin.games.list(input),
   });
   const { items } = list;
 
@@ -190,55 +190,58 @@ export function GamesPanel() {
       <p className="mb-3 text-xs text-muted-foreground">
         对局记录永久保留；一局 = 一个房间从创建到销毁。
       </p>
-      <ListState list={list} emptyText="没有符合条件的对局" />
-      {items.length ? (
-        <AdminTable label="对局列表">
-          <thead>
-            <tr>
-              <th scope="col">房间</th>
-              <th scope="col">游戏</th>
-              <th scope="col">玩家</th>
-              <th scope="col">结束时间</th>
-              <th scope="col" className="text-right">
-                时长
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                {/* 房号与游戏徽章不折行：窄屏时表格横向滚动，折行会把「谁是卧底」拆成两行。 */}
-                <td className="whitespace-nowrap">
-                  <RowButton onClick={() => setOpen(item)}>
-                    <span className="font-mono">{item.roomId}</span> · {item.roundCount} 回合
-                  </RowButton>
-                </td>
-                <td className="whitespace-nowrap">
-                  <Badge variant="outline" size="xs">
-                    {GAME_LABELS[item.game]}
-                  </Badge>
-                </td>
-                <Hint label={item.players.map((player) => player.name).join("、")}>
-                  <td className="max-w-64 truncate text-muted-foreground">
-                    {item.players.length} 人 ·{" "}
-                    {item.players.map((player) => player.name).join("、")}
-                  </td>
-                </Hint>
-                <td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                  {formatShortDateTime(item.endedAt)}
-                </td>
-                <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
-                  {formatDuration(item.startedAt, item.endedAt)}
-                </td>
+      <SwitchingContent query={list.query}>
+        <QueryState query={list.query} empty={!items.length} emptyText="没有符合条件的对局" />
+        {items.length ? (
+          <AdminTable label="对局列表">
+            <thead>
+              <tr>
+                <th scope="col">房间</th>
+                <th scope="col">游戏</th>
+                <th scope="col">玩家</th>
+                <th scope="col">结束时间</th>
+                <th scope="col" className="text-right">
+                  时长
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </AdminTable>
-      ) : null}
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  {/* 房号与游戏徽章不折行：窄屏时表格横向滚动，折行会把「谁是卧底」拆成两行。 */}
+                  <td className="whitespace-nowrap">
+                    <RowButton onClick={() => dialog.show(item)}>
+                      <span className="font-mono">{item.roomId}</span> · {item.roundCount} 回合
+                    </RowButton>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    <Badge variant="outline" size="xs">
+                      {GAME_LABELS[item.game]}
+                    </Badge>
+                  </td>
+                  <Hint label={item.players.map((player) => player.name).join("、")}>
+                    <td className="max-w-64 truncate text-muted-foreground">
+                      {item.players.length} 人 ·{" "}
+                      {item.players.map((player) => player.name).join("、")}
+                    </td>
+                  </Hint>
+                  <td className="whitespace-nowrap tabular-nums text-muted-foreground">
+                    {formatShortDateTime(item.endedAt)}
+                  </td>
+                  <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
+                    {formatDuration(item.startedAt, item.endedAt)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </AdminTable>
+        ) : null}
+      </SwitchingContent>
       <Pager {...list.pager} />
       <AdminDetailDialog
+        key={dialog.key}
         open={open !== null}
-        onClose={() => setOpen(null)}
+        onClose={dialog.close}
         title={
           open ? `${GAME_LABELS[open.game]} · ${open.roomId} · ${open.roundCount} 回合` : "对局详情"
         }

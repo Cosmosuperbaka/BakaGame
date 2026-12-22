@@ -1,20 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { admin, renderPanel } from "@/test/AdminKit";
+import { screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublicStatusEvent } from "@bakagame/shared";
 import { StatusEventsPanel } from "./StatusEventsPanel";
 
-const statusEvents = vi.hoisted(() => ({
-  list: vi.fn(),
-  create: vi.fn(),
-  update: vi.fn(),
-  remove: vi.fn(),
-}));
-
-vi.mock("@/lib/Api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/Api")>()),
-  api: { admin: { statusEvents } },
-}));
+const { statusEvents } = admin;
 
 const maintenance: PublicStatusEvent = {
   id: 7,
@@ -35,12 +25,9 @@ beforeEach(() => {
   statusEvents.create.mockResolvedValue(maintenance);
 });
 
-afterEach(() => vi.clearAllMocks());
-
 describe("状态事件面板", () => {
   it("新建时可选类型；编辑已有事件时类型只读，进度档位跟着既有类型走", async () => {
-    const events = userEvent.setup();
-    render(<StatusEventsPanel />);
+    const events = renderPanel(<StatusEventsPanel />);
     await events.click(await screen.findByRole("button", { name: "发布事件" }));
     let dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("radiogroup", { name: "类型" })).toBeInTheDocument();
@@ -56,8 +43,7 @@ describe("状态事件面板", () => {
   });
 
   it("编辑保存只提交服务端认的字段，不带类型", async () => {
-    const events = userEvent.setup();
-    render(<StatusEventsPanel />);
+    const events = renderPanel(<StatusEventsPanel />);
     await events.click(await screen.findByRole("button", { name: "修改" }));
     const dialog = await screen.findByRole("dialog");
     await events.click(within(dialog).getByRole("button", { name: "保存修改" }));
@@ -72,8 +58,7 @@ describe("状态事件面板", () => {
   });
 
   it("筛选按档位换查询条件：进行中只传 active，事件与维护只传 kind", async () => {
-    const events = userEvent.setup();
-    render(<StatusEventsPanel />);
+    const events = renderPanel(<StatusEventsPanel />);
     const filter = screen.getByRole("radiogroup", { name: "筛选" });
     await screen.findByRole("button", { name: "修改" });
     expect(statusEvents.list).toHaveBeenCalledWith({ limit: 20, offset: 0 });
@@ -91,8 +76,7 @@ describe("状态事件面板", () => {
 
   it("删除先确认：取消不删，确认后按 id 删除并重新拉列表", async () => {
     statusEvents.remove.mockResolvedValue({});
-    const events = userEvent.setup();
-    render(<StatusEventsPanel />);
+    const events = renderPanel(<StatusEventsPanel />);
     await events.click(await screen.findByRole("button", { name: "删除" }));
     let dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(`确定删除「${maintenance.title}」？`);

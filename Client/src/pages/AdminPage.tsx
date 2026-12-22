@@ -5,7 +5,7 @@ import { ShieldCheck, ShieldOff, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { BackToHomeButton } from "@/components/common/BackToHomeButton";
 import { Spinner } from "@/components/ui/Spinner";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
+import { Tabs, TabsKeepAlive, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Seo } from "@/components/common/Seo";
 import { LoginDialog } from "@/components/account/LoginDialog";
 import { AntiCheatPanel } from "@/components/admin/AntiCheatPanel";
@@ -18,23 +18,31 @@ import { RoomsPanel } from "@/components/admin/RoomsPanel";
 import { RuntimeSettingsPanel } from "@/components/admin/RuntimeSettingsPanel";
 import { StatusEventsPanel } from "@/components/admin/StatusEventsPanel";
 import { UsersPanel } from "@/components/admin/UsersPanel";
+import { useAdminIdlePrefetch } from "@/hooks/UseAdminIdlePrefetch";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
+import { useScrollMemory } from "@/hooks/UseScrollMemory";
+import { ADMIN_TABS, prefetchAdminTab, type AdminTab } from "@/lib/AdminQueries";
 import { useAccountStore } from "@/stores/UseAccountStore";
 
-const TABS = [
-  { value: "overview", label: "概览", panel: OverviewPanel },
-  { value: "rooms", label: "房间", panel: RoomsPanel },
-  { value: "statusEvents", label: "状态事件", panel: StatusEventsPanel },
-  { value: "users", label: "用户", panel: UsersPanel },
-  { value: "feedback", label: "反馈", panel: FeedbackPanel },
-  { value: "anticheat", label: "反作弊复核", panel: AntiCheatPanel },
-  { value: "games", label: "对局", panel: GamesPanel },
-  { value: "audit", label: "审计", panel: AuditPanel },
-  { value: "runtime", label: "运行期旋钮", panel: RuntimeSettingsPanel },
-  { value: "bangumi", label: "Bangumi 镜像", panel: BangumiMirrorPanel },
-] as const;
-type TabValue = (typeof TABS)[number]["value"];
-const isTab = (value: string | null): value is TabValue => TABS.some((tab) => tab.value === value);
+// 面板元素建一次就不再换：切标签时藏着的与露出来的面板都不必重新渲染，切回去只剩显示那一步。
+const TABS: Array<{ value: AdminTab; label: string; panel: ReactNode }> = [
+  { value: "overview", label: "概览", panel: <OverviewPanel /> },
+  { value: "rooms", label: "房间", panel: <RoomsPanel /> },
+  { value: "statusEvents", label: "状态事件", panel: <StatusEventsPanel /> },
+  { value: "users", label: "用户", panel: <UsersPanel /> },
+  { value: "feedback", label: "反馈", panel: <FeedbackPanel /> },
+  { value: "anticheat", label: "反作弊复核", panel: <AntiCheatPanel /> },
+  { value: "games", label: "对局", panel: <GamesPanel /> },
+  { value: "audit", label: "审计", panel: <AuditPanel /> },
+  { value: "runtime", label: "运行期旋钮", panel: <RuntimeSettingsPanel /> },
+  { value: "bangumi", label: "Bangumi 镜像", panel: <BangumiMirrorPanel /> },
+];
+
+/** 当前标签在地址栏的 `?tab=` 里，认不出的值一律回概览。 */
+const useAdminTab = (): AdminTab => {
+  const requested = useSearchParams()[0].get("tab");
+  return ADMIN_TABS.find((tab) => tab === requested) ?? "overview";
+};
 
 /** 未登录、无权限与账号系统未启用时的居中提示。 */
 function Gate({
@@ -57,33 +65,44 @@ function Gate({
 }
 
 function AdminTabs() {
-  const [params, setParams] = useSearchParams();
-  const requested = params.get("tab");
-  const tab: TabValue = isTab(requested) ? requested : "overview";
+  const [, setParams] = useSearchParams();
+  const tab = useAdminTab();
+  useAdminIdlePrefetch();
   // 窄屏标签放不下时整行横滑：右缘淡出读得出还有标签；直链进来时当前标签挪进可见范围。
   const [tabScroller, scrollerRef] = useScrollFade<HTMLDivElement>("x");
   useActiveTabIntoView(tabScroller, tab);
   return (
     <Tabs
       value={tab}
+      // 路由默认把跳转放进过渡更新，机器忙的时候会一片片慢慢渲染；点标签是直接操作，要当场就换。
       onValueChange={(next) =>
-        setParams(next === "overview" ? {} : { tab: next }, { replace: true })
+        setParams(next === "overview" ? {} : { tab: next }, { replace: true, flushSync: true })
       }
     >
       {/* 窄屏 11 个标签放不下时横向滚动，不折行。 */}
       <div ref={scrollerRef} className="scrollbar-hidden scroll-fade-x mb-6">
         <TabsList className="min-w-full">
-          {TABS.map((item) => (
-            <TabsTrigger key={item.value} value={item.value}>
-              {item.label}
-            </TabsTrigger>
-          ))}
+          {TABS.map((item) => {
+            const prefetch = () => {
+              if (item.value !== tab) void prefetchAdminTab(item.value);
+            };
+            return (
+              <TabsTrigger
+                key={item.value}
+                value={item.value}
+                onPointerEnter={prefetch}
+                onFocus={prefetch}
+              >
+                {item.label}
+              </TabsTrigger>
+            );
+          })}
         </TabsList>
       </div>
-      {TABS.map(({ value, panel: Panel }) => (
-        <TabsContent key={value} value={value}>
-          {value === tab ? <Panel /> : null}
-        </TabsContent>
+      {TABS.map(({ value, panel }) => (
+        <TabsKeepAlive key={value} value={value}>
+          {panel}
+        </TabsKeepAlive>
       ))}
     </Tabs>
   );
@@ -93,8 +112,9 @@ function AdminTabs() {
 function AdminPage() {
   const navigate = usePageNavigate();
   const status = useAccountStore((state) => state.status);
-  const role = useAccountStore((state) => state.profile?.role);
+  const profile = useAccountStore((state) => state.profile);
   const [loginOpen, setLoginOpen] = useState(false);
+  const scrollerRef = useScrollMemory<HTMLDivElement>(useAdminTab());
 
   let body: ReactNode;
   if (status === "loading") {
@@ -122,18 +142,22 @@ function AdminPage() {
         <LoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
       </Gate>
     );
-  } else if (role !== "admin") {
+  } else if (profile?.role !== "admin") {
     body = (
       <Gate title="没有访问权限" icon={ShieldOff}>
         <p className="text-sm text-muted-foreground">当前账号不是管理员。</p>
       </Gate>
     );
   } else {
-    body = <AdminTabs />;
+    // 换了管理员账号就整个重来：上一位的筛选、打开过的标签都不留。
+    body = <AdminTabs key={profile.id} />;
   }
 
   return (
-    <div className="scrollbar-hidden flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto">
+    <div
+      ref={scrollerRef}
+      className="scrollbar-hidden flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto"
+    >
       <Seo
         path="/admin"
         title="管理后台 - BakaGame"

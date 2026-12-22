@@ -17,10 +17,12 @@ import {
   AdminToolbar,
   EmptyNote,
   QueryState,
+  RefreshFailed,
   Stat,
+  SwitchingContent,
 } from "@/components/admin/AdminParts";
-import { useAdminQuery } from "@/hooks/UseAdminQuery";
-import { api } from "@/lib/Api";
+import { useAdminQuery, type AdminQuery } from "@/hooks/UseAdminQuery";
+import { OVERVIEW_DAYS, adminQueries } from "@/lib/AdminQueries";
 import {
   GAME_LABELS,
   GAME_OPTIONS,
@@ -165,15 +167,9 @@ function PageViews({ data }: { data: AdminOverview }) {
   );
 }
 
-function SentryCard({
-  data,
-  loading,
-  onReload,
-}: {
-  data: SentryOverview | null;
-  loading: boolean;
-  onReload: () => void;
-}) {
+function SentryCard({ query }: { query: AdminQuery<SentryOverview> }) {
+  const { data } = query;
+  const busy = query.loading || query.refreshing;
   return (
     <section aria-labelledby="admin-sentry" className="rounded-md border bg-card p-4">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -186,18 +182,19 @@ function SentryCard({
           variant="outline"
           size="sm"
           className="shrink-0"
-          loading={loading}
-          onClick={onReload}
+          loading={busy}
+          onClick={query.reload}
         >
-          {loading ? null : <RotateCw />}
+          {busy ? null : <RotateCw />}
           刷新
         </Button>
       </div>
+      <RefreshFailed query={query} className="mb-3" />
       {!data ? (
-        loading ? (
-          <p className="text-sm text-muted-foreground">正在查询 Sentry</p>
+        query.error ? (
+          <FormAlert>{query.error}</FormAlert>
         ) : (
-          <FormAlert>Sentry 查询失败</FormAlert>
+          <p className="text-sm text-muted-foreground">正在查询 Sentry</p>
         )
       ) : !data.configured ? (
         <p className="text-sm text-muted-foreground">
@@ -300,20 +297,10 @@ function SentryCard({
 }
 
 export function OverviewPanel() {
-  const [days, setDays] = useState("14");
+  const [days, setDays] = useState(String(OVERVIEW_DAYS));
   const [, setParams] = useSearchParams();
-  const overview = useAdminQuery(
-    `overview:${days}`,
-    () => api.admin.stats.overview({ days: Number(days) }),
-    "概览加载失败"
-  );
-  const sentry = useAdminQuery("sentry", () => api.admin.stats.sentry(), "Sentry 查询失败");
-  // 只取条数：limit 1 就够，队列分页留在反作弊标签里做。
-  const openReview = useAdminQuery(
-    "open-review-count",
-    () => api.admin.antiCheat.list({ status: "open", limit: 1 }),
-    "待复核条数加载失败"
-  );
+  const overview = useAdminQuery(adminQueries.overview(Number(days)), "概览加载失败");
+  const sentry = useAdminQuery(adminQueries.sentry(), "Sentry 查询失败");
   const data = overview.data;
   return (
     <div className="grid gap-6">
@@ -322,7 +309,7 @@ export function OverviewPanel() {
           title="站点概览"
           compact
           onReload={overview.reload}
-          loading={overview.loading && Boolean(data)}
+          loading={overview.refreshing}
         >
           <SegmentedControl
             aria-label="统计天数"
@@ -332,23 +319,16 @@ export function OverviewPanel() {
             options={DAY_OPTIONS}
           />
         </AdminToolbar>
-        <QueryState
-          loading={overview.loading}
-          error={overview.error}
-          empty={false}
-          hasData={Boolean(data)}
-          onRetry={overview.reload}
-          emptyText=""
-        />
+        <QueryState query={overview} />
         {data ? <OverviewStats data={data} /> : null}
         {/* 待复核条数只在概览露个脸：处置动作全部留在反作弊标签，两个入口改同一条会互相盖掉。
             计数为 0 也照样显示，读作「这条链路在跑」，而不是「没接上」。 */}
-        {openReview.data ? (
+        {data ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card px-4 py-3">
             <div className="flex flex-wrap items-baseline gap-2 text-sm">
               <span className="text-muted-foreground">反作弊待复核</span>
               <strong className="text-2xl font-semibold tabular-nums">
-                {formatNumber(openReview.data.total)}
+                {formatNumber(data.antiCheatOpen)}
               </strong>
               <span className="text-xs text-muted-foreground">条 · 候选不是结论</span>
             </div>
@@ -365,25 +345,27 @@ export function OverviewPanel() {
         ) : null}
       </div>
       {data ? (
-        <section aria-labelledby="admin-daily" className="grid gap-3">
-          <h3 id="admin-daily" className="font-semibold">
-            每日数据
-          </h3>
-          <DailyTable data={data} />
-          <p className="text-xs text-muted-foreground">
-            按北京时间自然日统计；一局 = 一个房间从创建到销毁，对局记录永久保留。
-          </p>
-        </section>
+        <SwitchingContent query={overview}>
+          <div className="grid gap-6">
+            <section aria-labelledby="admin-daily" className="grid gap-3">
+              <h3 id="admin-daily" className="font-semibold">
+                每日数据
+              </h3>
+              <DailyTable data={data} />
+              <p className="text-xs text-muted-foreground">
+                按北京时间自然日统计；一局 = 一个房间从创建到销毁，对局记录永久保留。
+              </p>
+            </section>
+            <section aria-labelledby="admin-pages" className="grid gap-3">
+              <h3 id="admin-pages" className="font-semibold">
+                板块浏览
+              </h3>
+              <PageViews data={data} />
+            </section>
+          </div>
+        </SwitchingContent>
       ) : null}
-      {data ? (
-        <section aria-labelledby="admin-pages" className="grid gap-3">
-          <h3 id="admin-pages" className="font-semibold">
-            板块浏览
-          </h3>
-          <PageViews data={data} />
-        </section>
-      ) : null}
-      <SentryCard data={sentry.data} loading={sentry.loading} onReload={sentry.reload} />
+      <SentryCard query={sentry} />
     </div>
   );
 }

@@ -8,15 +8,18 @@ import {
   AdminFilterSelect,
   AdminTable,
   AdminToolbar,
-  ListState,
   Pager,
+  QueryState,
   RowButton,
+  SwitchingContent,
   UserCell,
 } from "@/components/admin/AdminParts";
 import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
 import { useAdminList } from "@/hooks/UseAdminList";
-import { api } from "@/lib/Api";
+import { usePanelDialog } from "@/hooks/UsePanelDialog";
 import { formatDateTime, formatShortDateTime } from "@/lib/AdminFormat";
+import { ADMIN_PAGE_SIZE, QUEUE_STATUS, adminQueries } from "@/lib/AdminQueries";
+import { adminWrites } from "@/lib/AdminWrites";
 import {
   ANTI_CHEAT_HISTORY_EMPTY,
   ANTI_CHEAT_HISTORY_FAILED,
@@ -29,7 +32,6 @@ import {
   antiCheatHistoryTitle,
 } from "@/lib/AntiCheatCopy";
 
-const LIMIT = 20;
 const STATUS_VALUES = Object.keys(ANTI_CHEAT_REVIEW_LABELS) as AntiCheatReviewStatus[];
 const STATUS_OPTIONS = STATUS_VALUES.map((status) => ({
   value: status,
@@ -50,22 +52,20 @@ const intervalText = (intervals: number[]) => {
  * 数字来自服务端已有的队列条目，这里不额外拉人。
  */
 function ReviewHistory({ itemId }: { itemId: string }) {
-  const history = useAdminQuery(
-    `anticheat-history:${itemId}`,
-    () => api.admin.antiCheat.history({ id: itemId }),
-    ANTI_CHEAT_HISTORY_FAILED
-  );
+  const history = useAdminQuery(adminQueries.antiCheatHistory(itemId), ANTI_CHEAT_HISTORY_FAILED);
   const data = history.data;
   return (
     <section aria-label="同身份近窗记录" className="grid gap-1.5">
       <h3 className="text-sm font-medium">
         {data ? antiCheatHistoryTitle(data.windowDays) : "同身份近窗记录"}
       </h3>
-      {history.error ? (
-        // 读失败要与「窗口内没有其它可比条目」这类正常灰字区分开，用与其它失败说明同一个带图标的写法。
-        <FormAlert>{history.error}</FormAlert>
-      ) : !data ? (
-        <p className="text-xs text-muted-foreground">加载中…</p>
+      {!data ? (
+        history.error ? (
+          // 读失败要与「窗口内没有其它可比条目」这类正常灰字区分开，用与其它失败说明同一个带图标的写法。
+          <FormAlert>{history.error}</FormAlert>
+        ) : (
+          <p className="text-xs text-muted-foreground">加载中…</p>
+        )
       ) : data.rounds === 0 ? (
         <p className="text-xs text-muted-foreground">{ANTI_CHEAT_HISTORY_EMPTY}</p>
       ) : (
@@ -101,15 +101,12 @@ function ReviewHistory({ itemId }: { itemId: string }) {
   );
 }
 
-function ReviewDetail({ item, onChanged }: { item: AdminAntiCheatReview; onChanged: () => void }) {
+function ReviewDetail({ item }: { item: AdminAntiCheatReview }) {
   const action = useAdminAction();
   const change = (next: AntiCheatReviewStatus) => {
     void action.run(
       next,
-      async () => {
-        await api.admin.antiCheat.setStatus({ id: item.id, status: next });
-        onChanged();
-      },
+      () => adminWrites.setReviewStatus({ id: item.id, status: next }),
       "处置失败，请稍后重试"
     );
   };
@@ -191,17 +188,16 @@ function ReviewDetail({ item, onChanged }: { item: AdminAntiCheatReview; onChang
 }
 
 export function AntiCheatPanel() {
-  const [status, setStatus] = useState("open");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [status, setStatus] = useState<string>(QUEUE_STATUS);
+  const dialog = usePanelDialog<string>();
   const list = useAdminList({
-    name: "anticheat",
+    query: adminQueries.antiCheatList,
     filters: status ? { status: status as AntiCheatReviewStatus } : {},
-    limit: LIMIT,
+    limit: ADMIN_PAGE_SIZE,
     fallback: "复核队列加载失败",
-    fetch: (input) => api.admin.antiCheat.list(input),
   });
   const { items } = list;
-  const detail = items.find((item) => item.id === openId) ?? null;
+  const detail = items.find((item) => item.id === dialog.value) ?? null;
 
   return (
     <div>
@@ -214,62 +210,65 @@ export function AntiCheatPanel() {
           onChange={setStatus}
         />
       </AdminToolbar>
-      <ListState list={list} emptyText="没有待复核的条目" />
-      {items.length ? (
-        <AdminTable label="复核队列">
-          <thead>
-            <tr>
-              <th scope="col">玩家</th>
-              <th scope="col">房间 · 回合</th>
-              <th scope="col">客户端</th>
-              <th scope="col" className="text-right">
-                分值
-              </th>
-              <th scope="col">依据</th>
-              <th scope="col">状态</th>
-              <th scope="col">记录时间</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <RowButton onClick={() => setOpenId(item.id)}>
-                    <span className="block truncate">{item.playerName}</span>
-                  </RowButton>
-                </td>
-                <td className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-                  {item.roomId} · {item.roundNumber}
-                </td>
-                <td>{CEE_CLIENT_TYPE_LABELS[item.clientType]}</td>
-                <td className="text-right tabular-nums">{item.score}</td>
-                <td className="max-w-72">
-                  <span className="block truncate text-muted-foreground">
-                    {item.reasons.join("；")}
-                  </span>
-                </td>
-                <td>
-                  <Badge variant={ANTI_CHEAT_REVIEW_BADGE[item.status]} size="xs">
-                    {ANTI_CHEAT_REVIEW_LABELS[item.status]}
-                  </Badge>
-                </td>
-                <td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                  {formatShortDateTime(item.createdAt)}
-                </td>
+      <SwitchingContent query={list.query}>
+        <QueryState query={list.query} empty={!items.length} emptyText="没有待复核的条目" />
+        {items.length ? (
+          <AdminTable label="复核队列">
+            <thead>
+              <tr>
+                <th scope="col">玩家</th>
+                <th scope="col">房间 · 回合</th>
+                <th scope="col">客户端</th>
+                <th scope="col" className="text-right">
+                  分值
+                </th>
+                <th scope="col">依据</th>
+                <th scope="col">状态</th>
+                <th scope="col">记录时间</th>
               </tr>
-            ))}
-          </tbody>
-        </AdminTable>
-      ) : null}
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <RowButton onClick={() => dialog.show(item.id)}>
+                      <span className="block truncate">{item.playerName}</span>
+                    </RowButton>
+                  </td>
+                  <td className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                    {item.roomId} · {item.roundNumber}
+                  </td>
+                  <td>{CEE_CLIENT_TYPE_LABELS[item.clientType]}</td>
+                  <td className="text-right tabular-nums">{item.score}</td>
+                  <td className="max-w-72">
+                    <span className="block truncate text-muted-foreground">
+                      {item.reasons.join("；")}
+                    </span>
+                  </td>
+                  <td>
+                    <Badge variant={ANTI_CHEAT_REVIEW_BADGE[item.status]} size="xs">
+                      {ANTI_CHEAT_REVIEW_LABELS[item.status]}
+                    </Badge>
+                  </td>
+                  <td className="whitespace-nowrap tabular-nums text-muted-foreground">
+                    {formatShortDateTime(item.createdAt)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </AdminTable>
+        ) : null}
+      </SwitchingContent>
       <Pager {...list.pager} />
       <AdminDetailDialog
+        key={dialog.key}
         open={detail !== null}
-        onClose={() => setOpenId(null)}
+        onClose={dialog.close}
         title={detail ? `${detail.playerName} · 第 ${detail.roundNumber} 回合` : ""}
         titleClassName="break-words leading-snug"
         description="放行表示确认无误，已处置表示已经人工处理过；两者都只是给队列记账，不会改动对局。"
       >
-        {detail ? <ReviewDetail item={detail} onChanged={list.query.reload} /> : null}
+        {detail ? <ReviewDetail item={detail} /> : null}
       </AdminDetailDialog>
     </div>
   );

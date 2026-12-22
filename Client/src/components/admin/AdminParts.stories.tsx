@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Badge } from "@/components/ui/Badge";
 import { Input } from "@/components/ui/Input";
+import type { AdminQuery } from "@/hooks/UseAdminQuery";
 import {
   AdminTable,
   AdminToolbar,
@@ -8,8 +9,22 @@ import {
   QueryState,
   RowButton,
   Stat,
+  SwitchingContent,
   UserCell,
 } from "./AdminParts";
+
+/** 一次读取的状态；故事按需覆盖其中几项。 */
+const query = (patch: Partial<AdminQuery<unknown>>): AdminQuery<unknown> => ({
+  data: null,
+  loading: false,
+  refreshing: false,
+  switching: false,
+  outdated: false,
+  error: null,
+  updatedAt: 0,
+  reload: () => {},
+  ...patch,
+});
 
 /**
  * 管理后台各面板共用的零件：标题行、查询状态、表格、数字卡与分页。
@@ -117,14 +132,7 @@ export const Loading: Story = {
   render: () => (
     <div>
       <AdminToolbar title="用户" count={null} onReload={() => {}} loading />
-      <QueryState
-        loading
-        error={null}
-        empty={false}
-        hasData={false}
-        onRetry={() => {}}
-        emptyText=""
-      />
+      <QueryState query={query({ loading: true })} />
     </div>
   ),
 };
@@ -134,14 +142,7 @@ export const Empty: Story = {
   render: () => (
     <div>
       <AdminToolbar title="反作弊复核" count={0} onReload={() => {}} />
-      <QueryState
-        loading={false}
-        error={null}
-        empty
-        hasData={false}
-        onRetry={() => {}}
-        emptyText="没有待复核的对局"
-      />
+      <QueryState query={query({ data: [] })} empty emptyText="没有待复核的对局" />
     </div>
   ),
 };
@@ -151,14 +152,53 @@ export const Failed: Story = {
   render: () => (
     <div>
       <AdminToolbar title="对局" count={null} onReload={() => {}} />
+      <QueryState query={query({ error: "对局列表加载失败，请稍后重试" })} />
+    </div>
+  ),
+};
+
+const ROWS = (
+  <AdminTable label="对局列表">
+    <tbody>
+      {USERS.map((user) => (
+        <tr key={user.qqNumber}>
+          <td>
+            <UserCell user={user} />
+          </td>
+          <td className="text-right font-mono tabular-nums">{user.games}</td>
+        </tr>
+      ))}
+    </tbody>
+  </AdminTable>
+);
+
+/** 后台刷新失败：手上的内容照常看，只多一行小字说明它是几点的。 */
+export const RefreshingFailed: Story = {
+  name: "刷新失败，旧数据还在",
+  render: () => (
+    <div>
+      <AdminToolbar title="对局" count={3} onReload={() => {}} />
       <QueryState
-        loading={false}
-        error="对局列表加载失败，请稍后重试"
-        empty={false}
-        hasData={false}
-        onRetry={() => {}}
-        emptyText=""
+        query={query({
+          data: USERS,
+          error: "对局列表加载失败，请稍后重试",
+          updatedAt: Date.parse("2027-01-01T12:03:00+08:00"),
+        })}
       />
+      {ROWS}
+    </div>
+  ),
+};
+
+/** 换筛选、翻页：新结果到之前上一批行压暗留着。 */
+export const Switching: Story = {
+  name: "换筛选时压暗上一批",
+  render: () => (
+    <div>
+      <AdminToolbar title="对局" count={3} onReload={() => {}} loading />
+      <SwitchingContent query={query({ data: USERS, refreshing: true, switching: true })}>
+        {ROWS}
+      </SwitchingContent>
     </div>
   ),
 };

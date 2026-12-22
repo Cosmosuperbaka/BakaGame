@@ -1,3 +1,4 @@
+import { admin, renderPanel } from "@/test/AdminKit";
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
@@ -6,7 +7,7 @@ import {
   MIRROR_READER,
   MIRROR_STALE,
 } from "@/stories/fixtures/BangumiMirror";
-import { BangumiMirrorView } from "./BangumiMirrorPanel";
+import { BangumiMirrorPanel, BangumiMirrorView } from "./BangumiMirrorPanel";
 
 const rowOf = (name: string) => screen.getByRole("row", { name: new RegExp(`^${name}`) });
 
@@ -52,5 +53,23 @@ describe("Bangumi 镜像面板", () => {
     expect(screen.getByText("由主分片负责")).toBeInTheDocument();
     expect(screen.getByText("尚无")).toBeInTheDocument();
     expect(screen.getAllByText("未配置").length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("Bangumi 镜像的读取", () => {
+  it("从接口读状态，超期时列出提示，可手动刷新", async () => {
+    admin.bangumiMirror.status.mockResolvedValue(MIRROR_STALE);
+    const events = renderPanel(<BangumiMirrorPanel />);
+    expect(await screen.findByText("作品数据已超过 3 天没有成功刷新")).toBeInTheDocument();
+    expect(admin.bangumiMirror.status).toHaveBeenCalledTimes(1);
+
+    await events.click(screen.getByRole("button", { name: "刷新" }));
+    expect(admin.bangumiMirror.status).toHaveBeenCalledTimes(2);
+  });
+
+  it("读取失败时给出错误态", async () => {
+    admin.bangumiMirror.status.mockRejectedValue(new Error("网络错误"));
+    renderPanel(<BangumiMirrorPanel />);
+    expect(await screen.findByText("镜像状态加载失败")).toBeInTheDocument();
   });
 });

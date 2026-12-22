@@ -55,6 +55,13 @@ const shortDateTime = new Intl.DateTimeFormat("zh-CN", {
   hour12: false,
 });
 
+const clock = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
 const parse = (value: string | number) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -71,6 +78,9 @@ export const formatShortDateTime = (value: string | number) => {
   const date = parse(value);
   return date ? shortDateTime.format(date) : String(value);
 };
+
+/** `08:05`，说明眼前的数据是几点读到的。 */
+export const formatClock = (value: number) => clock.format(value);
 
 /** 对局时长：`3 分 05 秒` / `42 秒`。 */
 export const formatDuration = (from: string, to: string) => {

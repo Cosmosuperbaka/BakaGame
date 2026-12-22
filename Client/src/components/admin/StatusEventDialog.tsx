@@ -13,7 +13,7 @@ import { SettingSelect, SettingSegmented } from "@/components/common/room/settin
 import { SettingTextField } from "@/components/common/room/settings/TextFields";
 import { AdminFormDialog } from "@/components/admin/AdminParts";
 import { useAdminAction } from "@/hooks/UseAdminQuery";
-import { api } from "@/lib/Api";
+import { adminWrites } from "@/lib/AdminWrites";
 import { STATUS_COMPONENT_LABELS, STATUS_EVENT_STATUS_LABELS } from "@/lib/SystemStatus";
 
 /** 各类型的合法进度档：与服务端 `statusOfKind` 同一张表。 */
@@ -115,11 +115,9 @@ function ComponentChips({
 export function EventDialog({
   event,
   onOpenChange,
-  onSaved,
 }: {
   event: PublicStatusEvent | null;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
 }) {
   const editing = event !== null;
   const [draft, setDraft] = useState<EventDraft>(() => draftOf(event ?? undefined));
@@ -140,7 +138,7 @@ export function EventDialog({
       "save",
       async () => {
         if (editing) {
-          await api.admin.statusEvents.update({
+          await adminWrites.updateStatusEvent({
             id: event.id,
             title: draft.title.trim(),
             body: draft.body.trim(),
@@ -150,7 +148,7 @@ export function EventDialog({
             plannedEndAt: draft.kind === "maintenance" ? endedMs : null,
           });
         } else {
-          await api.admin.statusEvents.create({
+          await adminWrites.createStatusEvent({
             kind: draft.kind,
             title: draft.title.trim(),
             body: draft.body.trim(),
@@ -159,7 +157,6 @@ export function EventDialog({
             plannedEndAt: draft.kind === "maintenance" ? endedMs : null,
           });
         }
-        onSaved();
       },
       "保存失败，请稍后重试"
     );

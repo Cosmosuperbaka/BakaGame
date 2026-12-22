@@ -1,6 +1,5 @@
 import type { AdminUserDetail } from "@bakagame/shared";
-import { api } from "@/lib/Api";
-import { invalidatePublicProfile } from "@/lib/ProfileCache";
+import { adminWrites } from "@/lib/AdminWrites";
 
 /** 用户详情里需要二次确认的三类写操作。 */
 export type UserActionKind = "revoke" | "role" | "badge";
@@ -50,7 +49,7 @@ export function userActionSpec(
       confirmLabel: "强制下线",
       destructive: true,
       success: `已让${who}的全部登录会话失效。`,
-      run: () => api.admin.users.revokeSessions({ userId: user.id }),
+      run: () => adminWrites.revokeSessions({ userId: user.id }),
     };
   if (kind === "role") {
     const promote = user.role !== "admin";
@@ -62,15 +61,10 @@ export function userActionSpec(
       confirmLabel: promote ? "设为管理员" : "取消管理员",
       destructive: true,
       success: promote ? `已把${who}设为管理员。` : `已取消${who}的管理员身份。`,
-      run: () => api.admin.users.setRole({ userId: user.id, role: promote ? "admin" : "user" }),
+      run: () => adminWrites.setUserRole({ userId: user.id, role: promote ? "admin" : "user" }),
     };
   }
   const grant = !user.badges.some((badge) => badge.kind === "contributor");
-  const run = async () => {
-    const input = { userId: user.id, badge: "contributor" } as const;
-    await (grant ? api.admin.users.grantBadge(input) : api.admin.users.revokeBadge(input));
-    invalidatePublicProfile(user.id);
-  };
   return {
     title: grant ? "授予贡献者徽章" : "撤销贡献者徽章",
     description: grant
@@ -79,6 +73,10 @@ export function userActionSpec(
     confirmLabel: grant ? "授予" : "撤销",
     destructive: !grant,
     success: grant ? `已授予${who}贡献者徽章。` : `已撤销${who}的贡献者徽章。`,
-    run,
+    run: () =>
+      (grant ? adminWrites.grantBadge : adminWrites.revokeBadge)({
+        userId: user.id,
+        badge: "contributor",
+      }),
   };
 }

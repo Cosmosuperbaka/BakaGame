@@ -16,7 +16,7 @@ import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
 import { SettingsFields } from "@/components/common/room/settings/Layout";
 import type { AdminQuery } from "@/hooks/UseAdminQuery";
 import { useScrollFade } from "@/hooks/UseScrollFade";
-import { formatNumber } from "@/lib/AdminFormat";
+import { formatClock, formatNumber } from "@/lib/AdminFormat";
 import { cn } from "@/lib/Utils";
 
 /** 面板的标题行：标题与计数在左，筛选与刷新在右，窄屏换行。 */
@@ -71,46 +71,83 @@ export function AdminToolbar({
   );
 }
 
-/** 首次加载、失败与空列表的占位；有旧数据时不遮挡，失败文案写在表格上方。 */
+/** 后台刷新失败时的一行小字：手上的旧数据照常看，只说清它是几点的。没失败时不渲染。 */
+export function RefreshFailed({
+  query,
+  className,
+}: {
+  query: AdminQuery<unknown>;
+  className?: string;
+}) {
+  if (!query.error || query.data === null) return null;
+  return (
+    <p
+      role="status"
+      className={cn("flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground", className)}
+    >
+      刷新失败，现在看到的是 {formatClock(query.updatedAt)} 的数据
+      <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={query.reload}>
+        重试
+      </Button>
+    </p>
+  );
+}
+
+/** 读取的占位：首次加载、失败与空结果。手上有数据时不遮挡，刷新失败只留一行小字。 */
 export function QueryState({
-  loading,
-  error,
-  empty,
-  hasData,
-  onRetry,
+  query,
+  empty = false,
   emptyText,
 }: {
-  loading: boolean;
-  error: string | null;
-  empty: boolean;
-  hasData: boolean;
-  onRetry: () => void;
-  emptyText: string;
+  query: AdminQuery<unknown>;
+  empty?: boolean;
+  emptyText?: string;
 }) {
-  if (error) {
+  if (query.data !== null)
+    return (
+      <>
+        <RefreshFailed query={query} className="mb-3" />
+        {empty ? <EmptyNote className="py-10">{emptyText}</EmptyNote> : null}
+      </>
+    );
+  if (query.error) {
     return (
       <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
         {/* 失败不只靠红色传达：与弹窗里的 FormAlert 同一个前导图标。 */}
         <span role="alert" className="flex items-center gap-1.5 text-destructive">
           <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-          {error}
+          {query.error}
         </span>
-        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+        <Button type="button" variant="outline" size="sm" onClick={query.reload}>
           重试
         </Button>
       </div>
     );
   }
-  if (!hasData && loading) {
-    return (
-      <div role="status" className="flex justify-center py-12">
-        <Spinner className="size-5 text-muted-foreground" />
-        <span className="sr-only">加载中</span>
-      </div>
-    );
-  }
-  if (empty) return <EmptyNote className="py-10">{emptyText}</EmptyNote>;
-  return null;
+  return (
+    <div role="status" className="flex justify-center py-12">
+      <Spinner className="size-5 text-muted-foreground" />
+      <span className="sr-only">加载中</span>
+    </div>
+  );
+}
+
+/** 换筛选、翻页时先留着上一批内容并压暗，新结果到了直接换上，不闪空。 */
+export function SwitchingContent({
+  query,
+  children,
+}: {
+  query: AdminQuery<unknown>;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      aria-busy={query.switching || undefined}
+      className={cn("transition-opacity", query.switching && "opacity-60")}
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -135,48 +172,6 @@ export function AdminNotice({
       <CircleCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
       <span className="min-w-0">{children}</span>
     </p>
-  );
-}
-
-/** 详情读取（弹窗里的单条数据）的占位：加载、失败与重试，没有空态。 */
-export function QueryStatus({
-  query,
-  hasData = Boolean(query.data),
-}: {
-  query: AdminQuery<unknown>;
-  /** 数据来自读取之外的覆盖层（如回复后直接返回的新数据）时自行给出。 */
-  hasData?: boolean;
-}) {
-  return (
-    <QueryState
-      loading={query.loading}
-      error={query.error}
-      empty={false}
-      hasData={hasData}
-      onRetry={query.reload}
-      emptyText=""
-    />
-  );
-}
-
-/** 分页列表的占位：首次加载、失败与空列表；有旧数据时不遮挡。 */
-export function ListState({
-  list,
-  emptyText,
-}: {
-  list: { query: AdminQuery<unknown>; items: unknown[] };
-  emptyText: string;
-}) {
-  const { query, items } = list;
-  return (
-    <QueryState
-      loading={query.loading}
-      error={query.error}
-      empty={Boolean(query.data) && !items.length}
-      hasData={Boolean(query.data)}
-      onRetry={query.reload}
-      emptyText={emptyText}
-    />
   );
 }
 

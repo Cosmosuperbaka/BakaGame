@@ -163,4 +163,25 @@ const TabsContent = React.forwardRef<
 });
 TabsContent.displayName = TabsPrimitive.Content.displayName;
 
-export { Tabs, TabsList, TabsTrigger, TabsContent };
+/**
+ * 保活的标签内容，与 `TabsContent` 二选一：内容重、来回切得勤的页面用它。
+ * 第一次选中才挂载，切走只是藏起来（React `<Activity>`）：筛选、展开等状态都在，副作用随隐藏停掉、
+ * 重新显示时再跑一遍。切换不带动效，直接换。
+ */
+function TabsKeepAlive({
+  value,
+  ...props
+}: Omit<React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>, "forceMount">) {
+  const { value: active } = React.useContext(TabsMotionContext);
+  const selected = active === value;
+  const [visited, setVisited] = React.useState(selected);
+  if (selected && !visited) setVisited(true);
+  if (!selected && !visited) return null;
+  return (
+    <React.Activity mode={selected ? "visible" : "hidden"}>
+      <TabsPrimitive.Content value={value} {...props} forceMount />
+    </React.Activity>
+  );
+}
+
+export { Tabs, TabsList, TabsTrigger, TabsContent, TabsKeepAlive };

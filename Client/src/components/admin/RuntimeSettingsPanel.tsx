@@ -11,8 +11,10 @@ import {
   QueryState,
 } from "@/components/admin/AdminParts";
 import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
-import { api } from "@/lib/Api";
+import { usePanelDialog } from "@/hooks/UsePanelDialog";
 import { formatDateTime } from "@/lib/AdminFormat";
+import { adminQueries } from "@/lib/AdminQueries";
+import { adminWrites } from "@/lib/AdminWrites";
 
 /** 旋钮对管理员只有「开 / 关」与「版本号」两种读法；`true`/`false` 只存在于存储与校验里。 */
 const readValue = (kind: AdminRuntimeSetting["kind"], value: string): string =>
@@ -53,25 +55,20 @@ function Editor({
   );
 }
 
-/** 改一个旋钮：只提交这一个键，成功后整表刷新，失败文案留在弹窗里。 */
+/** 改一个旋钮：只提交这一个键，失败文案留在弹窗里。 */
 function EditDialog({
   item,
   onOpenChange,
-  onSaved,
 }: {
   item: AdminRuntimeSetting;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
 }) {
   const [value, setValue] = useState(item.effectiveValue);
   const action = useAdminAction();
   const save = async () => {
     const ok = await action.run(
       "save",
-      async () => {
-        await api.admin.settings.set({ key: item.key, value });
-        onSaved();
-      },
+      () => adminWrites.updateSetting({ key: item.key, value }),
       "保存失败，请稍后重试"
     );
     if (ok) onOpenChange(false);
@@ -100,33 +97,19 @@ function EditDialog({
  * 改完本进程立刻生效，其余分片按缓存周期收敛。
  */
 export function RuntimeSettingsPanel() {
-  const query = useAdminQuery(
-    "runtimeSettings",
-    async () => (await api.admin.settings.list()).items,
-    "运行期设置加载失败"
-  );
-  const [editing, setEditing] = useState<AdminRuntimeSetting | null>(null);
+  const query = useAdminQuery(adminQueries.settings(), "运行期设置加载失败");
+  const dialog = usePanelDialog<AdminRuntimeSetting>();
+  const editing = dialog.value;
   const items = query.data ?? [];
 
   return (
     <div>
-      <AdminToolbar
-        title="运行期旋钮"
-        onReload={query.reload}
-        loading={query.loading && Boolean(query.data)}
-      />
+      <AdminToolbar title="运行期旋钮" onReload={query.reload} loading={query.refreshing} />
       <p className="mb-4 text-sm text-muted-foreground">
         这几项的生效值存在站点数据库里，环境变量同名项只作缺省；改完不需要重建容器。
         各模式开关用来临时关闭某个玩法，缺省为开。保存的写操作会记进审计。
       </p>
-      <QueryState
-        loading={query.loading}
-        error={query.error}
-        empty={Boolean(query.data) && !items.length}
-        hasData={Boolean(query.data)}
-        onRetry={query.reload}
-        emptyText="没有可运行期调整的配置项"
-      />
+      <QueryState query={query} empty={!items.length} emptyText="没有可运行期调整的配置项" />
       {items.length ? (
         <AdminTable label="运行期旋钮">
           <thead>
@@ -188,8 +171,8 @@ export function RuntimeSettingsPanel() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={query.loading}
-                    onClick={() => setEditing(item)}
+                    disabled={query.outdated}
+                    onClick={() => dialog.show(item)}
                   >
                     修改
                   </Button>
@@ -204,9 +187,8 @@ export function RuntimeSettingsPanel() {
           key={editing.key}
           item={editing}
           onOpenChange={(open) => {
-            if (!open) setEditing(null);
+            if (!open) dialog.close();
           }}
-          onSaved={query.reload}
         />
       ) : null}
     </div>

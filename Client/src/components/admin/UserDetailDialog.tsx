@@ -12,7 +12,7 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import {
   AdminDetailDialog,
   AdminNotice,
-  QueryStatus,
+  QueryState,
   UserCell,
 } from "@/components/admin/AdminParts";
 import { UserActionBar } from "@/components/admin/UserActionBar";
@@ -22,7 +22,7 @@ import {
   type UserActionSpec,
 } from "@/components/admin/UserActions";
 import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
-import { api, apiErrorMessage } from "@/lib/Api";
+import { apiErrorMessage } from "@/lib/Api";
 import {
   BAN_DURATIONS,
   GAME_LABELS,
@@ -30,6 +30,8 @@ import {
   formatDateTime,
   formatShortDateTime,
 } from "@/lib/AdminFormat";
+import { adminQueries } from "@/lib/AdminQueries";
+import { adminWrites } from "@/lib/AdminWrites";
 import { useAccountStore } from "@/stores/UseAccountStore";
 
 type Mode = "view" | "ban";
@@ -50,7 +52,7 @@ const banStatusText = (user: AdminUserDetail) => {
   return `封禁中（${user.banReason ?? "未写原因"}，${until}）`;
 };
 
-function UserDetailBody({ user, onChanged }: { user: AdminUserDetail; onChanged: () => void }) {
+function UserDetailBody({ user }: { user: AdminUserDetail }) {
   const selfId = useAccountStore((state) => state.profile?.id);
   const self = selfId === user.id;
   const [mode, setMode] = useState<Mode>("view");
@@ -73,7 +75,6 @@ function UserDetailBody({ user, onChanged }: { user: AdminUserDetail; onChanged:
     setReason("");
     setHours("24");
     setNotice(success);
-    onChanged();
   };
   const ask = (kind: UserActionKind) => {
     setNotice(null);
@@ -88,7 +89,6 @@ function UserDetailBody({ user, onChanged }: { user: AdminUserDetail; onChanged:
       return apiErrorMessage(cause, "操作失败，请稍后重试");
     }
     setNotice(confirm.spec.success);
-    onChanged();
     return null;
   };
 
@@ -97,7 +97,7 @@ function UserDetailBody({ user, onChanged }: { user: AdminUserDetail; onChanged:
     if (mode === "ban" && reason.trim()) {
       after(
         await action.run("ban", () =>
-          api.admin.users.ban({
+          adminWrites.banUser({
             userId: user.id,
             reason: reason.trim(),
             ...(hours !== "0" ? { expiresInHours: Number(hours) } : {}),
@@ -234,7 +234,7 @@ function UserDetailBody({ user, onChanged }: { user: AdminUserDetail; onChanged:
             onAsk={ask}
             onUnban={() =>
               void action
-                .run("unban", () => api.admin.users.unban({ userId: user.id }))
+                .run("unban", () => adminWrites.unbanUser({ userId: user.id }))
                 .then((ok) => after(ok, `已解封「${user.name}」。`))
             }
             onBan={() => {
@@ -263,11 +263,9 @@ function UserDetailBody({ user, onChanged }: { user: AdminUserDetail; onChanged:
 export function UserDetailDialog({
   userId,
   onOpenChange,
-  onChanged,
 }: {
   userId: string | null;
   onOpenChange: (open: boolean) => void;
-  onChanged: () => void;
 }) {
   return (
     <AdminDetailDialog
@@ -277,29 +275,19 @@ export function UserDetailDialog({
       description="封禁、改角色、徽章与强制下线都会写入审计。账号昵称由玩家自填，核对身份以 QQ 号为准。"
       contentClassName="sm:max-w-xl"
     >
-      {userId ? <UserDetailLoader key={userId} userId={userId} onChanged={onChanged} /> : null}
+      {userId ? <UserDetailLoader key={userId} userId={userId} /> : null}
     </AdminDetailDialog>
   );
 }
 
-function UserDetailLoader({ userId, onChanged }: { userId: string; onChanged: () => void }) {
-  const detail = useAdminQuery(
-    `user:${userId}`,
-    () => api.admin.users.get({ userId }),
-    "用户详情加载失败"
-  );
+function UserDetailLoader({ userId }: { userId: string }) {
+  const detail = useAdminQuery(adminQueries.user(userId), "用户详情加载失败");
   return (
     <>
-      <QueryStatus query={detail} />
+      <QueryState query={detail} />
       {detail.data ? (
         // 不按角色与封禁状态换 key：操作成功后详情重读，重挂载会吞掉成功说明、切断确认框的退场动画。
-        <UserDetailBody
-          user={detail.data}
-          onChanged={() => {
-            detail.reload();
-            onChanged();
-          }}
-        />
+        <UserDetailBody user={detail.data} />
       ) : null}
     </>
   );

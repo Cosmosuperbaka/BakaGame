@@ -6,11 +6,14 @@ import { Button } from "@/components/ui/Button";
 import { Hint } from "@/components/ui/Tooltip";
 import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
-import { AdminToolbar, QueryState } from "@/components/admin/AdminParts";
+import { AdminToolbar, QueryState, SwitchingContent } from "@/components/admin/AdminParts";
 import { roomPhaseLabel } from "@/components/admin/AdminPhases";
 import { useAdminQuery } from "@/hooks/UseAdminQuery";
-import { api, apiErrorMessage } from "@/lib/Api";
+import { usePanelDialog } from "@/hooks/UsePanelDialog";
+import { apiErrorMessage } from "@/lib/Api";
 import { GAME_LABELS, GAME_OPTIONS, formatShortDateTime } from "@/lib/AdminFormat";
+import { adminQueries } from "@/lib/AdminQueries";
+import { adminWrites } from "@/lib/AdminWrites";
 import { cn } from "@/lib/Utils";
 
 type Pending =
@@ -126,26 +129,22 @@ function RoomCard({
 
 export function RoomsPanel() {
   const [game, setGame] = useState<RecordedGameKind | "">("");
-  const [pending, setPending] = useState<Pending | null>(null);
-  const rooms = useAdminQuery(
-    `rooms:${game}`,
-    () => api.admin.rooms.list(game ? { game } : {}),
-    "房间列表加载失败"
-  );
+  const dialog = usePanelDialog<Pending>();
+  const pending = dialog.value;
+  const rooms = useAdminQuery(adminQueries.rooms(game), "房间列表加载失败");
   const list = rooms.data ?? [];
 
   const confirm = async () => {
     if (!pending) return null;
     try {
       if (pending.kind === "close")
-        await api.admin.rooms.close({ game: pending.room.game, roomId: pending.room.roomId });
+        await adminWrites.closeRoom({ game: pending.room.game, roomId: pending.room.roomId });
       else
-        await api.admin.rooms.kick({
+        await adminWrites.kickPlayer({
           game: pending.room.game,
           roomId: pending.room.roomId,
           playerId: pending.player.id,
         });
-      rooms.reload();
       return null;
     } catch (cause) {
       return apiErrorMessage(cause, "操作失败，请稍后重试");
@@ -158,7 +157,7 @@ export function RoomsPanel() {
         title="实时房间"
         count={rooms.data ? list.length : null}
         onReload={rooms.reload}
-        loading={rooms.loading && Boolean(rooms.data)}
+        loading={rooms.refreshing}
       >
         <div className="w-36">
           <SettingSelect
@@ -172,28 +171,24 @@ export function RoomsPanel() {
       <p className="mb-3 text-xs text-muted-foreground">
         那个游戏只列出增强房；原版房在上游服务器，不在此管理。关房与移人都会写入审计。
       </p>
-      <QueryState
-        loading={rooms.loading}
-        error={rooms.error}
-        empty={Boolean(rooms.data) && !list.length}
-        hasData={Boolean(rooms.data)}
-        onRetry={rooms.reload}
-        emptyText="当前没有房间"
-      />
-      <ul className="grid gap-3">
-        {list.map((room) => (
-          <RoomCard
-            key={`${room.game}:${room.roomId}`}
-            room={room}
-            onClose={() => setPending({ kind: "close", room })}
-            onKick={(player) => setPending({ kind: "kick", room, player })}
-          />
-        ))}
-      </ul>
+      <SwitchingContent query={rooms}>
+        <QueryState query={rooms} empty={!list.length} emptyText="当前没有房间" />
+        <ul className="grid gap-3">
+          {list.map((room) => (
+            <RoomCard
+              key={`${room.game}:${room.roomId}`}
+              room={room}
+              onClose={() => dialog.show({ kind: "close", room })}
+              onKick={(player) => dialog.show({ kind: "kick", room, player })}
+            />
+          ))}
+        </ul>
+      </SwitchingContent>
       <ConfirmDialog
+        key={dialog.key}
         open={pending !== null}
         onOpenChange={(open) => {
-          if (!open) setPending(null);
+          if (!open) dialog.close();
         }}
         title={pending?.kind === "kick" ? "移出玩家" : "关闭房间"}
         description={

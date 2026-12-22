@@ -47,9 +47,9 @@ export const Sparse: Story = {
         ...ADMIN_OVERVIEW,
         daily: ADMIN_OVERVIEW.daily.slice(-3),
         pages: [],
+        antiCheatOpen: 0,
       },
       "admin/stats/sentry": ADMIN_SENTRY_OFF,
-      "admin/antiCheat/list": { items: [], total: 0 },
     }),
   play: async () => {
     await screen.findByText("所选时段内没有浏览记录");
@@ -62,7 +62,6 @@ export const Loading: Story = {
     installAdmin({
       "admin/stats/overview": "pending",
       "admin/stats/sentry": "pending",
-      "admin/antiCheat/list": "pending",
     }),
 };
 
@@ -72,7 +71,6 @@ export const Failed: Story = {
     installAdmin({
       "admin/stats/overview": "error",
       "admin/stats/sentry": "error",
-      "admin/antiCheat/list": "error",
     }),
   play: async () => {
     await screen.findByText("概览加载失败");
