@@ -384,6 +384,24 @@ describe("片名发行物的歌曲识别", () => {
     expect(matchesReleaseDetails(detail, { ...hit, title: "風の音 (第二章)" })).toBe(false);
   });
 
+  test("同一录音的主名与别名在详情里对调，保留再现部并核对两边的完整曲名", async () => {
+    const full = "空の向こう (Beyond) (Reprise)";
+    const base = "空の向こう";
+    const hit = song("qq:entry", full, base, theme);
+    const detail = song("qq:entry", base, full, theme);
+    expect(matchesReleaseDetails(hit, detail)).toBe(true);
+    expect(matchesReleaseDetails(detail, hit)).toBe(true);
+    expect(matchesReleaseDetails(hit, song("qq:entry", base, theme))).toBe(false);
+    expect(matchesReleaseDetails(hit, { ...detail, id: "qq:other" })).toBe(false);
+    expect(matchesReleaseDetails(hit, { ...detail, album: "不同唱片" })).toBe(false);
+    expect(matchesReleaseDetails(hit, { ...detail, durationMs: 178000 })).toBe(false);
+    expect(matchesReleaseDetails(hit, { ...detail, artist: "他人" })).toBe(false);
+    expect(groupReleaseSongs([hit, { ...detail, id: "qq:other" }], main)).toHaveLength(2);
+    const { lookup } = fixture([hit]);
+    lookup.provider.getSong = async () => ({ ...songs.answer, ...detail, releaseYear: film.year });
+    expect((await resolveTrackSong(context(), lookup, main))?.track.title).toBe(full);
+  });
+
   test("详情改成配乐或同歌手的其他曲目时撤销入选，仍可换下一首", async () => {
     for (const bad of [decoys[1]!, song("substitute", "另一首")]) {
       const { lookup } = fixture([first, second]);

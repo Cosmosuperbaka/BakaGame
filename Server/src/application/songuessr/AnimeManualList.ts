@@ -33,6 +33,7 @@ import {
   groupReleaseSongs,
   isMultiSongRelease,
   matchesReleaseDetails,
+  releaseDetailTitle,
   releaseSongTitle,
   sameReleaseSong,
 } from "./AnimeReleaseMatch";
@@ -111,7 +112,7 @@ export const resolveSpecifiedAnimeSong = async (
   return {
     song,
     track: isMultiSongRelease(track, animeNames)
-      ? { title: releaseSongTitle(song), artist: song.artist, kind: trackKind }
+      ? { title: releaseDetailTitle(selected?.song, song), artist: song.artist, kind: trackKind }
       : { title: track.title, artist: track.artist, kind: trackKind },
   };
 };

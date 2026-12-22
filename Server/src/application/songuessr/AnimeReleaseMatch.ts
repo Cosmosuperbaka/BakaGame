@@ -248,16 +248,35 @@ export const sameReleaseSong = (
   (a.title === b.title || releaseSongKey(a, track) === releaseSongKey(b, track)) &&
   samePerformer(a, b);
 
+// 平台会把带乐章或再现部的完整曲名移到别名里。必须是同盘双向互证，不能只凭共享的短名。
+const exchangedTitles = (hit: SongSearchResult, detail: SongSearchResult) =>
+  Boolean(
+    hit.album &&
+    hit.album === detail.album &&
+    songMatchHints(hit).includes(detail.title) &&
+    songMatchHints(detail).includes(hit.title)
+  );
+
 /** 详情会省略搜索时附带的译名。仅同一条录音可用原名补证，不扩展到其他版本。 */
 export const matchesReleaseDetails = (hit: SongSearchResult, detail: SongSearchResult): boolean => {
   if (!durationMatches(hit.durationMs, detail.durationMs)) return false;
   if (sameReleaseSong(hit, detail)) return true;
   if (hit.id !== detail.id || !hit.durationMs || !detail.durationMs || !samePerformer(hit, detail))
     return false;
+  if (exchangedTitles(hit, detail)) return true;
   const left = releaseSongTitle(hit);
   const right = releaseSongTitle(detail);
   return possibleOriginal(left) === right || possibleOriginal(right) === left;
 };
+
+/** 只对已通过详情校验的录音保留检索时标出的乐章。 */
+export const releaseDetailTitle = (hit: SongSearchResult | undefined, detail: SongSearchResult) =>
+  hit &&
+  DISTINCT_PART_PATTERN.test(hit.title) &&
+  !DISTINCT_PART_PATTERN.test(detail.title) &&
+  exchangedTitles(hit, detail)
+    ? releaseSongTitle(hit)
+    : releaseSongTitle(detail);
 
 // 仅供已各自通过同一原声带或同名单曲归属核对的曲目去重。角色署名与演唱者署名可以不同，
 // 跨平台还须同时有完全相同的歌名和一致的录音时长；不用于放宽详情或播放替换。

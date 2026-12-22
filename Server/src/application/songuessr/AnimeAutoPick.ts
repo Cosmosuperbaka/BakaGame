@@ -28,7 +28,7 @@ import {
 import {
   drawReleaseSongs,
   isMultiSongRelease,
-  releaseSongTitle,
+  releaseDetailTitle,
   matchesReleaseDetails,
 } from "./AnimeReleaseMatch";
 import { withAggregatedAccounts } from "./MusicPool";
@@ -279,7 +279,7 @@ export const verifyTrackPool = async (
       continue;
     }
     const track = multi
-      ? { ...pool.track, title: releaseSongTitle(song), artist: song.artist }
+      ? { ...pool.track, title: releaseDetailTitle(candidate, song), artist: song.artist }
       : pool.track;
     const pick = buildTrackPick(track, song, pool.fromAnimeLevel);
     const kind = fallbackKindOfSong(song, lookup.anime, lookup.recentSongIds);
