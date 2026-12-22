@@ -42,17 +42,36 @@ test("organizer broadcast preview admits only this match's owner and allowlists 
         ? {
             ...snapshot,
             revealableQuestionNumber: 1,
+            duelBoard: {
+              sides: [
+                {
+                  side: 0 as const,
+                  label: "A",
+                  bpCount: 2,
+                  bpLabels: ["Known"],
+                  internal: "never",
+                },
+                { side: 1 as const, label: "B", bpCount: 0, bpLabels: [] },
+              ],
+            },
             liveGuesses: [
               {
                 entrantLabel: "A",
+                side: 0 as const,
                 kind: "complete" as const,
                 characterLabel: "never",
                 avatar: "never",
+                tags: [{ kind: "subject" as const, text: "never", matched: true }],
               },
               {
                 entrantLabel: "B",
+                side: 1 as const,
                 kind: "wrong" as const,
                 characterLabel: "Visible",
+                tags: [
+                  { kind: "subject" as const, text: "Fantasy", matched: true, privateId: "never" },
+                  { kind: "subject" as const, text: "never", matched: true, hidden: true },
+                ],
                 feedback: { rating: "+" as const, value: "never" },
                 accountId: "never",
               },
@@ -96,9 +115,22 @@ test("organizer broadcast preview admits only this match's owner and allowlists 
     revision: 1,
     phase: "open",
     scores: [{ label: "A", score: 1, matchPoint: false }],
+    duelBoard: {
+      sides: [
+        { side: 0, label: "A", bpCount: 2, bpLabels: ["Known"] },
+        { side: 1, label: "B", bpCount: 0, bpLabels: [] },
+      ],
+    },
     liveGuesses: [
-      { entrantLabel: "A", kind: "complete" },
-      { entrantLabel: "B", kind: "wrong", characterLabel: "Visible", feedback: { rating: "+" } },
+      { entrantLabel: "A", side: 0, kind: "complete" },
+      {
+        entrantLabel: "B",
+        side: 1,
+        kind: "wrong",
+        characterLabel: "Visible",
+        feedback: { rating: "+" },
+        tags: [{ kind: "subject", text: "Fantasy", matched: true }],
+      },
     ],
   });
   live = false;

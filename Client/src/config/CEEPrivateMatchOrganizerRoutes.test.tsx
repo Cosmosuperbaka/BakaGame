@@ -98,6 +98,13 @@ test("fixed owner session starts only via native socket and publishes only a set
   expect(socket.address.pathname).toBe("/api/cee/private-matches/fixture/socket");
   socket.report("entry", "waiting", 0);
   expect(await screen.findByRole("button", { name: "发布本题答案" })).toBeDisabled();
+  expect(screen.getByText("锦标赛")).toBeInTheDocument();
+  const streamSettings = screen.getByRole("button", { name: "转播设置" });
+  expect(streamSettings).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(streamSettings);
+  expect(streamSettings).toHaveAttribute("aria-expanded", "true");
+  expect(await screen.findByRole("heading", { name: "私密转播预览" })).toBeInTheDocument();
+
   fireEvent.click(screen.getByRole("button", { name: "开始本题" }));
   expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ operation: "open" }));
   socket.report("open", "guessing");

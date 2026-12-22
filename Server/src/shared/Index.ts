@@ -37,3 +37,5 @@ export type {
 export * from "./TextUnits";
 export * from "./ClientUserAgent";
 export type * from "./CEEMatchBroadcast";
+
+export * from "./CEETournamentClues";

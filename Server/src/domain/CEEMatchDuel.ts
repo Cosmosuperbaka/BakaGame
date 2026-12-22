@@ -4,6 +4,8 @@ type Side = 0 | 1;
 type Overtime = { readonly mode: "race"; readonly target: number } | { readonly mode: "cs" };
 
 export interface CEEDuelRules {
+  readonly bestOf?: 1 | 3 | 5;
+  readonly resetBPBetweenGames?: boolean;
   readonly seriesPoints: number;
   readonly exactPoints: number;
   readonly matchPoint: number;
@@ -36,6 +38,9 @@ export function createCEEMatchDuel(options: Partial<CEEDuelRules> = {}): CEEDuel
   } = options;
   const isInteger = (n: number, min: number) => Number.isSafeInteger(n) && n >= min;
   if (
+    (options.bestOf !== undefined && ![1, 3, 5].includes(options.bestOf)) ||
+    (options.resetBPBetweenGames !== undefined &&
+      typeof options.resetBPBetweenGames !== "boolean") ||
     !isInteger(seriesPoints, 0) ||
     !isInteger(exactPoints, 1) ||
     !isInteger(matchPoint, 1) ||
@@ -46,6 +51,8 @@ export function createCEEMatchDuel(options: Partial<CEEDuelRules> = {}): CEEDuel
     throw new RangeError("Invalid duel rules");
   return Object.freeze({
     rules: Object.freeze({
+      ...(options.bestOf === 3 || options.bestOf === 5 ? { bestOf: options.bestOf } : {}),
+      ...(options.resetBPBetweenGames === true ? { resetBPBetweenGames: true } : {}),
       seriesPoints,
       exactPoints,
       matchPoint,
@@ -155,4 +162,33 @@ export function settleCEEDuelQuestion(
   else if (overtime.mode === "race") settleRace(next, hits, overtime.target);
   else settleCSBlock(next, hits);
   return { state: Object.freeze(next), resetBP };
+}
+
+export interface CEEDuelSeriesView {
+  readonly bestOf: 1 | 3 | 5;
+  readonly game: number;
+  readonly wins: Pair<number>;
+  readonly phase: "playing" | "between-games" | "finished";
+  readonly winner: Side | null;
+  readonly revision: number;
+}
+
+/** Completed previous games are immutable; the in-progress duel contributes at most one win. */
+export function projectCEEDuelSeries(
+  duel: CEEDuel,
+  previous: Pair<number>,
+  revision: number
+): CEEDuelSeriesView {
+  const bestOf = duel.rules.bestOf ?? 1;
+  const wins = add(previous, pair(Number(duel.winner === 0), Number(duel.winner === 1)));
+  const target = (bestOf + 1) / 2;
+  const winner = wins[0] >= target ? 0 : wins[1] >= target ? 1 : null;
+  return {
+    bestOf,
+    game: previous[0] + previous[1] + 1,
+    wins,
+    winner,
+    phase: winner !== null ? "finished" : duel.winner !== null ? "between-games" : "playing",
+    revision,
+  };
 }

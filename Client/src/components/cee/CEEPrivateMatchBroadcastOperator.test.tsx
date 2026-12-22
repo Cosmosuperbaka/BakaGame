@@ -2,11 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { createMemoryRouter, matchRoutes, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
-import {
-  CEEPrivateMatchBroadcastOperator,
-  createCEEPrivateMatchBroadcastPreviewRoutes,
-  getCEEPrivateMatchBroadcastPreviewPath,
-} from "./CEEPrivateMatchBroadcastOperator";
+import { CEEPrivateMatchBroadcastOperator } from "./CEEPrivateMatchBroadcastOperator";
+import { createCEEPrivateMatchBroadcastPreviewRoutes } from "@/config/CEEPrivateBroadcastPreviewRoutes";
+import { getCEEPrivateMatchBroadcastPreviewPath } from "@/lib/CEEPrivateBroadcastPaths";
 
 afterEach(() => vi.unstubAllGlobals());
 

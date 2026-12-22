@@ -1,6 +1,6 @@
 import type { RouteObject } from "react-router";
 
-import { createCEEPrivateMatchBroadcastPreviewRoutes } from "@/components/cee/CEEPrivateMatchBroadcastOperator";
+import { createCEEPrivateMatchBroadcastPreviewRoutes } from "@/config/CEEPrivateBroadcastPreviewRoutes";
 import CEEPrivateMatchOrganizerPage from "@/pages/CEEPrivateMatchOrganizerPage";
 
 const organizerRoute = "/private-tools/cee/matches/:matchId/organizer";

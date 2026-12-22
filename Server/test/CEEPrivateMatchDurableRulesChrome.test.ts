@@ -28,9 +28,11 @@ async function visit(browser: Browser, origin: string, cookie: string, path: str
 }
 
 async function guess(page: Page, label: string) {
-  await page.getByRole("textbox", { name: /搜索角色/ }).fill(label);
-  await page.getByRole("button", { name: "搜角色", exact: true }).click();
-  await page.getByRole("button", { name: `提交 ${label}`, exact: true }).click();
+  await page.getByRole("combobox", { name: /搜索角色/ }).fill(label);
+  await page
+    .getByRole("option")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .click();
 }
 
 run(
@@ -101,7 +103,7 @@ run(
         const start = owner.page.getByRole("button", { name: "开始本题" });
         await browserExpect(start).toBeEnabled();
         await start.click();
-        await browserExpect(red.page.getByRole("textbox", { name: /搜索角色/ })).toBeEnabled();
+        await browserExpect(red.page.getByRole("combobox", { name: /搜索角色/ })).toBeEnabled();
         await browserExpect(point).toBeDisabled();
         const rulesAfterStart = await readRules();
         expect(rulesAfterStart).toMatchObject({ editable: false, rules: configured });
@@ -116,7 +118,9 @@ run(
         await browserExpect(start).toBeEnabled();
         await start.click();
         await guess(red.page, "Character 1");
-        await browserExpect(observer.page.getByText("已完成作答", { exact: true })).toBeVisible();
+        await browserExpect(
+          observer.page.getByText("已猜中", { exact: true }).first()
+        ).toBeVisible();
         await browserExpect(observer.page.getByText(/角色1/)).not.toBeVisible();
         await guess(blue.page, "Character 1");
 

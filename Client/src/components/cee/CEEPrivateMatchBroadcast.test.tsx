@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { CEEPrivateMatchBroadcastView } from "@/hooks/UseCEEPrivateMatchBroadcast";
 import { expect, it } from "vitest";
 
@@ -46,10 +46,18 @@ it("puts accepted public guesses on air and shows only a completion label for hi
     scores: [],
     liveGuesses: [
       {
-        entrantLabel: "蓝队 · 1号",
+        teamLabel: "蓝队",
+        entrantLabel: "1号",
         kind: "wrong",
         characterLabel: "时崎狂三",
-        feedback: { rating: "=" },
+        feedback: {
+          rating: "=",
+          year: "+",
+          latestYear: "=",
+          appearancesCount: "-",
+          franchise: "?",
+        },
+        values: { rating: 8.6, year: 2001, latestYear: 2002, appearancesCount: 2 },
       },
       {
         ...{
@@ -58,7 +66,7 @@ it("puts accepted public guesses on air and shows only a completion label for hi
           imageUrl: "/private-answer.png",
           feedback: { year: "-" },
         },
-        entrantLabel: "红队 · 2号",
+        entrantLabel: "单人选手",
         kind: "complete",
       },
     ],
@@ -69,8 +77,15 @@ it("puts accepted public guesses on air and shows only a completion label for hi
   expect(screen.getByRole("region", { name: "公开作答" })).toBeInTheDocument();
   expect(screen.getByText("时崎狂三")).toBeInTheDocument();
   expect(screen.getByText(/^评分：/)).toBeInTheDocument();
-  expect(screen.getByText("红队 · 2号")).toBeInTheDocument();
-  expect(screen.getByText("已完成作答")).toBeInTheDocument();
+  expect(screen.getByText("蓝队").tagName).toBe("STRONG");
+  expect(screen.getByText("1号").tagName).toBe("SPAN");
+  expect(screen.getByText("单人选手").tagName).toBe("STRONG");
+  expect(screen.getByText("8.6")).toBeInTheDocument();
+  expect(screen.getByText("2001")).toBeInTheDocument();
+  expect(screen.getByText("2002")).toBeInTheDocument();
+  expect(screen.getByText("出场作品数")).toBeInTheDocument();
+  expect(screen.getByText("同系列")).toBeInTheDocument();
+  expect(screen.getByText("已猜中")).toBeInTheDocument();
   expect(screen.queryByText(/^年份：/)).not.toBeInTheDocument();
   expect(container.innerHTML).not.toMatch(/隐蔽正确角色|private-id|private-answer/);
   const next = { ...snapshot, revision: 4, liveGuesses: undefined };
@@ -105,4 +120,47 @@ it("renders the server-frozen clock without exposing control or answer fields du
   expect(screen.getByText("即将恢复")).toBeInTheDocument();
   expect(screen.getByText(/本题剩余 8 秒，计时已冻结/)).toBeInTheDocument();
   expect(screen.queryByText(/蓝队掉线/)).not.toBeInTheDocument();
+});
+
+it("keeps scored duel lanes separate and lists only approved BP names inline", () => {
+  const snap: CEEPrivateMatchBroadcastView = {
+    matchId: "two",
+    revision: 4,
+    phase: "open",
+    scores: [
+      { label: "星海", score: 4, matchPoint: false },
+      { label: "冬木", score: 3, matchPoint: false },
+    ],
+    duelBoard: {
+      sides: [
+        { side: 0, label: "星海", bpCount: 4, bpLabels: ["作品甲", "作品乙", "作品丙"] },
+        { side: 1, label: "冬木", bpCount: 0, bpLabels: [] },
+      ],
+    },
+    liveGuesses: [
+      { side: 1, entrantLabel: "同名", kind: "complete" },
+      {
+        side: 0,
+        entrantLabel: "同名",
+        kind: "wrong",
+        characterLabel: "惠惠",
+        feedback: { gender: "yes" },
+        values: { gender: "female" },
+      },
+    ],
+  };
+  const { rerender } = render(<CEEPrivateMatchBroadcast cursor={snap} snapshot={snap} />);
+  const left = screen.getByRole("region", { name: "星海作答" }),
+    right = screen.getByRole("region", { name: "冬木作答" });
+  expect(within(left).getByText("惠惠")).toBeInTheDocument();
+  expect(within(left).queryByText("已猜中")).toBeNull();
+  expect(within(right).getByText("已猜中")).toBeInTheDocument();
+  expect(within(right).queryByText("惠惠")).toBeNull();
+  expect(screen.getByRole("group", { name: "本局比分" })).toHaveTextContent("4 : 3");
+  fireEvent.click(screen.getByRole("button", { name: "星海作品封锁" }));
+  expect(screen.getByRole("region", { name: "星海封锁列表" })).toHaveTextContent("作品甲");
+  fireEvent.click(screen.getByRole("button", { name: "星海作品封锁" }));
+  expect(screen.queryByRole("region", { name: "星海封锁列表" })).toBeNull();
+  rerender(<CEEPrivateMatchBroadcast cursor={snap} snapshot={{ ...snap, duelBoard: undefined }} />);
+  expect(screen.queryByRole("region", { name: "双队赛场" })).toBeNull();
 });

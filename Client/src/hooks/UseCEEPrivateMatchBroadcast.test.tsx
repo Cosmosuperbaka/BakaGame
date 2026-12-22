@@ -112,12 +112,22 @@ it("relays incorrect guesses and public comparisons, but exact remains a generic
       releasedQuestion: { number: 1, answerLabel: "must stay hidden" },
       revealableQuestionNumber: 1,
       liveGuesses: [
-        { entrantLabel: "A", kind: "complete", characterLabel: "secret", avatar: "secret" },
+        {
+          entrantLabel: "A",
+          kind: "complete",
+          characterLabel: "secret",
+          avatar: "secret",
+          tags: [{ kind: "subject", text: "secret", matched: true }],
+        },
         {
           entrantLabel: "B",
           kind: "wrong",
           characterLabel: "Public guess",
           feedback: { gender: "=", unchecked: "secret" },
+          tags: [
+            { kind: "subject", text: "校园", matched: true },
+            { kind: "subject", text: "secret", matched: true, hidden: true },
+          ],
           id: "secret",
         },
       ],
@@ -129,7 +139,13 @@ it("relays incorrect guesses and public comparisons, but exact remains a generic
   expect(result.current?.releasedQuestion).toBeUndefined();
   expect(result.current?.liveGuesses).toEqual([
     { entrantLabel: "A", kind: "complete" },
-    { entrantLabel: "B", kind: "wrong", characterLabel: "Public guess", feedback: { gender: "=" } },
+    {
+      entrantLabel: "B",
+      kind: "wrong",
+      characterLabel: "Public guess",
+      feedback: { gender: "=" },
+      tags: [{ kind: "subject", text: "校园", matched: true }],
+    },
   ]);
 });
 
@@ -224,4 +240,52 @@ it("clears cached scores when the connection is offline even without a browser e
   } finally {
     network.mockRestore();
   }
+});
+
+it("keeps validated duel sides, clocks, and side-attributed guesses; rejects malformed boards", async () => {
+  const good = {
+    matchId: "office",
+    revision: 12,
+    phase: "open",
+    scores: [
+      { label: "Red", score: 3, matchPoint: false },
+      { label: "Blue", score: 2, matchPoint: false },
+    ],
+    duelBoard: {
+      clock: { kind: "active", roundNumber: 1, deadlineAt: 30_000, serverNow: 20_000 },
+      sides: [
+        { side: 0, label: "Red", bpCount: 1, bpLabels: ["Public work"], secret: "discard" },
+        { side: 1, label: "Blue", bpCount: 0, bpLabels: [] },
+      ],
+    },
+    liveGuesses: [
+      { side: 0, entrantLabel: "Red player", kind: "complete", characterLabel: "secret" },
+      { side: 1, entrantLabel: "Blue player", kind: "wrong", characterLabel: "Public guess" },
+    ],
+  };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(good))
+    .mockResolvedValueOnce(
+      Response.json({
+        ...good,
+        revision: 13,
+        duelBoard: { ...good.duelBoard, sides: [good.duelBoard.sides[0], good.duelBoard.sides[0]] },
+      })
+    );
+  vi.stubGlobal("fetch", fetch);
+  const { result } = renderHook(() => useCEEPrivateMatchBroadcast("office", 250));
+  await waitFor(() => expect(result.current?.duelBoard?.sides[1]?.label).toBe("Blue"));
+  expect(result.current?.duelBoard?.clock?.deadlineAt).toBe(30_000);
+  expect(result.current?.duelBoard?.sides[0]).toEqual({
+    side: 0,
+    label: "Red",
+    bpCount: 1,
+    bpLabels: ["Public work"],
+  });
+  expect(result.current?.liveGuesses).toEqual([
+    { side: 0, entrantLabel: "Red player", kind: "complete" },
+    { side: 1, entrantLabel: "Blue player", kind: "wrong", characterLabel: "Public guess" },
+  ]);
+  await waitFor(() => expect(result.current).toBeNull());
 });

@@ -101,8 +101,11 @@ function determine(rows: readonly ReviewedRow[]): Decision {
  */
 export function importCEEAuditedSeriesCatalog(value: unknown): CEEAuditedSeriesCatalog {
   if (
-    !exactly(value, ["schemaVersion", "revision", "reviews"]) ||
-    value.schemaVersion !== 1 ||
+    !(
+      (exactly(value, ["schemaVersion", "revision", "reviews"]) && value.schemaVersion === 1) ||
+      (exactly(value, ["schemaVersion", "revision", "reviews", "seriesLabels"]) &&
+        value.schemaVersion === 2)
+    ) ||
     typeof value.revision !== "string" ||
     !revisionTag.test(value.revision) ||
     !Array.isArray(value.reviews) ||
@@ -122,8 +125,39 @@ export function importCEEAuditedSeriesCatalog(value: unknown): CEEAuditedSeriesC
     grouped.set(row.characterId, group);
   }
   const decisions = new Map([...grouped].map(([id, rows]) => [id, determine(rows)] as const));
-  const version = `audit1:${value.revision}:${createHash("sha256")
-    .update(JSON.stringify([...canonical].sort()))
+  const labels = new Map<string, string>();
+  const labelFacts: string[] = [];
+  if (value.schemaVersion === 2) {
+    if (!Array.isArray(value.seriesLabels) || value.seriesLabels.length > MAX_ROWS)
+      throw new TypeError("Invalid audited series labels");
+    const known = new Set(
+      Array.from(decisions.values()).flatMap((d) => (d.status === "known" ? [d.seriesKey] : []))
+    );
+    for (const x of value.seriesLabels) {
+      if (
+        !exactly(x, ["seriesKey", "name", "evidence"]) ||
+        typeof x.seriesKey !== "string" ||
+        !known.has(x.seriesKey) ||
+        labels.has(x.seriesKey) ||
+        typeof x.name !== "string" ||
+        x.name !== x.name.trim() ||
+        !x.name ||
+        x.name.length > 80 ||
+        /[\p{Cc}\p{Cf}]/u.test(x.name)
+      )
+        throw new TypeError("Invalid audited series label");
+      labels.set(x.seriesKey, x.name);
+      labelFacts.push(JSON.stringify([x.seriesKey, x.name, reviewedEvidence(x.evidence)]));
+    }
+  }
+  const version = `audit${value.schemaVersion}:${value.revision}:${createHash("sha256")
+    .update(
+      JSON.stringify(
+        value.schemaVersion === 1
+          ? [...canonical].sort()
+          : [[...canonical].sort(), labelFacts.sort()]
+      )
+    )
     .digest("hex")}`;
   const decisionFor = (id: number): Decision => decisions.get(id) ?? unreviewed;
 
@@ -155,6 +189,7 @@ export function importCEEAuditedSeriesCatalog(value: unknown): CEEAuditedSeriesC
   return Object.freeze({
     version,
     decisionFor,
+    displayNameForSeries: (key: string) => labels.get(key),
     coverage,
     seriesKeyFor: (id: number) => {
       const decision = decisionFor(id);

@@ -1,7 +1,9 @@
+import type { CEEPublicGuessNameIndex } from "./CEEPrivateMatchBroadcastNames";
+import { copyPublicDuelBoard, publicDuelSeries } from "../shared/CEEMatchBroadcast";
+import type { CEETournamentClueKey } from "../shared/CEETournamentClues";
 import type { CEERoom } from "../domain/CEEModel";
 import { getCEEMatchLifecycleView, type CEEMatchLifecycle } from "../domain/CEEMatchLifecycle";
 import type {
-  CEEMatchBroadcastFeedbackKey,
   CEEMatchBroadcastLiveGuess,
   CEEMatchBroadcastPause,
   CEEMatchBroadcastSnapshot,
@@ -30,6 +32,8 @@ interface BroadcastAdvance {
   /** Increasing sequence per match, persisted by the authoritative writer before serving. */
   readonly revision: number;
   readonly settlement?: BroadcastSettlement;
+  readonly duelBoard?: CEEMatchBroadcastSnapshot["duelBoard"];
+  readonly duelSeries?: CEEMatchBroadcastSnapshot["duelSeries"];
   /** Scoreboard from the committed tournament aggregate, never native in-round points. */
   readonly committedScores?: readonly CEEMatchBroadcastScore[];
   readonly live?: BroadcastLiveSource;
@@ -41,8 +45,13 @@ interface BroadcastAdvance {
 interface BroadcastLiveSource {
   readonly room: CEERoom;
   /** Server-provisioned display aliases only, never a live profile/nickname lookup. */
+  readonly franchiseComparison?: (guessId: number, answerId: number) => "yes" | "no" | "?";
+  readonly publicGuessNames?: CEEPublicGuessNameIndex;
+  readonly publicSideForSeat?: (seatId: string) => 0 | 1 | undefined;
+  readonly approvedTeamBySeat?: ReadonlyMap<string, string>;
   readonly approvedLabelsByPlayerId: ReadonlyMap<string, string>;
-  readonly publicFeedback?: readonly CEEMatchBroadcastFeedbackKey[];
+  readonly measuredCluesOnly?: boolean;
+  readonly publicFeedback?: readonly CEETournamentClueKey[];
   readonly isPublished: (guessId: string) => boolean;
 }
 
@@ -55,9 +64,14 @@ function publicGuesses(
   const { room, publicFeedback, approvedLabelsByPlayerId, isPublished } = source;
   if (room.phase !== "guessing" || !room.round?.settings.nonstopMode) return undefined;
   const rows = readCEEPrivateMatchNativeGuessRows(room, lifecycle.roomId, lifecycle.active.id, {
+    publicSideForSeat: source.publicSideForSeat,
+    publicTeamForSeat: (seatId) => source.approvedTeamBySeat?.get(seatId),
     publicLabelForSeat: (seatId) => approvedLabelsByPlayerId.get(seatId),
+    franchiseComparison: source.franchiseComparison,
     isPublished,
+    publicGuessNames: source.publicGuessNames,
     enabledComparisons: new Set(publicFeedback),
+    measuredCluesOnly: source.measuredCluesOnly,
   });
   return rows.length > 0 ? rows : undefined;
 }
@@ -202,7 +216,18 @@ function projectQuestionReadout(
 /** Pure allowlisted projection. On opening any question, advance before publishing new views. */
 export function advanceCEEMatchBroadcast(
   previous: CEEMatchBroadcastSnapshot | undefined,
-  { lifecycle, now, revision, settlement, committedScores, release, live, pause }: BroadcastAdvance
+  {
+    lifecycle,
+    now,
+    revision,
+    settlement,
+    committedScores,
+    release,
+    live,
+    pause,
+    duelBoard,
+    duelSeries,
+  }: BroadcastAdvance
 ): CEEMatchBroadcastSnapshot {
   if (!Number.isSafeInteger(revision) || revision < 1)
     throw new Error("Invalid broadcast revision");
@@ -232,6 +257,8 @@ export function advanceCEEMatchBroadcast(
     matchId: lifecycle.matchId,
     revision,
     phase,
+    ...publicDuelSeries(duelSeries),
+    ...copyPublicDuelBoard(phase === "before" ? undefined : duelBoard),
     scores:
       phase === "before"
         ? Object.freeze([])

@@ -1,16 +1,15 @@
+import { removeOwnedFixtureDirectory } from "./support/CEEPrivateFixtureCleanup";
 import { expect, test } from "bun:test";
 import {
   existsSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   realpathSync,
-  rmdirSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { serialize } from "node:v8";
 import { createAccountTestApp } from "./AccountFixtures";
 
@@ -230,10 +229,6 @@ test("a forced new native process restores accepted unacknowledged guess and set
       if (worker.exitCode === null) worker.kill("SIGKILL");
       await worker.exited;
     }
-    const resolved = realpathSync(dir);
-    if (dirname(resolved) !== root || !basename(resolved).startsWith("BakaGame-process-recovery-"))
-      throw new Error("Unexpected recovery fixture path");
-    for (const file of readdirSync(resolved)) unlinkSync(join(resolved, file));
-    rmdirSync(resolved);
+    removeOwnedFixtureDirectory(dir, root, "BakaGame-process-recovery-", true);
   }
 }, 25_000);

@@ -291,15 +291,15 @@ export function useCEEPrivateMatchAdjudication(matchId: string) {
       const saved = sessionStorage.getItem(storageKey(matchId));
       const pending = saved ? pendingOf(JSON.parse(saved)) : null;
       if (pending)
-        publish(scope, {
+        scope.state = {
+          ...scope.state,
           pending,
           outcome: "unknown",
           outcomeKind: pending.kind,
           outcomeRoundId: pending.roundId,
-        });
-      else publish(scope, {});
+        };
     } catch {
-      publish(scope, {});
+      // A corrupt or unavailable session store must not authorize a mutation.
     }
 
     let polling = true;

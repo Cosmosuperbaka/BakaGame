@@ -15,16 +15,21 @@ export function ceePrivateMatchDrainHTTP(drain?: CEEPrivateMatchDrain) {
     .onRequest(({ request }) => {
       if (!drain) return;
       const pathname = new URL(request.url).pathname;
-      const organizer = /^\/api\/cee\/organizer-matches(?:\/|$)/u.test(pathname);
+      const organizer = /^\/api\/cee\/(?:organizer-matches|tournament-events)(?:\/|$)/u.test(
+        pathname
+      );
       const game = /^\/api\/cee\/private-matches(?:\/|$)/u.test(pathname);
       // Dedicated socket hooks own the upgrade lease in their respective branches.
       if (!organizer && (!game || /\/(?:capture-)?socket$/u.test(pathname))) return;
       const release = drain.tryAcquire();
       if (!release)
-        return Response.json({ error: "not_found" }, {
-          status: 404,
-          headers: { "cache-control": "private, no-store" },
-        });
+        return Response.json(
+          { error: "not_found" },
+          {
+            status: 404,
+            headers: { "cache-control": "private, no-store" },
+          }
+        );
       leases.set(request, release);
     })
     .onAfterResponse({ as: "global" }, ({ request }) => {

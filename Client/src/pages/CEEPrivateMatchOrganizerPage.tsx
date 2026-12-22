@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 
-import {
-  CEEPrivateMatchBroadcastOperator,
-  getCEEPrivateMatchBroadcastPreviewPath,
-} from "@/components/cee/CEEPrivateMatchBroadcastOperator";
+import { CEEPrivateMatchBroadcastOperator } from "@/components/cee/CEEPrivateMatchBroadcastOperator";
+import { getCEEPrivateMatchBroadcastPreviewPath } from "@/lib/CEEPrivateBroadcastPaths";
 import { CEEPrivateDuelRulesPanel } from "@/components/cee/CEEPrivateDuelRulesPanel";
 import { CEEPrivateDuelScoreboard } from "@/components/cee/CEEPrivateDuelScoreboard";
 import { CEEPrivateCompetitionModePanel } from "@/components/cee/CEEPrivateCompetitionModePanel";
@@ -18,6 +16,11 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useCEEPrivateMatchBroadcast } from "@/hooks/UseCEEPrivateMatchBroadcast";
 import { useCEEPrivateMatchOrganizer } from "@/hooks/UseCEEPrivateMatchOrganizer";
+
+import { Trophy, Radio, Crown } from "lucide-react";
+import { RoomShell, PlayerColumn } from "@/components/common/room/RoomShell";
+import { HeaderChip } from "@/components/common/room/RoomHeader";
+import { SettingsAccordion, SettingsStack } from "@/components/common/room/SettingsAccordion";
 
 const statusLabel = { waiting: "等待开题", guessing: "作答中", settled: "本题已结算" };
 const scheduleLabel = {
@@ -126,7 +129,11 @@ function OrganizerView({ matchId }: { matchId: string }) {
 }
 
 function OrganizerConnection({ matchId, retry }: { matchId: string; retry: () => void }) {
-  const { view, open, resume } = useCEEPrivateMatchOrganizer(matchId, 0);
+  const navigate = useNavigate();
+  const [drawer, setDrawer] = useState<string | null>(null);
+  const [streamOpen, setStreamOpen] = useState(false);
+  const { view, open, resume, nextDuelGame, advancingGame, advanceNotice } =
+    useCEEPrivateMatchOrganizer(matchId, 0);
   const [rulesBlockStart, setRulesBlockStart] = useState(false);
   const [modeBlocksStart, setModeBlocksStart] = useState(false);
   const [adjudicationBlocksStart, setAdjudicationBlocksStart] = useState(false);
@@ -160,95 +167,156 @@ function OrganizerConnection({ matchId, retry }: { matchId: string; retry: () =>
     !rulesBlockStart;
   const previewPath = getCEEPrivateMatchBroadcastPreviewPath(matchId);
 
-  return (
-    <main className="mx-auto w-full max-w-3xl space-y-4 p-6">
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center gap-2">
-            <CardTitle as="h1">赛事控制台</CardTitle>
-            <Badge variant="subtle">{scheduleLabel[room.matchPhase]}</Badge>
-          </div>
-          <CardDescription>主办方专用。开始本题后，答案由服务器选择。</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p role="status">
-            {room.roundNumber > 0 ? `第 ${room.roundNumber} 题 · ` : ""}
-            {statusLabel[room.phase]}
-          </p>
-          {room.pause ? (
-            <CEEPrivateMatchPause
-              pause={room.pause}
-              resume={resume}
-              pending={resuming}
-              denied={resumeDenied}
+  const scores = room.qualifier ? (
+    <CEEPrivateQualifierScoreboard qualifier={room.qualifier} />
+  ) : room.duel ? (
+    <CEEPrivateDuelScoreboard duel={room.duel} />
+  ) : null;
+  const scoreColumn = (
+    <div className="min-h-0 overflow-y-auto">
+      <div className="flex items-center gap-2 border-b px-4 py-3 font-serif text-sm font-semibold">
+        <Trophy aria-hidden="true" className="size-4 text-muted-foreground" /> 赛场记分牌
+      </div>
+      {scores ?? <p className="p-4 text-sm text-muted-foreground">等待公布正式比分。</p>}
+    </div>
+  );
+  const stage = (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-4xl space-y-3 p-3 md:p-6">
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle as="h1">赛事控制台</CardTitle>
+              <Badge variant="subtle">{scheduleLabel[room.matchPhase]}</Badge>
+            </div>
+            <CardDescription>主办方专用。开始本题后，答案由服务器选择。</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p role="status">
+              {room.roundNumber > 0 ? `第 ${room.roundNumber} 题 · ` : ""}
+              {statusLabel[room.phase]}
+            </p>
+            {room.pause ? (
+              <CEEPrivateMatchPause
+                pause={room.pause}
+                resume={resume}
+                pending={resuming}
+                denied={resumeDenied}
+              />
+            ) : null}
+            {room.duel?.series?.phase === "between-games" ? (
+              <Button
+                disabled={room.matchPhase !== "open" || !!room.pause || advancingGame}
+                loading={advancingGame}
+                onClick={nextDuelGame}
+              >
+                开始下一小局
+              </Button>
+            ) : (
+              <Button disabled={!canOpen} loading={opening} onClick={open}>
+                开始本题
+              </Button>
+            )}
+            {advanceNotice ? <p role="status">{advanceNotice}</p> : null}
+            {denied ? <p role="status">未能开始本题，请等待状态更新后重试。</p> : null}
+            <CEEPrivateMatchAdjudicationPanel
+              matchId={matchId}
+              roundId={room.roundId}
+              roundNumber={room.roundNumber}
+              settled={room.phase === "settled" && room.matchPhase === "open" && !room.pause}
+              opening={opening}
+              onBlocked={setAdjudicationBlocksStart}
+              legacyPublish={
+                <PublishAnswer
+                  key={room.roundNumber}
+                  matchId={matchId}
+                  settled={room.phase === "settled" && room.matchPhase === "open"}
+                  roundNumber={room.roundNumber}
+                />
+              }
+            />
+          </CardContent>
+        </Card>
+        <SettingsStack>
+          <CEEPrivateCompetitionModePanel
+            matchId={matchId}
+            locked={room.roundNumber > 0 || room.matchPhase === "archive"}
+            starting={opening}
+            onBlocked={setModeBlocksStart}
+          />
+          {!room.qualifier && room.duel ? (
+            <CEEPrivateDuelRulesPanel
+              matchId={matchId}
+              locked={room.roundNumber > 0 || room.matchPhase === "archive"}
+              starting={opening}
+              onBlocked={setRulesBlockStart}
             />
           ) : null}
-          <Button disabled={!canOpen} loading={opening} onClick={open}>
-            开始本题
-          </Button>
-          {denied ? <p role="status">未能开始本题，请等待状态更新后重试。</p> : null}
-          <CEEPrivateMatchAdjudicationPanel
-            matchId={matchId}
-            roundId={room.roundId}
-            roundNumber={room.roundNumber}
-            settled={room.phase === "settled" && room.matchPhase === "open" && !room.pause}
-            opening={opening}
-            onBlocked={setAdjudicationBlocksStart}
-            legacyPublish={
-              <PublishAnswer
-                key={room.roundNumber}
-                matchId={matchId}
-                settled={room.phase === "settled" && room.matchPhase === "open"}
-                roundNumber={room.roundNumber}
-              />
-            }
-          />
-        </CardContent>
-      </Card>
-      <CEEPrivateMatchSeriesPreflightCard matchId={matchId} />
-
-      <CEEPrivateCaptureConfigPanel
-        matchId={matchId}
-        locked={
-          opening ||
-          room.phase === "guessing" ||
-          room.matchPhase === "archive" ||
-          Boolean(room.pause)
-        }
-      />
-      <CEEPrivateCompetitionModePanel
-        matchId={matchId}
-        locked={room.roundNumber > 0 || room.matchPhase === "archive"}
-        starting={opening}
-        onBlocked={setModeBlocksStart}
-      />
-      {room.qualifier ? <CEEPrivateQualifierScoreboard qualifier={room.qualifier} /> : null}
-      {!room.qualifier && room.duel ? <CEEPrivateDuelScoreboard duel={room.duel} /> : null}
-      {!room.qualifier && room.duel ? (
-        <CEEPrivateDuelRulesPanel
-          matchId={matchId}
-          locked={room.roundNumber > 0 || room.matchPhase === "archive"}
-          starting={opening}
-          onBlocked={setRulesBlockStart}
-        />
-      ) : null}
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2">私密转播预览</CardTitle>
-          <CardDescription>预览只显示允许公开的线索和已发布的答案。</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {previewPath ? (
-            <Button asChild variant="outline">
+          <CEEPrivateMatchSeriesPreflightCard matchId={matchId} />
+          <SettingsAccordion
+            title="转播设置"
+            icon={Radio}
+            open={streamOpen}
+            onOpenChange={setStreamOpen}
+            summary={["可选直播账号", "只读画面", "答案由主办方发布"]}
+          >
+            <CEEPrivateCaptureConfigPanel
+              matchId={matchId}
+              locked={
+                opening ||
+                room.phase === "guessing" ||
+                room.matchPhase === "archive" ||
+                Boolean(room.pause)
+              }
+            />
+            <Card>
+              <CardHeader>
+                <CardTitle as="h2">私密转播预览</CardTitle>
+                <CardDescription>预览只显示允许公开的线索和已发布的答案。</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <CEEPrivateMatchBroadcastOperator enabled matchId={matchId} />
+              </CardContent>
+            </Card>
+          </SettingsAccordion>
+        </SettingsStack>
+      </div>
+    </div>
+  );
+  return (
+    <div className="h-dvh min-h-0 bg-background">
+      <RoomShell
+        title="那个游戏"
+        roomTag="锦标赛"
+        onLeave={() => void navigate("/")}
+        actions={
+          previewPath ? (
+            <Button variant="outline" size="sm" asChild>
               <a href={previewPath} target="_blank" rel="noopener noreferrer">
+                <Radio className="size-4" aria-hidden="true" />
                 打开转播预览
               </a>
             </Button>
-          ) : null}
-          <CEEPrivateMatchBroadcastOperator enabled matchId={matchId} />
-        </CardContent>
-      </Card>
-    </main>
+          ) : undefined
+        }
+        center={<HeaderChip icon={Crown} label="主办方" />}
+        player={<PlayerColumn>{scoreColumn}</PlayerColumn>}
+        drawers={[
+          {
+            key: "score",
+            icon: Trophy,
+            label: "打开记分牌",
+            title: "赛场记分牌",
+            closeFrom: "md",
+            side: "left",
+            content: scoreColumn,
+          },
+        ]}
+        openDrawer={drawer}
+        onDrawerChange={setDrawer}
+        game={stage}
+      />
+    </div>
   );
 }
 

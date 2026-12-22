@@ -23,9 +23,11 @@ async function visit(browser: Browser, origin: string, header: string, path: str
 }
 
 async function guess(page: Page, label: string) {
-  await page.getByRole("textbox", { name: "搜索角色" }).fill(label);
-  await page.getByRole("button", { name: "搜角色", exact: true }).click();
-  await page.getByRole("button", { name: `提交 ${label}`, exact: true }).click();
+  await page.getByRole("combobox", { name: "搜索角色" }).fill(label);
+  await page
+    .getByRole("option")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .click();
 }
 
 run(
@@ -62,8 +64,9 @@ run(
             [red, "Red entrant"],
             [blue, "Blue entrant"],
           ].map(async ([target, label]) => {
+            if (typeof label !== "string") throw Error("Invalid test entrant label");
             const page = target as Page;
-            await page.getByLabel("参赛显示名").fill(String(label));
+            await page.getByLabel("参赛显示名").fill(label);
             await page.getByRole("button", { name: "提交报名", exact: true }).click();
             await visible(page.getByText("待审核", { exact: true })).toBeVisible();
           })
@@ -74,8 +77,8 @@ run(
         expect(reads.runtime).toBe(before);
         await owner.getByRole("button", { name: "刷新名单" }).click();
         for (const [label, side] of [
-          ["Red entrant", "队伍 1"],
-          ["Blue entrant", "队伍 2"],
+          ["Red entrant", "第 1 队"],
+          ["Blue entrant", "第 2 队"],
         ]) {
           const row = owner.getByRole("listitem", { name: label });
           await row.getByRole("combobox", { name: "分配队伍" }).click();
@@ -107,12 +110,14 @@ run(
         await observer.goto(new URL(preview, origin).toString());
         await Promise.all([red, blue].map((page) => page.goto(`${origin}${path}/player`)));
         await Promise.all(
-          [red, blue].map((page) => visible(page.getByText(/席位：/)).toBeVisible())
+          [red, blue].map((page) =>
+            visible(page.getByText("参赛选手", { exact: true })).toBeVisible()
+          )
         );
         const start = owner.getByRole("button", { name: "开始本题" });
         await visible(start).toBeEnabled();
         await start.click();
-        await visible(red.getByRole("textbox", { name: "搜索角色" })).toBeEnabled();
+        await visible(red.getByRole("combobox", { name: "搜索角色" })).toBeEnabled();
         // A contestant leaves while the round is still active. Re-entry is with the same signed-in seat.
         const redContext = red.context();
         await red.close();
@@ -122,7 +127,7 @@ run(
         const resume = owner.getByRole("button", { name: "继续比赛", exact: true });
         await visible(resume).toBeEnabled();
         await resume.click();
-        await visible(resumedRed.getByRole("textbox", { name: "搜索角色" })).toBeEnabled({
+        await visible(resumedRed.getByRole("combobox", { name: "搜索角色" })).toBeEnabled({
           timeout: 10_000,
         });
         expect(
@@ -130,7 +135,7 @@ run(
             .seatId
         ).toBe(personal.application.seatId);
         await guess(resumedRed, "角色1");
-        await visible(observer.getByText("已完成作答", { exact: true })).toBeVisible();
+        await visible(observer.getByText("已猜中", { exact: true }).first()).toBeVisible();
         await visible(observer.getByText("角色1", { exact: true })).not.toBeVisible();
         await guess(blue, "角色2");
         const board = owner.getByRole("region", { name: "比赛比分" });
@@ -150,14 +155,14 @@ run(
         });
         await visible(start).toBeEnabled();
         await start.click();
-        await visible(blue.getByRole("textbox", { name: "搜索角色" })).toBeEnabled();
+        await visible(blue.getByRole("combobox", { name: "搜索角色" })).toBeEnabled();
         await visible(observer.getByText(/第 1 题答案：角色1/)).not.toBeVisible();
         await guess(blue, "角色4");
         await visible(observer.getByText("角色4", { exact: true })).toBeVisible();
         expect((await readout()).releasedQuestion).toBeUndefined();
         await guess(resumedRed, "角色1");
         await visible(board.getByText("比赛结束", { exact: true })).toBeVisible();
-        await visible(board.getByText("A 队获胜", { exact: true })).toBeVisible();
+        await visible(board.getByText("第 1 队获胜", { exact: true })).toBeVisible();
       } finally {
         await browser.close();
       }

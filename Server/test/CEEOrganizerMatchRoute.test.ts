@@ -285,7 +285,9 @@ test("official role requests use same scoped list; wrong actors, stale revision,
   expect(assigned).not.toHaveProperty("writerGeneration");
   expect(assigned).not.toHaveProperty("userId");
   expect(runtimeLoads).toBe(0);
-  expect(await runtime.configureCapture(h("owner"), null, false)).toMatchObject({ assigned: false });
+  expect(await runtime.configureCapture(h("owner"), null, false)).toMatchObject({
+    assigned: false,
+  });
   expect(await (await readOwn("cast-active")).json()).toMatchObject({ canReadCapture: false });
   expect(runtimeLoads).toBe(0);
   expect(await runtime.configureCapture(h("owner"), "cast-active", false)).toMatchObject({

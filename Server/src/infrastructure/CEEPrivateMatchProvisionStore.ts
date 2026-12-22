@@ -1,3 +1,8 @@
+import type { EventStore } from "../domain/CEETournamentEvent";
+import { makeCEEEventStore } from "./CEEPrivateEventStore";
+import { validCEEPrivateClueKeys } from "../domain/CEEPrivateCluePolicy";
+import type { CEETournamentClueKey } from "../shared/CEETournamentClues";
+import { validCEEPrivateTeamNames } from "../domain/CEEPrivateTeamNames";
 import { CEEPrivateMatchRuntimeStore } from "./CEEPrivateMatchRuntimeStore";
 
 export type CEEPrivateMatchRequestedRole = "player" | "referee" | "capture";
@@ -22,6 +27,8 @@ export interface CEEPrivateMatchProvisionRecord {
   readonly timeZone: string;
   readonly mode: "duel" | "teamQualifier" | "individualQualifier";
   readonly teamCount: number;
+  readonly teamNames?: readonly string[];
+  readonly clueKeys?: readonly CEETournamentClueKey[];
   readonly seatLimit: number;
   readonly revision: number;
   readonly sealed: boolean;
@@ -29,12 +36,14 @@ export interface CEEPrivateMatchProvisionRecord {
 }
 
 export interface CEEPrivateMatchProvisionStore {
+  readonly events?: EventStore;
   create(record: CEEPrivateMatchProvisionRecord): boolean;
   read(matchId: string): CEEPrivateMatchProvisionRecord | null;
   compareReplace(
     matchId: string,
     expectedRevision: number,
-    next: CEEPrivateMatchProvisionRecord
+    next: CEEPrivateMatchProvisionRecord,
+    reassignApplicationId?: string
   ): boolean;
 }
 
@@ -71,7 +80,6 @@ const immutableKeys = [
   "endAt",
   "timeZone",
   "mode",
-  "teamCount",
   "seatLimit",
 ] as const;
 
@@ -173,8 +181,10 @@ function validApplications(entries: unknown[], owner: string, limit: number, tea
 function validRecord(value: unknown): value is CEEPrivateMatchProvisionRecord {
   if (
     !recordObject(value) ||
-    Object.keys(value).length !== recordKeys.length ||
-    Object.keys(value).some((key) => !recordKeys.includes(key))
+    recordKeys.some((key) => !Object.hasOwn(value, key)) ||
+    Object.keys(value).some(
+      (key) => key !== "teamNames" && key !== "clueKeys" && !recordKeys.includes(key)
+    )
   )
     return false;
   return (
@@ -188,8 +198,12 @@ function validRecord(value: unknown): value is CEEPrivateMatchProvisionRecord {
     integer(value.endAt, value.startAt + 1, 8_640_000_000_000_000) &&
     validTimezone(value.timeZone) &&
     validMode(value) &&
+    (!Object.hasOwn(value, "clueKeys") || validCEEPrivateClueKeys(value.clueKeys)) &&
     typeof value.teamCount === "number" &&
     integer(value.seatLimit, 1, 128) &&
+    value.teamCount <= value.seatLimit &&
+    (!Object.hasOwn(value, "teamNames") ||
+      validCEEPrivateTeamNames(value.teamNames, value.teamCount)) &&
     Array.isArray(value.applications) &&
     value.applications.length <= 256 &&
     validApplications(value.applications, value.ownerUserId, value.seatLimit, value.teamCount)
@@ -198,7 +212,8 @@ function validRecord(value: unknown): value is CEEPrivateMatchProvisionRecord {
 
 function unchangedApplication(
   current: CEEPrivateMatchApplication,
-  next: CEEPrivateMatchApplication
+  next: CEEPrivateMatchApplication,
+  reassignApplicationId?: string
 ): boolean {
   if (
     current.userId !== next.userId ||
@@ -217,16 +232,26 @@ function unchangedApplication(
     current.status === "pending" ||
     (current.status === next.status &&
       current.seatId === next.seatId &&
-      current.teamId === next.teamId)
+      (current.teamId === next.teamId ||
+        (current.applicationId === reassignApplicationId &&
+          current.status === "approved" &&
+          !!current.seatId)))
   );
 }
 
 function validTransition(
   current: CEEPrivateMatchProvisionRecord,
-  next: CEEPrivateMatchProvisionRecord
+  next: CEEPrivateMatchProvisionRecord,
+  reassignApplicationId?: string
 ): boolean {
   if (
     current.sealed ||
+    (current.clueKeys !== undefined && next.clueKeys === undefined) ||
+    (next.sealed && JSON.stringify(current.clueKeys) !== JSON.stringify(next.clueKeys)) ||
+    next.teamCount < current.teamCount ||
+    (next.teamCount !== current.teamCount && (!next.teamNames || next.sealed)) ||
+    (current.teamNames !== undefined && next.teamNames === undefined) ||
+    (next.sealed && JSON.stringify(current.teamNames) !== JSON.stringify(next.teamNames)) ||
     next.revision !== current.revision + 1 ||
     immutableKeys.some((key) => next[key] !== current[key])
   )
@@ -236,7 +261,10 @@ function validTransition(
   return (
     current.applications.every((entry) => {
       const successor = byId.get(entry.applicationId);
-      return successor !== undefined && unchangedApplication(entry, successor);
+      return (
+        successor !== undefined &&
+        unchangedApplication(entry, successor, next.sealed ? undefined : reassignApplicationId)
+      );
     }) &&
     next.applications.every(
       (entry) => oldIds.has(entry.applicationId) || entry.status === "pending"
@@ -245,7 +273,14 @@ function validTransition(
 }
 
 function encode(record: CEEPrivateMatchProvisionRecord): string {
-  const version = record.applications.some((entry) => entry.requestedRole !== undefined) ? 2 : 1;
+  const version =
+    record.clueKeys !== undefined
+      ? 4
+      : record.teamNames !== undefined
+        ? 3
+        : record.applications.some((entry) => entry.requestedRole !== undefined)
+          ? 2
+          : 1;
   return JSON.stringify({ version, matchId: record.matchId, provision: record });
 }
 
@@ -253,7 +288,7 @@ function encode(record: CEEPrivateMatchProvisionRecord): string {
 export function createCEEPrivateMatchProvisionStore(
   path: string
 ): CEEPrivateMatchProvisionStore & { close(): void } {
-  const store = new CEEPrivateMatchRuntimeStore({ path, create: true });
+  const store = new CEEPrivateMatchRuntimeStore({ path, create: true, provision: true });
   const read = (matchId: string): CEEPrivateMatchProvisionRecord | null => {
     const row = store.read(matchId);
     if (!row) return null;
@@ -261,10 +296,12 @@ export function createCEEPrivateMatchProvisionStore(
     if (
       !recordObject(data) ||
       Object.keys(data).length !== 3 ||
-      (data.version !== 1 && data.version !== 2) ||
+      (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4) ||
       row.generation !== 1 ||
       !validRecord(data.provision) ||
       data.provision.matchId !== matchId ||
+      (data.version === 4) !== (data.provision.clueKeys !== undefined) ||
+      (data.version !== 4 && (data.version === 3) !== (data.provision.teamNames !== undefined)) ||
       data.provision.revision !== row.revision - 1 ||
       (data.version === 1 &&
         data.provision.applications.some((entry) => entry.requestedRole !== undefined))
@@ -273,6 +310,10 @@ export function createCEEPrivateMatchProvisionStore(
     return data.provision;
   };
   return {
+    events: makeCEEEventStore(store, read, (room) => {
+      if (!validRecord(room)) throw new Error("Invalid event room roster");
+      return encode(room);
+    }),
     create(record) {
       if (
         !validRecord(record) ||
@@ -284,11 +325,15 @@ export function createCEEPrivateMatchProvisionStore(
       return store.initialize(record.matchId, encode(record)).ok;
     },
     read,
-    compareReplace(matchId, expectedRevision, next) {
+    compareReplace(matchId, expectedRevision, next, reassignApplicationId) {
       if (!validRecord(next) || !integer(expectedRevision, 0) || next.matchId !== matchId)
         return false;
       const current = read(matchId);
-      if (current?.revision !== expectedRevision || !validTransition(current, next)) return false;
+      if (
+        current?.revision !== expectedRevision ||
+        !validTransition(current, next, reassignApplicationId)
+      )
+        return false;
       return store.save(matchId, {
         generation: 1,
         expectedRevision: expectedRevision + 1,

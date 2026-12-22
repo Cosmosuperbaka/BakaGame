@@ -1,4 +1,9 @@
+import { copyPublicDuelBoard, publicDuelSeries } from "../../shared/CEEMatchBroadcast";
 import { Elysia } from "elysia";
+import {
+  readCEETournamentGuessValues,
+  readCEETournamentTags,
+} from "../../shared/CEETournamentClues";
 
 import { projectCEEMatchBroadcastPause } from "../../application/CEEPrivateMatchBroadcastProjection";
 import type { CEEPrivateMatchAccess } from "../../application/CEEPrivateMatchAccess";
@@ -17,6 +22,29 @@ function isComparison(value: unknown) {
     value === "yes" ||
     value === "no"
   );
+}
+
+function publicGuessFeedback(
+  feedback: NonNullable<
+    Extract<
+      NonNullable<CEEMatchBroadcastSnapshot["liveGuesses"]>[number],
+      { kind: "wrong" }
+    >["feedback"]
+  >
+) {
+  return {
+    ...(isComparison(feedback.gender) ? { gender: feedback.gender } : {}),
+    ...(isComparison(feedback.year) ? { year: feedback.year } : {}),
+    ...(isComparison(feedback.latestYear) ? { latestYear: feedback.latestYear } : {}),
+    ...(isComparison(feedback.appearancesCount)
+      ? { appearancesCount: feedback.appearancesCount }
+      : {}),
+    ...(feedback.franchise === "yes" || feedback.franchise === "no" || feedback.franchise === "?"
+      ? { franchise: feedback.franchise }
+      : {}),
+    ...(isComparison(feedback.rating) ? { rating: feedback.rating } : {}),
+    ...(isComparison(feedback.popularity) ? { popularity: feedback.popularity } : {}),
+  };
 }
 
 function notFound() {
@@ -46,6 +74,8 @@ function projectReadout(
     matchId,
     revision,
     phase,
+    ...publicDuelSeries(snapshot.duelSeries),
+    ...copyPublicDuelBoard(snapshot.duelBoard),
     ...(pause ? { pause } : {}),
     scores: scores.map(({ label, score, matchPoint }) => ({ label, score, matchPoint })),
     ...(liveGuesses && (phase === "open" || phase === "draining")
@@ -53,25 +83,38 @@ function projectReadout(
           liveGuesses: liveGuesses.map((guess) => {
             const { entrantLabel, kind } = guess;
             if (typeof entrantLabel !== "string") throw new TypeError("Unexpected entrant label");
-            if (kind === "complete") return { entrantLabel, kind };
+            const team =
+              typeof guess.teamLabel === "string" &&
+              guess.teamLabel.trim() === guess.teamLabel &&
+              guess.teamLabel.length > 0 &&
+              guess.teamLabel.length <= 120
+                ? { teamLabel: guess.teamLabel }
+                : {};
+            const side =
+              snapshot.duelBoard && (guess.side === 0 || guess.side === 1)
+                ? { side: guess.side }
+                : {};
+            if (kind === "complete") return { entrantLabel, ...team, ...side, kind };
             if (kind !== "wrong") throw new TypeError("Unexpected broadcast guess");
             const { characterLabel, feedback } = guess;
             if (typeof characterLabel !== "string")
               throw new TypeError("Unexpected character label");
             return {
               entrantLabel,
+              ...team,
+              ...side,
+              ...readCEETournamentGuessValues(
+                guess.values,
+                Object.fromEntries(
+                  Object.entries(feedback ?? {}).filter(([, v]) => isComparison(v))
+                )
+              ),
               kind,
               characterLabel,
+              ...readCEETournamentTags(guess),
               ...(feedback
                 ? {
-                    feedback: {
-                      ...(isComparison(feedback.gender) ? { gender: feedback.gender } : {}),
-                      ...(isComparison(feedback.year) ? { year: feedback.year } : {}),
-                      ...(isComparison(feedback.rating) ? { rating: feedback.rating } : {}),
-                      ...(isComparison(feedback.popularity)
-                        ? { popularity: feedback.popularity }
-                        : {}),
-                    },
+                    feedback: publicGuessFeedback(feedback),
                   }
                 : {}),
             };

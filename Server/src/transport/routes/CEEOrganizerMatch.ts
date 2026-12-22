@@ -1,3 +1,6 @@
+import { validCEEPrivateClueKeys } from "../../domain/CEEPrivateCluePolicy";
+import type { CEETournamentClueKey } from "../../shared/CEETournamentClues";
+import { validCEEPrivateTeamNames } from "../../domain/CEEPrivateTeamNames";
 import { Elysia } from "elysia";
 import type { CEEPrivateMatchProvisionService } from "../../application/CEEPrivateMatchProvisionService";
 import type { CEEPrivateMatchAccess } from "../../application/CEEPrivateMatchAccess";
@@ -15,10 +18,12 @@ interface CreateInput {
   seatLimit: number;
   mode: Mode;
   teamCount?: number;
+  teamNames?: string[];
+  clueKeys?: CEETournamentClueKey[];
 }
 interface ReviewInput {
   applicationId: string;
-  decision: "approve" | "reject" | "revoke";
+  decision: "approve" | "reject" | "revoke" | "assign";
   teamId?: string;
   expectedRevision: number;
 }
@@ -58,7 +63,7 @@ async function body(request: Request): Promise<unknown> {
       const chunk = await reader.read();
       if (chunk.done) break;
       bytes += chunk.value.byteLength;
-      if (bytes > 1024) {
+      if (bytes > 4096) {
         void reader.cancel().catch(() => {});
         return null;
       }
@@ -86,7 +91,7 @@ function readCreate(raw: unknown): CreateInput | null {
   const value = exact(
     raw,
     ["title", "startAt", "endAt", "timeZone", "seatLimit", "mode"],
-    ["teamCount"]
+    ["teamCount", "teamNames", "clueKeys"]
   );
   if (
     !value ||
@@ -99,6 +104,7 @@ function readCreate(raw: unknown): CreateInput | null {
     !isMode(value.mode)
   )
     return null;
+  if (value.clueKeys !== undefined && !validCEEPrivateClueKeys(value.clueKeys)) return null;
   const { title, startAt, endAt, timeZone, seatLimit, mode, teamCount } = value;
   if (
     (mode === "duel" && teamCount !== undefined && teamCount !== 2) ||
@@ -110,7 +116,23 @@ function readCreate(raw: unknown): CreateInput | null {
         : !integer(teamCount, 3, 12) || teamCount > seatLimit))
   )
     return null;
+  if (
+    value.teamNames !== undefined &&
+    !validCEEPrivateTeamNames(
+      value.teamNames,
+      typeof teamCount === "number"
+        ? teamCount
+        : mode === "duel"
+          ? 2
+          : mode === "teamQualifier"
+            ? 3
+            : 0
+    )
+  )
+    return null;
   return {
+    ...(value.clueKeys !== undefined ? { clueKeys: value.clueKeys } : {}),
+    ...(value.teamNames !== undefined ? { teamNames: value.teamNames } : {}),
     title,
     startAt,
     endAt,
@@ -126,17 +148,21 @@ function readReview(raw: unknown): ReviewInput | null {
     !value ||
     !opaque(value.applicationId) ||
     !integer(value.expectedRevision) ||
-    (value.decision !== "approve" && value.decision !== "reject" && value.decision !== "revoke")
+    (value.decision !== "approve" &&
+      value.decision !== "reject" &&
+      value.decision !== "revoke" &&
+      value.decision !== "assign")
   )
     return null;
   const { applicationId, expectedRevision, decision, teamId } = value;
-  if (teamId !== undefined && (!team(teamId) || decision !== "approve")) return null;
+  if (teamId !== undefined && (!team(teamId) || (decision !== "approve" && decision !== "assign")))
+    return null;
   return { applicationId, expectedRevision, decision, ...(teamId === undefined ? {} : { teamId }) };
 }
 
 type ProvisionApi = Pick<
   CEEPrivateMatchProvisionService,
-  "create" | "apply" | "readOwn" | "readOwner" | "review" | "seal"
+  "create" | "apply" | "readOwn" | "readOwner" | "review" | "seal" | "updateTeams" | "updateClues"
 >;
 type Owner = NonNullable<Awaited<ReturnType<ProvisionApi["readOwner"]>>>;
 type Applicant = NonNullable<Awaited<ReturnType<ProvisionApi["readOwn"]>>>;
@@ -149,6 +175,7 @@ function applicationView({
   seatId,
   teamId,
   requestedRole,
+  teamName,
 }: Application) {
   return {
     applicationId,
@@ -156,7 +183,7 @@ function applicationView({
     status,
     ...(requestedRole === "referee" || requestedRole === "capture" ? { requestedRole } : {}),
     ...(status === "approved" && seatId ? { seatId } : {}),
-    ...(status === "approved" && teamId ? { teamId } : {}),
+    ...(status === "approved" && teamId ? { teamId, ...(teamName ? { teamName } : {}) } : {}),
   };
 }
 
@@ -180,6 +207,8 @@ function ownerReply(value: Owner | null, expectedMatch?: string) {
       ...matchView(value),
       revision: value.revision,
       teamIds: [...value.teamIds],
+      teams: value.teams,
+      ...(value.clueKeys !== undefined ? { clueKeys: value.clueKeys } : {}),
       applications: value.applications.map(applicationView),
     },
     { headers }
@@ -299,6 +328,45 @@ export function ceeOrganizerMatchRoutes(
                 params.matchId
               )
             : notFound();
+        }),
+      { parse: "none" }
+    )
+    .post(
+      "/api/cee/organizer-matches/:matchId/clues",
+      ({ request, params }) =>
+        authenticate(request, async () => {
+          if (!opaque(params.matchId)) return notFound();
+          const input = exact(await body(request), ["expectedRevision", "clueKeys"]);
+          if (
+            !input ||
+            !integer(input.expectedRevision) ||
+            !validCEEPrivateClueKeys(input.clueKeys)
+          )
+            return notFound();
+          return ownerReply(
+            await provisioning.updateClues(request.headers, params.matchId, input),
+            params.matchId
+          );
+        }),
+      { parse: "none" }
+    )
+    .post(
+      "/api/cee/organizer-matches/:matchId/teams",
+      ({ request, params }) =>
+        authenticate(request, async () => {
+          if (!opaque(params.matchId)) return notFound();
+          const input = exact(await body(request), ["expectedRevision", "teamNames"]);
+          if (
+            !input ||
+            !integer(input.expectedRevision) ||
+            !Array.isArray(input.teamNames) ||
+            !validCEEPrivateTeamNames(input.teamNames, input.teamNames.length)
+          )
+            return notFound();
+          return ownerReply(
+            await provisioning.updateTeams(request.headers, params.matchId, input),
+            params.matchId
+          );
         }),
       { parse: "none" }
     )

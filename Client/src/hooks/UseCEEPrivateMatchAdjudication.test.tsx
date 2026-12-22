@@ -15,7 +15,8 @@ it("recovers an ambiguously committed action across reload by receipt, without p
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/adjudication")) return cursor(committed ? 5 : 4);
     if (url.endsWith("/bp-reset")) {
-      committed = JSON.parse(String(init?.body));
+      if (typeof init?.body !== "string") throw new Error("Expected JSON request body");
+      committed = JSON.parse(init.body);
       throw new Error("response connection closed after commit");
     }
     if (committed && url.endsWith(`/adjudication/receipts/${committed.operationId}`))
@@ -57,9 +58,10 @@ it("receipt absent: only retry exact pinned operation on fresh authorized unchan
     if (url.endsWith("/adjudication")) return cursor();
     if (url.includes("/receipts/")) return new Response(null, { status: 404 });
     if (url.endsWith("/broadcast-release")) {
-      posts.push(String(init?.body));
+      if (typeof init?.body !== "string") throw new Error("Expected JSON request body");
+      posts.push(init.body);
       if (blocked) return new Response(null, { status: 503 });
-      const op = JSON.parse(String(init?.body));
+      const op = JSON.parse(init.body);
       return Response.json({
         kind: "answer-publish",
         operationId: op.operationId,

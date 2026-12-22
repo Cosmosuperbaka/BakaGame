@@ -1,17 +1,16 @@
+import { removeOwnedFixtureDirectory } from "./support/CEEPrivateFixtureCleanup";
 import { character } from "./CEENativeFixtures";
 import { expect, test } from "bun:test";
 import {
   existsSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   realpathSync,
-  rmdirSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { serialize } from "node:v8";
 import { createAccountTestApp } from "./AccountFixtures";
 
@@ -348,10 +347,6 @@ test("durable BP reset and explicit publication survive isolated process loss be
       if (worker.exitCode === null && worker.signalCode === null) worker.kill("SIGKILL");
       await worker.exited;
     }
-    const resolved = realpathSync(dir);
-    if (dirname(resolved) !== root || !basename(resolved).startsWith("BakaGame-process-recovery-"))
-      throw new Error("Unexpected adjudication fixture path");
-    for (const file of readdirSync(resolved)) unlinkSync(join(resolved, file));
-    rmdirSync(resolved);
+    removeOwnedFixtureDirectory(dir, root, "BakaGame-process-recovery-", true);
   }
 }, 25_000);

@@ -1,3 +1,4 @@
+import type { CEETournamentGuessTags, CEETournamentGuessValues } from "@bakagame/shared";
 import {
   decodePrivateMatchPause,
   type CEEPrivateMatchPauseView,
@@ -7,9 +8,14 @@ import {
   type CEEPrivateQualifierView,
 } from "@/lib/CEEPrivateQualifierView";
 import { useEffect, useRef, useState } from "react";
-import { decodePrivateDuelView, type CEEPrivateDuelView } from "@/lib/CEEPrivateDuelView";
+import {
+  decodeDuelSeries,
+  decodePrivateDuelView,
+  type CEEPrivateDuelView,
+} from "@/lib/CEEPrivateDuelView";
 
-type Scope = "gender" | "year" | "rating" | "popularity";
+type Scope =
+  "gender" | "year" | "latestYear" | "appearancesCount" | "franchise" | "rating" | "popularity";
 export interface PrivateMatchPlayerView {
   matchId: string;
   role: "player" | "owner" | "referee";
@@ -20,15 +26,19 @@ export interface PrivateMatchPlayerView {
   roundId: string | null;
   roundNumber: number;
   duel?: CEEPrivateDuelView;
+  duelSeries?: unknown;
   qualifier?: CEEPrivateQualifierView;
   pause?: CEEPrivateMatchPauseView;
+  roundDeadlineAt?: number;
+  serverNow?: number;
   attempts?: number;
   canGuess?: boolean;
-  history?: readonly {
+  history?: readonly (CEETournamentGuessTags & {
     label: string;
     correct: boolean;
     feedback: Partial<Record<Scope, string>>;
-  }[];
+    values?: CEETournamentGuessValues;
+  })[];
 }
 export interface PrivateMatchCharacter {
   id: number;
@@ -50,6 +60,9 @@ function sanitizePlayerView(state: PrivateMatchPlayerView): PrivateMatchPlayerVi
     (state.roundId !== null && typeof state.roundId !== "string")
   )
     return null;
+  const series = decodeDuelSeries(state.duelSeries);
+  const duel = decodePrivateDuelView(state.duel);
+  if (state.duelSeries !== undefined && (!series || !duel)) return null;
   const qualifier = decodePrivateQualifierView(state.qualifier);
   const pause = decodePrivateMatchPause(state.pause);
   if ((state.qualifier !== undefined && !qualifier) || (state.pause !== undefined && !pause))
@@ -58,7 +71,7 @@ function sanitizePlayerView(state: PrivateMatchPlayerView): PrivateMatchPlayerVi
     qualifier && (qualifier.ownStatus !== "competing" || qualifier.phase === "finished");
   return {
     ...state,
-    duel: decodePrivateDuelView(state.duel),
+    duel: duel ? { ...duel, series } : undefined,
     qualifier,
     pause,
     ...(pause ? { canGuess: false } : {}),
@@ -66,6 +79,27 @@ function sanitizePlayerView(state: PrivateMatchPlayerView): PrivateMatchPlayerVi
   };
 }
 
+function stalePlayerView(
+  previous: PrivateMatchPlayerView | null,
+  next: PrivateMatchPlayerView
+): boolean {
+  if (!previous) return false;
+  const oldSeries = previous.duel?.series;
+  const newSeries = next.duel?.series;
+  if (
+    oldSeries &&
+    (!newSeries || newSeries.game < oldSeries.game || newSeries.revision < oldSeries.revision)
+  )
+    return true;
+  return (
+    oldSeries?.game === newSeries?.game &&
+    (next.roundNumber < previous.roundNumber ||
+      (next.roundNumber === previous.roundNumber &&
+        next.roundId === previous.roundId &&
+        previous.phase === "settled" &&
+        next.phase === "guessing"))
+  );
+}
 export function useCEEPrivateMatchPlayer(matchId: string) {
   const [view, setView] = useState<PrivateMatchPlayerView | null>(null);
   const [results, setResults] = useState<readonly PrivateMatchCharacter[]>([]);
@@ -73,8 +107,22 @@ export function useCEEPrivateMatchPlayer(matchId: string) {
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [reconnect, reset] = useState(0);
+  const searchReply = useRef<((rows: readonly PrivateMatchCharacter[]) => void) | null>(null);
+  const finishSearch = (rows: readonly PrivateMatchCharacter[] = []) => {
+    const settle = searchReply.current;
+    searchReply.current = null;
+    settle?.(rows);
+  };
+  const guessReply = useRef<((accepted: boolean) => void) | null>(null);
+  const finishGuess = (accepted: boolean) => {
+    const settle = guessReply.current;
+    guessReply.current = null;
+    settle?.(accepted);
+  };
   const connection = useRef<WebSocket | null>(null);
   const busy = useRef(false);
+  const foreground = useRef<Command["operation"] | null>(null);
+  const queued = useRef<{ roundId: string; game?: number; command: Command } | null>(null);
   const ready = useRef(false);
   const pollPending = useRef(false);
   const armResponse = useRef<() => void>(() => undefined);
@@ -88,7 +136,21 @@ export function useCEEPrivateMatchPlayer(matchId: string) {
           (view.qualifier.ownStatus !== "competing" || view.qualifier.phase === "finished")))
     )
       return;
-    if (!ready.current || busy.current || connection.current?.readyState !== WebSocket.OPEN) return;
+    if (!ready.current || connection.current?.readyState !== WebSocket.OPEN) return false;
+    if (busy.current) {
+      if (
+        !pollPending.current ||
+        queued.current ||
+        !view?.roundId ||
+        (command.operation !== "guess" && command.operation !== "search")
+      )
+        return false;
+      queued.current = { roundId: view.roundId, game: view.duel?.series?.game, command };
+      setPending(true);
+      setNotice("");
+      return true;
+    }
+    foreground.current = command.operation;
     busy.current = true;
     pollPending.current = false;
     setPending(true);
@@ -99,11 +161,15 @@ export function useCEEPrivateMatchPlayer(matchId: string) {
       connection.current.send(JSON.stringify(command));
     } catch {
       failCurrent.current();
+      return false;
     }
+    return true;
   }
 
   useEffect(() => {
     ready.current = false;
+    foreground.current = null;
+    queued.current = null;
     busy.current = false;
     pollPending.current = false;
     const url = new URL(
@@ -121,9 +187,13 @@ export function useCEEPrivateMatchPlayer(matchId: string) {
       live = false;
       clearTimeout(responseTimer);
       authoritative = null;
+      foreground.current = null;
+      queued.current = null;
       ready.current = false;
       busy.current = false;
       pollPending.current = false;
+      finishGuess(false);
+      finishSearch();
       setStatus("offline");
       setPending(false);
       setView(null);
@@ -147,6 +217,76 @@ export function useCEEPrivateMatchPlayer(matchId: string) {
       );
     });
     socket.addEventListener("error", () => offline(unconfirmed));
+    function acceptView(state: PrivateMatchPlayerView, operation: string): boolean {
+      const next = sanitizePlayerView(state);
+      if (!next) {
+        offline();
+        socket.close();
+        return false;
+      }
+      if (stalePlayerView(authoritative, next)) return false;
+      authoritative = next;
+      ready.current = true;
+      setStatus("ready");
+      setView(next);
+      if (operation === "guess" && foreground.current === "guess") finishGuess(true);
+      if (next.pause || !next.canGuess || operation !== "entry") setResults([]);
+      return true;
+    }
+
+    function acceptSearch(results: PrivateMatchCharacter[]): boolean {
+      if (!authoritative?.canGuess || authoritative.pause) {
+        finishSearch();
+        setResults([]);
+        clearTimeout(responseTimer);
+        busy.current = false;
+        pollPending.current = false;
+        setPending(false);
+        return false;
+      }
+      const valid = results.filter(
+        ({ id, label }) => Number.isSafeInteger(id) && id > 0 && typeof label === "string"
+      );
+      setResults(valid);
+      finishSearch(valid);
+      return true;
+    }
+
+    function finishReceipt(operation: string | undefined) {
+      // Entry pushes (e.g. another player disconnects) are not command receipts.
+      if (foreground.current && operation !== foreground.current && operation !== "denied") return;
+      foreground.current = null;
+      const intent = queued.current;
+      queued.current = null;
+      clearTimeout(responseTimer);
+      if (
+        intent &&
+        operation === "entry" &&
+        authoritative?.roundId === intent.roundId &&
+        authoritative.duel?.series?.game === intent.game &&
+        authoritative.canGuess &&
+        !authoritative.pause
+      ) {
+        pollPending.current = false;
+        foreground.current = intent.command.operation;
+        arm();
+        try {
+          socket.send(JSON.stringify(intent.command));
+        } catch {
+          offline(unconfirmed);
+        }
+        return;
+      }
+      if (intent) {
+        finishGuess(false);
+        finishSearch();
+        setNotice("题目或席位状态已改变，本次操作没有提交。");
+      }
+      busy.current = false;
+      pollPending.current = false;
+      setPending(false);
+    }
+
     socket.addEventListener("message", (event: MessageEvent<string>) => {
       if (!live || typeof event.data !== "string") return;
       try {
@@ -161,41 +301,18 @@ export function useCEEPrivateMatchPlayer(matchId: string) {
             packet.operation === "open") &&
           packet.state?.matchId === matchId
         ) {
-          const next = sanitizePlayerView(packet.state);
-          if (!next) {
-            offline();
-            socket.close();
-            return;
-          }
-          authoritative = next;
-          ready.current = true;
-          setStatus("ready");
-          setView(next);
-          if (next.pause || !next.canGuess || packet.operation !== "entry") setResults([]);
+          if (!acceptView(packet.state, packet.operation)) return;
         } else if (packet.operation === "search" && Array.isArray(packet.results)) {
-          if (!authoritative || !authoritative.canGuess || authoritative.pause) {
-            setResults([]);
-            clearTimeout(responseTimer);
-            busy.current = false;
-            pollPending.current = false;
-            setPending(false);
-            return;
-          }
-          setResults(
-            packet.results.filter(
-              ({ id, label }) => Number.isSafeInteger(id) && id > 0 && typeof label === "string"
-            )
-          );
+          if (!acceptSearch(packet.results)) return;
         } else if (packet.operation === "denied") {
+          finishGuess(false);
+          finishSearch();
           if (!pollPending.current) setNotice("本次操作未受理。请检查当前题目或比赛规则。");
         } else {
           offline(unconfirmed);
           return;
         }
-        clearTimeout(responseTimer);
-        busy.current = false;
-        pollPending.current = false;
-        setPending(false);
+        finishReceipt(packet.operation);
       } catch {
         offline(unconfirmed);
       }
@@ -222,6 +339,8 @@ export function useCEEPrivateMatchPlayer(matchId: string) {
       live = false;
       window.clearInterval(timer);
       clearTimeout(responseTimer);
+      finishGuess(false);
+      finishSearch();
       connection.current = null;
       socket.close();
     };
@@ -229,6 +348,28 @@ export function useCEEPrivateMatchPlayer(matchId: string) {
 
   return {
     view: view?.matchId === matchId ? view : null,
+    submitCharacter: (id: number): Promise<boolean> => {
+      if (
+        !view?.roundId ||
+        !view.canGuess ||
+        guessReply.current ||
+        (busy.current && !pollPending.current)
+      )
+        return Promise.resolve(false);
+      return new Promise((resolve) => {
+        guessReply.current = resolve;
+        if (!send({ operation: "guess", roundId: view.roundId!, characterId: id }))
+          finishGuess(false);
+      });
+    },
+    searchCharacters: (keyword: string): Promise<readonly PrivateMatchCharacter[]> => {
+      if (searchReply.current || (busy.current && !pollPending.current) || !view?.canGuess)
+        return Promise.resolve([]);
+      return new Promise((resolve) => {
+        searchReply.current = resolve;
+        if (!send({ operation: "search", keyword })) finishSearch();
+      });
+    },
     results: view?.matchId === matchId ? results : [],
     status,
     pending,

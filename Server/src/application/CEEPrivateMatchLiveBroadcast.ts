@@ -1,3 +1,4 @@
+import type { CEEPublicGuessNameIndex } from "./CEEPrivateMatchBroadcastNames";
 import { getCEEDuelScore } from "../domain/CEEMatchDuel";
 import { getCEEMatchLifecycleView } from "../domain/CEEMatchLifecycle";
 import type {
@@ -17,6 +18,8 @@ interface BroadcastOptions {
   readonly matchId: string;
   readonly runtime: Pick<CEEPrivateMatchRuntime, "broadcastSource">;
   readonly access: Pick<CEEPrivateMatchAccess, "withAccess">;
+  readonly publicGuessNames?: CEEPublicGuessNameIndex;
+  readonly approvedTeamBySeat?: ReadonlyMap<string, string>;
   readonly approvedLabelsByPlayerId: ReadonlyMap<string, string>;
   readonly publicFeedback?: readonly CEEMatchBroadcastFeedbackKey[];
   readonly publishAcceptedGuesses?: boolean;
@@ -65,6 +68,44 @@ function hidePublication(snapshot: CEEMatchBroadcastSnapshot): CEEMatchBroadcast
   const { releasedQuestion: _answer, revealableQuestionNumber: _ready, ...visible } = snapshot;
   return Object.freeze(visible);
 }
+function sampleDuelClock(
+  stable: CEEMatchBroadcastSnapshot | undefined,
+  source: ReturnType<BroadcastOptions["runtime"]["broadcastSource"]>,
+  phase: keyof typeof phaseOrdinal,
+  now: number
+): CEEMatchBroadcastSnapshot | null {
+  const { room, lifecycle } = source;
+  if (
+    !stable?.duelBoard ||
+    !source.duel ||
+    !lifecycle.active ||
+    room.phase !== "guessing" ||
+    !room.round ||
+    room.round.id !== lifecycle.active.id ||
+    !(phase === "open" || phase === "draining")
+  )
+    return stable ?? null;
+  // Response-only sample: wall time must never increment the publication/action revision.
+  const p = source.pause;
+  const units = [...room.round.units.values()].filter((u) => !u.ended && !u.completed);
+  const deadlines = new Set(units.map((u) => u.deadlineAt));
+  const at =
+    p?.state === "resuming" ? p.resumeAt : !p && deadlines.size === 1 ? units[0]?.deadlineAt : null;
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at <= now) return stable;
+  return {
+    ...stable,
+    duelBoard: {
+      ...stable.duelBoard,
+      clock: {
+        kind: p ? "resuming" : "active",
+        deadlineAt: at,
+        serverNow: now,
+        roundNumber: room.roundNumber,
+      },
+    },
+  };
+}
+
 /** Private, pull-based readout using a same-turn snapshot of the isolated native runtime. */
 export class CEEPrivateMatchLiveBroadcast {
   private snapshot?: CEEMatchBroadcastSnapshot;
@@ -159,13 +200,32 @@ export class CEEPrivateMatchLiveBroadcast {
       ),
       settlement,
       committedScores,
+      duelSeries: source.duelSeries,
+      duelBoard:
+        source.duelBP && source.duelTeams && committedScores?.length === 2
+          ? {
+              sides: source.duelBP.sides.map((bp, i) => ({
+                side: i as 0 | 1,
+                label: committedScores[i]!.label,
+                bpCount: bp.count,
+                bpLabels: bp.names,
+                bpRecent: bp.recent,
+              })),
+            }
+          : undefined,
       pause: source.pause,
       release: release || (committedReveal && settlement) ? true : undefined,
       live: this.options.publishAcceptedGuesses
         ? {
             room,
+            franchiseComparison: source.franchiseComparison,
             approvedLabelsByPlayerId: this.approvedLabels,
-            publicFeedback: this.publicFeedback,
+            publicSideForSeat: source.duelSideForSeat,
+            approvedTeamBySeat: source.individual ? undefined : this.options.approvedTeamBySeat,
+            publicGuessNames: this.options.publicGuessNames,
+            publicFeedback:
+              source.tournamentClues ?? this.publicFeedback.filter((k) => k !== "latestYear"),
+            measuredCluesOnly: source.tournamentClues !== undefined,
             // The native adapter sources only guesses formally accepted by this pinned round.
             isPublished: () => true,
           }
@@ -183,12 +243,13 @@ export class CEEPrivateMatchLiveBroadcast {
     this.lastTransitionAt = lastTransitionAt;
     this.lastNativeRevision = revision;
     this.lastSettledCount = lifecycle.settledQuestions;
-    return this.snapshot ?? null;
+    return sampleDuelClock(this.snapshot, source, phase, now);
   }
 
   private getCommittedScores({
     duel,
     duelTeams,
+    settledPriorGames,
     qualifier,
     lifecycle,
   }: ReturnType<CEEPrivateMatchRuntime["broadcastSource"]>):
@@ -201,7 +262,7 @@ export class CEEPrivateMatchLiveBroadcast {
       }));
     }
     if (!duel || !duelTeams) return undefined;
-    if (duel.questionsSettled !== lifecycle.settledQuestions) {
+    if (duel.questionsSettled + (settledPriorGames ?? 0) !== lifecycle.settledQuestions) {
       throw new Error("Committed duel and lifecycle disagree");
     }
     const scores = getCEEDuelScore(duel);

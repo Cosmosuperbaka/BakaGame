@@ -146,11 +146,14 @@ run(
           }
           await target.getByRole("button", { name: team ? "批准" : "任命", exact: true }).click();
           await browserExpect(
-            target.getByText(team ? "已批准" : "已任命", { exact: true })
+            target.getByText(
+              team ? "已批准" : label === "Designated source" ? "主播资格已审核" : "已任命",
+              { exact: true }
+            )
           ).toBeVisible();
         };
-        await approve("Red entrant", "队伍 1");
-        await approve("Blue entrant", "队伍 2");
+        await approve("Red entrant", "第 1 队");
+        await approve("Blue entrant", "第 2 队");
         await approve("Active referee");
         await approve("Revoked referee");
         await approve("Designated source");
@@ -229,8 +232,8 @@ run(
         );
         const redGame = await visit(browser, origin, cookies.red, `${tools}/${matchId}/player`);
         const blueGame = await visit(browser, origin, cookies.blue, `${tools}/${matchId}/player`);
-        await browserExpect(redGame.getByText(/席位/)).toBeVisible();
-        await browserExpect(blueGame.getByText(/席位/)).toBeVisible();
+        await browserExpect(redGame.getByText("参赛选手", { exact: true })).toBeVisible();
+        await browserExpect(blueGame.getByText("参赛选手", { exact: true })).toBeVisible();
         expect(await connectStaff(referee, matchId)).toMatchObject({
           operation: "entry",
           state: { role: "referee" },
@@ -250,7 +253,7 @@ run(
         const afterOrdinaryRef = await connectStaff(organizerGame, matchId);
         expect(afterOrdinaryRef?.operation).toBe("entry");
         expect(afterOrdinaryRef?.state?.pause).toBeUndefined();
-        const redInput = redGame.getByRole("textbox", { name: "搜索角色" });
+        const redInput = redGame.getByRole("combobox", { name: "搜索角色" });
         await browserExpect(redInput).toBeEnabled();
         await browserExpect(
           organizerGame.getByText("比赛已暂停", { exact: true })

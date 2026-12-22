@@ -32,6 +32,7 @@ import { currentCommit } from "virtual:build-info";
 import { REPOSITORY_URL } from "@/data/PageMeta";
 import { GAME_ROUTES } from "@bakagame/shared/values";
 import { useSiteFeatures, type SiteFeatures } from "@/lib/SiteConfig";
+import { ceeTournamentEnabled, ceeTournamentPath } from "@/config/CEETournamentEntry";
 import { cn } from "@/lib/Utils";
 import { aboutsTabHref } from "@/lib/AboutsTabs";
 
@@ -144,7 +145,8 @@ const PLAYABLE_GAMES: GameEntry[] = [
         title: "锦标赛",
         icon: Trophy,
         short: "锦标赛",
-        available: false,
+        path: ceeTournamentPath,
+        available: ceeTournamentEnabled,
       },
     ],
   },
@@ -490,7 +492,14 @@ function GamePoster({
                     {...pressable}
                   >
                     <PillIcon icon={entry.icon} />
-                    <EntryLabel title={entry.title} short={entry.short} />
+                    {game.id === "animecharguessr" ? (
+                      // 中西文字体的 em 框与汉字实际墨迹不重合；微调文字，不挪动触控区或图标。
+                      <span className="inline-flex items-center leading-none [&>span]:relative [&>span]:top-[0.035em] sm:[&>span]:top-[0.1em]">
+                        <EntryLabel title={entry.title} short={entry.short} />
+                      </span>
+                    ) : (
+                      <EntryLabel title={entry.title} short={entry.short} />
+                    )}
                   </motion.a>
                 );
               })}

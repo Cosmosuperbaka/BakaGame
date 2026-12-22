@@ -101,9 +101,10 @@ test("registered organizer turns a sealed roster into a distinct durable native 
     const oldView = registry.findBroadcast(matchId)!.read(matchId)!;
     expect(oldView.liveGuesses).toEqual([
       {
+        side: 0,
         entrantLabel: "Approved left",
         kind: "wrong",
-        characterLabel: expect.any(String),
+        characterLabel: "未猜中",
         feedback: {},
       },
     ]);

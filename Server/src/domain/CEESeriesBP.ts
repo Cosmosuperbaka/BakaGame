@@ -5,6 +5,8 @@ export interface CEESeriesBPCatalog {
   readonly version: string;
   /** Authoritative series key for this immutable catalog version; missing data is undefined. */
   seriesKeyFor(characterId: number): string | undefined;
+  /** Vetted display metadata from the same pinned source. No lookup by guessed character. */
+  displayNameForSeries?(key: string): string | undefined;
 }
 
 export interface CEESeriesBPInput {

@@ -28,9 +28,11 @@ async function visit(browser: Browser, origin: string, cookie: string, path: str
 }
 
 async function guess(page: Page, label: string) {
-  await page.getByRole("textbox", { name: /搜索角色/ }).fill(label);
-  await page.getByRole("button", { name: "搜角色", exact: true }).click();
-  await page.getByRole("button", { name: `提交 ${label}`, exact: true }).click();
+  await page.getByRole("combobox", { name: /搜索角色/ }).fill(label);
+  await page
+    .getByRole("option")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .click();
 }
 
 for (const mode of ["solo", "teams"] as const) {
@@ -89,11 +91,13 @@ for (const mode of ["solo", "teams"] as const) {
           ).toBeVisible();
           await browserExpect.poll(read).toMatchObject({ editable: true, config });
           const saved = await read();
-          expect((await mutate(stale.page, initial.revision)).status()).toBe(404);
+          const staleResult = await mutate(stale.page, initial.revision);
+          expect(staleResult.status()).toBe(409);
+          expect(await staleResult.json()).toEqual({ error: "stale_revision" });
           expect((await mutate(red.page, saved.revision)).status()).toBe(404);
           const start = owner.page.getByRole("button", { name: "开始本题" });
           const board = owner.page.getByRole("region", { name: "晋级赛积分榜" });
-          const inputs = (page: Page) => page.getByRole("textbox", { name: /搜索角色/ });
+          const inputs = (page: Page) => page.getByRole("combobox", { name: /搜索角色/ });
           await browserExpect(board.getByText("预选赛", { exact: true })).toBeVisible();
           await browserExpect(board.getByRole("listitem")).toHaveCount(3);
           await start.click();
@@ -102,10 +106,14 @@ for (const mode of ["solo", "teams"] as const) {
           await browserExpect(point).toBeDisabled();
           const locked = await read();
           expect(locked).toMatchObject({ editable: false, config });
-          expect((await mutate(owner.page, locked.revision)).status()).toBe(404);
+          const lockedResult = await mutate(owner.page, locked.revision);
+          expect(lockedResult.status()).toBe(409);
+          expect(await lockedResult.json()).toEqual({ error: "rules_locked" });
 
           await guess(red.page, "Character 1");
-          await browserExpect(observer.page.getByText("已完成作答", { exact: true })).toBeVisible();
+          await browserExpect(
+            observer.page.getByText("已猜中", { exact: true }).first()
+          ).toBeVisible();
           await browserExpect(observer.page.getByText(/角色1/)).not.toBeVisible();
           await guess(blue.page, "Character 2");
           await guess(green.page, "Character 3");

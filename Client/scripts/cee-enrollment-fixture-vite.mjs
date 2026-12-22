@@ -12,7 +12,13 @@ export async function startEnrollmentFixtureVite({ clientDir, cacheDir, host, po
     configFile: false,
     envDir: false,
     cacheDir,
-    resolve: { alias: { "@": resolve(clientDir, "src") } },
+    resolve: {
+      alias: {
+        "@bakagame/shared/values": resolve(clientDir, "../Server/src/shared/Values.ts"),
+        "@bakagame/shared": resolve(clientDir, "../Server/src/shared/Index.ts"),
+        "@": resolve(clientDir, "src"),
+      },
+    },
     esbuild: { jsx: "automatic" },
     optimizeDeps: {
       noDiscovery: true,
@@ -47,9 +53,12 @@ export async function startEnrollmentFixtureVite({ clientDir, cacheDir, host, po
       {
         name: entryId,
         resolveId(id) {
-          if (id === entryId) return id;
+          if (id === entryId || id === "virtual:build-info" || id === "virtual:app-version")
+            return id;
         },
         load(id) {
+          if (id === "virtual:build-info") return "export const currentCommit = 'fixture'";
+          if (id === "virtual:app-version") return "export default 'local-fixture'";
           if (id !== entryId) return;
           return [
             'import React from "react";',

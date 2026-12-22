@@ -17,6 +17,8 @@ import {
   createCEEMatchDuel,
   getCEEDuelScore,
   settleCEEDuelQuestion,
+  projectCEEDuelSeries,
+  type CEEDuelSeriesView,
   type CEEDuel,
   type CEEDuelHit,
   type CEEDuelRules,
@@ -31,6 +33,14 @@ import {
   type CEEMatchLifecycle,
 } from "../domain/CEEMatchLifecycle";
 import { isAppError } from "../domain/Errors";
+import { projectCEEPrivateGuessTags, isMeasuredTournamentClue } from "./CEEPrivateMatchTagFeedback";
+import {
+  readCEETournamentGuessValues,
+  type CEETournamentGuessValues,
+  CEE_TOURNAMENT_CLUE_KEYS,
+  type CEETournamentClueKey,
+  type CEETournamentGuessTags,
+} from "../shared/CEETournamentClues";
 import type { CEERoom, CEEPlayerRecord } from "../domain/CEEModel";
 import type { CEESeriesBPCatalog } from "../domain/CEESeriesBP";
 import {
@@ -46,6 +56,7 @@ import { CEEPrivateMatchBP } from "./CEEPrivateMatchBP";
 import { readCEEPrivateMatchNativeClosure } from "./CEEPrivateMatchNativeClosure";
 
 type PlayerClue = "gender" | "year" | "rating" | "popularity";
+type PlayerComparison = PlayerClue | "latestYear" | "appearancesCount" | "franchise";
 
 interface RuntimeSeat {
   readonly seatId: string;
@@ -107,6 +118,8 @@ interface Options {
   readonly roomId: string;
   readonly access: Pick<CEEPrivateMatchAccess, "withAccess">;
   readonly seats: readonly RuntimeSeat[];
+  /** Sealed, organizer-approved public team labels only. */
+  readonly approvedTeamLabels?: ReadonlyMap<string, string>;
   readonly pickAnswer: () => Promise<CEECharacterView>;
   readonly getCharacter: (id: number) => Promise<CEECharacterView>;
   readonly catalog?: CEESeriesBPCatalog;
@@ -119,6 +132,7 @@ interface Options {
   readonly searchCharacters?: (
     keyword: string
   ) => Promise<readonly { id: number; label: string }[]>;
+  readonly clueKeys?: readonly CEETournamentClueKey[];
   readonly playerClues?: readonly PlayerClue[];
   readonly settings: CEESettings;
   readonly now?: () => number;
@@ -186,10 +200,14 @@ export interface CEEPrivateMatchRuntimeView {
   readonly roundId: string | null;
   readonly roundNumber: number;
   readonly attempts?: number;
+  readonly roundDeadlineAt?: number;
+  readonly serverNow?: number;
   readonly pause?: CEEPrivateMatchPauseView;
   readonly qualifier?: CEEPrivateMatchQualifierView;
+  readonly duelSeries?: CEEDuelSeriesView;
   readonly duel?: {
     phase: CEEDuel["phase"];
+    teamNames?: readonly [string, string];
     scores: readonly [number, number];
     overtimeTotal: CEEDuel["overtimeTotal"];
     overtimeMode: CEEDuelRules["overtime"]["mode"];
@@ -197,11 +215,12 @@ export interface CEEPrivateMatchRuntimeView {
     winner: CEEDuel["winner"];
   };
   readonly canGuess?: boolean;
-  readonly history?: readonly {
+  readonly history?: readonly (CEETournamentGuessTags & {
     label: string;
     correct: boolean;
-    feedback: Partial<Record<PlayerClue, CEEComparison>>;
-  }[];
+    feedback: Partial<Record<PlayerComparison, CEEComparison>>;
+    values?: CEETournamentGuessValues;
+  })[];
 }
 
 export interface CEEPrivateMatchDuelRulesView {
@@ -210,14 +229,32 @@ export interface CEEPrivateMatchDuelRulesView {
   readonly revision: number;
 }
 
-function toDuelRules(value: unknown, previousReset: boolean): CEEDuelRules | null {
+function toDuelRules(
+  value: unknown,
+  previousReset: boolean,
+  previousSeries?: CEEDuelRules
+): CEEDuelRules | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const required = ["seriesPoints", "exactPoints", "matchPoint", "overtime"];
-  const allowed = new Set([...required, "resetBPOnOvertime"]);
+  const allowed = new Set([...required, "resetBPOnOvertime", "bestOf", "resetBPBetweenGames"]);
   const keys = Object.keys(value);
   if (!required.every((key) => Object.hasOwn(value, key)) || keys.some((key) => !allowed.has(key)))
     return null;
   const { seriesPoints, exactPoints, matchPoint, overtime } = value as Record<string, unknown>;
+  const input = value as Record<string, unknown>;
+  const bestOf = Object.hasOwn(input, "bestOf") ? input.bestOf : previousSeries?.bestOf;
+  const resetBPBetweenGames = Object.hasOwn(input, "resetBPBetweenGames")
+    ? input.resetBPBetweenGames
+    : previousSeries?.resetBPBetweenGames;
+  if (
+    (bestOf !== undefined && bestOf !== 1 && bestOf !== 3 && bestOf !== 5) ||
+    (resetBPBetweenGames !== undefined && typeof resetBPBetweenGames !== "boolean")
+  )
+    return null;
+  const series: Pick<CEEDuelRules, "bestOf" | "resetBPBetweenGames"> = {
+    ...(bestOf !== undefined ? { bestOf } : {}),
+    ...(resetBPBetweenGames !== undefined ? { resetBPBetweenGames } : {}),
+  };
   const resetBPOnOvertime = Object.hasOwn(value, "resetBPOnOvertime")
     ? (value as Record<string, unknown>).resetBPOnOvertime
     : previousReset;
@@ -237,7 +274,14 @@ function toDuelRules(value: unknown, previousReset: boolean): CEEDuelRules | nul
   const target = (overtime as Record<string, unknown>).target;
   const keysOT = Object.keys(overtime);
   if (mode === "cs" && keysOT.length === 1 && keysOT[0] === "mode")
-    return { seriesPoints, exactPoints, matchPoint, overtime: { mode }, resetBPOnOvertime };
+    return {
+      ...series,
+      seriesPoints,
+      exactPoints,
+      matchPoint,
+      overtime: { mode },
+      resetBPOnOvertime,
+    };
   if (
     mode === "race" &&
     keysOT.length === 2 &&
@@ -245,7 +289,14 @@ function toDuelRules(value: unknown, previousReset: boolean): CEEDuelRules | nul
     keysOT.includes("target") &&
     integer(target, 1, 1000)
   )
-    return { seriesPoints, exactPoints, matchPoint, overtime: { mode, target }, resetBPOnOvertime };
+    return {
+      ...series,
+      seriesPoints,
+      exactPoints,
+      matchPoint,
+      overtime: { mode, target },
+      resetBPOnOvertime,
+    };
   return null;
 }
 
@@ -262,6 +313,8 @@ function checkpointDuelRules(rules: CEEDuelRules | undefined) {
 export class CEEPrivateMatchRuntime {
   private room: CEERoom;
   private duel?: CEEDuel;
+  private settledPriorGames = 0;
+  private completedGameWins: readonly [number, number] = [0, 0];
   private qualifier?: CEEMatchCompetition;
   private entrantLabels = new Map<string, string>();
   private duelTeams?: readonly [string, string];
@@ -317,6 +370,67 @@ export class CEEPrivateMatchRuntime {
       if (!options.catalog) throw new TypeError("No native series catalog was provisioned");
       this.catalog = options.catalog;
     }
+    this.initializeCompetition(options);
+    const now = this.now();
+    this.lifecycle = createCEEMatchLifecycle({
+      matchId: options.matchId,
+      roomId: options.roomId,
+      startAt: options.startAt ?? 0,
+      endAt: options.endAt ?? Number.MAX_SAFE_INTEGER - 300_000,
+      bpResetEvery: options.resetEvery,
+    });
+    this.slots = new Map(options.seats.map((seat) => [seat.seatId, { ...seat }]));
+    this.bp = new CEEPrivateMatchBP(
+      options.matchId,
+      options.access,
+      this.catalog,
+      options.seats,
+      options.resetEvery
+    );
+    const players = this.createRosterPlayers(now);
+    this.room = {
+      id: options.roomId,
+      name: "Private CEE",
+      visibility: "private",
+      allowSpectators: false,
+      hostPlayerId: "",
+      players,
+      settings: { ...structuredClone(options.settings), nonstopMode: true },
+      phase: "waiting",
+      roundNumber: 0,
+      setterPlayerId: null,
+      phaseDeadlineAt: null,
+      round: null,
+      summary: null,
+      chat: [],
+      spectatorRequests: new Map(),
+      createdAt: now,
+      lastActivityAt: now,
+    };
+    if (options.checkpoint) {
+      const identity = this.checkpointIdentity(options, options.checkpoint);
+      this.journal = new CEEPrivateMatchRuntimeJournal(
+        options.checkpoint,
+        options.matchId,
+        identity,
+        (event) => this.replayNativeEvent(event),
+        this.now
+      );
+      if (
+        this.usesTimedRecovery() &&
+        this.room.round &&
+        this.room.phase === "guessing" &&
+        this.journal.lastEvent
+      ) {
+        this.pause = {
+          roundId: this.room.round.id,
+          pausedAt: this.pause?.pausedAt ?? this.journal.lastEvent.at,
+        };
+      }
+    }
+  }
+
+  private initializeCompetition(options: Options) {
     if (options.duel && options.qualifier) throw new TypeError("Competition modes are exclusive");
     if (options.qualifier) {
       this.mode = options.seats.some((seat) => seat.teamId !== undefined)
@@ -331,7 +445,7 @@ export class CEEPrivateMatchRuntime {
         ...(seriesPoints === undefined ? {} : { seriesPoints }),
         ...(exactPoints === undefined ? {} : { exactPoints }),
       });
-      entrantIds.forEach((id, index) => this.entrantLabels.set(id, `参赛方 ${index + 1}`));
+      this.entrantLabels = this.publicEntrantLabels(entrantIds);
     }
     if (options.duel) {
       const [left, right] = options.duel.teams;
@@ -349,22 +463,9 @@ export class CEEPrivateMatchRuntime {
       this.duel = createCEEMatchDuel(options.duel.rules);
       this.savedDuelRules = this.duel.rules;
     }
-    const now = this.now();
-    this.lifecycle = createCEEMatchLifecycle({
-      matchId: options.matchId,
-      roomId: options.roomId,
-      startAt: options.startAt ?? 0,
-      endAt: options.endAt ?? Number.MAX_SAFE_INTEGER - 300_000,
-      bpResetEvery: options.resetEvery,
-    });
-    this.slots = new Map(options.seats.map((seat) => [seat.seatId, { ...seat }]));
-    this.bp = new CEEPrivateMatchBP(
-      options.matchId,
-      options.access,
-      this.catalog,
-      options.seats,
-      options.resetEvery
-    );
+  }
+
+  private createRosterPlayers(now: number) {
     const teamNumbers = new Map<string, number>();
     const players = new Map<string, CEEPlayerRecord>();
     for (const seat of this.slots.values()) {
@@ -389,226 +490,223 @@ export class CEEPrivateMatchRuntime {
         lastSeenAt: now,
       });
     }
-    this.room = {
-      id: options.roomId,
-      name: "Private CEE",
-      visibility: "private",
-      allowSpectators: false,
-      hostPlayerId: "",
-      players,
-      settings: { ...structuredClone(options.settings), nonstopMode: true },
-      phase: "waiting",
-      roundNumber: 0,
-      setterPlayerId: null,
-      phaseDeadlineAt: null,
-      round: null,
-      summary: null,
-      chat: [],
-      spectatorRequests: new Map(),
-      createdAt: now,
-      lastActivityAt: now,
-    };
-    if (options.checkpoint) {
-      if (
-        options.qualifier &&
-        options.seats.some((seat) => seat.teamId !== undefined) &&
-        options.seats.some((seat) => seat.teamId === undefined)
+    return players;
+  }
+
+  private checkpointIdentity(options: Options, checkpoint: NonNullable<Options["checkpoint"]>) {
+    if (
+      options.qualifier &&
+      options.seats.some((seat) => seat.teamId !== undefined) &&
+      options.seats.some((seat) => seat.teamId === undefined)
+    )
+      throw new Error("Durable qualifiers require an explicit all-team or all-solo roster");
+    return createHash("sha256")
+      .update(
+        JSON.stringify({
+          rosterVersion: checkpoint.rosterVersion,
+          // Ordering is significant for grouping and stable display.
+          seats: [...this.slots.values()].map(({ seatId, name, teamId }) => [
+            seatId,
+            name,
+            teamId ?? null,
+          ]),
+          matchId: options.matchId,
+          roomId: options.roomId,
+          catalogVersion: this.catalog.version,
+          ...(this.seriesPreflight ? { auditedSeriesScope: this.auditedSeriesScope ?? null } : {}),
+          clues: options.playerClues ?? null,
+          ...(options.clueKeys === undefined ? {} : { tournamentClues: this.tournamentClues() }),
+          rules: checkpointDuelRules(this.duel?.rules),
+          duelTeams: this.duelTeams ?? null,
+          ...(this.qualifier
+            ? { qualifier: { mode: this.mode, rules: this.qualifier.rules } }
+            : {}),
+          startAt: this.lifecycle.startAt,
+          endAt: this.lifecycle.endAt,
+          resetEvery: this.lifecycle.bpResetEvery,
+          ...(options.pauseOnDisconnect ? { captureProtection: true } : {}),
+          ...(typeof options.fixedCaptureUserId !== "string"
+            ? {}
+            : { fixedCaptureUserId: options.fixedCaptureUserId }),
+          settings: Object.fromEntries(
+            Object.entries(this.room.settings).sort(([a], [b]) => a.localeCompare(b))
+          ),
+        })
       )
-        throw new Error("Durable qualifiers require an explicit all-team or all-solo roster");
-      const identity = createHash("sha256")
-        .update(
-          JSON.stringify({
-            rosterVersion: options.checkpoint.rosterVersion,
-            // Ordering is significant for grouping and stable display.
-            seats: [...this.slots.values()].map(({ seatId, name, teamId }) => [
-              seatId,
-              name,
-              teamId ?? null,
-            ]),
-            matchId: options.matchId,
-            roomId: options.roomId,
-            catalogVersion: this.catalog.version,
-            ...(this.seriesPreflight
-              ? { auditedSeriesScope: this.auditedSeriesScope ?? null }
-              : {}),
-            clues: options.playerClues ?? null,
-            rules: checkpointDuelRules(this.duel?.rules),
-            duelTeams: this.duelTeams ?? null,
-            ...(this.qualifier
-              ? { qualifier: { mode: this.mode, rules: this.qualifier.rules } }
-              : {}),
-            startAt: this.lifecycle.startAt,
-            endAt: this.lifecycle.endAt,
-            resetEvery: this.lifecycle.bpResetEvery,
-            ...(options.pauseOnDisconnect ? { captureProtection: true } : {}),
-            ...(typeof options.fixedCaptureUserId !== "string"
-              ? {}
-              : { fixedCaptureUserId: options.fixedCaptureUserId }),
-            settings: Object.fromEntries(
-              Object.entries(this.room.settings).sort(([a], [b]) => a.localeCompare(b))
-            ),
-          })
+      .digest("hex");
+  }
+
+  private replayCaptureConfig(event: Extract<PrivateRuntimeEvent, { kind: "capture-config" }>) {
+    if (!this.captureEditable(event.at) || !this.isAllowedCaptureAssignment(event.userId))
+      throw new Error("Durable capture config not between rounds");
+    const generation = this.captureGeneration + Number(this.capture.userId !== event.userId);
+    if (event.assignmentGeneration !== generation)
+      throw new Error("Durable capture assignment mismatch");
+    this.captureGeneration = generation;
+    this.capture = {
+      userId: event.userId,
+      selectionKey: event.selectionKey,
+      armed: event.armed,
+      online: false,
+      established: event.established,
+    };
+    this.revision++;
+    return;
+  }
+
+  private replayCaptureEstablish(
+    event: Extract<PrivateRuntimeEvent, { kind: "capture-establish" }>
+  ) {
+    const expectedRound = this.lifecycle.active?.id ?? "between-rounds";
+    if (
+      !this.options.pauseOnDisconnect ||
+      !this.capture.userId ||
+      !this.capture.armed ||
+      this.capture.established ||
+      event.roundId !== expectedRound ||
+      event.assignmentGeneration !== this.captureGeneration ||
+      event.at >= this.lifecycle.endAt ||
+      (this.pause && this.pause.pausedAt !== event.pausedAt)
+    )
+      throw new Error("Detached durable capture establishment");
+    if (event.pausedAt !== undefined && this.lifecycle.active)
+      this.pause = { roundId: event.roundId, pausedAt: event.pausedAt };
+    this.capture = { ...this.capture, established: true };
+    this.revision++;
+    return;
+  }
+
+  private replayDuelRules(event: Extract<PrivateRuntimeEvent, { kind: "duel-rules" }>) {
+    if (!this.canEditDuelRules(event.at) || event.roundId !== "pre-first")
+      throw new Error("Native rules changed after the first question");
+    const rules = toDuelRules(event.rules, true);
+    if (!rules) throw new Error("Invalid native rules journal");
+    this.installDuelRules(createCEEMatchDuel(rules));
+    return;
+  }
+
+  private replayOpen(event: Extract<PrivateRuntimeEvent, { kind: "open" }>) {
+    if (
+      this.room.phase === "guessing" ||
+      this.duel?.phase === "finished" ||
+      this.qualifier?.phase === "finished"
+    )
+      throw new Error("Native journal opens outside an eligible question boundary");
+    this.prepareNativeMembership(this.room);
+    beginCEERound(this.room, event.answer, event.hints, event.at, Math.random);
+    const round = this.room.round!;
+    round.id = event.roundId;
+    this.lifecycle = openCEEMatchQuestion(this.lifecycle, {
+      questionId: round.id,
+      now: event.at,
+    });
+    this.bp.open(round.id, round.answer.id);
+  }
+
+  private replayGuess(event: Extract<PrivateRuntimeEvent, { kind: "guess" }>) {
+    if (this.pause) throw new Error("Native journal guess while paused");
+    const slot = this.slots.get(event.seatId);
+    const player = this.room.players.get(event.seatId);
+    if (
+      !slot ||
+      !player ||
+      !this.qualifierSeatActive(event.seatId) ||
+      this.lifecycle.active?.id !== event.roundId ||
+      this.room.phase !== "guessing" ||
+      this.room.round?.id !== event.roundId
+    )
+      throw new Error("Native journal guess is detached");
+    const accepted = this.bp.acceptTrusted(
+      slot,
+      event.roundId,
+      event.character.id,
+      () => {
+        const { unit } = requireCEEAction(this.room, player);
+        if (unit.deadlineAt !== null && event.at >= unit.deadlineAt)
+          throw new Error("Durable guess after native deadline");
+        const guess = applyCEEGuess(this.room, player, event.character, event.at);
+        const nativeId = guess.id;
+        guess.id = event.guessId;
+        const summaryGuess = this.room.summary?.guesses.find(({ id }) => id === nativeId);
+        if (summaryGuess) summaryGuess.id = event.guessId;
+        return true;
+      },
+      () => this.reconcileClosed(event.roundId, event.at)
+    );
+    if (!accepted) throw new Error("Native journal guess failed BP validation");
+  }
+
+  private replayClock(
+    event: Extract<PrivateRuntimeEvent, { kind: "clock" | "pause" | "resume" | "cancel" }>
+  ) {
+    const round = this.room.round;
+    if (
+      (!this.usesTimedRecovery() && !(this.qualifier && event.kind === "cancel")) ||
+      !round ||
+      this.room.phase !== "guessing" ||
+      round.id !== event.roundId ||
+      this.lifecycle.active?.id !== event.roundId
+    )
+      throw new Error("Detached durable clock event");
+    switch (event.kind) {
+      case "clock":
+        if (
+          this.pause ||
+          event.at >= this.lifecycle.drainUntil ||
+          !tickCEERound(this.room, event.at)
         )
-        .digest("hex");
-      this.journal = new CEEPrivateMatchRuntimeJournal(
-        options.checkpoint,
-        options.matchId,
-        identity,
-        (event) => this.replayNativeEvent(event),
-        this.now
-      );
-      if (
-        this.usesTimedRecovery() &&
-        this.room.round &&
-        this.room.phase === "guessing" &&
-        this.journal.lastEvent
-      ) {
-        this.pause = {
-          roundId: this.room.round.id,
-          pausedAt: this.pause?.pausedAt ?? this.journal.lastEvent.at,
-        };
-      }
+          throw new Error("Invalid durable tick");
+        this.reconcileClosed(event.roundId, event.at);
+        break;
+      case "pause":
+        if (this.pause) throw new Error("Duplicate durable pause");
+        this.pause = { roundId: event.roundId, pausedAt: event.at };
+        break;
+      case "resume":
+        if (this.pause && this.pause.pausedAt !== event.pausedAt)
+          throw new Error("Durable pause epoch mismatch");
+        this.shiftNativeTime(event.at - event.pausedAt);
+        this.pause = undefined;
+        break;
+      case "cancel":
+        if (
+          event.at < (this.usesTimedRecovery() ? this.lifecycle.endAt : this.lifecycle.drainUntil)
+        )
+          throw new Error("Early durable cancel");
+        this.cancelCurrent(event.roundId, event.at);
+        this.pause = undefined;
+        break;
     }
   }
 
   private replayNativeEvent(event: PrivateRuntimeEvent) {
-    if (event.kind === "capture-config") {
-      if (!this.captureEditable(event.at) || !this.isAllowedCaptureAssignment(event.userId))
-        throw new Error("Durable capture config not between rounds");
-      const generation = this.captureGeneration + Number(this.capture.userId !== event.userId);
-      if (event.assignmentGeneration !== generation)
-        throw new Error("Durable capture assignment mismatch");
-      this.captureGeneration = generation;
-      this.capture = {
-        userId: event.userId,
-        selectionKey: event.selectionKey,
-        armed: event.armed,
-        online: false,
-        established: event.established,
-      };
-      this.revision++;
+    if (event.kind === "next-duel-game") {
+      this.installNextGame(event.game, event.roundId, event.at);
       return;
     }
-    if (event.kind === "capture-establish") {
-      const expectedRound = this.lifecycle.active?.id ?? "between-rounds";
-      if (
-        !this.options.pauseOnDisconnect ||
-        !this.capture.userId ||
-        !this.capture.armed ||
-        this.capture.established ||
-        event.roundId !== expectedRound ||
-        event.assignmentGeneration !== this.captureGeneration ||
-        event.at >= this.lifecycle.endAt ||
-        (this.pause && this.pause.pausedAt !== event.pausedAt)
-      )
-        throw new Error("Detached durable capture establishment");
-      if (event.pausedAt !== undefined && this.lifecycle.active)
-        this.pause = { roundId: event.roundId, pausedAt: event.pausedAt };
-      this.capture = { ...this.capture, established: true };
-      this.revision++;
-      return;
-    }
-    if (event.kind === "duel-rules") {
-      if (!this.canEditDuelRules(event.at) || event.roundId !== "pre-first")
-        throw new Error("Native rules changed after the first question");
-      const rules = toDuelRules(event.rules, true);
-      if (!rules) throw new Error("Invalid native rules journal");
-      this.installDuelRules(createCEEMatchDuel(rules));
-      return;
-    }
+    if (event.kind === "capture-config") return this.replayCaptureConfig(event);
+    if (event.kind === "capture-establish") return this.replayCaptureEstablish(event);
+    if (event.kind === "duel-rules") return this.replayDuelRules(event);
     if (
       event.at < this.lifecycle.startAt ||
       (event.kind !== "clock" && event.kind !== "cancel" && event.at >= this.lifecycle.endAt)
     )
       throw new Error("Native journal event outside authorized game window");
     if (event.kind === "open") {
-      if (
-        this.room.phase === "guessing" ||
-        this.duel?.phase === "finished" ||
-        this.qualifier?.phase === "finished"
-      )
-        throw new Error("Native journal opens outside an eligible question boundary");
-      this.prepareNativeMembership(this.room);
-      beginCEERound(this.room, event.answer, event.hints, event.at, Math.random);
-      const round = this.room.round!;
-      round.id = event.roundId;
-      this.lifecycle = openCEEMatchQuestion(this.lifecycle, {
-        questionId: round.id,
-        now: event.at,
-      });
-      this.bp.open(round.id, round.answer.id);
+      this.replayOpen(event);
     } else if (event.kind === "guess") {
-      if (this.pause) throw new Error("Native journal guess while paused");
-      const slot = this.slots.get(event.seatId);
-      const player = this.room.players.get(event.seatId);
-      if (
-        !slot ||
-        !player ||
-        !this.qualifierSeatActive(event.seatId) ||
-        this.lifecycle.active?.id !== event.roundId ||
-        this.room.phase !== "guessing" ||
-        this.room.round?.id !== event.roundId
-      )
-        throw new Error("Native journal guess is detached");
-      const accepted = this.bp.acceptTrusted(
-        slot,
-        event.roundId,
-        event.character.id,
-        () => {
-          const { unit } = requireCEEAction(this.room, player);
-          if (unit.deadlineAt !== null && event.at >= unit.deadlineAt)
-            throw new Error("Durable guess after native deadline");
-          const guess = applyCEEGuess(this.room, player, event.character, event.at);
-          const nativeId = guess.id;
-          guess.id = event.guessId;
-          const summaryGuess = this.room.summary?.guesses.find(({ id }) => id === nativeId);
-          if (summaryGuess) summaryGuess.id = event.guessId;
-          return true;
-        },
-        () => this.reconcileClosed(event.roundId, event.at)
-      );
-      if (!accepted) throw new Error("Native journal guess failed BP validation");
+      this.replayGuess(event);
     } else if (event.kind === "bp-reset" || event.kind === "answer-publish") {
       this.commitAdjudication(event, true);
+    } else if (
+      event.kind === "clock" ||
+      event.kind === "pause" ||
+      event.kind === "resume" ||
+      event.kind === "cancel"
+    ) {
+      this.replayClock(event);
     } else {
-      const round = this.room.round;
-      if (
-        (!this.usesTimedRecovery() && !(this.qualifier && event.kind === "cancel")) ||
-        !round ||
-        this.room.phase !== "guessing" ||
-        round.id !== event.roundId ||
-        this.lifecycle.active?.id !== event.roundId
-      )
-        throw new Error("Detached durable clock event");
-      switch (event.kind) {
-        case "clock":
-          if (
-            this.pause ||
-            event.at >= this.lifecycle.drainUntil ||
-            !tickCEERound(this.room, event.at)
-          )
-            throw new Error("Invalid durable tick");
-          this.reconcileClosed(event.roundId, event.at);
-          break;
-        case "pause":
-          if (this.pause) throw new Error("Duplicate durable pause");
-          this.pause = { roundId: event.roundId, pausedAt: event.at };
-          break;
-        case "resume":
-          if (this.pause && this.pause.pausedAt !== event.pausedAt)
-            throw new Error("Durable pause epoch mismatch");
-          this.shiftNativeTime(event.at - event.pausedAt);
-          this.pause = undefined;
-          break;
-        case "cancel":
-          if (
-            event.at < (this.usesTimedRecovery() ? this.lifecycle.endAt : this.lifecycle.drainUntil)
-          )
-            throw new Error("Early durable cancel");
-          this.cancelCurrent(event.roundId, event.at);
-          this.pause = undefined;
-          break;
-      }
+      throw new Error("Unknown native journal event");
     }
     this.revision++;
   }
@@ -839,7 +937,22 @@ export class CEEPrivateMatchRuntime {
     const previousEpoch = this.lifecycle.bpResetEpoch;
 
     const round = this.room.round!;
-    let nextDuel: ReturnType<typeof settleCEEDuelQuestion> | undefined;
+    const nextDuel = this.settleDuel(round);
+    const nextQualifier = this.qualifier ? this.settleQualifier(this.qualifier, round) : undefined;
+    const resetBP = nextDuel?.resetBP || nextQualifier?.resetBP;
+    const lifecycle = settleCEEMatchQuestion(this.lifecycle, {
+      questionId: roundId,
+      now,
+      resetBP,
+    });
+    this.bp.close(roundId, true);
+    if (resetBP && this.bp.view().resetEpoch === previousEpoch) this.bp.reset();
+    this.lifecycle = lifecycle;
+    if (nextDuel) this.duel = nextDuel.state;
+    if (nextQualifier) this.qualifier = nextQualifier.state;
+  }
+
+  private settleDuel(round: NonNullable<CEERoom["round"]>) {
     if (this.duel && this.duelTeams) {
       const answerKey = this.catalog.seriesKeyFor(round.answer.id);
       const hits: [CEEDuelHit, CEEDuelHit] = ["miss", "miss"];
@@ -854,20 +967,9 @@ export class CEEPrivateMatchRuntime {
         )
           hits[side] = "series";
       }
-      nextDuel = settleCEEDuelQuestion(this.duel, this.lifecycle.settledQuestions + 1, hits);
+      return settleCEEDuelQuestion(this.duel, this.duel.questionsSettled + 1, hits);
     }
-    const nextQualifier = this.qualifier ? this.settleQualifier(this.qualifier, round) : undefined;
-    const resetBP = nextDuel?.resetBP || nextQualifier?.resetBP;
-    const lifecycle = settleCEEMatchQuestion(this.lifecycle, {
-      questionId: roundId,
-      now,
-      resetBP,
-    });
-    this.bp.close(roundId, true);
-    if (resetBP && this.bp.view().resetEpoch === previousEpoch) this.bp.reset();
-    this.lifecycle = lifecycle;
-    if (nextDuel) this.duel = nextDuel.state;
-    if (nextQualifier) this.qualifier = nextQualifier.state;
+    return undefined;
   }
 
   private settleQualifier(state: CEEMatchCompetition, round: NonNullable<CEERoom["round"]>) {
@@ -977,7 +1079,7 @@ export class CEEPrivateMatchRuntime {
               qualifierQuestions: next.qualifierQuestions,
               matchPoint: next.matchPoint,
             });
-        const labels = new Map(entrantIds.map((id, index) => [id, `参赛方 ${index + 1}`]));
+        const labels = this.publicEntrantLabels(entrantIds);
         const bp = new CEEPrivateMatchBP(
           this.options.matchId,
           this.options.access,
@@ -1462,26 +1564,92 @@ export class CEEPrivateMatchRuntime {
     this.pollClock();
   }
 
+  tournamentClues(): readonly CEETournamentClueKey[] | undefined {
+    if (this.options.clueKeys === undefined) return undefined;
+    return CEE_TOURNAMENT_CLUE_KEYS.filter((key) => this.options.clueKeys!.includes(key));
+  }
+  private playerGuessFeedback(
+    guess: NonNullable<CEERoom["round"]>["guesses"][number],
+    enabled: readonly CEETournamentClueKey[] | undefined
+  ) {
+    const clues = {
+      gender: guess.feedback.gender.comparison,
+      year: guess.feedback.earliestAppearance.comparison,
+      rating: guess.feedback.rating.comparison,
+      popularity: guess.feedback.popularity.comparison,
+    };
+    const feedback: Partial<Record<PlayerComparison, CEEComparison>> = {};
+    for (const key of ["gender", "year", "rating", "popularity"] as const) {
+      if (
+        enabled
+          ? enabled.includes(key)
+          : !this.options.playerClues || this.options.playerClues.includes(key)
+      ) {
+        if (enabled && !isMeasuredTournamentClue(key, guess.feedback, this.room.round!.answer))
+          continue;
+        feedback[key] = clues[key];
+      }
+    }
+    this.extendPlayerGuessFeedback(guess, enabled, feedback);
+    return feedback;
+  }
+
+  private extendPlayerGuessFeedback(
+    guess: NonNullable<CEERoom["round"]>["guesses"][number],
+    enabled: readonly CEETournamentClueKey[] | undefined,
+    feedback: Partial<Record<PlayerComparison, CEEComparison>>
+  ) {
+    const answer = this.room.round!.answer;
+    if (!guess.correct && enabled) {
+      if (enabled.includes("year")) {
+        if (Number(guess.feedback.earliestAppearance.value) <= 0 || answer.earliestAppearance <= 0)
+          feedback.year = "?";
+        feedback.latestYear =
+          Number(guess.feedback.latestAppearance.value) > 0 && answer.latestAppearance > 0
+            ? guess.feedback.latestAppearance.comparison
+            : "?";
+      }
+      if (enabled.includes("appearancesCount"))
+        feedback.appearancesCount =
+          Number(guess.feedback.appearancesCount.value) > 0 && answer.appearances.length
+            ? guess.feedback.appearancesCount.comparison
+            : "?";
+      if (enabled.includes("franchise"))
+        feedback.franchise = this.franchiseComparison(guess.character.id, answer.id);
+    }
+  }
+
   private history(seatId: string) {
+    const enabled = this.tournamentClues();
+    const tagKeys = new Set(enabled);
     return (
       this.room.round?.guesses
         .filter((guess) => guess.playerId === seatId)
         .map((guess) => {
-          const clues = {
-            gender: guess.feedback.gender.comparison,
-            year: guess.feedback.earliestAppearance.comparison,
-            rating: guess.feedback.rating.comparison,
-            popularity: guess.feedback.popularity.comparison,
-          };
-          const feedback: Partial<Record<PlayerClue, CEEComparison>> = {};
-          for (const key of this.options.playerClues ??
-            (["gender", "year", "rating", "popularity"] as const)) {
-            if (Object.hasOwn(clues, key)) feedback[key] = clues[key];
-          }
+          const feedback = this.playerGuessFeedback(guess, enabled);
           return {
             label: guess.character.nameCn || guess.character.name,
             correct: guess.correct,
             feedback,
+            ...(!guess.correct && enabled
+              ? readCEETournamentGuessValues(
+                  {
+                    gender: guess.feedback.gender.value,
+                    year: guess.feedback.earliestAppearance.value,
+                    latestYear: guess.feedback.latestAppearance.value,
+                    appearancesCount: guess.feedback.appearancesCount.value,
+                    rating: guess.feedback.rating.value,
+                    popularity: guess.feedback.popularity.value,
+                  },
+                  feedback
+                )
+              : {}),
+            ...(!guess.correct && enabled
+              ? projectCEEPrivateGuessTags(guess.feedback, tagKeys, (text) => {
+                  const owners = this.room.round?.tagOwners.get(text);
+                  return this.room.phase !== "settled" && !!owners && !owners.has(seatId);
+                })
+              : {}),
           };
         }) ?? []
     );
@@ -1543,6 +1711,23 @@ export class CEEPrivateMatchRuntime {
     return result.ok ? result.value : null;
   }
 
+  private publicEntrantLabels(ids: readonly string[]) {
+    return new Map(
+      ids.map((id, index) => {
+        const name = id.startsWith("team:")
+          ? this.options.approvedTeamLabels?.get(id.slice(5))
+          : undefined;
+        return [id, name ?? `参赛方 ${index + 1}`];
+      })
+    );
+  }
+
+  private publicDuelNames(): readonly [string, string] | undefined {
+    if (!this.duelTeams || !this.options.approvedTeamLabels) return undefined;
+    const [left, right] = this.duelTeams.map((id) => this.options.approvedTeamLabels?.get(id));
+    return left && right ? [left, right] : undefined;
+  }
+
   private playerCanGuess(seatId: string) {
     if (this.pause || !this.qualifierSeatActive(seatId)) return false;
     const player = this.room.players.get(seatId);
@@ -1556,12 +1741,18 @@ export class CEEPrivateMatchRuntime {
     role: CEEPrivateMatchRuntimeView["role"],
     seat?: RuntimeSeat
   ): CEEPrivateMatchRuntimeView {
+    const serverNow = this.now();
+    const player = seat && this.room.players.get(seat.seatId);
+    const canGuess = !!seat && this.playerCanGuess(seat.seatId);
+    const deadline = canGuess && player ? getCEEUnit(this.room, player)?.deadlineAt : null;
     return {
       matchId: this.options.matchId,
       ...(this.duel
         ? {
             duel: {
               phase: this.duel.phase,
+
+              ...(this.publicDuelNames() ? { teamNames: this.publicDuelNames() } : {}),
               scores: getCEEDuelScore(this.duel),
               overtimeTotal: this.duel.overtimeTotal,
               overtimeMode: this.duel.rules.overtime.mode,
@@ -1570,6 +1761,7 @@ export class CEEPrivateMatchRuntime {
             },
           }
         : {}),
+      ...((this.duel?.rules.bestOf ?? 1) > 1 ? { duelSeries: this.duelSeriesView()! } : {}),
       qualifier: this.qualifierView(seat),
       pause: this.pauseView(role),
       roomId: this.room.id,
@@ -1583,7 +1775,12 @@ export class CEEPrivateMatchRuntime {
             seatId: seat.seatId,
             teamId: this.mode === "individualQualifier" ? undefined : seat.teamId,
             attempts: this.room.players.get(seat.seatId)?.attempts,
-            canGuess: this.playerCanGuess(seat.seatId),
+            canGuess,
+            ...(typeof deadline === "number" &&
+            Number.isSafeInteger(deadline) &&
+            deadline > serverNow
+              ? { roundDeadlineAt: deadline, serverNow }
+              : {}),
             history: this.history(seat.seatId),
           }
         : {}),
@@ -1598,6 +1795,85 @@ export class CEEPrivateMatchRuntime {
       !this.lifecycle.active &&
       getCEEMatchLifecycleView(this.lifecycle, now).phase !== "archive"
     );
+  }
+
+  duelSeriesView(): CEEDuelSeriesView | null {
+    return this.duel
+      ? projectCEEDuelSeries(
+          this.duel,
+          this.completedGameWins,
+          this.journal?.cursorRevision ?? this.revision
+        )
+      : null;
+  }
+  private installNextGame(game: number, roundId: string, at: number) {
+    const series = this.duelSeriesView();
+    if (
+      !this.duel ||
+      !series ||
+      series.game !== game ||
+      series.phase !== "between-games" ||
+      this.lifecycle.active ||
+      this.room.phase !== "settled" ||
+      this.room.round?.id !== roundId ||
+      at >= (this.options.endAt ?? Infinity)
+    )
+      throw Error("Invalid series transition");
+    if (this.duel.rules.resetBPBetweenGames) {
+      this.lifecycle = resetCEEMatchBP(this.lifecycle, { now: at });
+      this.bp.reset();
+    }
+    this.settledPriorGames += this.duel.questionsSettled;
+    this.completedGameWins = series.wins;
+    this.duel = createCEEMatchDuel(this.duel.rules);
+    this.authorizedReveal = undefined;
+    this.room.round = null;
+    this.room.summary = null;
+    this.revision++;
+  }
+  async nextDuelGame(
+    headers: Headers,
+    input: { game: number; expectedRevision: number }
+  ): Promise<CEEDuelSeriesView | null> {
+    const result = await this.options.access.withAccess(
+      headers,
+      this.options.matchId,
+      "manage",
+      (grant) => {
+        if (grant.role !== "owner") return null;
+        this.journal?.assertCurrent();
+        const now = this.now();
+        this.journal?.assertClock(now);
+        const view = this.duelSeriesView(),
+          roundId = this.room.round?.id;
+        if (
+          !view ||
+          !roundId ||
+          this.lifecycle.active ||
+          this.room.phase !== "settled" ||
+          view.phase !== "between-games" ||
+          view.game !== input.game ||
+          view.revision !== input.expectedRevision ||
+          now >= (this.options.endAt ?? Infinity)
+        )
+          return null;
+        try {
+          this.journal?.append({
+            kind: "next-duel-game",
+            at: now,
+            roundId,
+            game: view.game,
+            expectedRevision: view.revision,
+          });
+          this.installNextGame(view.game, roundId, now);
+        } catch (error) {
+          this.journal?.invalidate();
+          throw error;
+        }
+        return this.duelSeriesView();
+      }
+    );
+    return result.ok ? result.value : null;
   }
 
   private installDuelRules(replacement: CEEDuel) {
@@ -1643,7 +1919,7 @@ export class CEEPrivateMatchRuntime {
         if (grant.role !== "owner") return null;
         const current = this.duelRuleView();
         if (!current?.editable || current.revision !== expectedRevision) return null;
-        const rules = toDuelRules(value, current.rules.resetBPOnOvertime);
+        const rules = toDuelRules(value, current.rules.resetBPOnOvertime, current.rules);
         if (!rules) return null;
         const replacement = createCEEMatchDuel(rules);
         if (this.journal) {
@@ -1823,11 +2099,21 @@ export class CEEPrivateMatchRuntime {
   }
 
   /** Trusted internal source for the separately gated broadcast projector. Never a wire response. */
+  private franchiseComparison(guessId: number, answerId: number): "yes" | "no" | "?" {
+    if (!this.seriesPreflight) return "?";
+    const guess = this.catalog.seriesKeyFor(guessId),
+      answer = this.catalog.seriesKeyFor(answerId);
+    return !guess || !answer ? "?" : guess === answer ? "yes" : "no";
+  }
   broadcastSource() {
     if (this.options.pauseOnDisconnect && !this.journal) this.pollClock();
     this.journal?.assertCurrent();
     return {
       room: this.nativeSnapshot(),
+      franchiseComparison: (guessId: number, answerId: number) =>
+        this.franchiseComparison(guessId, answerId),
+      individual: this.mode === "individualQualifier",
+      ...(this.options.clueKeys === undefined ? {} : { tournamentClues: this.tournamentClues() }),
       ...(this.journal
         ? {
             durable: true as const,
@@ -1839,7 +2125,29 @@ export class CEEPrivateMatchRuntime {
       lifecycle: this.lifecycle,
       revision: this.revision,
       duel: this.duel,
+      ...(this.duel && this.duelTeams
+        ? {
+            duelBP: this.bp.duelOpeningBP(
+              this.duelTeams,
+              this.lifecycle.settledQuestions,
+              this.lifecycle.bpResetEpoch
+            ),
+          }
+        : {}),
+      ...((this.duel?.rules.bestOf ?? 1) > 1
+        ? { duelSeries: this.duelSeriesView()!, settledPriorGames: this.settledPriorGames }
+        : {}),
       duelTeams: this.duelTeams,
+      duelSideForSeat: (seatId: string): 0 | 1 | undefined => {
+        const team = this.slots.get(seatId)?.teamId;
+        return team && this.duelTeams
+          ? team === this.duelTeams[0]
+            ? 0
+            : team === this.duelTeams[1]
+              ? 1
+              : undefined
+          : undefined;
+      },
       qualifier: this.qualifierView(),
       authorizedReveal:
         this.authorizedReveal && this.authorizedReveal.roundId === this.room.round?.id

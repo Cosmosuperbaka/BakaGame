@@ -1,3 +1,7 @@
+import { CEEPrivateEventService } from "./CEEPrivateEventService";
+import { validCEEPrivateClueKeys } from "../domain/CEEPrivateCluePolicy";
+import type { CEETournamentClueKey } from "../shared/CEETournamentClues";
+import { validCEEPrivateTeamNames } from "../domain/CEEPrivateTeamNames";
 import { createHash } from "node:crypto";
 import type { CEEDuelRules } from "../domain/CEEMatchDuel";
 import { createCEEMatchRoster, type CEEMatchRosterManifest } from "../domain/CEEMatchRoster";
@@ -38,6 +42,8 @@ interface Creation {
   mode: Mode;
   seatLimit: number;
   teamCount: number;
+  teamNames?: string[];
+  clueKeys?: CEETournamentClueKey[];
 }
 
 const MS_DAY = 86_400_000;
@@ -66,7 +72,13 @@ const shape = (
   Object.keys(value).every((key) => required.includes(key) || optional.includes(key));
 
 function readCreation(input: unknown, now: number): Creation | null {
-  if (!shape(input, ["title", "startAt", "endAt", "timeZone", "mode", "seatLimit"], ["teamCount"]))
+  if (
+    !shape(
+      input,
+      ["title", "startAt", "endAt", "timeZone", "mode", "seatLimit"],
+      ["teamCount", "teamNames", "clueKeys"]
+    )
+  )
     return null;
   const { title, startAt, endAt, timeZone, mode, seatLimit } = input;
   if (
@@ -96,7 +108,20 @@ function readCreation(input: unknown, now: number): Creation | null {
     (mode === "individualQualifier" && (teamCount !== 0 || seatLimit < 3))
   )
     return null;
-  return { title, startAt, endAt, timeZone, mode, seatLimit, teamCount };
+  if (input.clueKeys !== undefined && !validCEEPrivateClueKeys(input.clueKeys)) return null;
+  if (input.teamNames !== undefined && !validCEEPrivateTeamNames(input.teamNames, teamCount))
+    return null;
+  return {
+    title,
+    startAt,
+    endAt,
+    timeZone,
+    mode,
+    seatLimit,
+    teamCount,
+    ...(input.clueKeys !== undefined ? { clueKeys: [...input.clueKeys] } : {}),
+    ...(input.teamNames !== undefined ? { teamNames: [...input.teamNames] } : {}),
+  };
 }
 
 const teamsFor = (match: Pick<CEEPrivateMatchProvisionRecord, "teamCount">) =>
@@ -134,7 +159,14 @@ const safeApplication = ({
 const ownerView = (match: CEEPrivateMatchProvisionRecord) => ({
   ...publicMatch(match),
   revision: match.revision,
+  ...(match.clueKeys !== undefined ? { clueKeys: [...match.clueKeys] } : {}),
   teamIds: teamsFor(match),
+  teams: teamsFor(match).map((id, index) => ({
+    id,
+    label:
+      match.teamNames?.[index] ??
+      (match.mode === "duel" ? ["A 队", "B 队"][index]! : `队伍 ${index + 1}`),
+  })),
   applications: match.applications.map(safeApplication),
 });
 const applicantView = (match: CEEPrivateMatchProvisionRecord, userId: string, now: number) => {
@@ -142,7 +174,14 @@ const applicantView = (match: CEEPrivateMatchProvisionRecord, userId: string, no
   return {
     ...publicMatch(match),
     accepting: !match.sealed && match.endAt > now && match.applications.length < MAX_APPLICATIONS,
-    application: item ? safeApplication(item) : null,
+    application: item
+      ? {
+          ...safeApplication(item),
+          ...(item.status === "approved" && item.teamId && match.teamNames
+            ? { teamName: match.teamNames[teamsFor(match).indexOf(item.teamId)] }
+            : {}),
+        }
+      : null,
   };
 };
 
@@ -174,7 +213,59 @@ function sealedManifest(match: CEEPrivateMatchProvisionRecord): CEEMatchRosterMa
 }
 
 /** Private organizer-led enrollment. Public rooms and ordinary login remain independent. */
-export class CEEPrivateMatchProvisionService {
+function reviewApplication(
+  match: CEEPrivateMatchProvisionRecord,
+  previous: Application,
+  decision: "assign" | "revoke" | "reject" | "approve",
+  teamId: unknown
+): Application | null {
+  const role = roleFor(previous);
+  if (decision === "assign") {
+    if (
+      role !== "player" ||
+      previous.status !== "approved" ||
+      !previous.seatId ||
+      typeof teamId !== "string" ||
+      !teamsFor(match).includes(teamId)
+    )
+      return null;
+    return { ...previous, teamId };
+  }
+  if (decision === "revoke") {
+    if (role === "player" || previous.status !== "approved" || teamId !== undefined) return null;
+    return { ...previous, status: "revoked" };
+  }
+  if (previous.status !== "pending") return null;
+  if (decision === "reject")
+    return teamId === undefined ? { ...previous, status: "rejected" } : null;
+  return approveApplication(match, previous, role, teamId);
+}
+
+function approveApplication(
+  match: CEEPrivateMatchProvisionRecord,
+  previous: Application,
+  role: ReturnType<typeof roleFor>,
+  teamId: unknown
+): Application | null {
+  if (role !== "player") {
+    if (teamId !== undefined || (role === "capture" && approvedCapture(match))) return null;
+    return { ...previous, status: "approved" };
+  }
+  if (
+    approvedPlayers(match).length >= match.seatLimit ||
+    (match.teamCount === 0
+      ? teamId !== undefined
+      : typeof teamId !== "string" || !teamsFor(match).includes(teamId))
+  )
+    return null;
+  return {
+    ...previous,
+    status: "approved",
+    seatId: crypto.randomUUID(),
+    ...(typeof teamId === "string" ? { teamId } : {}),
+  };
+}
+export class CEEPrivateMatchProvisionService extends CEEPrivateEventService {
   readonly access: CEEPrivateMatchAccess;
   readonly entry: CEEPrivateMatchRoom;
   private readonly now: () => number;
@@ -187,6 +278,7 @@ export class CEEPrivateMatchProvisionService {
       now?: () => number;
     }
   ) {
+    super(options);
     this.now = options.now ?? Date.now;
     this.access = new CEEPrivateMatchAccess(options.accounts, (matchId) => {
       const record = this.readRecord(matchId);
@@ -235,9 +327,26 @@ export class CEEPrivateMatchProvisionService {
   async readOwn(headers: Headers, matchId: string) {
     const userId = await this.options.accounts.currentUserId(headers);
     const match = userId && this.readRecord(matchId);
-    return match && match.ownerUserId !== userId ? applicantView(match, userId, this.now()) : null;
+    if (!match || match.ownerUserId === userId) return null;
+    if (
+      match.sealed &&
+      this.options.store.events?.linked(matchId) &&
+      !match.applications.some((a) => a.userId === userId && a.status === "approved")
+    )
+      return null;
+    return applicantView(match, userId, this.now());
   }
 
+  private lockedEventApplicant(
+    match: CEEPrivateMatchProvisionRecord,
+    existing: Application | undefined
+  ): boolean {
+    return Boolean(
+      match.sealed &&
+      existing?.status !== "approved" &&
+      this.options.store.events?.linked(match.matchId)
+    );
+  }
   async apply(headers: Headers, matchId: string, input: unknown) {
     const userId = await this.options.accounts.currentUserId(headers);
     if (!userId || !shape(input, ["label"], ["requestedRole"]) || !text(input.label, 48))
@@ -249,6 +358,7 @@ export class CEEPrivateMatchProvisionService {
       const match = this.readRecord(matchId);
       if (!match || match.ownerUserId === userId) return null;
       const existing = match.applications.find((item) => item.userId === userId);
+      if (this.lockedEventApplicant(match, existing)) return null;
       if (existing)
         return roleFor(existing) === requestedRole
           ? applicantView(match, userId, this.now())
@@ -279,6 +389,58 @@ export class CEEPrivateMatchProvisionService {
     return null;
   }
 
+  async updateClues(headers: Headers, matchId: string, input: unknown) {
+    const userId = await this.options.accounts.currentUserId(headers);
+    if (
+      !userId ||
+      !shape(input, ["expectedRevision", "clueKeys"]) ||
+      !validCEEPrivateClueKeys(input.clueKeys)
+    )
+      return null;
+    const match = this.readRecord(matchId);
+    if (
+      !match ||
+      userId !== match.ownerUserId ||
+      match.sealed ||
+      match.endAt <= this.now() ||
+      match.revision !== input.expectedRevision
+    )
+      return null;
+    const next = { ...match, clueKeys: [...input.clueKeys], revision: match.revision + 1 };
+    return this.options.store.compareReplace(matchId, match.revision, next)
+      ? ownerView(next)
+      : null;
+  }
+
+  async updateTeams(headers: Headers, matchId: string, input: unknown) {
+    const userId = await this.options.accounts.currentUserId(headers);
+    if (!userId || !shape(input, ["teamNames", "expectedRevision"])) return null;
+    const match = this.readRecord(matchId);
+    if (
+      !match ||
+      userId !== match.ownerUserId ||
+      match.sealed ||
+      match.endAt <= this.now() ||
+      match.mode === "individualQualifier" ||
+      match.revision !== input.expectedRevision ||
+      !Array.isArray(input.teamNames) ||
+      !validCEEPrivateTeamNames(input.teamNames, input.teamNames.length) ||
+      input.teamNames.length < match.teamCount ||
+      input.teamNames.length > match.seatLimit ||
+      (match.mode === "duel" && input.teamNames.length !== 2)
+    )
+      return null;
+    const next = {
+      ...match,
+      teamCount: input.teamNames.length,
+      teamNames: [...input.teamNames],
+      revision: match.revision + 1,
+    };
+    return this.options.store.compareReplace(matchId, match.revision, next)
+      ? ownerView(next)
+      : null;
+  }
+
   async review(headers: Headers, matchId: string, input: unknown) {
     const userId = await this.options.accounts.currentUserId(headers);
     if (
@@ -287,7 +449,8 @@ export class CEEPrivateMatchProvisionService {
       !identifier(input.applicationId) ||
       (input.decision !== "approve" &&
         input.decision !== "reject" &&
-        input.decision !== "revoke") ||
+        input.decision !== "revoke" &&
+        input.decision !== "assign") ||
       !integer(input.expectedRevision, 0, Number.MAX_SAFE_INTEGER - 1)
     )
       return null;
@@ -304,36 +467,8 @@ export class CEEPrivateMatchProvisionService {
       ({ applicationId }) => applicationId === input.applicationId
     );
     if (!previous) return null;
-    const role = roleFor(previous);
-    const teamId = input.teamId;
-    let decided: Application;
-    if (input.decision === "revoke") {
-      if (role === "player" || previous.status !== "approved" || teamId !== undefined) return null;
-      decided = { ...previous, status: "revoked" };
-    } else {
-      if (previous.status !== "pending") return null;
-      if (input.decision === "reject") {
-        if (teamId !== undefined) return null;
-        decided = { ...previous, status: "rejected" };
-      } else if (role === "player") {
-        if (
-          approvedPlayers(match).length >= match.seatLimit ||
-          (match.teamCount === 0
-            ? teamId !== undefined
-            : typeof teamId !== "string" || !teamsFor(match).includes(teamId))
-        )
-          return null;
-        decided = {
-          ...previous,
-          status: "approved",
-          seatId: crypto.randomUUID(),
-          ...(typeof teamId === "string" ? { teamId } : {}),
-        };
-      } else {
-        if (teamId !== undefined || (role === "capture" && approvedCapture(match))) return null;
-        decided = { ...previous, status: "approved" };
-      }
-    }
+    const decided = reviewApplication(match, previous, input.decision, input.teamId);
+    if (!decided) return null;
     const next = {
       ...match,
       revision: match.revision + 1,
@@ -341,7 +476,12 @@ export class CEEPrivateMatchProvisionService {
         item.applicationId === previous.applicationId ? decided : item
       ),
     };
-    return this.options.store.compareReplace(matchId, match.revision, next)
+    return this.options.store.compareReplace(
+      matchId,
+      match.revision,
+      next,
+      input.decision === "assign" ? previous.applicationId : undefined
+    )
       ? ownerView(next)
       : null;
   }
@@ -398,6 +538,28 @@ export class CEEPrivateMatchProvisionService {
     return this.readRecord(matchId)?.sealed === true;
   }
 
+  approvedTeamLabels(matchId: string): ReadonlyMap<string, string> {
+    const match = this.readRecord(matchId);
+    return new Map(
+      match?.sealed && match.teamNames
+        ? teamsFor(match).map((id, i) => [id, match.teamNames![i]!])
+        : []
+    );
+  }
+
+  approvedSeatTeamLabels(matchId: string): ReadonlyMap<string, string> {
+    const m = this.readRecord(matchId);
+    if (!m?.sealed || !m.teamNames || m.mode === "individualQualifier") return new Map();
+    const names = this.approvedTeamLabels(matchId);
+    return new Map(
+      approvedPlayers(m).flatMap((p) =>
+        p.seatId && p.teamId && names.has(p.teamId)
+          ? [[p.seatId, names.get(p.teamId)!] as const]
+          : []
+      )
+    );
+  }
+
   /** Only approved roster labels, already scoped to the sealed native seat. */
   approvedSeatLabels(matchId: string): ReadonlyMap<string, string> {
     const match = this.readRecord(matchId);
@@ -415,13 +577,21 @@ export class CEEPrivateMatchProvisionService {
     const fixedCaptureUserId = capture?.userId ?? null;
     const rosterVersion = createHash("sha256")
       .update(
-        JSON.stringify(fixedCaptureUserId === null ? manifest : { manifest, fixedCaptureUserId })
+        JSON.stringify(
+          match.teamNames || match.clueKeys
+            ? { manifest, fixedCaptureUserId, teamNames: match.teamNames, clueKeys: match.clueKeys }
+            : fixedCaptureUserId === null
+              ? manifest
+              : { manifest, fixedCaptureUserId }
+        )
       )
       .digest("hex");
     const labels = new Map(match.applications.map(({ userId, label }) => [userId, label]));
     const { duelRules, qualifierRules, checkpoint, ...native } = setup;
     return new CEEPrivateMatchRuntime({
       ...native,
+      ...(match.teamNames ? { approvedTeamLabels: this.approvedTeamLabels(matchId) } : {}),
+      ...(match.clueKeys !== undefined ? { clueKeys: match.clueKeys } : {}),
       now: native.now ?? this.now,
       fixedCaptureUserId,
       access: this.access,

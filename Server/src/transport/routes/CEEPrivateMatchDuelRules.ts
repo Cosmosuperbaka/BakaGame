@@ -14,6 +14,10 @@ interface RulesView {
 }
 
 interface RuntimeRules {
+  nextDuelGame?(
+    headers: Headers,
+    change: { game: number; expectedRevision: number }
+  ): Promise<unknown>;
   readDuelRules(headers: Headers): Promise<RulesView | null>;
   updateDuelRules(
     headers: Headers,
@@ -44,9 +48,18 @@ function integer(value: unknown, min: number): value is number {
 
 function decodeRules(raw: unknown): DuelRulesInput | null {
   const required = ["seriesPoints", "exactPoints", "matchPoint", "overtime"] as const;
-  const data = fields(raw, required) ?? fields(raw, [...required, "resetBPOnOvertime"]);
+  const optional = ["resetBPOnOvertime", "bestOf", "resetBPBetweenGames"] as const;
+  const data = fields(raw, [
+    ...required,
+    ...optional.filter((key) => typeof raw === "object" && raw !== null && Object.hasOwn(raw, key)),
+  ]);
   if (
     !data ||
+    (Object.hasOwn(data, "bestOf") &&
+      data.bestOf !== 1 &&
+      data.bestOf !== 3 &&
+      data.bestOf !== 5) ||
+    (Object.hasOwn(data, "resetBPBetweenGames") && typeof data.resetBPBetweenGames !== "boolean") ||
     !integer(data.seriesPoints, 0) ||
     !integer(data.exactPoints, 1) ||
     !integer(data.matchPoint, 1) ||
@@ -58,6 +71,12 @@ function decodeRules(raw: unknown): DuelRulesInput | null {
     seriesPoints,
     exactPoints,
     matchPoint,
+    ...(data.bestOf === 1 || data.bestOf === 3 || data.bestOf === 5
+      ? { bestOf: data.bestOf as 1 | 3 | 5 }
+      : {}),
+    ...(typeof data.resetBPBetweenGames === "boolean"
+      ? { resetBPBetweenGames: data.resetBPBetweenGames }
+      : {}),
     ...(typeof resetBPOnOvertime === "boolean" ? { resetBPOnOvertime } : {}),
   };
   const cs = fields(overtime, ["mode"]);
@@ -66,7 +85,7 @@ function decodeRules(raw: unknown): DuelRulesInput | null {
   if (race?.mode !== "race" || !integer(race.target, 1)) return null;
   return { ...config, overtime: { mode: "race", target: race.target } };
 }
-async function decodeRequest(request: Request) {
+async function boundedJson(request: Request): Promise<unknown> {
   if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json")
     return null;
   const reader = request.body?.getReader();
@@ -85,15 +104,18 @@ async function decodeRequest(request: Request) {
       }
       body += decoder.decode(value, { stream: true });
     }
-    const payload = fields(JSON.parse(body + decoder.decode()), ["expectedRevision", "rules"]);
-    if (!payload || !integer(payload.expectedRevision, 0)) return null;
-    const rules = decodeRules(payload.rules);
-    return rules ? { rules, expectedRevision: payload.expectedRevision } : null;
+    return JSON.parse(body + decoder.decode());
   } finally {
     reader.releaseLock();
   }
 }
 
+async function decodeRequest(request: Request) {
+  const payload = fields(await boundedJson(request), ["expectedRevision", "rules"]);
+  if (!payload || !integer(payload.expectedRevision, 0)) return null;
+  const rules = decodeRules(payload.rules);
+  return rules ? { rules, expectedRevision: payload.expectedRevision } : null;
+}
 function reply(view: RulesView | null) {
   if (!view || !integer(view.revision, 0) || typeof view.editable !== "boolean") return notFound();
   const rules = decodeRules(view.rules);
@@ -119,6 +141,48 @@ export function ceePrivateMatchDuelRulesRoutes(
   if (origin.origin !== trustedOrigin || !["http:", "https:"].includes(origin.protocol))
     throw new TypeError("Expected a configured browser origin");
   return new Elysia({ name: "cee-private-match-duel-rules" })
+    .post(
+      "/api/cee/private-matches/:matchId/next-duel-game",
+      async ({ request, params }) => {
+        if (request.headers.get("origin") !== trustedOrigin || new URL(request.url).search)
+          return notFound();
+        try {
+          const result = await access.withAccess(
+            request.headers,
+            params.matchId,
+            "manage",
+            async (grant) => {
+              if (grant.role !== "owner") return notFound();
+              const data = fields(await boundedJson(request), ["game", "expectedRevision"]);
+              if (
+                !data ||
+                !integer(data.game, 1) ||
+                data.game > 5 ||
+                !integer(data.expectedRevision, 0)
+              )
+                return notFound();
+              const runtime = findRuntime(params.matchId);
+              if (!runtime?.nextDuelGame) return notFound();
+              try {
+                const saved = await runtime.nextDuelGame(request.headers, {
+                  game: data.game,
+                  expectedRevision: data.expectedRevision,
+                });
+                return saved
+                  ? Response.json({ ok: true }, { headers })
+                  : Response.json({ error: "stale_or_locked" }, { status: 409, headers });
+              } catch {
+                return Response.json({ error: "outcome_unknown" }, { status: 503, headers });
+              }
+            }
+          );
+          return result.ok ? result.value : notFound();
+        } catch {
+          return notFound();
+        }
+      },
+      { parse: "none" }
+    )
     .get(path, async ({ request, params }) => {
       try {
         const from = request.headers.get("origin");

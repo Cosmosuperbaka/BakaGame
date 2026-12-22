@@ -110,16 +110,18 @@ test("private mode config authorizes owner, validates exact schema, and forwards
         origin
       )
     ).status
-  ).toBe(404);
+  ).toBe(409);
   expect(await (await post("owner", change, origin)).json()).toEqual({
     config: change.config,
     availableModes: modes,
     revision: 2,
     editable: true,
   });
-  expect((await post("owner", change, origin)).status).toBe(404);
+  expect(await (await post("owner", change, origin)).json()).toEqual({ error: "stale_revision" });
   editable = false;
-  expect((await post("owner", { ...change, expectedRevision: 2 }, origin)).status).toBe(404);
+  expect(await (await post("owner", { ...change, expectedRevision: 2 }, origin)).json()).toEqual({
+    error: "rules_locked",
+  });
   expect(writes).toBe(1);
 });
 
@@ -171,21 +173,23 @@ test("real configuration route matches roster capabilities and refuses race agai
     );
   const initial = await read();
   expect(initial.availableModes).toEqual(["teamQualifier", "individualQualifier"]);
-  expect((await write(initial.revision, "duel")).status).toBe(404);
+  expect(await (await write(initial.revision, "duel")).json()).toEqual({
+    error: "mode_unavailable",
+  });
   const configured = await (await write(initial.revision, "teamQualifier")).json();
   expect(configured.config.mode).toBe("teamQualifier");
   const opening = runtime.open(new Headers({ cookie: "owner" }));
   await pickerEntered.promise;
   try {
     expect((await read()).editable).toBe(false);
-    expect((await write(configured.revision, "individualQualifier")).status).toBe(404);
+    expect((await write(configured.revision, "individualQualifier")).status).toBe(409);
   } finally {
     answer.resolve(character(1));
   }
   expect((await opening)?.qualifier?.phase).toBe("qualifier");
   const locked = await read();
   expect(locked.config.mode).toBe("teamQualifier");
-  expect((await write(locked.revision, "individualQualifier")).status).toBe(404);
+  expect((await write(locked.revision, "individualQualifier")).status).toBe(409);
 });
 
 test("read-only recovery marker is owner-only and belongs to durable qualifier, not any locked mode", async () => {

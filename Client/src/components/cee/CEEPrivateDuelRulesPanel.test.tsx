@@ -213,3 +213,39 @@ test("same BP flag with different official points cannot confirm save and draft 
   expect(threshold).toHaveValue(42);
   expect(screen.queryByText("比赛规则已保存。")).toBeNull();
 });
+
+test("BO5 displays only three win slots per named team and distinguishes game from series", () => {
+  const series = {
+    bestOf: 5 as const,
+    game: 4,
+    wins: [3, 1] as const,
+    phase: "finished" as const,
+    winner: 0 as const,
+    revision: 12,
+  };
+  const duel = {
+    phase: "finished" as const,
+    teamNames: ["青空", "千夏"] as const,
+    scores: [30, 24] as const,
+    overtimeTotal: [0, 0] as const,
+    overtimeMode: "cs" as const,
+    overtimeBlock: 0,
+    winner: 0 as const,
+    series,
+  };
+  render(<CEEPrivateDuelScoreboard duel={duel} />);
+  const summary = screen.getByRole("region", { name: "系列赛比分" });
+  const team = within(summary).getByRole("listitem", { name: "青空，已胜 3 局，需胜 3 局" });
+  expect(team.querySelectorAll("span.h-1\\.5")).toHaveLength(3);
+  expect(within(summary).getByText("青空赢得系列赛")).toBeInTheDocument();
+  expect(screen.getByText("青空赢得本小局")).toBeInTheDocument();
+});
+
+test("BO3 organizer sees carry-over enabled when the server omits its optional boolean", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(Response.json({ ...fixture, rules: { ...fixture.rules, bestOf: 3 } }))
+  );
+  render(<CEEPrivateDuelRulesPanel matchId="fixed" locked={false} onBlocked={() => undefined} />);
+  expect(await screen.findByRole("switch", { name: "小局之间保留作品 BP" })).toBeChecked();
+});

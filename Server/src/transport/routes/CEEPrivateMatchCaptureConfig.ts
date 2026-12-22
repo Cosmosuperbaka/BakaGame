@@ -41,6 +41,12 @@ const keyValid = (key: unknown): key is string =>
 const safeLabel = (label: unknown): label is string =>
   typeof label === "string" && label.trim() === label && label.length >= 1 && label.length <= 120;
 
+function checkCaptureRevision(before: CaptureStatus, expected: number | undefined) {
+  if (!validRevision(before.revision)) return undefined;
+  if (expected === undefined) return no();
+  if (expected !== before.revision) return conflict();
+  return undefined;
+}
 async function change(
   request: Request
 ): Promise<{ key: string | null; armed: boolean; expectedRevision?: number } | null> {
@@ -173,10 +179,8 @@ export function ceePrivateMatchCaptureConfigRoutes(
             try {
               const before = await runtime.readCaptureConfig(request.headers);
               if (!before) return no();
-              if (validRevision(before.revision)) {
-                if (update.expectedRevision === undefined) return no();
-                if (update.expectedRevision !== before.revision) return conflict();
-              }
+              const deniedRevision = checkCaptureRevision(before, update.expectedRevision);
+              if (deniedRevision) return deniedRevision;
               const status = await runtime.configureCapture(
                 request.headers,
                 candidate?.userId ?? null,

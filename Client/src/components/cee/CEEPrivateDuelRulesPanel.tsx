@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
-import { Label } from "@/components/ui/Label";
+import { SettingRow, SettingsFields } from "@/components/common/room/settings/Layout";
 import {
   Select,
   SelectContent,
@@ -15,6 +15,8 @@ import { Switch } from "@/components/ui/Switch";
 import { isCEECount, toCEERecord } from "@/lib/CEEPrivateDuelView";
 
 type DuelRules = {
+  bestOf?: 1 | 3 | 5;
+  resetBPBetweenGames?: boolean;
   seriesPoints: number;
   exactPoints: number;
   matchPoint: number;
@@ -24,6 +26,8 @@ type DuelRules = {
 
 type RuleDocument = { rules: DuelRules; revision: number; editable: boolean };
 type RuleDraft = {
+  bestOf: 1 | 3 | 5;
+  resetBPBetweenGames: boolean;
   seriesPoints: string;
   exactPoints: string;
   matchPoint: string;
@@ -47,6 +51,8 @@ function rulesFrom(value: unknown): DuelRules | null {
   const overtime = toCEERecord(rule?.overtime);
   if (
     !rule ||
+    (rule.bestOf !== undefined && rule.bestOf !== 1 && rule.bestOf !== 3 && rule.bestOf !== 5) ||
+    (rule.resetBPBetweenGames !== undefined && typeof rule.resetBPBetweenGames !== "boolean") ||
     !within(rule.seriesPoints, 0, 1000) ||
     !within(rule.exactPoints, 1, 1000) ||
     !within(rule.matchPoint, 1, 100_000) ||
@@ -55,10 +61,22 @@ function rulesFrom(value: unknown): DuelRules | null {
   )
     return null;
   const { seriesPoints, exactPoints, matchPoint, resetBPOnOvertime = true } = rule;
+  const series =
+    rule.bestOf === 3 || rule.bestOf === 5
+      ? ({ bestOf: rule.bestOf, resetBPBetweenGames: rule.resetBPBetweenGames === true } as const)
+      : {};
   if (overtime?.mode === "cs")
-    return { seriesPoints, exactPoints, matchPoint, resetBPOnOvertime, overtime: { mode: "cs" } };
+    return {
+      ...series,
+      seriesPoints,
+      exactPoints,
+      matchPoint,
+      resetBPOnOvertime,
+      overtime: { mode: "cs" },
+    };
   if (overtime?.mode !== "race" || !within(overtime.target, 1, 1000)) return null;
   return {
+    ...series,
     seriesPoints,
     exactPoints,
     matchPoint,
@@ -76,6 +94,8 @@ function decodeDocument(value: unknown): RuleDocument | null {
 
 function draftFrom(rules: DuelRules): RuleDraft {
   return {
+    bestOf: rules.bestOf ?? 1,
+    resetBPBetweenGames: rules.resetBPBetweenGames ?? false,
     seriesPoints: String(rules.seriesPoints),
     exactPoints: String(rules.exactPoints),
     matchPoint: String(rules.matchPoint),
@@ -88,6 +108,8 @@ function draftFrom(rules: DuelRules): RuleDraft {
 function parseDraft(draft: RuleDraft): DuelRules | null {
   const integer = (value: string) => (/^\d+$/u.test(value) ? Number(value) : NaN);
   return rulesFrom({
+    bestOf: draft.bestOf,
+    resetBPBetweenGames: draft.resetBPBetweenGames,
     seriesPoints: integer(draft.seriesPoints),
     exactPoints: integer(draft.exactPoints),
     matchPoint: integer(draft.matchPoint),
@@ -103,6 +125,8 @@ function ruleEndpoint(matchId: string) {
 
 function sameRules(left: DuelRules, right: DuelRules) {
   return (
+    (left.bestOf ?? 1) === (right.bestOf ?? 1) &&
+    (left.resetBPBetweenGames ?? false) === (right.resetBPBetweenGames ?? false) &&
     left.seriesPoints === right.seriesPoints &&
     left.exactPoints === right.exactPoints &&
     left.matchPoint === right.matchPoint &&
@@ -134,68 +158,103 @@ function RulesFields({
   disabled: boolean;
 }) {
   return (
-    <fieldset disabled={disabled} className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      {fields.map(([key, title, min, max]) => (
-        <div className="space-y-2" key={key}>
-          <Label htmlFor={id + key}>{title}</Label>
-          <Input
-            id={id + key}
-            type="number"
-            min={min}
-            max={max}
-            step={1}
-            value={draft[key]}
-            onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-          />
-        </div>
-      ))}
-      <div className="space-y-2">
-        <Label htmlFor={id + "overtime"}>加时方式</Label>
-        <Select
-          value={draft.mode}
+    <fieldset disabled={disabled}>
+      <SettingsFields>
+        <SettingRow label="系列赛赛制" htmlFor={id + "best-of"} disabled={disabled}>
+          <Select
+            value={String(draft.bestOf)}
+            disabled={disabled}
+            onValueChange={(v) => {
+              if (v === "1" || v === "3" || v === "5")
+                setDraft({ ...draft, bestOf: Number(v) as 1 | 3 | 5 });
+            }}
+          >
+            <SelectTrigger id={id + "best-of"}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="1">BO1 · 单局决胜</SelectItem>
+              <SelectItem value="3">BO3 · 三局两胜</SelectItem>
+              <SelectItem value="5">BO5 · 五局三胜</SelectItem>
+            </SelectContent>
+          </Select>
+        </SettingRow>
+        {draft.bestOf !== 1 ? (
+          <SettingRow
+            label="小局之间保留作品 BP"
+            htmlFor={id + "keep-game-bp"}
+            disabled={disabled}
+            description="默认保留。关闭后，开始下一小局时清空两队的作品封锁；不改变本小局的加时规则。"
+          >
+            <Switch
+              id={id + "keep-game-bp"}
+              checked={!draft.resetBPBetweenGames}
+              disabled={disabled}
+              onCheckedChange={(keep) => setDraft({ ...draft, resetBPBetweenGames: !keep })}
+            />
+          </SettingRow>
+        ) : null}
+        {fields.map(([key, title, min, max]) => (
+          <SettingRow key={key} label={title} htmlFor={id + key} disabled={disabled}>
+            <Input
+              id={id + key}
+              className="w-24 text-right tabular-nums"
+              type="number"
+              min={min}
+              max={max}
+              step={1}
+              value={draft[key]}
+              onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
+            />
+          </SettingRow>
+        ))}
+        <SettingRow label="加时方式" htmlFor={id + "overtime"} disabled={disabled}>
+          <Select
+            value={draft.mode}
+            disabled={disabled}
+            onValueChange={(mode) => {
+              if (mode === "cs" || mode === "race") setDraft({ ...draft, mode });
+            }}
+          >
+            <SelectTrigger id={id + "overtime"}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="race">精确命中竞速</SelectItem>
+              <SelectItem value="cs">CS 式加时</SelectItem>
+            </SelectContent>
+          </Select>
+        </SettingRow>
+        {draft.mode === "race" ? (
+          <SettingRow label="加时命中目标" htmlFor={id + "target"} disabled={disabled}>
+            <Input
+              id={id + "target"}
+              className="w-24 text-right tabular-nums"
+              type="number"
+              min={1}
+              max={1000}
+              step={1}
+              value={draft.target}
+              onChange={(event) => setDraft({ ...draft, target: event.target.value })}
+            />
+          </SettingRow>
+        ) : null}
+        <SettingRow
+          label="进入加时时清空作品 BP"
+          htmlFor={id + "reset-bp"}
           disabled={disabled}
-          onValueChange={(mode) => {
-            if (mode === "cs" || mode === "race") setDraft({ ...draft, mode });
-          }}
+          descriptionId={id + "reset-bp-description"}
+          description="两种加时规则均适用。关闭后，常规赛的作品封锁会带入加时；不影响按题数重置或手动重置。"
         >
-          <SelectTrigger id={id + "overtime"}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="race">精确命中竞速</SelectItem>
-            <SelectItem value="cs">CS 式加时</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      {draft.mode === "race" ? (
-        <div className="space-y-2">
-          <Label htmlFor={id + "target"}>加时命中目标</Label>
-          <Input
-            id={id + "target"}
-            type="number"
-            min={1}
-            max={1000}
-            step={1}
-            value={draft.target}
-            onChange={(event) => setDraft({ ...draft, target: event.target.value })}
+          <Switch
+            id={id + "reset-bp"}
+            aria-describedby={id + "reset-bp-description"}
+            checked={draft.resetBPOnOvertime}
+            disabled={disabled}
+            onCheckedChange={(resetBPOnOvertime) => setDraft({ ...draft, resetBPOnOvertime })}
           />
-        </div>
-      ) : null}
-      <div className="flex items-center gap-3 rounded-md border bg-muted/30 p-3 sm:col-span-3">
-        <Switch
-          id={id + "reset-bp"}
-          aria-describedby={id + "reset-bp-description"}
-          checked={draft.resetBPOnOvertime}
-          disabled={disabled}
-          onCheckedChange={(resetBPOnOvertime) => setDraft({ ...draft, resetBPOnOvertime })}
-        />
-        <div className="space-y-1">
-          <Label htmlFor={id + "reset-bp"}>进入加时时清空作品 BP</Label>
-          <p id={id + "reset-bp-description"} className="text-sm text-muted-foreground">
-            两种加时规则均适用。关闭后，常规赛的作品封锁会带入加时；不影响按题数重置或手动重置。
-          </p>
-        </div>
-      </div>
+        </SettingRow>
+      </SettingsFields>
     </fieldset>
   );
 }

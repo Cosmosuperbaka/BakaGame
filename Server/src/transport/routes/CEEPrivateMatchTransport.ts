@@ -1,4 +1,8 @@
-import { ceePrivateMatchDrainHTTP, takeCEEPrivateMatchLease, type CEEPrivateMatchDrain } from "./CEEPrivateMatchDrain";
+import {
+  ceePrivateMatchDrainHTTP,
+  takeCEEPrivateMatchLease,
+  type CEEPrivateMatchDrain,
+} from "./CEEPrivateMatchDrain";
 import { ceePrivateMatchAdjudicationRoutes } from "./CEEPrivateMatchAdjudication";
 import { Elysia } from "elysia";
 
@@ -25,7 +29,7 @@ import { ceePrivateMatchSeriesPreflightRoutes } from "./CEEPrivateMatchSeriesPre
 import { ceePrivateMatchSocketRoutes } from "./CEEPrivateMatchSocket";
 
 /** Explicit composition for an isolated native CEE deployment or loopback validation.
- * Deliberately absent from the production App router and ordinary room directory.
+ * Not mounted by default in the site App router, and never in the ordinary room directory.
  */
 export function createCEEPrivateMatchTransport(options: {
   readonly access: CEEPrivateMatchAccess;
@@ -124,7 +128,9 @@ export function createCEEPrivateMatchTransport(options: {
     .use(ceePrivateMatchAdjudicationRoutes(access, findDurableAdjudication, trustedOrigin))
     .use(ceePrivateMatchCompetitionConfigRoutes(access, findRuntime, trustedOrigin))
     .use(ceePrivateMatchDuelRulesRoutes(access, findRuntime, trustedOrigin))
-    .use(ceePrivateMatchSocketRoutes(access, findSocketRuntime, trustedOrigin, presence, options.drain))
+    .use(
+      ceePrivateMatchSocketRoutes(access, findSocketRuntime, trustedOrigin, presence, options.drain)
+    )
     .use(
       ceePrivateMatchBroadcastRoutes(
         access,

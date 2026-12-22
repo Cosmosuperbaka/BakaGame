@@ -240,6 +240,7 @@ export class CEEOriginalService {
   ): Promise<unknown> {
     requireHost(session);
     validateCEESettings(settings);
+    if (settings.competitionClues) this.unsupported("原版房间不支持比赛线索");
     const { answerMode } = settings;
     for (const peer of this.sessions.values())
       if (peer.roomId === session.roomId) peer.settings = { ...peer.settings, answerMode };

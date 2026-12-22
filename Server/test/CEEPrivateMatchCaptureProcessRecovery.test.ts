@@ -1,17 +1,16 @@
+import { removeOwnedFixtureDirectory } from "./support/CEEPrivateFixtureCleanup";
 import { expect, test } from "bun:test";
 import {
   existsSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   realpathSync,
   renameSync,
-  rmdirSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { serialize } from "node:v8";
 import { CEEPrivateMatchRuntimeStore } from "../src/infrastructure/CEEPrivateMatchRuntimeStore";
 import { createAccountTestApp } from "./AccountFixtures";
@@ -369,10 +368,6 @@ test("genuine dedicated capture survives forced service restart without restorin
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       await child.exited;
     }
-    const found = realpathSync(dir);
-    if (dirname(found) !== root || !basename(found).startsWith("BakaGame-process-recovery-"))
-      throw new Error("Unexpected recovery fixture directory");
-    for (const file of readdirSync(found)) unlinkSync(join(found, file));
-    rmdirSync(found);
+    removeOwnedFixtureDirectory(dir, root, "BakaGame-process-recovery-", true);
   }
 }, 25_000);

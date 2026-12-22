@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
-import { Label } from "@/components/ui/Label";
+import { SettingRow, SettingsFields } from "@/components/common/room/settings/Layout";
 import {
   Select,
   SelectContent,
@@ -128,8 +128,7 @@ function ModeFields({ draft, setDraft, availableModes, disabled }: FieldsProps) 
   const isQualifier = draft.mode === "teamQualifier" || draft.mode === "individualQualifier";
   return (
     <fieldset disabled={disabled} className="space-y-4">
-      <div className="space-y-2">
-        <Label htmlFor={id + "mode"}>比赛模式</Label>
+      <SettingRow label="比赛模式" htmlFor={id + "mode"} disabled={disabled}>
         <Select
           disabled={disabled}
           value={draft.mode ?? ""}
@@ -148,15 +147,15 @@ function ModeFields({ draft, setDraft, availableModes, disabled }: FieldsProps) 
             ))}
           </SelectContent>
         </Select>
-        <UnavailableModes available={availableModes} />
-      </div>
+      </SettingRow>
+      <UnavailableModes available={availableModes} />
       {isQualifier ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor={id + "questions"}>预选赛题数</Label>
+          <SettingsFields>
+            <SettingRow label="预选赛题数" htmlFor={id + "questions"} disabled={disabled}>
               <Input
                 id={id + "questions"}
+                className="w-24 text-right tabular-nums"
                 type="number"
                 min={1}
                 max={1000}
@@ -164,11 +163,11 @@ function ModeFields({ draft, setDraft, availableModes, disabled }: FieldsProps) 
                 value={draft.qualifierQuestions}
                 onChange={(event) => setDraft({ ...draft, qualifierQuestions: event.target.value })}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={id + "point"}>决赛赛点门槛</Label>
+            </SettingRow>
+            <SettingRow label="决赛赛点门槛" htmlFor={id + "point"} disabled={disabled}>
               <Input
                 id={id + "point"}
+                className="w-24 text-right tabular-nums"
                 type="number"
                 min={1}
                 max={100_000}
@@ -176,8 +175,8 @@ function ModeFields({ draft, setDraft, availableModes, disabled }: FieldsProps) 
                 value={draft.matchPoint}
                 onChange={(event) => setDraft({ ...draft, matchPoint: event.target.value })}
               />
-            </div>
-          </div>
+            </SettingRow>
+          </SettingsFields>
           <p className="text-sm text-muted-foreground">
             预选赛取前半晋级，人数为奇数时向上取整。决赛积分清零，达到赛点后从下一题起可争冠。
           </p>

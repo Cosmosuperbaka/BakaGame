@@ -1,3 +1,18 @@
+import {
+  defaultTeamLabel,
+  normalizedTeamNames,
+  readNamedTeams,
+  type NamedMatchTeam,
+} from "@/lib/CEETournamentTeams";
+import {
+  CompetitionClueFields,
+  EnrollmentClueEditor,
+} from "@/components/cee/CEEPrivateCompetitionClues";
+import {
+  readCompetitionClues,
+  newCompetitionClues,
+  type CompetitionClueKey,
+} from "@/lib/CEEPrivateCompetitionClueModel";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
@@ -92,11 +107,50 @@ function Notice({ children }: { children: ReactNode }) {
   ) : null;
 }
 
+function TeamNameFields({
+  names,
+  onChange,
+  disabled,
+}: {
+  names: string[];
+  onChange: (i: number, value: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {names.map((label, i) => (
+        <FormField key={i} id={"cee-team-name-" + i} label={`第 ${i + 1} 队名称`}>
+          <Input
+            id={"cee-team-name-" + i}
+            value={label}
+            disabled={disabled}
+            required
+            onChange={(e) => onChange(i, e.target.value)}
+          />
+        </FormField>
+      ))}
+    </div>
+  );
+}
+
 export function CEEPrivateMatchCreatePage() {
   const [mode, setMode] = useState<Mode>("duel");
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [created, setCreated] = useState<string | null>(null);
+  const [clueKeys, setClueKeys] = useState<CompetitionClueKey[]>(() => [...newCompetitionClues]);
+  const [count, setCount] = useState("3");
+  const [labels, setLabels] = useState<string[]>([]);
+  const teamCountForMode =
+    mode === "duel"
+      ? 2
+      : mode === "teamQualifier"
+        ? Math.max(0, Math.min(12, Math.floor(Number(count)) || 0))
+        : 0;
+  const names = Array.from(
+    { length: teamCountForMode },
+    (_, i) => labels[i] ?? defaultTeamLabel(i)
+  );
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -112,6 +166,11 @@ export function CEEPrivateMatchCreatePage() {
       setNotice("请填写赛事名称，结束时间须晚于开始时间。");
       return;
     }
+    const teamNames = normalizedTeamNames(names);
+    if (!teamNames || names.length > seatLimit) {
+      setNotice("队名不能留空、重复或超过 32 个字符，队伍数不能超过席位数。");
+      return;
+    }
     setPending(true);
     setNotice("");
     try {
@@ -124,6 +183,8 @@ export function CEEPrivateMatchCreatePage() {
           seatLimit,
           mode,
           ...(mode === "teamQualifier" ? { teamCount } : {}),
+          ...(teamNames.length ? { teamNames } : {}),
+          clueKeys,
         })
       );
       if (!safeId(result?.matchId)) throw new Error("Invalid match response");
@@ -221,13 +282,34 @@ export function CEEPrivateMatchCreatePage() {
                       type="number"
                       min={3}
                       max={12}
-                      defaultValue={3}
+                      value={count}
+                      onChange={(event) => setCount(event.target.value)}
                       required
                       disabled={pending}
                     />
                   </FormField>
                 )}
               </div>
+              <CompetitionClueFields selected={clueKeys} change={setClueKeys} disabled={pending} />
+              {teamCountForMode > 0 && (
+                <fieldset className="space-y-3">
+                  <legend className="font-semibold">参赛队伍</legend>
+                  <p className="text-sm text-muted-foreground">
+                    这些队名也会显示在比分和直播画面上。
+                  </p>
+                  <TeamNameFields
+                    names={names}
+                    disabled={pending}
+                    onChange={(i, v) =>
+                      setLabels((prev) => {
+                        const next = [...prev];
+                        next[i] = v;
+                        return next;
+                      })
+                    }
+                  />
+                </fieldset>
+              )}
               <Button type="submit" disabled={pending}>
                 {pending ? "正在创建…" : "创建比赛"}
               </Button>
@@ -249,7 +331,7 @@ const statusText = {
 } as const;
 type ApplicationStatus = keyof typeof statusText;
 type ApplicationRole = "player" | "referee" | "capture";
-type ApplicationDecision = "approve" | "reject" | "revoke";
+type ApplicationDecision = "approve" | "reject" | "revoke" | "assign";
 const roleText = { player: "选手", referee: "裁判", capture: "主播" } as const;
 function readRole(value: unknown): ApplicationRole | null {
   if (value === undefined) return "player";
@@ -270,11 +352,12 @@ type ListedApplication = {
   teamId?: string;
 };
 type Enrollment = {
+  clueKeys?: CompetitionClueKey[];
   title: string;
   revision: number;
   sealed: boolean;
   seatLimit: number;
-  teams: readonly string[];
+  teams: readonly NamedMatchTeam[];
   applications: readonly ListedApplication[];
 };
 
@@ -301,6 +384,10 @@ function readList(value: unknown): Enrollment | null {
     !input.teamIds.every(safeId)
   )
     return null;
+  const teams = readNamedTeams(input.teamIds, input.teams);
+  if (!teams) return null;
+  const clueKeys = readCompetitionClues(input.clueKeys);
+  if (input.clueKeys !== undefined && !clueKeys) return null;
   const applications: ListedApplication[] = [];
   for (const raw of input.applications) {
     const row = asRecord(raw);
@@ -328,7 +415,8 @@ function readList(value: unknown): Enrollment | null {
     revision: input.revision,
     sealed: input.sealed,
     seatLimit: input.seatLimit,
-    teams: input.teamIds,
+    teams,
+    ...(clueKeys ? { clueKeys } : {}),
     applications,
   };
 }
@@ -399,6 +487,11 @@ function ApplicationForm({ matchId }: { matchId: string }) {
             <Badge variant="outline">
               {roleStatus(data.status, data.role, data.canReadCapture)}
             </Badge>
+            {data.teamName && (
+              <Badge className="ml-2" variant="secondary">
+                {data.teamName}
+              </Badge>
+            )}
             {data.status !== "none" && <span className="ml-2 text-sm">{roleText[data.role]}</span>}
           </p>
         )}
@@ -467,6 +560,7 @@ function decodeOwn(value: unknown): {
   status: ApplicationStatus;
   role: ApplicationRole;
   canReadCapture: boolean;
+  teamName?: string;
   ready: boolean;
   accepting: boolean;
 } | null {
@@ -480,6 +574,9 @@ function decodeOwn(value: unknown): {
     ? {
         status,
         role,
+        ...(status === "approved" && role === "player" && typeof application?.teamName === "string"
+          ? { teamName: application.teamName }
+          : {}),
         canReadCapture:
           input.sealed &&
           role === "capture" &&
@@ -511,11 +608,11 @@ function ReviewRow({
   finish,
 }: {
   row: ListedApplication;
-  teams: readonly string[];
+  teams: readonly NamedMatchTeam[];
   disabled: boolean;
   finish: (decision: ApplicationDecision, teamId?: string) => void;
 }) {
-  const [team, setTeam] = useState("");
+  const [team, setTeam] = useState(row.teamId ?? "");
   const player = row.role === "player";
   const chooseTeam = player && teams.length > 0;
   return (
@@ -524,9 +621,13 @@ function ReviewRow({
         <strong>{row.label}</strong>
         <Badge variant="outline">{roleStatus(row.status, row.role)}</Badge>
         {!player && <Badge variant="outline">{roleText[row.role]}</Badge>}
-        {row.teamId && <span className="text-sm">队伍 {row.teamId.slice(5)}</span>}
+        {row.teamId && (
+          <span className="text-sm">
+            {teams.find(({ id }) => id === row.teamId)?.label ?? "队伍待核对"}
+          </span>
+        )}
       </div>
-      {row.status === "pending" && !disabled && (
+      {(row.status === "pending" || (chooseTeam && row.status === "approved")) && !disabled && (
         <div className="flex flex-wrap items-center gap-2">
           {chooseTeam && (
             <Select value={team} onValueChange={setTeam}>
@@ -534,9 +635,9 @@ function ReviewRow({
                 <SelectValue placeholder="分配队伍" />
               </SelectTrigger>
               <SelectContent>
-                {teams.map((teamId) => (
+                {teams.map(({ id: teamId, label }) => (
                   <SelectItem key={teamId} value={teamId}>
-                    队伍 {teamId.slice(5)}
+                    {label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -544,14 +645,18 @@ function ReviewRow({
           )}
           <Button
             type="button"
-            disabled={chooseTeam && !team}
-            onClick={() => finish("approve", team || undefined)}
+            disabled={chooseTeam && (!team || (row.status === "approved" && team === row.teamId))}
+            onClick={() =>
+              finish(row.status === "approved" ? "assign" : "approve", team || undefined)
+            }
           >
-            {player ? "批准" : "任命"}
+            {row.status === "approved" ? "调整分队" : player ? "批准" : "任命"}
           </Button>
-          <Button type="button" variant="outline" onClick={() => finish("reject")}>
-            拒绝
-          </Button>
+          {row.status === "pending" && (
+            <Button type="button" variant="outline" onClick={() => finish("reject")}>
+              拒绝
+            </Button>
+          )}
         </div>
       )}
       {!player && row.status === "approved" && !disabled && (
@@ -560,6 +665,81 @@ function ReviewRow({
         </Button>
       )}
     </li>
+  );
+}
+
+function EditTeams({
+  data,
+  disabled,
+  save,
+}: {
+  data: Enrollment;
+  disabled: boolean;
+  save: (teamNames: string[]) => void;
+}) {
+  const [names, setNames] = useState(() => data.teams.map((t) => t.label));
+  const [notice, setNotice] = useState("");
+  const changed =
+    names.length !== data.teams.length || names.some((name, i) => name !== data.teams[i]?.label);
+  return (
+    <fieldset className="grid gap-3 rounded-md border p-4">
+      <legend className="px-1 font-semibold">参赛队伍</legend>
+      {data.sealed ? (
+        <div className="flex flex-wrap gap-2">
+          {data.teams.map((t) => (
+            <Badge key={t.id} variant="secondary">
+              {t.label}
+            </Badge>
+          ))}
+        </div>
+      ) : (
+        <>
+          <TeamNameFields
+            names={names}
+            disabled={disabled}
+            onChange={(i, v) => setNames((prev) => prev.map((n, j) => (i === j ? v : n)))}
+          />
+          <div className="flex flex-wrap gap-2">
+            {data.teams.length >= 3 && names.length < Math.min(12, data.seatLimit) && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => setNames((prev) => [...prev, defaultTeamLabel(prev.length)])}
+              >
+                添加队伍
+              </Button>
+            )}
+            {names.length > data.teams.length && (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={disabled}
+                onClick={() => setNames((prev) => prev.slice(0, -1))}
+              >
+                撤销新增
+              </Button>
+            )}
+            <Button
+              type="button"
+              disabled={disabled || !changed}
+              onClick={() => {
+                const valid = normalizedTeamNames(names);
+                if (!valid) {
+                  setNotice("队名不能留空、重复或超过 32 个字符。");
+                  return;
+                }
+                setNotice("");
+                save(valid);
+              }}
+            >
+              保存队伍
+            </Button>
+          </div>
+          <Notice>{notice}</Notice>
+        </>
+      )}
+    </fieldset>
   );
 }
 
@@ -576,7 +756,7 @@ function EnrollmentManager({ matchId }: { matchId: string }) {
   const canSeal =
     data &&
     approved.length === data.seatLimit &&
-    data.teams.every((team) => approved.some((row) => row.teamId === team));
+    data.teams.every((team) => approved.some((row) => row.teamId === team.id));
 
   async function change(path: string, body: unknown) {
     if (pending || needsRefresh) return;
@@ -617,6 +797,25 @@ function EnrollmentManager({ matchId }: { matchId: string }) {
               <Link className="text-primary underline" to={privatePath + matchId + "/apply"}>
                 报名链接
               </Link>
+            )}
+            <EnrollmentClueEditor
+              key={"clues-" + data.revision}
+              official={data.clueKeys}
+              locked={data.sealed}
+              disabled={pending || needsRefresh}
+              save={(clueKeys) =>
+                void change("/clues", { clueKeys, expectedRevision: data.revision })
+              }
+            />
+            {data.teams.length > 0 && (
+              <EditTeams
+                key={data.revision}
+                data={data}
+                disabled={pending || needsRefresh}
+                save={(teamNames) =>
+                  void change("/teams", { teamNames, expectedRevision: data.revision })
+                }
+              />
             )}
             {data.applications.length === 0 ? (
               <Notice>目前没有报名。</Notice>

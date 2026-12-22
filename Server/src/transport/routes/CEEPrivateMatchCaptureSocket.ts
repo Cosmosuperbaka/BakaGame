@@ -69,7 +69,10 @@ export function ceePrivateMatchCaptureSocketRoutes(
   };
   const resolveAuthorized = async (request: Request, matchId: string) => {
     const userId = await access.readSiteUser(request.headers);
-    if (!userId || (canReadApprovedCapture && !(await canReadApprovedCapture(request.headers, matchId))))
+    if (
+      !userId ||
+      (canReadApprovedCapture && !(await canReadApprovedCapture(request.headers, matchId)))
+    )
       return null;
     let durableGrant = verifyAssignedCapture
       ? await verifyAssignedCapture(request.headers, matchId)
@@ -82,7 +85,8 @@ export function ceePrivateMatchCaptureSocketRoutes(
       if (
         rechecked?.userId !== userId ||
         rechecked.assignmentGeneration !== durableGrant?.assignmentGeneration
-      ) return null;
+      )
+        return null;
       durableGrant = rechecked;
     }
     const generation = runtime.captureConnectionKey(userId);

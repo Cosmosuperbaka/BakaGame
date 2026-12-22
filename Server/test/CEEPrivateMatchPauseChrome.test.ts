@@ -28,9 +28,11 @@ async function visit(browser: Browser, origin: string, cookie: string, path: str
 }
 
 async function guess(page: Page, label: string) {
-  await page.getByRole("textbox", { name: /搜索角色/ }).fill(label);
-  await page.getByRole("button", { name: "搜角色", exact: true }).click();
-  await page.getByRole("button", { name: `提交 ${label}`, exact: true }).click();
+  await page.getByRole("combobox", { name: /搜索角色/ }).fill(label);
+  await page
+    .getByRole("option")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .click();
 }
 
 run(
@@ -48,7 +50,7 @@ run(
         let red = await visit(browser, origin, cookies.red, urls.player);
         const blue = await visit(browser, origin, cookies.blue, urls.player);
         const observer = await visit(browser, origin, cookies.owner, urls.broadcast);
-        const input = (page: Page) => page.getByRole("textbox", { name: "搜索角色" });
+        const input = (page: Page) => page.getByRole("combobox", { name: "搜索角色" });
         const start = owner.page.getByRole("button", { name: "开始本题" });
         await browserExpect(start).toBeEnabled();
         await start.click();
@@ -72,7 +74,11 @@ run(
         await browserExpect(observer.page.getByText(/答案.*角色1/)).not.toBeVisible();
 
         red = await visit(browser, origin, cookies.red, urls.player);
-        await browserExpect(red.page.getByText(/席位.*red-seat/)).toBeVisible();
+        expect(
+          await (
+            await red.page.request.get(`${origin}/api/cee/private-matches/${fixture.matchId}`)
+          ).json()
+        ).toMatchObject({ seatId: "red-seat", role: "player" });
         await browserExpect(red.page.getByText(/已猜\s*1\s*次/)).toBeVisible();
         await browserExpect(red.page.getByText("角色2", { exact: true })).toBeVisible();
         await browserExpect(paused(red.page)).toBeVisible();
@@ -83,7 +89,9 @@ run(
         await browserExpect(input(blue.page)).toBeEnabled({ timeout: 10_000 });
         expect(Date.now() - clickedAt).toBeGreaterThanOrEqual(2_800);
         await guess(red.page, "Character 1");
-        await browserExpect(observer.page.getByText("已完成作答", { exact: true })).toBeVisible();
+        await browserExpect(
+          observer.page.getByText("已猜中", { exact: true }).first()
+        ).toBeVisible();
         await browserExpect(observer.page.getByText(/答案.*角色1/)).not.toBeVisible();
         await guess(blue.page, "Character 1");
         await browserExpect(
@@ -118,7 +126,7 @@ run(
         const blue = await visit(browser, origin, cookies.blue, urls.player);
         const observer = await visit(browser, origin, cookies.owner, urls.broadcast);
         await owner.page.getByRole("button", { name: "开始本题" }).click();
-        const blueInput = blue.page.getByRole("textbox", { name: "搜索角色" });
+        const blueInput = blue.page.getByRole("combobox", { name: "搜索角色" });
         await browserExpect(blueInput).toBeEnabled(); // Assigned+armed does not require a first connection.
         await observer.context.close();
         await browserExpect(blueInput).toBeEnabled(); // Passive OBS isn't the source.

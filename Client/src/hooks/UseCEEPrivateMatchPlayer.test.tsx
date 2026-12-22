@@ -39,26 +39,26 @@ test("missing authority reply clears stale results, doesn't resend, and only fre
   vi.stubGlobal("WebSocket", LocalSocket);
   const hook = renderHook(() => useCEEPrivateMatchPlayer("fixed"));
   const abandoned = LocalSocket.latest;
-  act(() => abandoned.receive({ operation: "entry", state: qualifier }));
+  void act(() => abandoned.receive({ operation: "entry", state: qualifier }));
   expect(hook.result.current.view?.qualifier?.phase).toBe("qualifier");
 
-  act(() =>
+  void act(() =>
     hook.result.current.send({ operation: "guess", roundId: "qualified-1", characterId: 3 })
   );
   expect(hook.result.current.pending).toBe(true);
-  act(() => vi.advanceTimersByTime(10_050));
+  void act(() => vi.advanceTimersByTime(10_050));
   expect(abandoned.send).toHaveBeenCalledTimes(1);
   expect(abandoned.close).toHaveBeenCalledTimes(1);
   expect(hook.result.current.status).toBe("offline");
   expect(hook.result.current.view).toBeNull();
   expect(hook.result.current.results).toEqual([]);
-  act(() => abandoned.receive({ operation: "entry", state: qualifier }));
+  void act(() => abandoned.receive({ operation: "entry", state: qualifier }));
   expect(hook.result.current.view).toBeNull();
 
-  act(() => hook.result.current.reconnect());
+  void act(() => hook.result.current.reconnect());
   expect(hook.result.current.status).toBe("connecting");
   const successor = LocalSocket.latest;
-  act(() =>
+  void act(() =>
     successor.receive({
       operation: "entry",
       state: {
@@ -74,7 +74,7 @@ test("missing authority reply clears stale results, doesn't resend, and only fre
     canGuess: false,
     qualifier: { phase: "finals", ownStatus: "eliminated" },
   });
-  act(() => hook.result.current.send({ operation: "search", keyword: "no" }));
+  void act(() => hook.result.current.send({ operation: "search", keyword: "no" }));
   expect(successor.send).not.toHaveBeenCalled();
 });
 
@@ -82,8 +82,8 @@ test("invalid fresh qualifier payload fails closed instead of retaining old stan
   vi.stubGlobal("WebSocket", LocalSocket);
   const hook = renderHook(() => useCEEPrivateMatchPlayer("fixed"));
   const socket = LocalSocket.latest;
-  act(() => socket.receive({ operation: "entry", state: qualifier }));
-  act(() =>
+  void act(() => socket.receive({ operation: "entry", state: qualifier }));
+  void act(() =>
     socket.receive({
       operation: "entry",
       state: {
@@ -94,4 +94,79 @@ test("invalid fresh qualifier payload fails closed instead of retaining old stan
   );
   expect(hook.result.current.status).toBe("offline");
   expect(hook.result.current.view).toBeNull();
+});
+test.each([true, false])(
+  "a click during a pending poll is bound to its original round: same=%s",
+  async (same) => {
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", LocalSocket);
+    const hook = renderHook(() => useCEEPrivateMatchPlayer("fixed"));
+    const ws = LocalSocket.latest;
+    void act(() => ws.receive({ operation: "entry", state: qualifier }));
+    void act(() => vi.advanceTimersByTime(2001));
+    expect(ws.send).toHaveBeenCalledTimes(1);
+    let accepted!: Promise<boolean>;
+    void act(() => {
+      accepted = hook.result.current.submitCharacter(9);
+    });
+    expect(hook.result.current.pending).toBe(true);
+    expect(ws.send).toHaveBeenCalledTimes(1);
+    void act(() =>
+      ws.receive({
+        operation: "entry",
+        state: same ? qualifier : { ...qualifier, roundId: "next", roundNumber: 2 },
+      })
+    );
+    if (same) {
+      expect(ws.send).toHaveBeenLastCalledWith(
+        JSON.stringify({ operation: "guess", roundId: qualifier.roundId, characterId: 9 })
+      );
+      void act(() => ws.receive({ operation: "entry", state: qualifier }));
+      expect(hook.result.current.pending).toBe(true);
+      void act(() => ws.receive({ operation: "guess", state: { ...qualifier, attempts: 1 } }));
+    }
+    expect(await accepted).toBe(same);
+    expect(ws.send).toHaveBeenCalledTimes(same ? 2 : 1);
+    expect(hook.result.current.pending).toBe(false);
+  }
+);
+
+test("next game may reset numbering; old series snapshots and queued game-one guesses cannot overwrite or enter game two", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", LocalSocket);
+  const hook = renderHook(() => useCEEPrivateMatchPlayer("fixed"));
+  const s = LocalSocket.latest;
+  const state = (game: number, revision: number, round: number) => ({
+    ...qualifier,
+    qualifier: undefined,
+    duel: {
+      phase: "regulation",
+      scores: [0, 0],
+      overtimeTotal: [0, 0],
+      overtimeMode: "race",
+      overtimeBlock: 0,
+      winner: null,
+    },
+    duelSeries: {
+      bestOf: 3,
+      wins: game === 1 ? [0, 0] : [1, 0],
+      game,
+      revision,
+      phase: "playing",
+      winner: null,
+    },
+    roundId: "same-local-id",
+    roundNumber: round,
+  });
+  void act(() => s.receive({ operation: "entry", state: state(1, 0, 5) }));
+  void act(() => vi.advanceTimersByTime(2000));
+  let submitted!: Promise<boolean>;
+  void act(() => {
+    submitted = hook.result.current.submitCharacter(3);
+  });
+  void act(() => s.receive({ operation: "entry", state: state(2, 2, 1) }));
+  expect(await submitted).toBe(false);
+  void act(() => s.receive({ operation: "entry", state: state(1, 1, 6) }));
+  expect(hook.result.current.view?.duel?.series?.game).toBe(2);
+  expect(s.send).toHaveBeenCalledTimes(1);
 });

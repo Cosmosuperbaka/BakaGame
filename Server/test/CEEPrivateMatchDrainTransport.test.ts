@@ -11,7 +11,9 @@ test("private drain waits for leased HTTP request, refuses fresh ones, and leave
     tryAcquire() {
       if (!accepting) return null;
       leases++;
-      return () => { leases--; };
+      return () => {
+        leases--;
+      };
     },
   };
   const began = Promise.withResolvers<void>();
@@ -56,28 +58,39 @@ test("private WebSocket finishes the authorized in-flight mutation and rejects f
     (id) => ({ matchId: id, grant: () => ({ role: "owner" }) })
   );
   const app = new Elysia()
-    .use(ceePrivateMatchSocketRoutes(access, () => {
-      lookups++;
-      return {
-        enter: async () => ({ marker: "safe" }),
-        open: async () => {
-          began.resolve();
-          await complete.promise;
-          writes++;
-          return { marker: "committed" };
+    .use(
+      ceePrivateMatchSocketRoutes(
+        access,
+        () => {
+          lookups++;
+          return {
+            enter: async () => ({ marker: "safe" }),
+            open: async () => {
+              began.resolve();
+              await complete.promise;
+              writes++;
+              return { marker: "committed" };
+            },
+            guess: async () => null,
+          };
         },
-        guess: async () => null,
-      };
-    }, origin, { heartbeatMs: 25, leaseMs: 1000 }, {
-      tryAcquire() {
-        if (!accepting) return null;
-        leases++;
-        return () => { leases--; };
-      },
-    }))
+        origin,
+        { heartbeatMs: 25, leaseMs: 1000 },
+        {
+          tryAcquire() {
+            if (!accepting) return null;
+            leases++;
+            return () => {
+              leases--;
+            };
+          },
+        }
+      )
+    )
     .listen({ hostname: "127.0.0.1", port: 0 });
   const url = `ws://127.0.0.1:${app.server?.port}/api/cee/private-matches/fixed/socket`;
-  const connect = () => new WebSocket(url, { headers: { cookie: "owner", origin } } as unknown as string[]);
+  const connect = () =>
+    new WebSocket(url, { headers: { cookie: "owner", origin } } as unknown as string[]);
   const owner = connect();
   let refused: WebSocket | undefined;
   const frames: unknown[] = [];
@@ -94,10 +107,12 @@ test("private WebSocket finishes the authorized in-flight mutation and rejects f
     accepting = false;
     const lookupsAtDrain = lookups;
     refused = connect();
-    expect(await new Promise<boolean>((resolve) => {
-      refused!.addEventListener("open", () => resolve(false), { once: true });
-      refused!.addEventListener("error", () => resolve(true), { once: true });
-    })).toBe(true);
+    expect(
+      await new Promise<boolean>((resolve) => {
+        refused!.addEventListener("open", () => resolve(false), { once: true });
+        refused!.addEventListener("error", () => resolve(true), { once: true });
+      })
+    ).toBe(true);
     await Bun.sleep(60); // At least one heartbeat could otherwise close the finishing socket.
     expect(lookups).toBe(lookupsAtDrain);
     expect(leases).toBe(1);

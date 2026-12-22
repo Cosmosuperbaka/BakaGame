@@ -36,9 +36,11 @@ async function visit(browser: Browser, origin: string, cookie: string, path: str
 }
 
 async function guess(page: Page, label: string) {
-  await page.getByRole("textbox", { name: /搜索角色/ }).fill(label);
-  await page.getByRole("button", { name: "搜角色", exact: true }).click();
-  await page.getByRole("button", { name: `提交 ${label}`, exact: true }).click();
+  await page.getByRole("combobox", { name: /搜索角色/ }).fill(label);
+  await page
+    .getByRole("option")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .click();
 }
 
 for (const mode of ["solo", "teams"] as const) {
@@ -71,7 +73,7 @@ for (const mode of ["solo", "teams"] as const) {
           const start = () => roles.owner.page.getByRole("button", { name: "开始本题" });
           const board = (page = roles.owner.page) =>
             page.getByRole("region", { name: "晋级赛积分榜" });
-          const input = (page: Page) => page.getByRole("textbox", { name: "搜索角色" });
+          const input = (page: Page) => page.getByRole("combobox", { name: "搜索角色" });
           const replaceAndRejoin = async () => {
             for (const { context } of Object.values(roles)) await context.close();
             await fixture.restartDurableQualifier();
@@ -112,11 +114,15 @@ for (const mode of ["solo", "teams"] as const) {
           await browserExpect(board().getByText("0 分", { exact: true })).toHaveCount(2);
           await browserExpect(roles.blue.page.getByText(/第\s*2\s*题/)).toBeVisible();
           expect(roles.blue.currentRoundId()).toBe(tiedRoundId);
-          await browserExpect(roles.blue.page.getByText(/席位.*blue-seat/)).toBeVisible();
+          expect(
+            await (
+              await roles.blue.page.request.get(`${origin}/api/cee/private-matches/${matchId}`)
+            ).json()
+          ).toMatchObject({ seatId: "blue-seat", role: "player" });
           await browserExpect(roles.blue.page.getByText(/已猜\s*1\s*次/)).toBeVisible();
           await browserExpect(
             roles.blue.page
-              .getByRole("list", { name: "我的猜测" })
+              .getByRole("region", { name: "我的猜测" })
               .getByText("角色1", { exact: true })
           ).toBeVisible();
           await browserExpect(input(roles.blue.page)).not.toBeVisible();

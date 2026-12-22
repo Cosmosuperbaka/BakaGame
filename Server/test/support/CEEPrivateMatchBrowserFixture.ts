@@ -1,7 +1,9 @@
-import { lstat, mkdtemp, rm, rmdir, unlink } from "node:fs/promises";
+import { createCEEPublicGuessNameIndex } from "../../src/application/CEEPrivateMatchBroadcastNames";
+import { removeOwnedFixtureDirectory } from "./CEEPrivateFixtureCleanup";
+import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { createServer as createTCPServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { CEEPrivateMatchAccess } from "../../src/application/CEEPrivateMatchAccess";
@@ -153,13 +155,7 @@ export async function startCEEPrivateMatchBrowserFixture(options: BrowserFixture
           store?.close();
           if (persistenceDir) await closeFixtureFiles(persistenceDir);
         } finally {
-          if (
-            dirname(resolve(cacheDir)) !== cacheRoot ||
-            !basename(cacheDir).startsWith("bkg-browser-fixture-") ||
-            !(await lstat(cacheDir)).isDirectory()
-          )
-            throw new Error("Unsafe browser fixture cleanup path");
-          await rm(cacheDir, { recursive: true, force: true });
+          removeOwnedFixtureDirectory(cacheDir, cacheRoot, "bkg-browser-fixture-");
         }
       }
     }
@@ -242,6 +238,9 @@ export async function startCEEPrivateMatchBrowserFixture(options: BrowserFixture
         approvedLabelsByPlayerId: new Map(seats.map(({ seatId, name }) => [seatId, name])),
         publicFeedback: ["gender"],
         publishAcceptedGuesses: true,
+        publicGuessNames: createCEEPublicGuessNameIndex(
+          Array.from({ length: searchLimit }, (_, i) => character(i + 1))
+        ),
         approvedDuelTeamLabels: new Map([
           ["red", "Red"],
           ["blue", "Blue"],

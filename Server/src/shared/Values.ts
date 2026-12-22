@@ -82,3 +82,5 @@ export {
 export { ABSTAIN_TARGET_ID } from "./WhoIsFakerValues";
 export { applyStatePatch, consumeStateSync } from "./StateSync";
 export { SEAT_END_EVENTS } from "./Protocol";
+export { readCEETournamentGuessValues, readCEETournamentTags } from "./CEETournamentClues";
+export { copyPublicDuelBoard } from "./CEEMatchBroadcast";

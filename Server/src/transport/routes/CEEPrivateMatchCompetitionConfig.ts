@@ -159,18 +159,40 @@ export function ceePrivateMatchCompetitionConfigRoutes(
             request.headers,
             params.matchId,
             "manage",
-            async () => {
+            async (grant) => {
+              if (grant.role !== "owner") return notFound();
               const change = await readChange(request);
-              return change
-                ? (findRuntime(params.matchId)?.updateCompetitionConfig(
-                    request.headers,
-                    change.config,
-                    change.expectedRevision
-                  ) ?? null)
-                : null;
+              if (!change) return notFound();
+              const runtime = findRuntime(params.matchId);
+              if (!runtime) return notFound();
+              try {
+                const saved = await runtime.updateCompetitionConfig(
+                  request.headers,
+                  change.config,
+                  change.expectedRevision
+                );
+                if (saved) return reply(saved, runtime.usesDurableAdjudication?.() === true);
+                const current = await runtime.readCompetitionConfig(request.headers);
+                if (!current) return notFound();
+                const reason = !current.editable
+                  ? "rules_locked"
+                  : current.revision !== change.expectedRevision
+                    ? "stale_revision"
+                    : !change.config.mode || !current.availableModes.includes(change.config.mode)
+                      ? "mode_unavailable"
+                      : null;
+                return reason
+                  ? Response.json({ error: reason }, { status: 409, headers: cacheHeaders })
+                  : notFound();
+              } catch {
+                return Response.json(
+                  { error: "outcome_unknown" },
+                  { status: 503, headers: cacheHeaders }
+                );
+              }
             }
           );
-          return reply(result.ok ? result.value : null);
+          return result.ok ? result.value : notFound();
         } catch {
           return notFound();
         }

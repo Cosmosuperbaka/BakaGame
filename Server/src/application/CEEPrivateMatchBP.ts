@@ -8,6 +8,7 @@ import {
   resetCEESeriesBP,
   settleCEESeriesBPQuestion,
   type CEESeriesBPCatalog,
+  type CEESeriesBPView,
 } from "../domain/CEESeriesBP";
 import type { CEEMatchRosterGrant } from "../domain/CEEMatchRoster";
 import type { CEEPrivateMatchAccess } from "./CEEPrivateMatchAccess";
@@ -19,6 +20,7 @@ const unit = ({ seatId, teamId }: Pick<Player, "seatId" | "teamId">) =>
 /** One ledger per stable match, independent of transient room/socket identity. In-memory only. */
 export class CEEPrivateMatchBP {
   private state;
+  private lastOpening?: CEESeriesBPView;
   private readonly units;
   private readonly rosterTeams: ReadonlyMap<string, string | undefined>;
   private question: { readonly id: string; readonly answerId: number } | null = null;
@@ -48,12 +50,48 @@ export class CEEPrivateMatchBP {
     return getCEESeriesBPView(this.state);
   }
 
+  /** Public, question-start lower bound. A closed but unrevealed question never exposes
+   * a staged series title through this side channel, even after replay or room reload. */
+  duelOpeningBP(teams: readonly [string, string], settled: number, epoch: number) {
+    const current = this.view();
+    if (
+      current.resetEpoch !== epoch ||
+      current.settledQuestions !== settled ||
+      current.catalogVersion !== this.catalog.version ||
+      teams[0] === teams[1] ||
+      current.entrantIds.length !== 2
+    )
+      return undefined;
+    const key = (team: string) => "team:" + team;
+    if (!teams.every((t) => current.entrantIds.includes(key(t)))) return undefined;
+    const baseline = this.lastOpening?.resetEpoch === epoch ? this.lastOpening : undefined;
+    const side = (team: string) => {
+      const locked = baseline?.lockedSeriesByEntrant[key(team)] ?? [];
+      const names: string[] = [],
+        recent: (string | null)[] = [];
+      // settleCEESeriesBPQuestion merges [previous, first-accepted] into an insertion-ordered
+      // Set. Replay preserves that order; using an already locked exact answer never bumps it.
+      for (let i = locked.length - 1; i >= 0; i--) {
+        const label = this.catalog.displayNameForSeries?.(locked[i]!);
+        const name =
+          label && label === label.trim() && label.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(label)
+            ? label
+            : null;
+        if (name !== null) names.push(name);
+        if (recent.length < 3) recent.push(name);
+      }
+      return { count: locked.length, names, recent };
+    };
+    return { epoch, sides: [side(teams[0]), side(teams[1])] as const };
+  }
+
   /** Called with the answer chosen by the native server, never user payload. */
   open(id: string, answerId: number) {
     if (!Number.isSafeInteger(answerId) || answerId < 1) throw new TypeError("Invalid answer");
     if (this.question?.id === id && this.question.answerId !== answerId)
       throw new Error("Question answer cannot change");
     this.state = openCEESeriesBPQuestion(this.state, { questionId: id });
+    this.lastOpening = this.view();
     this.question = { id, answerId };
   }
 

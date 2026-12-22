@@ -20,7 +20,7 @@ test("only affirmative uncontested main membership contributes a series lock", (
   expect(imported.decisionFor(3)).toEqual({ status: "conflict" });
   expect(imported.decisionFor(4)).toEqual({ status: "unresolved" });
   expect(imported.decisionFor(999)).toEqual({ status: "unreviewed" });
-  expect([2, 3, 4, 999].map(imported.seriesKeyFor)).toEqual([
+  expect([2, 3, 4, 999].map((id) => imported.seriesKeyFor(id))).toEqual([
     undefined,
     undefined,
     undefined,
@@ -84,5 +84,31 @@ test("strict audited manifest rejects duplicate rows, unverifiable shape and non
   ).toThrow();
   expect(() =>
     importCEEAuditedSeriesCatalog({ ...manifest, reviews: [{ ...rows[0], relation: "unknown" }] })
+  ).toThrow();
+});
+
+test("public display labels require reviewed enrollment and a separately pinned revision", () => {
+  const old = importCEEAuditedSeriesCatalog(manifest),
+    def = {
+      schemaVersion: 2,
+      revision: "review-2",
+      reviews: rows,
+      seriesLabels: [{ seriesKey: "base", name: "Reviewed name", evidence }],
+    };
+  expect(old.displayNameForSeries?.("base")).toBeUndefined();
+  const cat = importCEEAuditedSeriesCatalog(def);
+  expect(cat.displayNameForSeries?.("base")).toBe("Reviewed name");
+  expect(cat.displayNameForSeries?.("guest")).toBeUndefined();
+  expect(
+    importCEEAuditedSeriesCatalog({
+      ...def,
+      seriesLabels: [{ ...def.seriesLabels[0]!, name: "Another name" }],
+    }).version
+  ).not.toBe(cat.version);
+  expect(() =>
+    importCEEAuditedSeriesCatalog({
+      ...def,
+      seriesLabels: [{ seriesKey: "never-reviewed", name: "Guess", evidence }],
+    })
   ).toThrow();
 });

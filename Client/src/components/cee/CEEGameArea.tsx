@@ -27,6 +27,7 @@ import { readoutSwap, receiptCard, receiptMarkFollow } from "@/lib/motion/NamedM
 import { CEESearch } from "./CEESearch";
 import { CEEAnswerCard } from "./CEEAnswerCard";
 import { CEECharacterImage } from "./CEECharacterImage";
+import { CEECompetitionFeedback } from "./CEECompetitionFeedback";
 import { CEEFeedbackTable } from "./CEEFeedbackTable";
 import { CEEReplay } from "./CEEReplay";
 import { CEEWaiting } from "./CEEWaiting";
@@ -459,6 +460,7 @@ function CEEGuessing({
   const standing = standingNote(me, snapshot.setterPlayerId, snapshot.settings.maxAttempts);
   const title = guessingTitle(privateState.canGuess, waitingSync);
   // 看得到答案的视角不提交猜测：说明行与答案卡相邻，读作「下面这张卡就是答案」。
+  const competition = snapshot.source === "native" ? snapshot.settings.competitionClues : undefined;
   const watching = Boolean(privateState.answer);
   const info = (
     <GuessingMetaLine
@@ -518,7 +520,7 @@ function CEEGuessing({
           <CEEAnswerCard answer={privateState.answer!} />
         </>
       ) : null}
-      <CEEHints privateState={privateState} />
+      {!competition && <CEEHints privateState={privateState} />}
       {slot ? (
         <GuessSubmitArea
           info={info}
@@ -530,11 +532,20 @@ function CEEGuessing({
           onPick={handlePick}
         />
       ) : null}
-      <CEEFeedbackTable
-        guesses={privateState.guesses}
-        showRound={snapshot.settings.syncMode}
-        emptyText={slot === "sealed" ? "揭晓后，这里会显示全场的猜测" : undefined}
-      />
+      {competition ? (
+        <CEECompetitionFeedback
+          clues={competition}
+          guesses={privateState.competitionGuesses ?? []}
+          showRound={snapshot.settings.syncMode}
+          emptyText={slot === "sealed" ? "揭晓后，这里会显示全场的猜测" : undefined}
+        />
+      ) : (
+        <CEEFeedbackTable
+          guesses={privateState.guesses}
+          showRound={snapshot.settings.syncMode}
+          emptyText={slot === "sealed" ? "揭晓后，这里会显示全场的猜测" : undefined}
+        />
+      )}
       <ConfirmDialog
         open={surrenderOpen}
         onOpenChange={setSurrenderOpen}
@@ -732,11 +743,12 @@ function CEESettlement({
   const starting = pending.has("cee.game.start");
   const native = snapshot.source === "native";
   const manual = snapshot.settings.answerMode === "manual";
+  const competition = native ? snapshot.settings.competitionClues : undefined;
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
       <PhaseHeader icon={Trophy} title="答案揭晓" />
       <CEEAnswerCard answer={summary.answer} sealed />
-      <CEEScoreTable scores={summary.scores} guesses={summary.guesses} />
+      {!competition && <CEEScoreTable scores={summary.scores} guesses={summary.guesses} />}
       {/* 反作弊房在房间里的全部可见性就是这一句：不点名、不指控，也不暴露任何判定分值。 */}
       {snapshot.bakaAntiCheat && (
         <p className="text-center text-xs text-muted-foreground">
@@ -744,7 +756,7 @@ function CEESettlement({
         </p>
       )}
       {/* 回放先只对开了本地开关的人可见（见 lib/CeeReplay），未开时整块不渲染 */}
-      <CEEReplay key={snapshot.roundNumber} rounds={replayRounds} />
+      {!competition && <CEEReplay key={snapshot.roundNumber} rounds={replayRounds} />}
       <div className="flex flex-wrap justify-center gap-2">
         {isHost ? (
           native ? (
@@ -789,7 +801,15 @@ function CEESettlement({
           </p>
         )}
       </div>
-      <CEEFeedbackTable guesses={summary.guesses} showRound={snapshot.settings.syncMode} />
+      {competition ? (
+        <CEECompetitionFeedback
+          clues={competition}
+          guesses={summary.competitionGuesses ?? []}
+          showRound={snapshot.settings.syncMode}
+        />
+      ) : (
+        <CEEFeedbackTable guesses={summary.guesses} showRound={snapshot.settings.syncMode} />
+      )}
     </div>
   );
 }

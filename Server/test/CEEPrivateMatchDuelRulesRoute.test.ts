@@ -31,6 +31,8 @@ test("only owner can read/update strict rules; denied/stale requests don't overw
     overtime: { mode: "cs" },
   };
   const newRules = {
+    bestOf: 3,
+    resetBPBetweenGames: true,
     seriesPoints: 0,
     exactPoints: 2,
     matchPoint: 6,
@@ -46,6 +48,11 @@ test("only owner can read/update strict rules; denied/stale requests don't overw
         resolverReads++;
         return {
           readDuelRules,
+          nextDuelGame: async (_, { game, expectedRevision }) => {
+            if (game !== 1 || expectedRevision !== revision) return null;
+            revision++;
+            return { internal: "never disclose" };
+          },
           updateDuelRules: async (_, replacement, expectedRevision) => {
             if (!editable || expectedRevision !== revision) return null;
             if (replacement.exactPoints === 111) throw new Error("discard private data");
@@ -88,6 +95,19 @@ test("only owner can read/update strict rules; denied/stale requests don't overw
     expect(await denied.json()).toEqual({ error: "not_found" });
   }
   expect(resolverReads).toBe(0);
+  const next = (who: string, g: number, rev: number, from = origin) =>
+    new Request(url.replace("/duel-rules", "/next-duel-game"), {
+      method: "POST",
+      headers: { cookie: who, origin: from, "content-type": "application/json" },
+      body: JSON.stringify({ game: g, expectedRevision: rev }),
+    });
+  for (const req of [
+    next("referee", 1, 1),
+    next("owner", 1, 1, "http://foreign.test"),
+    next("owner", 6, 1),
+  ])
+    expect((await app.handle(req)).status).toBe(404);
+  expect(resolverReads).toBe(0);
   expect(await (await app.handle(get("owner"))).json()).toEqual({
     rules: {
       seriesPoints: 1,
@@ -126,6 +146,8 @@ test("only owner can read/update strict rules; denied/stale requests don't overw
     revision: 2,
     editable: false,
   });
+  expect(await (await app.handle(next("owner", 1, 2))).json()).toEqual({ ok: true });
+  expect((await app.handle(next("owner", 1, 2))).status).toBe(409);
 });
 
 test("real native first-question start locks rules while answer selection is pending and after settlement", async () => {

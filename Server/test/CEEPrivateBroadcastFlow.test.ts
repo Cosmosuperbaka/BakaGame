@@ -1,3 +1,4 @@
+import { createCEEPublicGuessNameIndex } from "../src/application/CEEPrivateMatchBroadcastNames";
 import { expandRoom } from "../src/application/CEERoomSnapshots";
 import { readCEEPrivateMatchNativeClosure } from "../src/application/CEEPrivateMatchNativeClosure";
 import { ceeTestHarness, character } from "./CEENativeFixtures";
@@ -119,6 +120,9 @@ test("host broadcast remains safe through live play, partial finish, close and n
           ? {
               room: room().current,
               approvedLabelsByPlayerId,
+              publicGuessNames: createCEEPublicGuessNameIndex(
+                [1, 2, 3, 4].map((id) => character(id))
+              ),
               publicFeedback: ["gender"],
               isPublished: (id: string) => reviewed.has(id),
             }

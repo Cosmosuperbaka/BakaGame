@@ -5,6 +5,7 @@ export interface PrivateRuntimeJournalRow {
   readonly generation: number;
   readonly revision: number;
   readonly snapshotJson: string;
+  readonly readJournalPage?: (index: number) => string;
 }
 type Conflict = { readonly ok: false; readonly reason: "conflict" };
 type Saved = { readonly ok: true; readonly generation: number; readonly revision: number };
@@ -14,6 +15,11 @@ export interface PrivateRuntimeJournalStore {
   save(
     matchId: string,
     input: { generation: number; expectedRevision: number; snapshotJson: string }
+  ): Saved | Conflict;
+  saveJournalPage?(
+    matchId: string,
+    input: { generation: number; expectedRevision: number; snapshotJson: string },
+    page: { index: number; data: string }
   ): Saved | Conflict;
   rotate(
     matchId: string,
@@ -63,6 +69,7 @@ export interface PrivateRuntimeCaptureEstablishEvent {
 }
 
 export type PrivateRuntimeEvent =
+  | { kind: "next-duel-game"; roundId: string; at: number; game: number; expectedRevision: number }
   | { kind: "open"; roundId: string; at: number; answer: CEECharacterView; hints: string[] }
   | {
       kind: "guess";
@@ -178,8 +185,28 @@ function operationKey(value: unknown): value is string {
 }
 
 function projectCommittedDuelRules(value: unknown): CEEDuelRules {
-  if (!record(value) || Object.keys(value).length !== 5)
+  if (
+    !record(value) ||
+    Object.keys(value).some(
+      (k) =>
+        ![
+          "seriesPoints",
+          "exactPoints",
+          "matchPoint",
+          "overtime",
+          "resetBPOnOvertime",
+          "bestOf",
+          "resetBPBetweenGames",
+        ].includes(k)
+    )
+  )
     throw new Error("Invalid durable duel rules");
+  const { bestOf, resetBPBetweenGames } = value;
+  if (
+    (bestOf !== undefined && bestOf !== 1 && bestOf !== 3 && bestOf !== 5) ||
+    (resetBPBetweenGames !== undefined && typeof resetBPBetweenGames !== "boolean")
+  )
+    throw new Error("Invalid durable series rules");
   const { seriesPoints, exactPoints, matchPoint, overtime, resetBPOnOvertime } = value;
   if (
     !epoch(seriesPoints) ||
@@ -203,6 +230,8 @@ function projectCommittedDuelRules(value: unknown): CEEDuelRules {
       exactPoints,
       matchPoint,
       resetBPOnOvertime,
+      bestOf,
+      resetBPBetweenGames,
       overtime: { mode },
     }).rules;
   }
@@ -218,6 +247,8 @@ function projectCommittedDuelRules(value: unknown): CEEDuelRules {
       exactPoints,
       matchPoint,
       resetBPOnOvertime,
+      bestOf,
+      resetBPBetweenGames,
       overtime: { mode, target },
     }).rules;
   }
@@ -229,7 +260,12 @@ function expectedCursor(value: unknown): value is number {
 }
 
 function hasVersionedFacts(kind: unknown): boolean {
-  return isAdjudicationKind(kind) || kind === "duel-rules" || isCaptureKind(kind);
+  return (
+    isAdjudicationKind(kind) ||
+    kind === "duel-rules" ||
+    kind === "next-duel-game" ||
+    isCaptureKind(kind)
+  );
 }
 
 function isCaptureKind(kind: unknown): kind is "capture-config" | "capture-establish" {
@@ -327,6 +363,8 @@ function projectLiveEvent(event: PrivateRuntimeEvent): PrivateRuntimeEvent {
         assignmentGeneration: event.assignmentGeneration,
         ...(event.pausedAt === undefined ? {} : { pausedAt: event.pausedAt }),
       };
+    case "next-duel-game":
+      return { kind, roundId, at, game: event.game, expectedRevision: event.expectedRevision };
     case "duel-rules":
       return {
         kind,
@@ -411,6 +449,16 @@ function eventFrom(
   if (kind === "resume" && epoch(value.pausedAt) && value.pausedAt <= at) {
     return { kind, roundId, at, pausedAt: value.pausedAt };
   }
+  if (
+    kind === "next-duel-game" &&
+    expectedCursor(value.expectedRevision) &&
+    typeof value.game === "number" &&
+    Number.isInteger(value.game) &&
+    value.game >= 1 &&
+    value.game <= 4 &&
+    Object.keys(value).length === 5
+  )
+    return { kind, roundId, at, game: value.game, expectedRevision: value.expectedRevision };
   if (isAdjudicationKind(kind)) {
     const { operationId, expectedRevision } = value;
     if (
@@ -566,47 +614,91 @@ function advanceSequence(sequence: EventSequence, event: PrivateRuntimeEvent): v
   sequence.time = event.at;
 }
 
-function readEvents(
-  raw: string,
+function validation() {
+  return {
+    sequence: {
+      time: -1,
+      active: null,
+      started: false,
+      capture: { userId: null, generation: 0, armed: false, established: false },
+    } as EventSequence,
+    receipts: {
+      operations: new Set<string>(),
+      publishedRounds: new Set<string>(),
+      revisionOffset: 1,
+    } as ReceiptValidation,
+    ids: new Set<string>(),
+    count: 0,
+  };
+}
+function consume(
+  checks: ReturnType<typeof validation>,
+  value: unknown,
+  version: number,
+  maxOffset: number
+) {
+  const event = eventFrom(value, checks.sequence.time, checks.sequence.active, checks.ids);
+  advanceSequence(checks.sequence, event);
+  if (isCaptureKind(event.kind) && version !== 2)
+    throw new Error("Invalid durable capture version");
+  if ("expectedRevision" in event)
+    validateFactCursor(version, event.expectedRevision, checks.count, maxOffset, checks.receipts);
+  if ("operationId" in event) validateReceipt(event, checks.receipts);
+  checks.count++;
+  return event;
+}
+const PAGE_LIMIT = 128;
+function restorePages(
+  row: PrivateRuntimeJournalRow,
   matchId: string,
   identity: string,
-  committedRevision: number
-): PrivateRuntimeEvent[] {
-  const data = readEnvelope(raw, matchId, identity);
-  const events: PrivateRuntimeEvent[] = [];
-  const maxOffset = committedRevision - data.events.length;
-  if (!Number.isSafeInteger(committedRevision) || (data.version === 2 && maxOffset < 1))
+  checks: ReturnType<typeof validation>,
+  onEvent: (e: PrivateRuntimeEvent) => void
+) {
+  const root = JSON.parse(row.snapshotJson);
+  const segmented = root.version === 5;
+  if (
+    segmented &&
+    (!row.readJournalPage ||
+      root.matchId !== matchId ||
+      root.identity !== identity ||
+      Object.keys(root).length !== 6 ||
+      !Number.isSafeInteger(root.pages) ||
+      root.pages < 1 ||
+      !Number.isSafeInteger(root.total) ||
+      root.total < root.pages ||
+      root.total >= row.revision ||
+      !Array.isArray(root.events) ||
+      root.events.length > PAGE_LIMIT)
+  )
+    throw new Error("Invalid private journal manifest");
+  let tail: PrivateRuntimeEvent[];
+  const maxOffset = row.revision - (segmented ? root.total : root.events?.length);
+  if (!Number.isSafeInteger(maxOffset) || (root.version !== 1 && maxOffset < 1))
     throw new Error("Invalid native journal revision");
-  const receipts: ReceiptValidation = {
-    operations: new Set(),
-    publishedRounds: new Set(),
-    revisionOffset: 1,
-  };
-  const ids = new Set<string>();
-  const sequence: EventSequence = {
-    time: -1,
-    active: null,
-    started: false,
-    capture: { userId: null, generation: 0, armed: false, established: false },
-  };
-  let hasVersionedEvent = false;
-  for (const value of data.events) {
-    const event = eventFrom(value, sequence.time, sequence.active, ids);
-    advanceSequence(sequence, event);
-    if (isCaptureKind(event.kind)) {
-      if (data.version !== 2) throw new Error("Invalid durable capture version");
-      hasVersionedEvent = true;
-    }
-    if ("expectedRevision" in event) {
-      validateFactCursor(data.version, event.expectedRevision, events.length, maxOffset, receipts);
-      hasVersionedEvent = true;
-    }
-    if ("operationId" in event) validateReceipt(event, receipts);
-    events.push(event);
+  function page(raw: string) {
+    const data = readEnvelope(raw, matchId, identity);
+    const clean = data.events.map((v) => consume(checks, v, data.version, maxOffset));
+    if (data.version === 2 && !clean.some((e) => hasVersionedFacts(e.kind)))
+      throw new Error("Empty native adjudication version");
+    for (const e of clean) onEvent(e);
+    return clean;
   }
-  if (data.version === 2 && !hasVersionedEvent)
-    throw new Error("Empty native adjudication version");
-  return events;
+  if (segmented) {
+    for (let i = 0; i < root.pages; i++) {
+      if (!page(row.readJournalPage!(i)).length) throw new Error("Empty private journal page");
+    }
+    tail = page(
+      JSON.stringify({
+        version: root.events.some((e: unknown) => record(e) && hasVersionedFacts(e.kind)) ? 2 : 1,
+        matchId,
+        identity,
+        events: root.events,
+      })
+    );
+    if (checks.count !== root.total) throw new Error("Private journal sequence missing");
+  } else tail = page(row.snapshotJson);
+  return { tail, pages: segmented ? root.pages : 0 };
 }
 
 /** Internal permission cursor, never a browser DTO. No runtime consistency/ownership writes. */
@@ -639,21 +731,16 @@ export function readCommittedCapturePermission(
     const envelope: unknown = JSON.parse(row.snapshotJson);
     if (
       !record(envelope) ||
-      envelope.version !== 2 ||
+      (envelope.version !== 2 && envelope.version !== 5) ||
       envelope.matchId !== matchId ||
       typeof envelope.identity !== "string" ||
       !/^[a-f0-9]{64}$/u.test(envelope.identity)
     )
       return null;
-    const events = readEvents(row.snapshotJson, matchId, envelope.identity, row.revision);
     let assignment: PrivateRuntimeCaptureConfigEvent | undefined;
-    for (let index = events.length - 1; index >= 0; index--) {
-      const event = events[index];
-      if (event?.kind === "capture-config") {
-        assignment = event;
-        break;
-      }
-    }
+    restorePages(row, matchId, envelope.identity, validation(), (event) => {
+      if (event.kind === "capture-config") assignment = event;
+    });
     if (
       assignment?.kind !== "capture-config" ||
       assignment.userId !== approved.userId ||
@@ -676,6 +763,8 @@ export function readCommittedCapturePermission(
 export class CEEPrivateMatchRuntimeJournal {
   private events: PrivateRuntimeEvent[] = [];
   private generation = 0;
+  private readonly checks = validation();
+  private pages = 0;
   private revision = 0;
   private broken = false;
   private observedWallClock = -1;
@@ -687,6 +776,7 @@ export class CEEPrivateMatchRuntimeJournal {
     replay: (event: PrivateRuntimeEvent) => void,
     readClock?: () => number
   ) {
+    if (matchId.startsWith("@cee:")) throw new TypeError("Reserved private runtime identifier");
     if (!opaque(options.rosterVersion)) throw new TypeError("A stable roster version is required");
     if (options.mode === "create") {
       if (readClock) this.assertClock(readClock());
@@ -699,10 +789,13 @@ export class CEEPrivateMatchRuntimeJournal {
     if (options.mode !== "restore") throw new TypeError("Unknown checkpoint mode");
     const old = options.store.read(matchId);
     if (!old) throw new Error("Native checkpoint missing");
-    this.events = readEvents(old.snapshotJson, matchId, identity, old.revision);
+    const { tail, pages } = restorePages(old, matchId, identity, this.checks, () => {});
+    this.events = tail;
+    this.pages = pages;
     if (readClock) this.assertClock(readClock());
     try {
-      for (const event of this.events) replay(event);
+      if (pages) restorePages(old, matchId, identity, validation(), replay);
+      else for (const event of tail) replay(event);
     } catch {
       throw new Error("Invalid native checkpoint replay");
     }
@@ -759,21 +852,44 @@ export class CEEPrivateMatchRuntimeJournal {
   }
   append(event: PrivateRuntimeEvent) {
     try {
-      if (this.broken || this.events.length >= MAX_EVENTS)
-        throw new Error("Native journal unavailable");
-      if ("expectedRevision" in event && event.expectedRevision !== this.revision) {
+      if (this.broken) throw new Error("Native journal unavailable");
+      if ("expectedRevision" in event && event.expectedRevision !== this.revision)
         throw new Error("Native adjudication cursor mismatch");
-      }
-      const events = [...this.events, projectLiveEvent(event)];
-      const snapshotJson = this.encode(events);
-      // Ensure this build can parse the exact persisted facts before committing.
-      readEvents(snapshotJson, this.matchId, this.identity, this.revision + 1);
-      const result = this.options.store.save(this.matchId, {
-        generation: this.generation,
-        expectedRevision: this.revision,
-        snapshotJson,
-      });
+      const segmented = this.options.store.saveJournalPage !== undefined;
+      if (!segmented && this.events.length >= MAX_EVENTS)
+        throw new Error("Legacy store cannot segment native journal");
+      const projected = projectLiveEvent(event);
+      const accepted = consume(
+        this.checks,
+        projected,
+        hasVersionedFacts(projected.kind) ? 2 : 1,
+        this.revision + 1 - (this.checks.count + 1)
+      );
+      const seal =
+        segmented &&
+        (this.events.length >= PAGE_LIMIT ||
+          (this.events.length > 0 && this.encode(this.events).length >= 2 * 1024 * 1024));
+      const events = seal ? [accepted] : [...this.events, accepted];
+      const pages = this.pages + (seal ? 1 : 0);
+      const snapshotJson = pages
+        ? JSON.stringify({
+            version: 5,
+            matchId: this.matchId,
+            identity: this.identity,
+            pages,
+            total: this.checks.count,
+            events,
+          })
+        : this.encode(events);
+      const input = { generation: this.generation, expectedRevision: this.revision, snapshotJson };
+      const result = seal
+        ? this.options.store.saveJournalPage!(this.matchId, input, {
+            index: this.pages,
+            data: this.encode(this.events),
+          })
+        : this.options.store.save(this.matchId, input);
       if (!result.ok) throw new Error("Native checkpoint write conflict");
+      this.pages = pages;
       this.generation = result.generation;
       this.revision = result.revision;
       this.events = events;

@@ -1,3 +1,4 @@
+import { createCEEPublicGuessNameIndex } from "../src/application/CEEPrivateMatchBroadcastNames";
 import { createCEEPrivateMatchTransport } from "../src/transport/routes/CEEPrivateMatchTransport";
 import { CEEPrivateMatchLiveBroadcast } from "../src/application/CEEPrivateMatchLiveBroadcast";
 import type { CEEMatchBroadcastSnapshot } from "../src/shared/CEEMatchBroadcast";
@@ -92,6 +93,7 @@ test("loopback private match authenticates each socket and retains team BP after
     approvedLabelsByPlayerId: new Map(seats.map((seat) => [seat.seatId, seat.name])),
     publicFeedback: ["gender"],
     publishAcceptedGuesses: true,
+    publicGuessNames: createCEEPublicGuessNameIndex([1, 2, 3, 4].map((id) => character(id))),
   });
   let broadcastReads = 0;
   let runtimeReads = 0;
@@ -189,6 +191,7 @@ test("loopback private match authenticates each socket and retains team BP after
       {
         entrantLabel: "Red",
         kind: "wrong",
+        side: 0,
         characterLabel: character(2).nameCn,
         feedback: { gender: "yes" },
       },
@@ -209,7 +212,7 @@ test("loopback private match authenticates each socket and retains team BP after
     });
     await guess(reconnect, round1, 1);
     const partial = await readHost();
-    expect(partial.liveGuesses?.at(-1)).toEqual({ entrantLabel: "Red", kind: "complete" });
+    expect(partial.liveGuesses?.at(-1)).toEqual({ side: 0, entrantLabel: "Red", kind: "complete" });
     expect(partial.releasedQuestion).toBeUndefined();
     const hostHeaders = new Headers({ cookie: owner.cookie });
     expect(await broadcast.release(hostHeaders, matchId, partial.revision)).toBe(false);

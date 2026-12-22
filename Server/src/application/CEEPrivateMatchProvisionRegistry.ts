@@ -1,3 +1,4 @@
+import type { CEEPublicGuessNameIndex } from "./CEEPrivateMatchBroadcastNames";
 import type { CEEMatchBroadcastFeedbackKey } from "../shared/CEEMatchBroadcast";
 import { CEEPrivateMatchLiveBroadcast } from "./CEEPrivateMatchLiveBroadcast";
 import type {
@@ -15,6 +16,7 @@ interface ReadoutPolicy {
   readonly now?: () => number;
   readonly approvedDuelTeamLabels?: ReadonlyMap<string, string>;
   readonly publicFeedback?: readonly CEEMatchBroadcastFeedbackKey[];
+  readonly publicGuessNames?: CEEPublicGuessNameIndex;
   readonly publishAcceptedGuesses?: boolean;
 }
 interface LiveServices {
@@ -50,19 +52,23 @@ export class CEEPrivateMatchProvisionRegistry {
     const persisted = this.options.checkpointStore.read(matchId);
     if (reload && !persisted) return undefined;
     const policy = this.options.broadcast?.(matchId);
+    const teamNames = this.options.provision.approvedTeamLabels(matchId);
     const labels = policy ? this.options.provision.approvedSeatLabels(matchId) : undefined;
     const runtime = this.options.provision.createRuntime(matchId, {
       ...config,
+      ...(teamNames.size ? { approvedTeamLabels: teamNames } : {}),
       checkpoint: { store: this.options.checkpointStore, mode: persisted ? "restore" : "create" },
     });
     if (!runtime) return undefined;
     const broadcast = policy
       ? new CEEPrivateMatchLiveBroadcast({
           ...policy,
+          ...(teamNames.size ? { approvedDuelTeamLabels: teamNames } : {}),
           matchId,
           runtime,
           access: this.options.provision.access,
           approvedLabelsByPlayerId: labels!,
+          approvedTeamBySeat: this.options.provision.approvedSeatTeamLabels(matchId),
         })
       : undefined;
     const next = { runtime, broadcast };

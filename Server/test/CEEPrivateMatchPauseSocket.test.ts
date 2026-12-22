@@ -195,6 +195,13 @@ test("actual qualifier sockets pause once for a missing active seat and preserve
     expect((await view(c))?.qualifier?.ownStatus).toBe("eliminated");
     time += 1_000;
     const final1 = await open();
+    expect(await view(a)).toMatchObject({
+      roundId: final1,
+      serverNow: time,
+      roundDeadlineAt: time + 30_000,
+    });
+    expect((await view(c))?.roundDeadlineAt).toBeUndefined();
+    expect((await view())?.roundDeadlineAt).toBeUndefined();
 
     await closeSocket(c); // An eliminated seat is not a required contender.
     const twin = ws(red.cookie);
@@ -213,6 +220,7 @@ test("actual qualifier sockets pause once for a missing active seat and preserve
       (value) => value?.pause?.state === "paused"
     );
     expect(paused?.pause).toMatchObject({ state: "paused", missingCount: 1, remainingMs: 23_000 });
+    expect((await view(a))?.roundDeadlineAt).toBeUndefined();
     expect(paused?.qualifier?.standings.map((row) => row.score)).toEqual([0, 0]);
     expect((await view(a))?.attempts).toBe(0);
     const prior = lookups;
@@ -252,14 +260,17 @@ test("actual qualifier sockets pause once for a missing active seat and preserve
       resumeAt: time + 3_000,
       remainingMs: 23_000,
     });
+    expect((await view(a))?.roundDeadlineAt).toBeUndefined();
     time += 2_999;
     await guess(a, final1, 5, "denied");
     expect(lookups).toBe(prior);
     expect((await view(a))?.attempts).toBe(0);
     time += 1;
     expect((await view(a))?.pause).toBeUndefined();
+    expect(await view(a)).toMatchObject({ serverNow: time, roundDeadlineAt: time + 23_000 });
     await guess(a, final1, 4);
     await guess(b, final1, 1);
+    expect((await view(a))?.roundDeadlineAt).toBeUndefined();
     expect((await view())?.qualifier?.standings.map((row) => row.score)).toEqual([0, 3]);
 
     time += 1_000;

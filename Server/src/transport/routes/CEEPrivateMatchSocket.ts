@@ -150,6 +150,162 @@ export function ceePrivateMatchSocketRoutes<View extends object>(
     connection.leave?.();
     connections.delete(request);
   };
+  type SocketPort = {
+    close(code: number): unknown;
+    send(data: object): unknown;
+    raw: { ping(): unknown };
+  };
+  type Runtime = FixedMatchSocketRuntime<View>;
+  async function handleSearch(
+    socket: SocketPort,
+    request: Request,
+    matchId: string,
+    connection: Connection,
+    grantKey: string,
+    runtime: Runtime,
+    command: Extract<Packet, { operation: "search" }>
+  ) {
+    const result = await access.withAccess(request.headers, matchId, "play", (grant, userId) =>
+      keyFor(grant, userId) === grantKey && !connection.closed && holdsRuntime(matchId, connection)
+        ? (runtime.search?.(request.headers, command.keyword) ?? null)
+        : null
+    );
+    if ((await readGrantKey(request, matchId)) !== grantKey) return socket.close(1008);
+    if (connection.closed) return;
+    if (!result.ok || !result.value) return socket.send(denied);
+    if (runtime.durableIdentity) {
+      const current = await runtime.enter(request.headers);
+      if (!holdsRuntime(matchId, connection)) return socket.close(1011);
+      if ((await readGrantKey(request, matchId)) !== grantKey) return socket.close(1008);
+      if (!current || (runtime.isSearchEligible && !runtime.isSearchEligible(current))) {
+        if (!connection.closed) socket.send(denied);
+        return;
+      }
+    }
+    if (connection.closed || !holdsRuntime(matchId, connection)) return socket.close(1011);
+    const results = result.value.slice(0, 20).map(({ id, label }) => {
+      if (
+        !Number.isSafeInteger(id) ||
+        id < 1 ||
+        typeof label !== "string" ||
+        !label.trim() ||
+        label.length > 160
+      )
+        throw new TypeError("Invalid private search result");
+      return { id, label };
+    });
+    socket.send({ operation: "search", results });
+  }
+  async function handleRoomCommand(
+    socket: SocketPort,
+    request: Request,
+    matchId: string,
+    connection: Connection,
+    grantKey: string,
+    runtime: Runtime,
+    command: Exclude<Packet, { operation: "search" }>
+  ) {
+    const headers = request.headers;
+    const action = (
+      {
+        resume: "manage",
+        open: "officiate",
+        guess: "play",
+        entry: "view",
+      } as const
+    )[command.operation];
+    const result = await access.withAccess(headers, matchId, action, (grant, userId) => {
+      if (
+        keyFor(grant, userId) !== grantKey ||
+        connection.closed ||
+        !holdsRuntime(matchId, connection)
+      )
+        return null;
+      if (command.operation === "entry") return runtime.enter(headers);
+      if (command.operation === "guess")
+        return runtime.guess(headers, command.roundId, command.characterId);
+      return command.operation === "open"
+        ? runtime.open(headers)
+        : (runtime.resume?.(headers) ?? null);
+    });
+    if ((await readGrantKey(request, matchId)) !== grantKey) return socket.close(1008);
+    if (!holdsRuntime(matchId, connection)) return socket.close(1011);
+    clocks.refresh(matchId, runtime.timedClock);
+    if (!connection.closed && result.ok && result.value) {
+      // A durable action may have settled while the packet was awaiting session checks.
+      // Acknowledge the action with today's authoritative view, never its obsolete snapshot.
+      const needsFreshState =
+        (runtime.durableIdentity || runtime.timedClock) && command.operation !== "entry";
+      const state = needsFreshState ? await runtime.enter(headers) : result.value;
+      if (!state || (needsFreshState && (await readGrantKey(request, matchId)) !== grantKey))
+        return socket.close(1008);
+      if (!holdsRuntime(matchId, connection)) return socket.close(1011);
+      if (!connection.closed) socket.send({ operation: command.operation, state });
+      return;
+    }
+    if (!connection.closed) socket.send(denied);
+  }
+  type Grant = NonNullable<Awaited<ReturnType<typeof readGrant>>>;
+  function attachPresence(
+    socket: SocketPort,
+    request: Request,
+    matchId: string,
+    connection: Connection,
+    grant: Grant,
+    runtime: Runtime | null | undefined,
+    activePresence: CEEPrivateMatchSocketPresence | undefined
+  ) {
+    if (!activePresence || !grant.seatId || !runtime?.observePlayerPresence) return false;
+    const { seatId } = grant;
+    const identity = connection.runtimeIdentity;
+    if (identity && !runtimePresenceEpochs.has(identity))
+      runtimePresenceEpochs.set(identity, crypto.randomUUID());
+    const presenceScope = identity
+      ? JSON.stringify([matchId, runtimePresenceEpochs.get(identity)])
+      : matchId;
+    connection.leave = activePresence.join(presenceScope, seatId, (online) => {
+      const releasePresence = takeCEEPrivateMatchLease(drain);
+      if (!releasePresence) return;
+      try {
+        runtime.observePlayerPresence?.(seatId, online);
+      } catch (error) {
+        // Persisting a confirmed loss may throw after the socket is gone. Native
+        // already poisons that writer; never turn a delayed callback into a process error.
+        if (online) throw error;
+      } finally {
+        try {
+          clocks.refresh(matchId);
+        } finally {
+          releasePresence();
+        }
+      }
+    });
+    if (runtime.timedClock) {
+      connection.leaveClock = clocks.attach(
+        matchId,
+        {
+          seatId,
+          authorized: async () => {
+            if (connection.closed) return false;
+            const releaseClock = takeCEEPrivateMatchLease(drain);
+            if (!releaseClock) return false;
+            try {
+              if ((await readGrantKey(request, matchId)) === grant.key) return !connection.closed;
+              if (!connection.busy) {
+                closed(request);
+                socket.close(1008);
+              }
+              return false;
+            } finally {
+              releaseClock();
+            }
+          },
+        },
+        runtime.timedClock
+      );
+    }
+    return true;
+  }
   return new Elysia({ name: "cee-private-match-socket" })
     .onRequest(async ({ request }) => {
       const path = new URL(request.url).pathname;
@@ -200,56 +356,18 @@ export function ceePrivateMatchSocketRoutes<View extends object>(
                   disconnectGraceMs: 0,
                 }))
               : presence;
-            if (activePresence && grant.seatId && runtime?.observePlayerPresence) {
-              const { seatId } = grant;
-              const identity = connection.runtimeIdentity;
-              if (identity && !runtimePresenceEpochs.has(identity))
-                runtimePresenceEpochs.set(identity, crypto.randomUUID());
-              const presenceScope = identity
-                ? JSON.stringify([matchId, runtimePresenceEpochs.get(identity)])
-                : matchId;
-              connection.leave = activePresence.join(presenceScope, seatId, (online) => {
-                const releasePresence = takeCEEPrivateMatchLease(drain);
-                if (!releasePresence) return;
-                try {
-                  runtime.observePlayerPresence?.(seatId, online);
-                } catch (error) {
-                  // Persisting a confirmed loss may throw after the socket is gone. Native
-                  // already poisons that writer; never turn a delayed callback into a process error.
-                  if (online) throw error;
-                } finally {
-                  try {
-                    clocks.refresh(matchId);
-                  } finally {
-                    releasePresence();
-                  }
-                }
-              });
-              if (runtime.timedClock) {
-                connection.leaveClock = clocks.attach(
-                  matchId,
-                  {
-                    seatId,
-                    authorized: async () => {
-                      if (connection.closed) return false;
-                      const releaseClock = takeCEEPrivateMatchLease(drain);
-                      if (!releaseClock) return false;
-                      try {
-                        if ((await readGrantKey(request, matchId)) === grant.key)
-                          return !connection.closed;
-                        if (!connection.busy) {
-                          closed(request);
-                          socket.close(1008);
-                        }
-                        return false;
-                      } finally {
-                        releaseClock();
-                      }
-                    },
-                  },
-                  runtime.timedClock
-                );
-              }
+            if (
+              attachPresence(
+                socket,
+                request,
+                matchId,
+                connection,
+                grant,
+                runtime,
+                activePresence
+              ) &&
+              runtime
+            ) {
               connection.lastSeen = performance.now();
               initial = await runtime.enter(request.headers);
               if (!initial || (await readGrantKey(request, matchId)) !== grant.key)
@@ -338,94 +456,20 @@ export function ceePrivateMatchSocketRoutes<View extends object>(
             }
             const command = packet(input);
             if (command?.operation === "search" && !connection.closed) {
-              const result = await access.withAccess(
-                request.headers,
-                matchId,
-                "play",
-                (grant, userId) =>
-                  keyFor(grant, userId) === grantKey &&
-                  !connection.closed &&
-                  holdsRuntime(matchId, connection)
-                    ? (runtime.search?.(request.headers, command.keyword) ?? null)
-                    : null
-              );
-              if ((await readGrantKey(request, matchId)) !== grantKey) return socket.close(1008);
-              if (!connection.closed && result.ok && result.value) {
-                if (runtime.durableIdentity) {
-                  const current = await runtime.enter(request.headers);
-                  if (!holdsRuntime(matchId, connection)) return socket.close(1011);
-                  if ((await readGrantKey(request, matchId)) !== grantKey)
-                    return socket.close(1008);
-                  if (
-                    !current ||
-                    (runtime.isSearchEligible && !runtime.isSearchEligible(current))
-                  ) {
-                    if (!connection.closed) socket.send(denied);
-                    return;
-                  }
-                }
-                if (connection.closed || !holdsRuntime(matchId, connection))
-                  return socket.close(1011);
-                const results = result.value.slice(0, 20).map(({ id, label }) => {
-                  if (
-                    !Number.isSafeInteger(id) ||
-                    id < 1 ||
-                    typeof label !== "string" ||
-                    !label.trim() ||
-                    label.length > 160
-                  )
-                    throw new TypeError("Invalid private search result");
-                  return { id, label };
-                });
-                socket.send({ operation: "search", results });
-              } else if (!connection.closed) socket.send(denied);
+              await handleSearch(socket, request, matchId, connection, grantKey, runtime, command);
               return;
             }
             if (command && command.operation !== "search" && !connection.closed) {
-              const headers = request.headers;
-              const action =
-                command.operation === "resume"
-                  ? "manage"
-                  : command.operation === "open"
-                    ? "officiate"
-                    : command.operation === "guess"
-                      ? "play"
-                      : "view";
-              const result = await access.withAccess(headers, matchId, action, (grant, userId) => {
-                if (
-                  keyFor(grant, userId) !== grantKey ||
-                  connection.closed ||
-                  !holdsRuntime(matchId, connection)
-                )
-                  return null;
-                if (command.operation === "entry") return runtime.enter(headers);
-                if (command.operation === "guess")
-                  return runtime.guess(headers, command.roundId, command.characterId);
-                return command.operation === "open"
-                  ? runtime.open(headers)
-                  : (runtime.resume?.(headers) ?? null);
-              });
-              if ((await readGrantKey(request, matchId)) !== grantKey) return socket.close(1008);
-              if (!holdsRuntime(matchId, connection)) return socket.close(1011);
-              clocks.refresh(matchId, runtime.timedClock);
-              if (!connection.closed && result.ok && result.value) {
-                // A durable action may have settled while the packet was awaiting session checks.
-                // Acknowledge the action with today's authoritative view, never its obsolete snapshot.
-                const state =
-                  (runtime.durableIdentity || runtime.timedClock) && command.operation !== "entry"
-                    ? await runtime.enter(headers)
-                    : result.value;
-                if (
-                  !state ||
-                  ((runtime.durableIdentity || runtime.timedClock) &&
-                    command.operation !== "entry" &&
-                    (await readGrantKey(request, matchId)) !== grantKey)
-                )
-                  return socket.close(1008);
-                if (!holdsRuntime(matchId, connection)) return socket.close(1011);
-                if (!connection.closed) socket.send({ operation: command.operation, state });
-                return;
-              }
+              await handleRoomCommand(
+                socket,
+                request,
+                matchId,
+                connection,
+                grantKey,
+                runtime,
+                command
+              );
+              return;
             }
             if (!connection.closed) socket.send(denied);
           } catch {

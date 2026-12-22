@@ -1,3 +1,4 @@
+import { createCEEPublicGuessNameIndex } from "../../src/application/CEEPrivateMatchBroadcastNames";
 import { CEEPrivateMatchLiveBroadcast } from "../../src/application/CEEPrivateMatchLiveBroadcast";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { createServer as socketProbe } from "node:net";
@@ -141,6 +142,7 @@ export async function startCEEEnrollmentBrowserFixture(
         broadcast: () => ({
           now,
           publishAcceptedGuesses: true,
+          publicGuessNames: createCEEPublicGuessNameIndex([1, 2, 3, 4].map((id) => character(id))),
           publicFeedback: ["gender", "year", "rating", "popularity"],
           approvedDuelTeamLabels: new Map([
             ["team-1", "Red"],

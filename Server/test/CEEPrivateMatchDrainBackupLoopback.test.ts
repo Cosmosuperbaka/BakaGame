@@ -1,7 +1,8 @@
+import { removeOwnedFixtureDirectory } from "./support/CEEPrivateFixtureCleanup";
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { CEEPrivateMatchProvisionService } from "../src/application/CEEPrivateMatchProvisionService";
 import { CEEPrivateMatchProvisionRegistry } from "../src/application/CEEPrivateMatchProvisionRegistry";
 import { createCEEPrivateMatchProvisionStore } from "../src/infrastructure/CEEPrivateMatchProvisionStore";
@@ -276,11 +277,6 @@ test("drained paired private databases restore one sealed match on a new isolate
   } finally {
     sockets.forEach((socket) => socket.close());
     for (const close of releases.reverse()) await close();
-    if (
-      dirname(resolve(dir)) !== root ||
-      !resolve(dir).startsWith(join(root, "cee-paired-drain-loopback-"))
-    )
-      throw new Error("Unsafe local fixture cleanup");
-    rmSync(dir, { recursive: true, force: true });
+    removeOwnedFixtureDirectory(dir, root, "cee-paired-drain-loopback-");
   }
 }, 12_000);

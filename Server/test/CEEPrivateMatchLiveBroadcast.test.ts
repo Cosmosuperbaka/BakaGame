@@ -1,3 +1,4 @@
+import { createCEEPublicGuessNameIndex } from "../src/application/CEEPrivateMatchBroadcastNames";
 import { expect, test } from "bun:test";
 import { CEEPrivateMatchAccess } from "../src/application/CEEPrivateMatchAccess";
 import { CEEPrivateMatchLiveBroadcast } from "../src/application/CEEPrivateMatchLiveBroadcast";
@@ -47,6 +48,7 @@ test("owner can read the actual private runtime's live broadcast and explicitly 
     ]),
     publicFeedback: ["gender"],
     publishAcceptedGuesses: true,
+    publicGuessNames: createCEEPublicGuessNameIndex([1, 2, 3, 4].map((id) => character(id))),
     approvedDuelTeamLabels: new Map([
       ["internal-red", "Red"],
       ["internal-blue", "Blue"],
@@ -85,11 +87,12 @@ test("owner can read the actual private runtime's live broadcast and explicitly 
   expect(live.liveGuesses).toEqual([
     {
       entrantLabel: "Red",
+      side: 0,
       kind: "wrong",
       characterLabel: character(2).nameCn || character(2).name,
       feedback: { gender: "yes" },
     },
-    { entrantLabel: "Red", kind: "complete" },
+    { entrantLabel: "Red", kind: "complete", side: 0 },
   ]);
   expect(JSON.stringify(live)).not.toContain("non-broadcast name");
   expect(await broadcast.release(headers("owner"), matchId, live.revision)).toBe(false);
@@ -249,7 +252,17 @@ test("broadcast clock freezes, exposes only approved pause aliases, and discards
   runtime.observePlayerPresence("raw-seat-a", true);
   runtime.observePlayerPresence("raw-seat-b", true);
   await runtime.open(owner);
-  now += 2_000;
+  const active = broadcast.read(matchId);
+  expect(active?.duelBoard?.clock).toEqual({
+    kind: "active",
+    serverNow: 1000,
+    deadlineAt: 11000,
+    roundNumber: 1,
+  });
+  now += 100;
+  expect(broadcast.read(matchId)?.revision).toBe(active?.revision);
+  expect(broadcast.read(matchId)?.duelBoard?.clock?.serverNow).toBe(1100);
+  now += 1_900;
   runtime.observePlayerPresence("raw-seat-b", false);
   const first = broadcast.read(matchId);
   expect(first?.pause).toEqual({
@@ -258,6 +271,7 @@ test("broadcast clock freezes, exposes only approved pause aliases, and discards
     remainingMs: 8_000,
     missingLabels: ["Approved Blue"],
   });
+  expect(first?.duelBoard?.clock).toBeUndefined();
   expect(first?.releasedQuestion).toBeUndefined();
   expect(first?.revealableQuestionNumber).toBeUndefined();
   expect(JSON.stringify(first)).not.toMatch(
@@ -268,6 +282,12 @@ test("broadcast clock freezes, exposes only approved pause aliases, and discards
   expect(broadcast.read(matchId)).toEqual(first);
   runtime.observePlayerPresence("raw-seat-b", true);
   await runtime.resume(owner);
+  expect(broadcast.read(matchId)?.duelBoard?.clock).toEqual({
+    kind: "resuming",
+    serverNow: now,
+    deadlineAt: now + 3000,
+    roundNumber: 1,
+  });
   expect(broadcast.read(matchId)?.pause).toEqual({
     state: "resuming",
     missingCount: 0,

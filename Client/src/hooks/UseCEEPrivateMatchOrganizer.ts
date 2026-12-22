@@ -7,7 +7,11 @@ import {
   type CEEPrivateQualifierView,
 } from "@/lib/CEEPrivateQualifierView";
 import { useEffect, useRef, useState } from "react";
-import { decodePrivateDuelView, type CEEPrivateDuelView } from "@/lib/CEEPrivateDuelView";
+import {
+  decodeDuelSeries,
+  decodePrivateDuelView,
+  type CEEPrivateDuelView,
+} from "@/lib/CEEPrivateDuelView";
 
 const ownerRefreshMs = 1250;
 const responseBudgetMs = 10_000;
@@ -68,6 +72,9 @@ function readOwnerRoom(value: unknown, matchId: string, roomId: string): OwnerRo
   ) {
     return null;
   }
+  const series = decodeDuelSeries(state.duelSeries);
+  const duel = decodePrivateDuelView(state.duel);
+  if (state.duelSeries !== undefined && (!series || !duel)) return null;
   const qualifier = decodePrivateQualifierView(state.qualifier);
   if (state.qualifier !== undefined && !qualifier) return null;
   const pause = decodePrivateMatchPause(state.pause);
@@ -77,7 +84,7 @@ function readOwnerRoom(value: unknown, matchId: string, roomId: string): OwnerRo
     matchPhase,
     roundNumber,
     roundId: roundId ?? null,
-    duel: decodePrivateDuelView(state.duel),
+    duel: duel ? { ...duel, series } : undefined,
     qualifier,
     pause,
   };
@@ -101,7 +108,21 @@ const unavailable: ConnectionView = { kind: "unavailable" };
 
 /** Authenticate the fixed room before connecting. Only the narrow native owner DTO is consumed. */
 export function useCEEPrivateMatchOrganizer(matchId: string, attempt: number) {
-  const [view, setView] = useState<ConnectionView>({ kind: "loading" });
+  const [observed, setObserved] = useState<{
+    matchId: string;
+    attempt: number;
+    view: ConnectionView;
+    advancingGame: boolean;
+    advanceNotice: string;
+  }>({
+    matchId,
+    attempt,
+    view: { kind: "loading" },
+    advancingGame: false,
+    advanceNotice: "",
+  });
+  const currentScope = observed.matchId === matchId && observed.attempt === attempt;
+  const advance = useRef<() => void>(() => undefined);
   const sendCommand = useRef<(command: OwnerCommand) => void>(() => undefined);
 
   useEffect(() => {
@@ -112,18 +133,40 @@ export function useCEEPrivateMatchOrganizer(matchId: string, attempt: number) {
     let pollTimer: ReturnType<typeof setTimeout>;
     let pending: RoomOperation | null = "entry";
     let current: OwnerRoom | null = null;
+    let blockedGame: string | null = null;
+    let advancing = false;
+    const update = (
+      patch: Partial<Pick<typeof observed, "view" | "advancingGame" | "advanceNotice">>
+    ) => {
+      if (controller.signal.aborted) return;
+      setObserved((previous) => ({
+        ...(previous.matchId === matchId && previous.attempt === attempt
+          ? previous
+          : {
+              matchId,
+              attempt,
+              view: { kind: "loading" } as ConnectionView,
+              advancingGame: false,
+              advanceNotice: "",
+            }),
+        ...patch,
+      }));
+    };
+    const setView = (view: ConnectionView) => update({ view });
+    const setAdvancingGame = (advancingGame: boolean) => update({ advancingGame });
+    const setAdvanceNotice = (advanceNotice: string) => update({ advanceNotice });
     let denied = false;
     let resumeDenied = false;
     let queued: OwnerCommand | null = null;
 
     const fail = (unknownOutcome = false) => {
       if (controller.signal.aborted) return;
+      setView(unknownOutcome ? { kind: "unavailable", unknownOutcome: true } : unavailable);
       controller.abort();
       clearTimeout(responseTimer);
       clearTimeout(pollTimer);
       socket?.close();
       current = null;
-      setView(unknownOutcome ? { kind: "unavailable", unknownOutcome: true } : unavailable);
     };
     const live = () => {
       if (!controller.signal.aborted && current) {
@@ -210,6 +253,47 @@ export function useCEEPrivateMatchOrganizer(matchId: string, attempt: number) {
         fail();
       }
     };
+    const advanceGame = async () => {
+      const series = current?.duel?.series;
+      if (controller.signal.aborted || advancing || !series || series.phase !== "between-games")
+        return;
+      const token = series.game + ":" + series.revision;
+      if (token === blockedGame) return;
+      blockedGame = token;
+      advancing = true;
+      setAdvancingGame(true);
+      setAdvanceNotice("");
+      try {
+        const response = await fetch(api + "/next-duel-game", {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ game: series.game, expectedRevision: series.revision }),
+        });
+        if (controller.signal.aborted) return;
+        const ok = response.ok && record(await response.json())?.ok === true;
+        if (!controller.signal.aborted)
+          setAdvanceNotice(
+            ok
+              ? "已进入下一局，正在同步比分。"
+              : response.status === 409
+                ? "局次已改变或尚未解锁，请核对最新比分。"
+                : "未确认操作结果。请刷新核对，不会自动重试。"
+          );
+      } catch {
+        if (!controller.signal.aborted)
+          setAdvanceNotice("未确认操作结果。请刷新核对，不会自动重试。");
+      } finally {
+        advancing = false;
+        if (!controller.signal.aborted) {
+          setAdvancingGame(false);
+          if (!pending) send("entry");
+        }
+      }
+    };
+    advance.current = () => void advanceGame();
     sendCommand.current = (command) => {
       if (!canSend(command, current)) return;
       if (pending === "entry") queued = command;
@@ -223,11 +307,15 @@ export function useCEEPrivateMatchOrganizer(matchId: string, attempt: number) {
       clearTimeout(pollTimer);
       socket?.close();
       sendCommand.current = () => undefined;
+      advance.current = () => undefined;
     };
   }, [matchId, attempt]);
 
   return {
-    view,
+    view: currentScope ? observed.view : ({ kind: "loading" } as const),
+    nextDuelGame: () => advance.current(),
+    advancingGame: currentScope && observed.advancingGame,
+    advanceNotice: currentScope ? observed.advanceNotice : "",
     open: () => sendCommand.current("open"),
     resume: () => sendCommand.current("resume"),
   };

@@ -1,7 +1,8 @@
+import { removeOwnedFixtureDirectory } from "./support/CEEPrivateFixtureCleanup";
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { CEEPrivateMatchProvisionService } from "../src/application/CEEPrivateMatchProvisionService";
 import { CEEPrivateMatchProvisionRegistry } from "../src/application/CEEPrivateMatchProvisionRegistry";
 import { createCEEPrivateMatchProvisionStore } from "../src/infrastructure/CEEPrivateMatchProvisionStore";
@@ -190,11 +191,6 @@ test("private provision first checks match roles and only approved capture heart
     await stop?.();
     journal.close();
     records.close();
-    if (
-      dirname(resolve(dir)) !== temp ||
-      !resolve(dir).startsWith(join(temp, "cee-permission-loopback-"))
-    )
-      throw new Error("Unsafe fixture cleanup directory");
-    rmSync(dir, { recursive: true, force: true });
+    removeOwnedFixtureDirectory(dir, temp, "cee-permission-loopback-");
   }
 }, 10_000);

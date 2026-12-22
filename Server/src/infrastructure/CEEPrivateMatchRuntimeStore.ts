@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Database } from "bun:sqlite";
 import { closeSync, lstatSync, openSync, type Stats } from "node:fs";
 import { parse, resolve } from "node:path";
@@ -12,6 +13,7 @@ export interface RuntimeCheckpointCursor {
 
 export interface RuntimeCheckpoint extends RuntimeCheckpointCursor {
   readonly snapshotJson: string;
+  readonly readJournalPage?: (index: number) => string;
 }
 
 type Conflict = Readonly<{ ok: false; reason: "conflict" }>;
@@ -64,8 +66,17 @@ function requireMatchId(matchId: string): void {
   }
 }
 
-function requireSnapshot(matchId: string, json: unknown): asserts json is string {
-  if (typeof json === "string" && json.length > 0 && json.length <= maxSnapshotLength) {
+function requireSnapshot(
+  matchId: string,
+  json: unknown,
+  provision: boolean
+): asserts json is string {
+  // An immutable archive page can contain one already-valid legacy envelope at the old limit.
+  const limit =
+    !provision && /^@cee:journal:[0-9a-f]{64}:[0-9]+$/u.test(matchId)
+      ? maxSnapshotLength + 2048
+      : maxSnapshotLength;
+  if (typeof json === "string" && json.length > 0 && json.length <= limit) {
     try {
       const envelope: unknown = JSON.parse(json);
       if (
@@ -74,7 +85,13 @@ function requireSnapshot(matchId: string, json: unknown): asserts json is string
         !Array.isArray(envelope) &&
         Object.hasOwn(envelope, "version") &&
         "version" in envelope &&
-        (envelope.version === 1 || envelope.version === 2) &&
+        (envelope.version === 1 ||
+          envelope.version === 2 ||
+          (!provision && envelope.version === 5 && Object.hasOwn(envelope, "pages")) ||
+          (provision &&
+            (envelope.version === 3 || envelope.version === 4) &&
+            Object.keys(envelope).length === 3 &&
+            Object.hasOwn(envelope, "provision"))) &&
         Object.hasOwn(envelope, "matchId") &&
         "matchId" in envelope &&
         envelope.matchId === matchId
@@ -156,8 +173,18 @@ function setupDatabase(db: Database, create: boolean): void {
 export class CEEPrivateMatchRuntimeStore {
   private readonly db: Database;
   private closed = false;
+  private readonly provision: boolean;
 
-  constructor({ path, create = false }: { path: string; create?: boolean }) {
+  constructor({
+    path,
+    create = false,
+    provision = false,
+  }: {
+    path: string;
+    create?: boolean;
+    provision?: boolean;
+  }) {
+    this.provision = provision === true;
     if (typeof create !== "boolean")
       throw new TypeError("Invalid runtime checkpoint create option");
     const { filename, empty } = resolvePrivatePath(path, create);
@@ -184,14 +211,68 @@ export class CEEPrivateMatchRuntimeStore {
     if (!isCounter(generation) || !isCounter(revision) || generation > revision) {
       throw new Error("Invalid runtime checkpoint counters");
     }
-    requireSnapshot(matchId, snapshotJson);
-    return Object.freeze({ generation, revision, snapshotJson });
+    requireSnapshot(matchId, snapshotJson, this.provision);
+    return Object.freeze({
+      generation,
+      revision,
+      snapshotJson,
+      ...(JSON.parse(snapshotJson).version === 5
+        ? { readJournalPage: (i: number) => this.readJournalPage(matchId, i) }
+        : {}),
+    });
+  }
+
+  private pageKey(matchId: string, index: number): string {
+    if (this.provision || !Number.isSafeInteger(index) || index < 0)
+      throw new Error("Invalid private journal page");
+    requireMatchId(matchId);
+    return "@cee:journal:" + createHash("sha256").update(matchId).digest("hex") + ":" + index;
+  }
+  private readJournalPage(matchId: string, index: number): string {
+    const key = this.pageKey(matchId, index);
+    const row = this.read(key);
+    if (!row || row.generation !== 1 || row.revision !== 1)
+      throw new Error("Missing private journal page");
+    const page = JSON.parse(row.snapshotJson);
+    if (
+      page.owner !== matchId ||
+      page.index !== index ||
+      typeof page.data !== "object" ||
+      !page.data
+    )
+      throw new Error("Invalid private journal page");
+    return JSON.stringify(page.data);
+  }
+  saveJournalPage(
+    matchId: string,
+    input: Save,
+    page: { index: number; data: string }
+  ): Written | Conflict {
+    const key = this.pageKey(matchId, page.index);
+    return this.db
+      .transaction(() => {
+        const written = this.save(matchId, input);
+        if (!written.ok) return written;
+        const saved = this.initialize(
+          key,
+          JSON.stringify({
+            version: 1,
+            matchId: key,
+            owner: matchId,
+            index: page.index,
+            data: JSON.parse(page.data),
+          })
+        );
+        if (!saved.ok) throw new Error("Private journal page conflict");
+        return written;
+      })
+      .immediate();
   }
 
   initialize(matchId: string, snapshotJson: string): Written | Conflict {
     this.assertOpen();
     requireMatchId(matchId);
-    requireSnapshot(matchId, snapshotJson);
+    requireSnapshot(matchId, snapshotJson, this.provision);
     return this.db
       .transaction(() => {
         if (this.read(matchId)) return conflict;
@@ -209,7 +290,7 @@ export class CEEPrivateMatchRuntimeStore {
   save(matchId: string, { generation, expectedRevision, snapshotJson }: Save): Written | Conflict {
     this.assertOpen();
     requireMatchId(matchId);
-    requireSnapshot(matchId, snapshotJson);
+    requireSnapshot(matchId, snapshotJson, this.provision);
     if (!isCounter(generation)) throw new RangeError("Invalid runtime checkpoint generation");
     const revision = advance(expectedRevision);
     return this.db
@@ -251,6 +332,35 @@ export class CEEPrivateMatchRuntimeStore {
       )
       .run(next.generation, next.revision, next.snapshotJson, matchId, generation, revision);
     if (changed.changes !== 1) throw new Error("Runtime checkpoint was not committed");
+  }
+
+  /** Only the isolated provisioning lane may atomically bind a new standard match and its event directory. */
+  provisionTransaction<T>(run: () => T): T {
+    this.assertOpen();
+    if (!this.provision) throw new Error("Not a provisioning database");
+    return this.db.transaction(run).immediate();
+  }
+  countProvisionEvents(): number {
+    this.assertOpen();
+    if (!this.provision) throw new Error("Not a provisioning database");
+    return this.db
+      .query<{ n: number }, []>(
+        `SELECT COUNT(*) AS n FROM ${tableName} WHERE match_id GLOB '@cee:event:*'`
+      )
+      .get()!.n;
+  }
+  listProvisionEvents(userId: string): string[] {
+    this.assertOpen();
+    if (!this.provision) throw new Error("Not a provisioning database");
+    return this.db
+      .query<{ match_id: string }, [string, string]>(
+        `SELECT match_id FROM ${tableName}
+      WHERE match_id GLOB '@cee:event:*' AND (json_extract(snapshot_json,'$.event.ownerUserId')=?
+      OR EXISTS (SELECT 1 FROM json_each(snapshot_json,'$.event.members') AS mem
+        WHERE json_extract(mem.value,'$.userId')=?)) ORDER BY match_id LIMIT 256`
+      )
+      .all(userId, userId)
+      .map((r) => r.match_id);
   }
 
   close(): void {

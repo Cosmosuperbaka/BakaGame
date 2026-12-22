@@ -28,9 +28,11 @@ async function visit(browser: Browser, origin: string, cookie: string, path: str
 }
 
 async function guess(page: Page, label: string) {
-  await page.getByRole("textbox", { name: /搜索角色/ }).fill(label);
-  await page.getByRole("button", { name: "搜角色", exact: true }).click();
-  await page.getByRole("button", { name: `提交 ${label}`, exact: true }).click();
+  await page.getByRole("combobox", { name: /搜索角色/ }).fill(label);
+  await page
+    .getByRole("option")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .click();
 }
 
 run(
@@ -60,20 +62,30 @@ run(
         const release = owner.page.getByRole("button", { name: "发布本题答案" });
         await browserExpect(open).toBeEnabled();
         await open.click();
-        await browserExpect(red.page.getByRole("textbox", { name: /搜索角色/ })).toBeEnabled();
-        await browserExpect(blue.page.getByRole("textbox", { name: /搜索角色/ })).toBeEnabled();
+        await browserExpect(red.page.getByRole("combobox", { name: /搜索角色/ })).toBeEnabled();
+        await browserExpect(blue.page.getByRole("combobox", { name: /搜索角色/ })).toBeEnabled();
         await guess(red.page, "Character 2");
         await browserExpect(observer.page.getByText("角色2", { exact: true })).toBeVisible();
-        await browserExpect(observer.page.getByText(/性别/)).toBeVisible();
+        await browserExpect(
+          observer.page
+            .getByRole("region", { name: "公开作答" })
+            .getByText("性别", { exact: true })
+            .first()
+        ).toBeVisible();
         await browserExpect(observer.page.getByText(/年份|评分|热度/)).not.toBeVisible();
         expect((await red.page.request.get(viewPath)).status()).toBe(404);
         await red.context.close();
         const rejoined = await visit(browser, origin, cookies.red, urls.player);
         await browserExpect(rejoined.page.getByText("角色2", { exact: true })).toBeVisible();
         await browserExpect(rejoined.page.getByText(/已猜\s*1\s*次/)).toBeVisible();
-        await browserExpect(rejoined.page.getByText(/席位.*red-seat/)).toBeVisible();
+        expect(await (await rejoined.page.request.get(entryPath)).json()).toMatchObject({
+          seatId: "red-seat",
+          role: "player",
+        });
         await guess(rejoined.page, "Character 1");
-        await browserExpect(observer.page.getByText("已完成作答", { exact: true })).toBeVisible();
+        await browserExpect(
+          observer.page.getByText("已猜中", { exact: true }).first()
+        ).toBeVisible();
         await browserExpect(observer.page.getByText(/角色1/)).not.toBeVisible();
         await browserExpect(release).toBeDisabled();
         await guess(blue.page, "Character 4");

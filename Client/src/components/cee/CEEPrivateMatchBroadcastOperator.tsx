@@ -1,23 +1,12 @@
 import { useEffect, useState } from "react";
-import { type RouteObject, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { Button } from "@/components/ui/Button";
 import { CEEPrivateMatchBroadcastSource } from "./CEEPrivateMatchBroadcast";
 
-const previewRoute = "/private-tools/cee/matches/:matchId/broadcast-preview";
-const capturePreviewRoute = "/private-tools/cee/matches/:matchId/capture-preview";
+import { getCEEPrivateMatchBroadcastPreviewPath, matchToken } from "@/lib/CEEPrivateBroadcastPaths";
 
-function matchToken(matchId: string | null): string | null {
-  if (!matchId || !/^[\w-]{1,128}$/u.test(matchId)) return null;
-  return encodeURIComponent(matchId);
-}
-
-export function getCEEPrivateMatchBroadcastPreviewPath(matchId: string | null): string | null {
-  const token = matchToken(matchId);
-  return token ? previewRoute.replace(":matchId", token) : null;
-}
-
-function BroadcastPreview() {
+export function BroadcastPreview() {
   const { matchId } = useParams();
   return <CEEPrivateMatchBroadcastSource matchId={matchToken(matchId ?? null)} />;
 }
@@ -72,21 +61,11 @@ function CapturePreview({ token }: { token: string }) {
   return <CEEPrivateMatchBroadcastSource matchId={ready ? token : null} access="capture" />;
 }
 
-function CapturePreviewRoute() {
+export function CapturePreviewRoute() {
   const { matchId } = useParams();
   const token = matchToken(matchId ?? null);
   return token ? <CapturePreview key={token} token={token} /> : null;
 }
-/** Append explicitly to a local sandbox router. Not mounted by the production route tree. */
-export function createCEEPrivateMatchBroadcastPreviewRoutes(enabled = false): RouteObject[] {
-  return enabled
-    ? [
-        { path: previewRoute, element: <BroadcastPreview /> },
-        { path: capturePreviewRoute, element: <CapturePreviewRoute /> },
-      ]
-    : [];
-}
-
 /** The link contains only the match key, never a credential. The preview separately verifies session. */
 export function CEEPrivateMatchBroadcastOperator({
   enabled = false,
@@ -97,13 +76,23 @@ export function CEEPrivateMatchBroadcastOperator({
 }) {
   const token = matchToken(matchId);
   const path = getCEEPrivateMatchBroadcastPreviewPath(matchId);
+  if (!enabled || !token || !path || !matchId) return null;
+  return <BroadcastOperatorForMatch key={token} token={token} path={path} matchId={matchId} />;
+}
+
+function BroadcastOperatorForMatch({
+  token,
+  path,
+  matchId,
+}: {
+  token: string;
+  path: string;
+  matchId: string;
+}) {
   const [ownerFor, setOwnerFor] = useState<string | null>(null);
   const [copy, setCopy] = useState<{ token: string; text: string } | null>(null);
 
   useEffect(() => {
-    setOwnerFor(null);
-    setCopy(null);
-    if (!enabled || !token) return;
     const controller = new AbortController();
     const identify = async () => {
       try {
@@ -131,9 +120,9 @@ export function CEEPrivateMatchBroadcastOperator({
     };
     void identify();
     return () => controller.abort();
-  }, [enabled, matchId, token]);
+  }, [matchId, token]);
 
-  if (!enabled || !token || !path || ownerFor !== token) return null;
+  if (ownerFor !== token) return null;
 
   const copyLink = async () => {
     try {

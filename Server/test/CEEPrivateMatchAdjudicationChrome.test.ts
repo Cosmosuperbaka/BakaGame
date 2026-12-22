@@ -28,9 +28,11 @@ async function visit(browser: Browser, origin: string, cookie: string, path: str
 }
 
 async function guess(page: Page, label: string) {
-  await page.getByRole("textbox", { name: /搜索角色/ }).fill(label);
-  await page.getByRole("button", { name: "搜角色", exact: true }).click();
-  await page.getByRole("button", { name: `提交 ${label}`, exact: true }).click();
+  await page.getByRole("combobox", { name: /搜索角色/ }).fill(label);
+  await page
+    .getByRole("option")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .click();
 }
 
 type ActionBody = { operationId: string; roundId: string; expectedRevision: number };
@@ -89,7 +91,7 @@ run(
         const reveal = panel.getByRole("button", { name: "发布本题答案" });
         const check = panel.getByRole("button", { name: /核对.*原操作/ });
         await start.click();
-        await browserExpect(red.page.getByRole("textbox", { name: "搜索角色" })).toBeEnabled();
+        await browserExpect(red.page.getByRole("combobox", { name: "搜索角色" })).toBeEnabled();
         const active = await readAuthority();
         expect(active).toMatchObject({ bpResetEpoch: 0, canReset: false, canReveal: false });
         const activeAction = actionAt(active);
@@ -165,7 +167,7 @@ run(
         expect((await owner.page.request.get(api)).status()).toBe(200);
         expect(await (await owner.page.request.get(api)).json()).toMatchObject({ matchId, roomId });
         await start.click();
-        await browserExpect(red.page.getByRole("textbox", { name: "搜索角色" })).toBeEnabled();
+        await browserExpect(red.page.getByRole("combobox", { name: "搜索角色" })).toBeEnabled();
         await browserExpect(observer.page.getByText(/答案.*角色1/)).not.toBeVisible();
         expect((await readPreview()).releasedQuestion).toBeUndefined();
         await guess(red.page, "Character 3");

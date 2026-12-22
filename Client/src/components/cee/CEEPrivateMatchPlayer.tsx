@@ -1,4 +1,19 @@
-import { useState, type FormEvent } from "react";
+import { CEEPrivateCorrectMark } from "./CEEPrivateCorrectMark";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Crosshair, History, Trophy } from "lucide-react";
+
+import { CEEDataSourceContext } from "./CEEDataSource";
+import { CEEPrivateGuessClues } from "./CEEPrivateGuessClues";
+import { privateDuelTeamNames } from "@/lib/CEEPrivateDuelView";
+import { PhaseHeader } from "@/components/common/PhaseHeader";
+import { CEEFeedbackTable } from "./CEEFeedbackTable";
+import { CEECharacterImage } from "./CEECharacterImage";
+import { CEESearch } from "./CEESearch";
+import {
+  createOfflineTournamentSource,
+  type TournamentPublicCharacter,
+  type TournamentSearchSource,
+} from "./CEEPrivateCatalog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -8,17 +23,11 @@ import {
 } from "@/hooks/UseCEEPrivateMatchPlayer";
 import type { CEEPrivateQualifierView } from "@/lib/CEEPrivateQualifierView";
 import { CEEPrivateMatchPause } from "./CEEPrivateMatchPause";
-import { CEE_COMPARISON } from "./CEEComparison";
+
 import { CEEPrivateDuelScoreboard } from "./CEEPrivateDuelScoreboard";
 import { CEEPrivateQualifierScoreboard } from "./CEEPrivateQualifierScoreboard";
 
 const PHASE = { before: "等待开赛", open: "比赛进行中", draining: "比赛收尾中", archive: "已归档" };
-const CLUES = [
-  ["gender", "性别"],
-  ["year", "年份"],
-  ["rating", "评分"],
-  ["popularity", "热度"],
-] as const;
 
 function qualifierReadOnly(qualifier?: CEEPrivateQualifierView): string | null {
   if (!qualifier) return null;
@@ -68,42 +77,119 @@ function ConnectionState({
   );
 }
 
-function GuessHistory({ history }: { history: PrivateMatchPlayerView["history"] }) {
+type HistoryRow = NonNullable<PrivateMatchPlayerView["history"]>[number];
+function GuessRecord({
+  row,
+  index,
+  lookup,
+}: {
+  row: HistoryRow;
+  index: number;
+  lookup: TournamentSearchSource["findPublicGuess"];
+}) {
+  const [image, setImage] = useState<{
+    label: string;
+    lookup: TournamentSearchSource["findPublicGuess"];
+    character: TournamentPublicCharacter | undefined;
+  }>();
+  const character =
+    image?.label === row.label && image.lookup === lookup ? image.character : undefined;
+  useEffect(() => {
+    let live = true;
+    if (lookup)
+      void lookup(row.label)
+        .then((value) => {
+          if (live) setImage({ label: row.label, lookup, character: value });
+        })
+        .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [row.label, lookup]);
   return (
-    <>
-      {history?.length ? (
-        <ol aria-label="我的猜测" className="divide-y">
-          {history.map(({ label, correct, feedback }, index) => (
-            <li key={index} className="py-2">
-              <strong>{label}</strong>
-              {correct ? <span> · 正确</span> : null}
-              {!correct && (
-                <div className="flex flex-wrap gap-2 text-sm">
-                  {CLUES.map(([key, field]) => {
-                    const value = feedback[key];
-                    return value && Object.hasOwn(CEE_COMPARISON, value) ? (
-                      <span key={key}>
-                        {field}：{value}
-                      </span>
-                    ) : null;
-                  })}
-                </div>
-              )}
-            </li>
-          ))}
-        </ol>
-      ) : null}
-    </>
+    <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+      <span className="text-xs tabular-nums text-muted-foreground">
+        {String(index + 1).padStart(2, "0")}
+      </span>
+      {character && <CEECharacterImage character={character} className="size-10 rounded-lg" />}
+      <strong className="min-w-20 text-sm">{row.label}</strong>
+      {row.correct ? <CEEPrivateCorrectMark /> : <CEEPrivateGuessClues row={row} />}
+    </li>
+  );
+}
+function GuessHistory({
+  history,
+  lookup,
+}: {
+  history: PrivateMatchPlayerView["history"];
+  lookup: TournamentSearchSource["findPublicGuess"];
+}) {
+  if (!history?.length) return <CEEFeedbackTable guesses={[]} />;
+  return (
+    <section className="space-y-3 border-t pt-4" aria-label="我的猜测">
+      <h3 className="flex items-center gap-2 font-serif text-lg font-semibold">
+        <History className="size-4 text-muted-foreground" aria-hidden="true" />
+        猜测记录
+      </h3>
+      <ol className="divide-y rounded-lg border">
+        {history.map((row, index) => (
+          <GuessRecord key={index} row={row} index={index} lookup={lookup} />
+        ))}
+      </ol>
+    </section>
+  );
+}
+function MatchHeading({ view }: { view: PrivateMatchPlayerView | null }) {
+  return (
+    <div className="space-y-2">
+      <PhaseHeader
+        icon={view?.phase === "guessing" ? Crosshair : Trophy}
+        title={view?.roundNumber ? "第 " + view.roundNumber + " 题" : "锦标赛"}
+      />
+      <div className="flex justify-center gap-2">
+        <Badge variant="subtle">锦标赛</Badge>
+        {view && <Badge variant="outline">{PHASE[view.matchPhase]}</Badge>}
+      </div>
+    </div>
   );
 }
 
-function MatchHeading({ view }: { view: PrivateMatchPlayerView | null }) {
+/** A monotonic display only: server acceptance/timeout never depends on browser time. */
+function RoundTimer({ deadline, serverNow }: { deadline: number; serverNow: number }) {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+
+    const timer = window.setInterval(() => setElapsed(performance.now() - start), 250);
+    return () => window.clearInterval(timer);
+  }, [deadline, serverNow]);
+  const seconds = Math.max(0, Math.ceil((deadline - serverNow - elapsed) / 1000));
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <h2 className="font-serif text-xl font-semibold">比赛房间</h2>
-      {view && <Badge variant="subtle">{PHASE[view.matchPhase]}</Badge>}
-      {view?.roundNumber ? <span>第 {view.roundNumber} 题</span> : null}
-    </div>
+    <p className="text-center text-sm tabular-nums" aria-label="本题剩余时间">
+      {seconds
+        ? `本题剩余 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+        : "等待服务器结算"}
+    </p>
+  );
+}
+
+function MatchRoundTimer({ view }: { view: PrivateMatchPlayerView | null }) {
+  if (
+    !view?.canGuess ||
+    view.pause ||
+    view.phase !== "guessing" ||
+    typeof view.roundDeadlineAt !== "number" ||
+    !Number.isSafeInteger(view.roundDeadlineAt) ||
+    typeof view.serverNow !== "number" ||
+    !Number.isSafeInteger(view.serverNow)
+  )
+    return null;
+  return (
+    <RoundTimer
+      key={view.roundId + ":" + view.roundDeadlineAt + ":" + view.serverNow}
+      deadline={view.roundDeadlineAt}
+      serverNow={view.serverNow}
+    />
   );
 }
 
@@ -112,81 +198,102 @@ export function CEEPrivateMatchPlayer({ matchId }: { matchId: string }) {
   return <PrivateMatchPlayerConnection key={matchId} matchId={matchId} />;
 }
 
+function PlayerControls({
+  view,
+  source,
+  offlineCatalog,
+  canGuess,
+  submitCharacter,
+}: {
+  view: PrivateMatchPlayerView;
+  source: TournamentSearchSource;
+  offlineCatalog: boolean;
+  canGuess: boolean;
+  submitCharacter: (id: number) => Promise<boolean>;
+}) {
+  return (
+    <>
+      <div className="flex flex-wrap gap-3 text-sm">
+        <Badge variant="outline">
+          {view.duel?.ownSide === 0 || view.duel?.ownSide === 1
+            ? privateDuelTeamNames(view.duel)[view.duel.ownSide] + "选手"
+            : "参赛选手"}
+        </Badge>
+        <span>已猜 {view.attempts ?? 0} 次</span>
+      </div>
+      {canGuess ? (
+        <div className="space-y-2">
+          <h3 className="flex items-center gap-2 text-sm font-medium">
+            <Crosshair className="size-4 text-primary" aria-hidden="true" />
+            猜角色
+          </h3>
+          <CEESearch
+            key={view.roundId}
+            allowSubjects={offlineCatalog}
+            agentControlPrefix="cee.tournament.guess"
+            onSelect={(character) => submitCharacter(character.id)}
+          />
+        </div>
+      ) : !view.pause ? (
+        <p>{view.phase === "guessing" ? "本席位当前不能提交，等待其他选手。" : "等待下一题。"}</p>
+      ) : null}
+      <GuessHistory history={view.history} lookup={source.findPublicGuess} />
+    </>
+  );
+}
+
 function PrivateMatchPlayerConnection({ matchId }: { matchId: string }) {
-  const { view, results, status, pending, notice, send, reconnect } =
+  const { view, searchCharacters, submitCharacter, status, pending, notice, send, reconnect } =
     useCEEPrivateMatchPlayer(matchId);
-  const [keyword, setKeyword] = useState("");
+  const searchRef = useRef(searchCharacters);
+  useEffect(() => {
+    searchRef.current = searchCharacters;
+  }, [searchCharacters]);
+  const offlineCatalog = import.meta.env.VITE_CEE_TOURNAMENT_OFFLINE_CATALOG === "true";
+  const source = useMemo<TournamentSearchSource>(() => {
+    const prefix = "cee-tournament-" + matchId;
+    if (offlineCatalog) return createOfflineTournamentSource(prefix);
+    return {
+      cacheKeyPrefix: prefix,
+      searchCharacters: async (keyword) =>
+        (await searchRef.current(keyword)).map(({ id, label }) => ({
+          id,
+          name: label,
+          nameCn: label,
+        })),
+      searchSubjects: async () => [],
+      loadSubjectCharacters: async () => [],
+      characterImage: async () => undefined,
+      subjectImage: async () => undefined,
+    };
+  }, [matchId, offlineCatalog]);
   const readOnly = qualifierReadOnly(view?.qualifier);
   const canGuess = Boolean(view?.canGuess && view.roundId && !readOnly && !view.pause);
   const open = () => send({ operation: "open" });
-  const search = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (canGuess && keyword.trim()) send({ operation: "search", keyword: keyword.trim() });
-  };
   return (
-    <Card className="space-y-4 p-5" aria-label="猜猜呗比赛房间">
-      <MatchHeading view={view} />
-      <ConnectionState status={status} reconnect={reconnect} />
-      <OfficialMatchScore view={view} />
-      {view?.pause ? <CEEPrivateMatchPause pause={view.pause} /> : null}
-      {view?.role === "player" && readOnly ? <p role="status">{readOnly}</p> : null}
-      {view?.role === "player" && !readOnly ? (
-        <>
-          <div className="flex flex-wrap gap-3 text-sm">
-            {view.teamId && <span>队伍：{view.teamId}</span>}
-            {view.seatId && <span>席位：{view.seatId}</span>}
-            <span>已猜 {view.attempts ?? 0} 次</span>
-          </div>
-          {canGuess ? (
-            <>
-              <form onSubmit={search} className="flex flex-wrap gap-2">
-                <input
-                  aria-label="搜索角色"
-                  placeholder="输入角色名"
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  maxLength={80}
-                  className="min-w-0 flex-1 rounded-md border bg-transparent px-3 py-2"
-                />
-                <Button type="submit" disabled={pending || !keyword.trim()}>
-                  搜角色
-                </Button>
-              </form>
-              {results.length > 0 && (
-                <ul aria-label="角色搜索结果" className="space-y-2">
-                  {results.map(({ id, label }) => (
-                    <li key={id} className="flex items-center justify-between gap-2">
-                      <span>{label}</span>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={pending}
-                        aria-label={`提交 ${label}`}
-                        onClick={() => {
-                          if (view.roundId)
-                            send({ operation: "guess", roundId: view.roundId, characterId: id });
-                        }}
-                      >
-                        提交
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          ) : !view.pause ? (
-            <p>
-              {view.phase === "guessing" ? "本席位当前不能提交，等待其他选手。" : "等待下一题。"}
-            </p>
-          ) : null}
-          <GuessHistory history={view.history} />
-        </>
-      ) : mayOfficiate(view) ? (
-        <Button type="button" disabled={pending} onClick={open}>
-          {view?.roundNumber ? "下一题" : "开题"}
-        </Button>
-      ) : null}
-      {notice && <p role="status">{notice}</p>}
-    </Card>
+    <CEEDataSourceContext.Provider value={source}>
+      <Card className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6" aria-label="猜猜呗比赛房间">
+        <MatchHeading view={view} />
+        <MatchRoundTimer view={view} />
+        <ConnectionState status={status} reconnect={reconnect} />
+        <OfficialMatchScore view={view} />
+        {view?.pause ? <CEEPrivateMatchPause pause={view.pause} /> : null}
+        {view?.role === "player" && readOnly ? <p role="status">{readOnly}</p> : null}
+        {view?.role === "player" && !readOnly ? (
+          <PlayerControls
+            view={view}
+            source={source}
+            offlineCatalog={offlineCatalog}
+            canGuess={canGuess}
+            submitCharacter={submitCharacter}
+          />
+        ) : mayOfficiate(view) ? (
+          <Button type="button" disabled={pending} onClick={open}>
+            {view?.roundNumber ? "下一题" : "开题"}
+          </Button>
+        ) : null}
+        {notice && <p role="status">{notice}</p>}
+      </Card>
+    </CEEDataSourceContext.Provider>
   );
 }

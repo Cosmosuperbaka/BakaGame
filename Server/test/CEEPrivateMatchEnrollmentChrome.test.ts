@@ -158,7 +158,7 @@ run(
         await refreshList.click();
         const redRow = owner.getByRole("listitem", { name: "Red application" });
         await redRow.getByRole("combobox", { name: "分配队伍" }).click();
-        await owner.getByRole("option", { name: "队伍 1" }).click();
+        await owner.getByRole("option", { name: "第 1 队" }).click();
         await redRow.getByRole("button", { name: "批准", exact: true }).click();
         await browserExpect(redRow.getByText("已批准", { exact: true })).toBeVisible();
         await red.getByRole("button", { name: "刷新状态" }).click();
@@ -166,11 +166,13 @@ run(
           red.getByText("主办方锁定名单后可进场。", { exact: true })
         ).toBeVisible();
         const approved = (await mine(red)).application!;
+        const redSeat = approved.seatId;
+        if (typeof redSeat !== "string") throw new Error("Missing approved seat ID");
         expect(approved).toMatchObject({
           applicationId: firstRed.applicationId,
           status: "approved",
           teamId: "team-1",
-          seatId: expect.any(String),
+          seatId: redSeat,
         });
         const approvedRetry = await post(red, `${appApi}/applications`, {
           label: "Still same account",
@@ -183,7 +185,7 @@ run(
           (
             await post(rival, `${appApi}/applications`, {
               label: "Red application",
-              seatId: approved.seatId,
+              seatId: redSeat,
             })
           ).status()
         ).toBe(404);
@@ -205,12 +207,14 @@ run(
         const winner = contenders[0]!.ok() ? blue : rival;
         const loser = contenders[0]!.ok() ? rival : blue;
         const winnerOwn = (await mine(winner)).application!;
+        const winnerSeat = winnerOwn.seatId;
+        if (typeof winnerSeat !== "string") throw new Error("Missing winning seat ID");
         expect(winnerOwn).toMatchObject({
           status: "approved",
           teamId: "team-2",
-          seatId: expect.any(String),
+          seatId: winnerSeat,
         });
-        expect(winnerOwn.seatId).not.toBe(approved.seatId);
+        expect(winnerSeat).not.toBe(redSeat);
         expect(
           (await ownerList()).applications.filter((a) => a.status === "approved")
         ).toHaveLength(2);
@@ -233,24 +237,30 @@ run(
         expect(await (await red.request.get(game)).json()).toMatchObject({
           matchId,
           role: "player",
-          seatId: approved.seatId,
+          seatId: redSeat,
           teamId: "team-1",
         });
         expect(await nativeEntry(red, matchId)).toMatchObject({
           operation: "entry",
-          state: { seatId: approved.seatId, teamId: "team-1" },
+          state: { seatId: redSeat, teamId: "team-1" },
         });
         expect(await nativeEntry(winner, matchId)).toMatchObject({
           operation: "entry",
-          state: { seatId: winnerOwn.seatId, teamId: "team-2" },
+          state: { seatId: winnerSeat, teamId: "team-2" },
         });
         await red.getByRole("link", { name: "进入比赛" }).click();
-        await browserExpect(red.getByText(new RegExp(`席位.*${approved.seatId}`))).toBeVisible();
+        await browserExpect(red.getByText("参赛选手", { exact: true })).toBeVisible();
+        expect(await (await red.request.get(game)).json()).toMatchObject({
+          seatId: redSeat,
+          teamId: "team-1",
+        });
         await red.context().close();
         const rejoined = await visit(browser, origin, cookies.red, `${path}/${matchId}/player`);
-        await browserExpect(
-          rejoined.getByText(new RegExp(`席位.*${approved.seatId}`))
-        ).toBeVisible();
+        await browserExpect(rejoined.getByText("参赛选手", { exact: true })).toBeVisible();
+        expect(await (await rejoined.request.get(game)).json()).toMatchObject({
+          seatId: redSeat,
+          teamId: "team-1",
+        });
       } finally {
         await browser.close();
       }
