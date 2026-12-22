@@ -180,7 +180,7 @@ export class DatabaseStatusEventRepository implements StatusEventRepository {
         .where(and(eq(statusEvent.environment, environment), eq(statusEvent.id, id)));
     }
     const updated = await this.get(environment, id);
-    if (!updated) throw new AppError("NOT_FOUND", "状态事件不存在");
+    if (!updated) throw new AppError("NOT_FOUND", "这条公告已经不在了");
     return updated;
   }
 

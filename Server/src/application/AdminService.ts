@@ -510,7 +510,7 @@ export class AdminService {
     input: { id: string; status: CEEAntiCheatReviewStatus }
   ): Promise<{ ok: true }> {
     if (!(await this.options.reviews.exists(input.id)))
-      throw new AppError("NOT_FOUND", "复核条目不存在");
+      throw new AppError("NOT_FOUND", "这条记录已经不在了");
     await this.audit(actorId, "antiCheat.setStatus", "antiCheatReview", input.id, {
       to: input.status,
     });
@@ -569,7 +569,7 @@ export class AdminService {
 
   async bangumiMirrorStatus(): Promise<AdminBangumiMirrorStatus> {
     if (!this.options.bangumiMirror) {
-      throw new AppError("BANGUMI_DATA_UNAVAILABLE", "镜像状态未启用");
+      throw new AppError("BANGUMI_DATA_UNAVAILABLE", "作品资料库没有启用");
     }
     return this.options.bangumiMirror.status();
   }
@@ -603,7 +603,8 @@ export class AdminService {
   // ==================== 状态页事件 ====================
 
   private requireStatusEvents(): StatusEventRepository {
-    if (!this.options.statusEvents) throw new AppError("STATUS_EVENTS_DISABLED", "状态事件未启用");
+    if (!this.options.statusEvents)
+      throw new AppError("STATUS_EVENTS_DISABLED", "状态公告没有启用");
     return this.options.statusEvents;
   }
 
@@ -617,7 +618,7 @@ export class AdminService {
     if (status !== undefined && !(allowed as readonly string[]).includes(status)) {
       throw new AppError(
         "BAD_REQUEST",
-        kind === "incident" ? "故障事件不能使用维护窗口的进度" : "维护窗口不能使用故障事件的进度"
+        kind === "incident" ? "故障公告不能用维护的进度" : "维护公告不能用故障的进度"
       );
     }
     return status ?? (kind === "incident" ? "investigating" : "scheduled");
@@ -631,7 +632,7 @@ export class AdminService {
   ): number | null {
     if (kind === "incident") return null;
     if (plannedEndAt === null || plannedEndAt <= startedAt)
-      throw new AppError("BAD_REQUEST", "维护窗口需要晚于开始时刻的结束时间");
+      throw new AppError("BAD_REQUEST", "维护公告要填预计结束时间，而且要晚于开始时间");
     return plannedEndAt;
   }
 
@@ -674,7 +675,7 @@ export class AdminService {
   ): Promise<PublicStatusEvent> {
     const repository = this.requireStatusEvents();
     const existing = await repository.get(this.options.environment, input.id);
-    if (!existing) throw new AppError("NOT_FOUND", "状态事件不存在");
+    if (!existing) throw new AppError("NOT_FOUND", "这条公告已经不在了");
 
     // 状态推进与结束时刻同步：改成已恢复/已完成补上时刻，改回进行中清空，单独改正文不动它。
     let resolvedAt: number | null | undefined;
@@ -706,7 +707,7 @@ export class AdminService {
   async deleteStatusEvent(actorId: string, id: number): Promise<{ ok: true }> {
     const repository = this.requireStatusEvents();
     const existing = await repository.get(this.options.environment, id);
-    if (!existing) throw new AppError("NOT_FOUND", "状态事件不存在");
+    if (!existing) throw new AppError("NOT_FOUND", "这条公告已经不在了");
     await this.audit(actorId, "statusEvent.delete", "statusEvent", String(id), {
       title: existing.title,
       kind: existing.kind,
