@@ -32,6 +32,8 @@ export interface PlayerRowAction {
   /** 不可执行时禁用：命令执行中，或目标玩家已掉线等 */
   disabled?: boolean;
   onClick: () => void;
+  /** 指针移上来或键盘聚焦：多半要点了，可以先把点开后要用的东西取好 */
+  onIntent?: () => void;
 }
 
 export interface PlayerRowProps {
@@ -371,6 +373,7 @@ export function PlayerActionButton({
   destructive = false,
   disabled = false,
   onClick,
+  onIntent,
 }: PlayerRowAction) {
   return (
     <Popover.Close asChild>
@@ -379,6 +382,8 @@ export function PlayerActionButton({
         disabled={disabled}
         {...tappable}
         onClick={onClick}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
         className={cn(
           "flex w-full items-center gap-2 px-4 py-2.5 text-xs font-medium transition-colors focus-visible:-outline-offset-2",
           "border-t first:border-t-0",

@@ -13,6 +13,7 @@ import type { FeedbackDraft } from "@/components/account/FeedbackForm";
 import { FormAlert } from "@/components/account/FormAlert";
 import { LoginDialog } from "@/components/account/LoginDialog";
 import { ProfileDialog } from "@/components/account/ProfileDialog";
+import { prefetchAdminPage } from "@/config/AdminClient";
 import { originOfEvent, useOriginTracker } from "@/hooks/UseOriginTracker";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { headerTappable } from "@/lib/motion/Feedback";
@@ -171,6 +172,7 @@ export function AccountButton() {
                           icon={<ShieldCheck className="h-3.5 w-3.5" />}
                           label="管理后台"
                           onClick={() => void navigate("/admin")}
+                          onIntent={prefetchAdminPage}
                         />
                       ) : null}
                       <PlayerActionButton

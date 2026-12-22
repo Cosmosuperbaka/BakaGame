@@ -22,6 +22,14 @@ vi.mock("framer-motion", () => ({
     ),
   },
 }));
+// 打开 /admin 会顺带问会话与概览，这里只看路由出口，不让请求真的发出去。
+vi.mock("@/lib/Api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/Api")>()),
+  api: {
+    account: { me: async () => null },
+    admin: { stats: { overview: () => Promise.reject(new Error("403")) } },
+  },
+}));
 vi.mock("@/components/ui/Tooltip", () => ({
   TooltipProvider: ({ children }: { children: ReactNode }) => children,
 }));
