@@ -3,6 +3,7 @@ import equal from "fast-deep-equal";
 import { ShieldCheck } from "lucide-react";
 import type { CEESettings, CEESource } from "@bakagame/shared";
 import { SettingsAccordion } from "@/components/common/room/SettingsAccordion";
+import { SettingSwitchRow } from "@/components/common/room/settings/ChoiceFields";
 import { SettingValue, SettingsSection } from "@/components/common/room/settings/Layout";
 import { useWaitingSettingsSave } from "@/hooks/UseWaitingSettingsSave";
 import { useCEEAction } from "@/hooks/UseCEEAction";
@@ -85,8 +86,12 @@ export function CEEGameSettings({
       return next;
     },
     // MCP 接入是房间级开关，不进下次建房的记忆。
-    remember: (next) =>
-      saveRoomSettingsMemory("cee", { settings: { ...next, allowAgents: false } }),
+    remember: (next) => {
+      const settings = { ...next, allowAgents: false };
+      // 比赛线索只为这一间房开启，不作为新房默认。
+      delete settings.competitionClues;
+      saveRoomSettingsMemory("cee", { settings });
+    },
     onError: (error) => useCEEStore.getState().reportError(error),
   });
 
@@ -101,6 +106,8 @@ export function CEEGameSettings({
   const applyPreset = (name: string) => {
     // 预设只换玩法规则，出题方式是房主对这间房的选择，原样保留。
     const next = { ...structuredClone(presets[name]), answerMode: draft.answerMode };
+    if (source === "native" && draft.competitionClues)
+      next.competitionClues = draft.competitionClues;
     setDraft(next);
     setPresetName(name);
     setFileError("");
@@ -136,6 +143,15 @@ export function CEEGameSettings({
       setFileError(ceeErrorMessage(failure));
     }
   };
+  const competition = source === "native" ? values.competitionClues : undefined;
+  const setCompetition = (enabled: boolean) =>
+    setDraft((current) => {
+      const next = { ...current };
+      if (enabled)
+        next.competitionClues = { gender: true, year: true, rating: true, popularity: true };
+      else next.competitionClues = null;
+      return next;
+    });
   const summary = summaries(values);
   /**
    * 反作弊由**建房那一刻**决定：面板只显示结果，不给开关。中途开关会让同一间房里的人
@@ -196,6 +212,38 @@ export function CEEGameSettings({
         change={change}
         readOnly={readOnly}
         summary={summary.guess}
+        competition={
+          source === "native" ? (
+            <SettingsSection title="比赛线索">
+              <SettingSwitchRow
+                label="使用比赛线索"
+                description="本局猜测只展示下面开启的比较项；不显示共同作品、标签或原有提示。"
+                checked={Boolean(competition)}
+                onCheckedChange={setCompetition}
+              />
+              {competition
+                ? (
+                    [
+                      ["gender", "性别"],
+                      ["year", "最晚登场"],
+                      ["rating", "最高分"],
+                      ["popularity", "人气"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <SettingSwitchRow
+                      key={key}
+                      label={label}
+                      checked={competition[key]}
+                      onCheckedChange={(checked) =>
+                        change("competitionClues", { ...competition, [key]: checked })
+                      }
+                    />
+                  ))
+                : null}
+            </SettingsSection>
+          ) : undefined
+        }
+        competitionEnabled={Boolean(competition)}
         open={guessOpen}
         onOpenChange={setGuessOpen}
       />

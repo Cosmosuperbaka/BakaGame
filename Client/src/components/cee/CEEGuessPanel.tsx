@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { CEESettings } from "@bakagame/shared";
 import { Lightbulb, Search, Swords, Tags } from "lucide-react";
 import { SettingsAccordion } from "@/components/common/room/SettingsAccordion";
@@ -11,6 +12,8 @@ interface GuessPanelProps {
   draft: CEESettings;
   change: <K extends keyof CEESettings>(key: K, value: CEESettings[K]) => void;
   readOnly: boolean;
+  competition?: ReactNode;
+  competitionEnabled?: boolean;
   summary: string[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -22,6 +25,8 @@ export function CEEGuessPanel({
   draft,
   change,
   readOnly,
+  competition,
+  competitionEnabled = false,
   summary,
   open,
   onOpenChange,
@@ -70,50 +75,54 @@ export function CEEGuessPanel({
           />
         </SettingsSection>
 
-        <SettingsSection title="标签" icon={Tags}>
-          <SettingStepper
-            label="作品标签数"
-            value={values.subjectTagNum}
-            minimum={0}
-            maximum={10}
-            onChange={(value) => change("subjectTagNum", value)}
-          />
-          <SettingStepper
-            label="角色标签数"
-            value={values.characterTagNum}
-            minimum={0}
-            maximum={10}
-            onChange={(value) => change("characterTagNum", value)}
-          />
-        </SettingsSection>
+        {competition}
+        {!competitionEnabled && (
+          <>
+            <SettingsSection title="标签" icon={Tags}>
+              <SettingStepper
+                label="作品标签数"
+                value={values.subjectTagNum}
+                minimum={0}
+                maximum={10}
+                onChange={(value) => change("subjectTagNum", value)}
+              />
+              <SettingStepper
+                label="角色标签数"
+                value={values.characterTagNum}
+                minimum={0}
+                maximum={10}
+                onChange={(value) => change("characterTagNum", value)}
+              />
+            </SettingsSection>
 
-        <SettingsSection title="提示" icon={Lightbulb}>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {readOnly
-              ? "提示在剩余次数降到设定值时出现。"
-              : "提示在剩余次数降到设定值时出现，0 为关闭，按从大到小填写。"}
-          </p>
-          {[0, 1, 2].map((index) => (
-            <SettingStepper
-              key={index}
-              label={`第 ${index + 1} 条文本提示`}
-              value={values.useHints[index] ?? 0}
-              minimum={0}
-              maximum={values.maxAttempts}
-              format={(value) => offOr(value, `剩 ${value} 次时`)}
-              onChange={(value) => setHint(index, value)}
-            />
-          ))}
-          <SettingStepper
-            label="图片提示"
-            value={values.useImageHint}
-            minimum={0}
-            maximum={values.maxAttempts}
-            format={(value) => offOr(value, `剩 ${value} 次时`)}
-            onChange={(value) => change("useImageHint", value)}
-          />
-        </SettingsSection>
-
+            <SettingsSection title="提示" icon={Lightbulb}>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {readOnly
+                  ? "提示在剩余次数降到设定值时出现。"
+                  : "提示在剩余次数降到设定值时出现，0 为关闭，按从大到小填写。"}
+              </p>
+              {[0, 1, 2].map((index) => (
+                <SettingStepper
+                  key={index}
+                  label={`第 ${index + 1} 条文本提示`}
+                  value={values.useHints[index] ?? 0}
+                  minimum={0}
+                  maximum={values.maxAttempts}
+                  format={(value) => offOr(value, `剩 ${value} 次时`)}
+                  onChange={(value) => setHint(index, value)}
+                />
+              ))}
+              <SettingStepper
+                label="图片提示"
+                value={values.useImageHint}
+                minimum={0}
+                maximum={values.maxAttempts}
+                format={(value) => offOr(value, `剩 ${value} 次时`)}
+                onChange={(value) => change("useImageHint", value)}
+              />
+            </SettingsSection>
+          </>
+        )}
         <SettingsSection title="玩法规则" icon={Swords}>
           <SettingSwitchRow
             label="同步模式"
@@ -133,12 +142,14 @@ export function CEEGuessPanel({
             checked={values.globalPick}
             onCheckedChange={(value) => change("globalPick", value)}
           />
-          <SettingSwitchRow
-            label="标签全局 BP"
-            description="已被发现的标签对其他人隐藏。"
-            checked={values.tagBan}
-            onCheckedChange={(value) => change("tagBan", value)}
-          />
+          {!competitionEnabled && (
+            <SettingSwitchRow
+              label="标签全局 BP"
+              description="已被发现的标签对其他人隐藏。"
+              checked={values.tagBan}
+              onCheckedChange={(value) => change("tagBan", value)}
+            />
+          )}
         </SettingsSection>
       </div>
     </SettingsAccordion>

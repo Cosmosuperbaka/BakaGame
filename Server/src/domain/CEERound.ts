@@ -85,7 +85,11 @@ export function ceeImageHintAvailability(
   const inGame = room.phase === "guessing" && Boolean(unit) && player.status === "playing";
   return {
     available: Boolean(
-      round && inGame && round.settings.useImageHint > 0 && remaining <= round.settings.useImageHint
+      round &&
+      !round.settings.competitionClues &&
+      inGame &&
+      round.settings.useImageHint > 0 &&
+      remaining <= round.settings.useImageHint
     ),
     level: remaining,
   };

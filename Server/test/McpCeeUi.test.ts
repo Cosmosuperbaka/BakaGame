@@ -679,3 +679,14 @@ describe("猜角色界面：控件动作", () => {
     expect(typesOf(calls)).toEqual([]);
   });
 });
+
+test("CEE MCP screen retains projected competition guesses without exposing other feedback", async () => {
+  const projected = [{ id: "g1", feedback: { gender: { value: "female", comparison: "yes" } } }];
+  const standard = [{ id: "g2", feedback: { extraTags: ["private clue"] } }];
+  const competition = open("guessing", {
+    privateState: { guesses: standard, competitionGuesses: projected },
+  });
+  const ordinary = open("guessing", { privateState: { guesses: standard } });
+  expect((await competition.ui.screen("cee")).panel?.guesses).toEqual(projected);
+  expect((await ordinary.ui.screen("cee")).panel?.guesses).toEqual(standard);
+});

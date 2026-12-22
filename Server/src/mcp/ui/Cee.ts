@@ -378,7 +378,9 @@ function buildCeeScreen(context: UiContext): UiScreen {
         imageHint: context.state.ceeImage,
         imageHintAvailable: context.privateState.imageHintAvailable === true,
         imageHintLevel: context.privateState.imageHintLevel,
-        guesses: recordList(context.privateState.guesses),
+        guesses: recordList(
+          context.privateState.competitionGuesses ?? context.privateState.guesses
+        ),
         selectedAnswer: context.state.ceeAnswer,
         search: searchPanel(context),
         roundSummary: context.snapshot.roundSummary,

@@ -68,7 +68,7 @@ export interface SongRoomSettingsMemory {
   room?: SongRoomRoomMemory;
 }
 
-/** 猜猜呗的房间内设置：整个 `CEESettings` 原样记录、原样重放。 */
+/** 猜猜呗的可复用房间设置；不含仅为当前房间开启的比赛线索。 */
 export interface CEERoomSettingsMemory {
   settings: CEESettings;
 }
@@ -208,6 +208,23 @@ const loadValidators = async (): Promise<Record<RoomGame, MemoryValidator>> => {
   };
 };
 
+/** 比赛线索只能由本房间房主明确开启，不随偏好记忆跨房间。 */
+export function reusableCEESettings(settings: CEESettings): CEESettings {
+  if (!Object.hasOwn(settings, "competitionClues")) return settings;
+  const reusable = { ...settings };
+  delete reusable.competitionClues;
+  return reusable;
+}
+
+function normalizeRoomSettingsMemory<G extends RoomGame>(
+  game: G,
+  memory: RoomSettingsMemoryByGame[G]
+): RoomSettingsMemoryByGame[G] {
+  if (game !== "cee") return memory;
+  const cee = memory as CEERoomSettingsMemory;
+  return { settings: reusableCEESettings(cee.settings) } as RoomSettingsMemoryByGame[G];
+}
+
 let validators: Promise<Record<RoomGame, MemoryValidator>> | null = null;
 
 /** 是否存有该游戏的设置记忆（只看有没有，不校验形状）：用于决定要不要先渲染恢复占位。 */
@@ -224,7 +241,8 @@ const validateRawMemory = async <G extends RoomGame>(
   try {
     const value: unknown = JSON.parse(raw);
     validators ??= loadValidators();
-    if ((await validators)[game](value)) return value as RoomSettingsMemoryByGame[G];
+    if ((await validators)[game](value))
+      return normalizeRoomSettingsMemory(game, value as RoomSettingsMemoryByGame[G]);
   } catch {
     // 解析或加载校验器失败：与形状不合规一样按无记忆处理。
   }
@@ -249,7 +267,7 @@ export function saveRoomSettingsMemory<G extends RoomGame>(
   game: G,
   memory: RoomSettingsMemoryByGame[G]
 ): void {
-  writeJson(SETTINGS_PREFIX + game, memory);
+  writeJson(SETTINGS_PREFIX + game, normalizeRoomSettingsMemory(game, memory));
 }
 
 let updateQueue: Promise<void> = Promise.resolve();

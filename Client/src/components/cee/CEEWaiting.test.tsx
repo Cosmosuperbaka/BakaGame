@@ -40,6 +40,25 @@ describe("restoreCEESettings", () => {
     });
   });
 
+  it("不把旧房间的比赛线索恢复到新房，保留当前房间已明确选中的线索", async () => {
+    const sendCommand = vi.fn().mockResolvedValue({});
+    const old = { gender: true, year: false, rating: true, popularity: false };
+    const current = { gender: false, year: true, rating: false, popularity: true };
+    const defaults = createDefaultCEESettings(2020);
+    const snapshot = ceeSnapshot({ source: "native", settings: defaults });
+    useCEEStore.setState({ sendCommand, snapshot });
+    await restoreCEESettings({ settings: { ...defaults, competitionClues: old } });
+    expect(sendCommand).toHaveBeenLastCalledWith("cee.room.settings", { settings: defaults });
+
+    useCEEStore.setState({
+      snapshot: { ...snapshot, settings: { ...defaults, competitionClues: current } },
+    });
+    await restoreCEESettings({ settings: { ...defaults, competitionClues: old } });
+    expect(sendCommand).toHaveBeenLastCalledWith("cee.room.settings", {
+      settings: { ...defaults, competitionClues: current },
+    });
+  });
+
   it("使用目录时先同步目录再保存设置", async () => {
     const sendCommand = vi.fn().mockResolvedValue({});
     useCEEStore.setState({ sendCommand });
