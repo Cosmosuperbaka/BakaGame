@@ -345,6 +345,28 @@ describe("片名发行物的歌曲识别", () => {
     expect(details).toEqual([]);
   });
 
+  test("只剩标成主题曲的短配乐时，整盘兜底不能把它重新引入候选", async () => {
+    const cue = { ...song("cue", "『夏の空』のテーマ", theme), durationMs: 41733 };
+    const english = { ...cue, id: "main", title: "Main Theme from 夏の空" };
+    const translated = { ...cue, id: "localized", title: "夏天的天空 Main Theme" };
+    const { lookup, match, details } = fixture([]);
+    lookup.provider.searchAlbums = async () => [{ id: "disc", name: main.title, artist: "楽団" }];
+    lookup.provider.getAlbumSongs = async () => [cue, translated, english];
+    for (const track of film.musicTracks) await matchAnimeTrack(context(), match, track);
+    await fillAnimeLevelFallback(context(), match);
+    expect(match.results).toEqual([]);
+    expect(await resolveTrackSong(context(), lookup, main)).toBeUndefined();
+    expect(details).toEqual([]);
+    const shortVocal = {
+      ...song("opening", "朝の光", "《夏天的天空》动画片头曲"),
+      durationMs: 89000,
+    };
+    expect(hasAnimeSongEvidence(shortVocal, main, { animeNames: names })).toBe(true);
+    expect(hasAnimeSongEvidence({ ...cue, durationMs: 205000 }, main, { animeNames: names })).toBe(
+      true
+    );
+  });
+
   test("自动按不同歌曲抽取，同曲的跨平台版本不会挤占未出过的歌", async () => {
     const chosen = new Set<string>();
     for (const n of [0, 1]) {

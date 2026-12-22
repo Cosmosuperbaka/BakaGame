@@ -425,13 +425,27 @@ const vocalCredit = (
 export const hasAnimeThemeCredit = (song: SongSearchResult, names: readonly string[]): boolean =>
   vocalCredit(song, names) !== undefined;
 
+// 平台会把「作品名のテーマ」直译成“主题曲”。仅在短分轨的整个标题就是作品的主题动机时排除。
+const shortTitleCue = (song: SongSearchResult, names: readonly string[]) => {
+  if (!song.durationMs || song.durationMs >= 120000) return false;
+  const cue = song.title
+    .trim()
+    .match(
+      /^(?:(?:main\s+)?theme\s+(?:of|from)\s+(.+)|(.+?)(?:の(?:メイン[・ ]?)?テーマ|\s+main\s+theme))$/iu
+    );
+  if (!cue) return false;
+  const work = normalizeSongText(cue[1] ?? cue[2]!);
+  return Boolean(work) && names.some((name) => normalizeSongText(name) === work);
+};
+
 /** 明确标成配乐的分轨不能当歌曲。泛称“原声带”的盘名本身不说明是否有人声。 */
 const SCORE_ROLE = /配[乐樂]|背景音[乐樂楽]|劇伴|\bbgm\b/iu;
 export const isAnimeScore = (song: SongSearchResult, names: readonly string[]): boolean =>
-  [song.title, ...songMatchHints(song)].some((label) => SCORE_ROLE.test(label)) &&
-  [...animeCredits(song)].some(
-    (credit) => SCORE_ROLE.test(credit.after) && creditMatches(credit, names)
-  );
+  shortTitleCue(song, names) ||
+  ([song.title, ...songMatchHints(song)].some((label) => SCORE_ROLE.test(label)) &&
+    [...animeCredits(song)].some(
+      (credit) => SCORE_ROLE.test(credit.after) && creditMatches(credit, names)
+    ));
 
 const LANGUAGE_VERSION = /\b(?:english|chinese|korean|japanese)\s+(?:ver(?:sion)?|edition)\b/iu;
 export const releasePenalty = (song: SongSearchResult, track: CatalogMusicTrack) =>
