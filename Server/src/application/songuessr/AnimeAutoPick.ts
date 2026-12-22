@@ -282,7 +282,12 @@ export const verifyTrackPool = async (
       ? { ...pool.track, title: releaseDetailTitle(candidate, song), artist: song.artist }
       : pool.track;
     const pick = buildTrackPick(track, song, pool.fromAnimeLevel);
-    const kind = fallbackKindOfSong(song, lookup.anime, lookup.recentSongIds);
+    const kind = fallbackKindOfSong(
+      song,
+      lookup.anime,
+      lookup.recentSongIds,
+      pool.fromAnimeLevel ? undefined : pool.track
+    );
     if (!kind) return pick;
     recordFallbackPick(lookup, pool, { index, candidate, kind, pick });
     if (kind !== "recent") attempts -= 1;

@@ -966,10 +966,16 @@ export type AnimeSongLookup = {
 export const fallbackKindOfSong = (
   song: SongDetails,
   anime: BangumiSubjectDetails,
-  recentSongIds: Set<string>
+  recentSongIds: Set<string>,
+  track?: CatalogMusicTrack
 ): SongFallbackKind | undefined => {
   if (song.originCoverType === 2) return "cover";
-  if (isReleaseYearOffTarget(song.releaseYear, anime.year)) return "year";
+  // 长篇动画可能多年后才启用另一部作品的歌。必须在详情中重新核实共用录音。
+  if (
+    isReleaseYearOffTarget(song.releaseYear, anime.year) &&
+    !(track && isSharedRecording(song, track))
+  )
+    return "year";
   if (recentSongIds.has(song.id)) return "recent";
   return undefined;
 };

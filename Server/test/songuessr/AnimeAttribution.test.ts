@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   animeAttribution,
   buildTrackQueries,
+  fallbackKindOfSong,
   hasAnimeSongEvidence,
   rankEvidencedCandidates,
 } from "../../src/application/songuessr/AnimeSongEvidence";
@@ -657,6 +658,49 @@ describe("猜番按歌曲出处核对作品", () => {
       roomId: "8914",
     });
     expect(chosenId).toBe(shared.id);
+  });
+
+  test("长篇动画启用电影主题歌时，首播年不能让同名旧歌顶掉已核对的共用录音", async () => {
+    const entry = { ...track, sharedWith: ["另一部电影"] };
+    const subject = { ...anime, year: 2003, musicTracks: [entry] };
+    const shared = normalizeSong({
+      id: 51,
+      name: track.title,
+      ar: [{ name: track.artist }],
+      alia: ["电影《另一部电影》主题曲"],
+    })!;
+    const old = normalizeSong({
+      id: 52,
+      name: track.title,
+      ar: [{ name: "另一位歌手" }],
+      alia: ["TV动画《答案番剧》片头曲"],
+    })!;
+    const details = { ...songs.answer, ...shared, releaseYear: 2018 };
+    const { chosenId } = await startAnimeSolo({
+      musicProvider: {
+        ...provider,
+        search: async () => [shared, old],
+        getSong: async (id) =>
+          id === shared.id ? details : { ...songs.answer, ...old, releaseYear: 2001 },
+      },
+      bangumiProvider: fakeBangumiProvider({
+        getSubject: async () => subject,
+        searchSubjects: async () => [subject],
+      }),
+      connectionId: "shared-long-series",
+      roomId: "8915",
+    });
+    expect(chosenId).toBe(shared.id);
+    const recent = new Set([shared.id]);
+    expect(fallbackKindOfSong(details, subject, recent, entry)).toBe("recent");
+    expect(fallbackKindOfSong({ ...details, originCoverType: 2 }, subject, recent, entry)).toBe(
+      "cover"
+    );
+    expect(fallbackKindOfSong(details, subject, recent)).toBe("year");
+    expect(fallbackKindOfSong(details, subject, recent, track)).toBe("year");
+    expect(fallbackKindOfSong({ ...details, artist: "其他歌手" }, subject, recent, entry)).toBe(
+      "year"
+    );
   });
 
   test("原唱剪辑仍优先于注明作品名的器乐改编，完整原唱最先选", () => {
