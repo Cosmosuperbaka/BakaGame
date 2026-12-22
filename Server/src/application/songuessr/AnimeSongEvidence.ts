@@ -75,6 +75,23 @@ const CREDIT_SUFFIX =
 // 作品标题同时用于游戏和动画时，游戏的 OP/ED 不能充当动画署名。
 const GAME_BEFORE = /(?:游戏|遊戲|ゲーム|video\s+game)(?:版)?\s*$/iu;
 const GAME_AFTER = /^\s*(?:游戏|遊戲|ゲーム|video\s+game)(?:版)?/iu;
+// 未加书名号的游戏盘也常与动画同名。游戏字样必须与发行标记相邻，避免命中作品名。
+const GAME_MUSIC =
+  /(游戏|遊戲|ゲーム|\bvideo\s*game)(?:版)?\s*(?:(?:original|オリジナル)\s*)?(?:原[声聲]|音乐|音樂|音楽|サウンドトラック|サントラ|sound\s*track|ost\b)/iu;
+const GAME_PLATFORM =
+  /\b(?:family\s+computer|game\s*boy|nintendo\s+switch|playstation)\b|ファミリーコンピュータ|ファミコン/iu;
+export const isGameSoundtrack = (album: string, names: readonly string[]): boolean => {
+  if (GAME_PLATFORM.test(album) && ANIME_RELEASE_CONTEXT_PATTERN.test(album)) return true;
+  const match = GAME_MUSIC.exec(album);
+  if (!match) return false;
+  // 作品自身可能以「游戏」结尾，只判断实际命中的这一处，保留后面另写的游戏标注。
+  const prefix = normalizeSongText(album.slice(0, match.index + match[1]!.length));
+  const marker = normalizeSongText(match[1]!);
+  return !names.some((name) => {
+    const key = normalizeSongText(name);
+    return key.endsWith(marker) && prefix.endsWith(key);
+  });
+};
 const SEASON_AFTER =
   /^\s*(?:(?:tv)?(?:アニメ|动画|動畫|动漫|動漫)\s*)?(第\s*[\d０-９一二三四五六七八九十]+\s*[季期]|season\s*\d+)/iu;
 // 只归一明确的季数或独立的罗马数字后缀，不能删掉季数，也不动标题中的普通字母。
@@ -128,7 +145,10 @@ function* animeCredits(candidate: SongSearchResult): Generator<AnimeCredit> {
       const prefix = text.slice(0, match.index);
       const before = prefix.match(CREDIT_PREFIX)?.[0] ?? "";
       const suffix = after.match(CREDIT_SUFFIX)?.[0] ?? "";
-      const game = GAME_BEFORE.test(prefix) || GAME_AFTER.test(after);
+      const game =
+        GAME_BEFORE.test(prefix) ||
+        GAME_AFTER.test(after) ||
+        (text === candidate.album && isGameSoundtrack(text, [match[1]!]));
       const season = after.match(SEASON_AFTER);
       if (
         before ||
@@ -169,7 +189,8 @@ export const animeAttribution = (
     credited = true;
     if (creditMatches(credit, names)) return true;
   }
-  if (credited || hasEmbeddedAnimeName(album, names)) return false;
+  if (credited || isGameSoundtrack(album, names) || hasEmbeddedAnimeName(album, names))
+    return false;
   if (
     ANIME_RELEASE_CONTEXT_PATTERN.test(album) &&
     names.some((name) => {

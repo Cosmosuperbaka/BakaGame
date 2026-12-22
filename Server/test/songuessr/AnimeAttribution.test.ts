@@ -498,6 +498,73 @@ describe("猜番按歌曲出处核对作品", () => {
     expect(pool.map((s) => s.id)).toEqual([animation.id]);
   });
 
+  test("游戏原声不能凭同名和盘名进入动画，用途明确的跨媒介歌曲仍可入选", async () => {
+    const name = "凤凰传说";
+    const target = { title: name, artist: "歌手", kind: "ending" as const };
+    const subject = { ...anime, name, nameCn: name, musicTracks: [target] };
+    const albums = [
+      name + " 冒险篇 Family Computer サウンドトラックス",
+      name + " 游戏原声带",
+      name + " ゲームオリジナルサウンドトラック",
+      "Game Boy 「凤凰传说」OST",
+      name + " Original Video Game Soundtrack",
+    ];
+    const games = albums.map((album, index) => ({
+      id: String(index),
+      title: name,
+      artist: target.artist,
+      album,
+    }));
+    for (const game of games) {
+      expect(animeAttribution(game, [name])).toBe(false);
+      expect(hasAnimeSongEvidence(game, target, { animeNames: [name] })).toBe(false);
+    }
+    const both = normalizeSearchSong({
+      mid: "anime-game",
+      title: name,
+      album: { name: albums[0] },
+      subtitle: "《凤凰传说》TV动画片尾曲",
+      singer: [{ name: target.artist }],
+    });
+    expect(animeAttribution(both, [name])).toBe(true);
+    const pool = await resolveAnimeLevelCandidates(
+      { random: { nextInt: () => 0 } },
+      { ...provider, search: async () => [...games, both] },
+      subject,
+      undefined,
+      { search: 2 }
+    );
+    expect(pool.map((song) => song.id)).toEqual([both.id]);
+    // 专辑接口有时只在搜索结果上提供盘名。
+    const disc = { title: albums[0]!, artist: target.artist, kind: "ost" as const };
+    const gameTrack = { id: "game", title: name, artist: target.artist };
+    const songs = await resolveAlbumTrackCandidates(
+      { random: { nextInt: () => 0 } },
+      {
+        ...provider,
+        searchAlbums: async () => [{ id: "album", name: disc.title, artist: target.artist }],
+        getAlbumSongs: async () => [gameTrack, both],
+      },
+      disc,
+      subject,
+      undefined,
+      { search: 5 }
+    );
+    expect(songs.map((song) => song.id)).toEqual([both.id]);
+    expect(
+      animeAttribution({ ...gameTrack, album: "游戏人生 Original Soundtrack" }, ["游戏人生"])
+    ).toBe(true);
+    expect(
+      animeAttribution({ ...gameTrack, album: "クロスゲーム オリジナルサウンドトラック" }, [
+        "クロスゲーム",
+      ])
+    ).toBe(true);
+    expect(animeAttribution({ ...gameTrack, album: "四叶游戏 原声带" }, ["四叶游戏"])).toBe(true);
+    expect(animeAttribution({ ...gameTrack, album: "四叶游戏 游戏原声带" }, ["四叶游戏"])).toBe(
+      false
+    );
+  });
+
   test("收录本作标题的角色专辑必须精确对盘和歌手，不能借给明确的单曲", () => {
     const disc = {
       title: "Letters and Doll ~Looking back on the memories of Violet Evergarden~",

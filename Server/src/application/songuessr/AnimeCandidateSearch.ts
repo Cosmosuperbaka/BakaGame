@@ -14,6 +14,7 @@ import {
   hasAnimeThemeCredit,
   hasAnimeSongEvidence,
   isAnimeScore,
+  isGameSoundtrack,
   isNonVocalTrack,
   rankEvidencedCandidates,
   namesSpecificSong,
@@ -194,8 +195,10 @@ export const resolveAlbumTrackCandidates = async (
     return [];
   }
   const release = Boolean(track.recordings?.length) || isNamedRelease(track, animeNames);
+  const gameAlbum = isGameSoundtrack(album.name, animeNames);
   const playable = songs.filter((song) => {
     if (
+      (gameAlbum && !hasAnimeThemeCredit(song, animeNames)) ||
       isUnplayableAlbumTrack(song.title) ||
       isNonVocalTrack(song.title) ||
       isAnimeScore(song, animeNames)
