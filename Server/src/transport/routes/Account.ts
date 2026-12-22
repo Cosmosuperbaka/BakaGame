@@ -111,12 +111,13 @@ const createRpcRouter = (
       }
     });
   const signedIn = base.use(async ({ context, next }) => {
-    const userId = await service.currentUserId(context.headers);
-    if (!userId) throw new ORPCError("UNAUTHORIZED", { status: 401, message: "请先登录" });
-    return next({ context: { userId } });
+    const session = await service.currentSession(context.headers);
+    if (!session) throw new ORPCError("UNAUTHORIZED", { status: 401, message: "请先登录" });
+    return next({ context: session });
   });
   const adminOnly = signedIn.use(async ({ context, next }) => {
-    await admin.requireAdmin(context.userId);
+    if (!context.isAdmin)
+      throw new ORPCError("FORBIDDEN", { status: 403, message: "需要管理员权限" });
     return next();
   });
 

@@ -36,6 +36,12 @@ interface AccountRow {
   equippedBadge?: string | null;
 }
 
+/** 一次请求的会话身份；`isAdmin` 由本次刚从库里读出的角色与封禁状态判定，不得跨请求保存。 */
+export interface SessionIdentity {
+  userId: string;
+  isAdmin: boolean;
+}
+
 export interface AccountServiceOptions {
   auth: Auth;
   mailer: Mailer;
@@ -247,16 +253,24 @@ export class AccountService {
   }
 
   /**
-   * 当前会话的账号 ID；未登录返回 `null`。
+   * 当前会话的身份；未登录返回 `null`。
    * 跳过会话 Cookie 缓存：封禁与吊销会删库内会话，缓存会让被封账号继续通过最长 5 分钟。
-   * 资料本身由调用方按 ID 读库，不取会话里的旧值。
+   * 跳过缓存后会话与用户行都是本次从库里读出的，管理员判定直接用它，不必按 ID 再读一遍。
+   * 前提是没有给 Better Auth 配二级存储：配了之后会话里的用户是存储副本，角色变化不会立刻反映。
    */
-  async currentUserId(headers: Headers): Promise<string | null> {
+  async currentSession(headers: Headers): Promise<SessionIdentity | null> {
     const session = await this.options.auth.api.getSession({
       headers,
       query: { disableCookieCache: true },
     });
-    return session?.user.id ?? null;
+    if (!session) return null;
+    const { id, role, banned } = session.user;
+    return { userId: id, isAdmin: role === "admin" && !banned };
+  }
+
+  /** 只关心是谁的调用方用这个；资料由调用方按 ID 读库，不取会话里的值。 */
+  async currentUserId(headers: Headers): Promise<string | null> {
+    return (await this.currentSession(headers))?.userId ?? null;
   }
 
   /**

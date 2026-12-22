@@ -57,6 +57,51 @@ describe("管理后台权限", () => {
     ).toBe(200);
     expect((await rpc("admin/users/get", { userId: bobId }, alice.cookie)).status).toBe(403);
   });
+
+  test("一次后台请求只读一次用户行，鉴权不按 ID 重复读库", async () => {
+    const { rpc, adminCookie, alice, authReads } = await setup();
+    for (const [path, input] of [
+      ["admin/rooms/list", {}],
+      ["admin/stats/overview", { days: 1 }],
+    ] as const) {
+      authReads.length = 0;
+      expect((await rpc(path, input, adminCookie)).status).toBe(200);
+      expect(authReads).toEqual(["session", "user"]);
+    }
+    // 被拒的请求同样不多读。
+    authReads.length = 0;
+    expect((await rpc("admin/rooms/list", {}, alice.cookie)).status).toBe(403);
+    expect(authReads).toEqual(["session", "user"]);
+  });
+
+  test("封禁标记对同一个 Cookie 的下一次请求立刻生效，且不看封禁是否到期", async () => {
+    const { rpc, adminCookie, adminId, auth } = await setup();
+    const { internalAdapter } = await auth.$context;
+    expect((await rpc("admin/rooms/list", {}, adminCookie)).status).toBe(200);
+
+    // 直接改库而不走后台封禁：后者会顺带删会话，得到的是 401，测不到这条判定。
+    await internalAdapter.updateUser(adminId, { banned: true, banExpires: null });
+    const denied = await rpc("admin/rooms/list", {}, adminCookie);
+    expect(denied.status).toBe(403);
+    expect(denied.body).toMatchObject({ code: "FORBIDDEN", message: "需要管理员权限" });
+
+    await internalAdapter.updateUser(adminId, { banExpires: new Date(Date.now() - 60_000) });
+    expect((await rpc("admin/rooms/list", {}, adminCookie)).status).toBe(403);
+
+    await internalAdapter.updateUser(adminId, { banned: false, banExpires: null });
+    expect((await rpc("admin/rooms/list", {}, adminCookie)).status).toBe(200);
+  });
+
+  test("会话被吊销后同一个 Cookie 的下一次请求立刻 401", async () => {
+    const { rpc, adminCookie, alice, aliceId } = await setup();
+    await rpc("admin/users/setRole", { userId: aliceId, role: "admin" }, adminCookie);
+    expect((await rpc("admin/rooms/list", {}, alice.cookie)).status).toBe(200);
+
+    await rpc("admin/users/revokeSessions", { userId: aliceId }, adminCookie);
+    const denied = await rpc("admin/rooms/list", {}, alice.cookie);
+    expect(denied.status).toBe(401);
+    expect(denied.body).toMatchObject({ code: "UNAUTHORIZED", message: "请先登录" });
+  });
 });
 
 describe("用户管理", () => {

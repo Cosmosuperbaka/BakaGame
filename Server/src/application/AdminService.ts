@@ -203,13 +203,6 @@ export class AdminService {
     });
   }
 
-  /** 按 ID 读库校验：会话 Cookie 缓存里的角色可能已过期，降级与封禁必须立即生效。 */
-  async requireAdmin(userId: string): Promise<void> {
-    const row = await this.findUser(userId);
-    if (!row || row.role !== "admin" || row.banned)
-      throw new AppError("FORBIDDEN", "需要管理员权限");
-  }
-
   // ==================== 用户 ====================
 
   async listUsers(input: {

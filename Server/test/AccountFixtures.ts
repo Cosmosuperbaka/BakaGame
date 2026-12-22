@@ -396,6 +396,36 @@ export const createAvatarFetcher = () => {
   return { fetcher, calls, bump: (qq: string) => versions.set(qq, (versions.get(qq) ?? 1) + 1) };
 };
 
+/**
+ * 记下 Better Auth 每次读库涉及的表。会话联表读用户算一次 `user` 读取：
+ * 生产的适配器没开原生联表，会拆成两条语句，用户行同样只读一次。
+ */
+const countingAdapter = (
+  createAdapter: ReturnType<typeof memoryAdapter>,
+  reads: string[]
+): ReturnType<typeof memoryAdapter> => {
+  return (authOptions) => {
+    const adapter = createAdapter(authOptions);
+    const record = (input: { model: string; join?: object }) =>
+      reads.push(input.model, ...Object.keys(input.join ?? {}));
+    return {
+      ...adapter,
+      findOne: (input) => {
+        record(input);
+        return adapter.findOne(input);
+      },
+      findMany: (input) => {
+        record(input);
+        return adapter.findMany(input);
+      },
+      count: (input) => {
+        record(input);
+        return adapter.count(input);
+      },
+    };
+  };
+};
+
 export const createAccountTestApp = (
   options: {
     adminQqNumbers?: string[];
@@ -439,8 +469,9 @@ export const createAccountTestApp = (
   // 建号钩子要补系统徽章，而账号服务在 auth 之后创建：用闭包延迟绑定（与 CreateServer 同法）。
   let accountCreated: ((user: { id: string; qqNumber?: string | null }) => Promise<void>) | null =
     null;
+  const authReads: string[] = [];
   const auth = createAuth({
-    database: memoryAdapter(db as Record<string, never[]>),
+    database: countingAdapter(memoryAdapter(db as Record<string, never[]>), authReads),
     secret: ACCOUNT_TEST_SECRET,
     baseURL: env.serverUrl,
     isTrustedOrigin: (origin) => isAllowedOrigin(origin, env.clientUrl),
@@ -594,6 +625,7 @@ export const createAccountTestApp = (
     mailer,
     avatarFetcher,
     db,
+    authReads,
     rpc,
     signIn,
   };

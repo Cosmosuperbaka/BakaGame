@@ -752,7 +752,7 @@ export const apiContract = {
       .input(z.object({ id: z.string().min(1).max(36) }))
       .output(feedbackDetailSchema),
   },
-  /** 仅管理员；每次调用按 ID 读库校验角色与封禁状态，写操作全部留审计。 */
+  /** 仅管理员；每次调用都按库里当前的角色与封禁状态校验，写操作全部留审计。 */
   admin: adminContract,
 };
 
