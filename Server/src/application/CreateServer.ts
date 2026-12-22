@@ -1,4 +1,5 @@
 import { createApp, type AppDependencies } from "../transport/App";
+import { createCEEPrivateMatchProvisionStore } from "../infrastructure/CEEPrivateMatchProvisionStore";
 import { DEFAULT_DEPLOYMENT_ENVIRONMENT } from "../config/env/Observability";
 import { warmUpSensitiveText } from "../infrastructure/SensitiveText";
 import { CEEService } from "./CEEService";
@@ -74,6 +75,8 @@ export function createServer(
   }
 ) {
   const { env, logger, database, gameRecords, settings, testRooms, ...appOptions } = options;
+  if (env.privateTournament && (!env.account || !database))
+    throw new AppError("CONFIG_ERROR", "Private roster enrollment requires site accounts");
   // 敏感词自动机启动时构建一次，首个请求不承担构建耗时。
   warmUpSensitiveText();
   if (env.otelDeploymentEnvironment === "production" && !env.meilisearchKey) {
@@ -246,6 +249,8 @@ export function createServer(
         directUpstreamProbe
       )
     : directUpstreamProbe;
+  const privateTournament =
+    appOptions.privateTournament ?? configuredPrivateTournament(env, account);
   const app = createApp({
     ...appOptions,
     env,
@@ -257,6 +262,7 @@ export function createServer(
     statusExternalProbe,
     games,
     account,
+    privateTournament,
     clientChannel,
     clientArtifacts,
     clientWebBundle,
@@ -505,3 +511,16 @@ const createStatusLedgers = (environment: string, database: Database | undefined
     now: () => Date.now(),
   }),
 });
+
+/** Deployment-only opt-in; the same account system verifies every request. */
+function configuredPrivateTournament(
+  env: AppEnv,
+  account: AppDependencies["account"]
+): AppDependencies["privateTournament"] {
+  if (!env.privateTournament) return undefined;
+  if (!account)
+    throw new AppError("CONFIG_ERROR", "Private roster enrollment requires site accounts");
+  const allowed = new Set(env.privateTournament.organizerUserIds);
+  const store = createCEEPrivateMatchProvisionStore(env.privateTournament.path);
+  return { store, mayCreate: (userId) => allowed.has(userId), dispose: () => store.close() };
+}

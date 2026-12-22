@@ -34,6 +34,7 @@ export interface EnvBootstrap {
   roomSnapshotDirectory?: string;
   /** Agent（MCP）接入总开关；缺省关闭，关闭时握手直接拒绝 Agent 连接。 */
   mcpEnabled?: boolean;
+  privateTournament?: { path: string; organizerUserIds: readonly string[] };
 }
 
 /**
@@ -93,6 +94,7 @@ export const readBootstrapEnv = (): EnvBootstrap => {
     shardGames: readShardGames(),
     roomSnapshotDirectory: (Bun.env.ROOM_SNAPSHOT_DIR ?? "").trim() || undefined,
     mcpEnabled: Bun.env.MCP_ENABLED === "true",
+    privateTournament: readPrivateTournament(),
   };
 };
 
@@ -113,3 +115,22 @@ const readShardGames = (): RoomSnapshotGame[] | undefined => {
   }
   return names as RoomSnapshotGame[];
 };
+
+/** Both non-public operator settings are required; default is disabled. */
+function readPrivateTournament(): EnvBootstrap["privateTournament"] {
+  const path = Bun.env.CEE_PRIVATE_ROSTER_DB?.trim();
+  const raw = Bun.env.CEE_PRIVATE_ROSTER_ORGANIZERS?.trim();
+  if (!path && !raw) return undefined;
+  const organizerUserIds = raw?.split(",").map((id) => id.trim());
+  if (
+    !path ||
+    !organizerUserIds?.length ||
+    organizerUserIds.some((id) => !/^[A-Za-z0-9_-]{1,128}$/u.test(id)) ||
+    new Set(organizerUserIds).size !== organizerUserIds.length
+  )
+    throw new AppError(
+      "CONFIG_ERROR",
+      "CEE_PRIVATE_ROSTER_DB and CEE_PRIVATE_ROSTER_ORGANIZERS must specify a dedicated database and valid organizer user IDs"
+    );
+  return { path, organizerUserIds };
+}

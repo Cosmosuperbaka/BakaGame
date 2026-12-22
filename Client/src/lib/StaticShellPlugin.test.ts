@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -170,3 +171,43 @@ describe("运行时页与 404 的静态外壳", () => {
     }
   });
 });
+
+it.each([false, true])(
+  "赛事报名深链接仅在同一产物显式启用时返回运行时外壳（%s）",
+  async (enabled) => {
+    const dir = path.join(root, enabled ? "roster-on" : "roster-off");
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    copyFileSync(
+      path.resolve(import.meta.dirname, "../../index.html"),
+      path.join(dir, "dist/index.html")
+    );
+    const plugin = staticShellPlugin();
+    plugin.configResolved({
+      root: dir,
+      build: { outDir: "dist" },
+      env: enabled ? { VITE_CEE_TOURNAMENT_ENABLED: "true" } : {},
+    });
+    await plugin.closeBundle();
+    const entry = path.join(dir, "esa/entry.mjs");
+    copyFileSync(path.resolve(import.meta.dirname, "../../esa/entry.mjs"), entry);
+    const worker: { fetch(request: Request): Response } = createRequire(import.meta.url)(
+      entry
+    ).default;
+    const request = (path: string, method = "GET") =>
+      worker.fetch(new Request("https://game.test/private-tools/cee/matches/" + path, { method }));
+
+    for (const route of ["new", "abc-123/apply", "abc-123/enrollment/"]) {
+      const response = request(route);
+      expect(response.status).toBe(enabled ? 200 : 404);
+      expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+      expect(await response.text()).toBe(
+        readFileSync(path.join(dir, "dist", enabled ? "runtime.html" : "404.html"), "utf8")
+      );
+    }
+    expect(request("abc/organizer").status).toBe(404);
+    expect(request("abc/player").status).toBe(404);
+    expect(request("abc/apply/extra").status).toBe(404);
+    expect(request("x".repeat(129) + "/apply").status).toBe(404);
+    expect(request("abc/apply", "POST").status).toBe(405);
+  }
+);

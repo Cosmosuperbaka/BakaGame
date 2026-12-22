@@ -411,6 +411,18 @@ export const ENV_ENTRIES: EnvEntry[] = [
       "避免把测试数据写进源码树的持久化目录。",
     ],
   },
+  {
+    name: "CEE_PRIVATE_ROSTER_DB",
+    layer: "T0",
+    documented: true,
+    note: ["私有赛事报名数据库，专用本地文件，缺省关闭。"],
+  },
+  {
+    name: "CEE_PRIVATE_ROSTER_ORGANIZERS",
+    layer: "T0",
+    documented: true,
+    note: ["受信任主办方账号 ID，逗号分隔；与报名数据库路径一起设置。"],
+  },
   { name: "BANGUMI_DB_PATH", layer: "T2" },
   { name: "BANGUMI_IMAGES_DIR", layer: "T2" },
   {

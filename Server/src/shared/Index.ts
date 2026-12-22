@@ -4,6 +4,7 @@ export * from "./Protocol";
 export * from "./WhoIsFaker";
 export * from "./SonGuessr";
 export * from "./CEE";
+export type { CEETournamentClueKey } from "./CEETournamentClues";
 export * from "./AgentActivity";
 export * from "./AgentPages";
 export * from "./Account";

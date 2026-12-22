@@ -1,4 +1,5 @@
 import { createBrowserRouter, matchRoutes, Navigate, type RouteObject } from "react-router";
+import { tournamentSiteRoutes } from "@/config/CEETournamentSiteRoutes";
 import { GAME_IDS, GAME_ROUTES } from "@bakagame/shared/values";
 import { RouteErrorFallback } from "@/components/common/AppErrorFallback";
 import { PageLoadingFallback } from "@/components/common/PageLoadingFallback";
@@ -16,6 +17,7 @@ const routes: RouteObject[] = [
     hydrateFallbackElement: <PageLoadingFallback />,
     children: [
       { path: "/", lazy: lazyPage(() => import("@/pages/LandingPage")) },
+      ...tournamentSiteRoutes(import.meta.env.VITE_CEE_TOURNAMENT_ENABLED === "true"),
       ...GAME_IDS.map((game) => ({
         path: GAME_ROUTES[game].base,
         lazy: lazyPage(GAME_CLIENT[game].layout),

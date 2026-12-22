@@ -1,4 +1,4 @@
-import { shells } from "./shells.generated.mjs";
+import { rosterEnabled, shells } from "./shells.generated.mjs";
 
 const publicPages = new Set([
   "/",
@@ -22,6 +22,11 @@ export function shellKey(pathname) {
   const normalized = pathname.replace(/\/+$/, "").toLowerCase() || "/";
   if (publicPages.has(normalized)) return normalized;
   if (runtimePages.has(normalized)) return "@runtime";
+  if (
+    rosterEnabled &&
+    /^\/private-tools\/cee\/matches\/(?:new|[\w-]{1,128}\/(?:apply|enrollment))$/.test(normalized)
+  )
+    return "@runtime";
   const room = /^\/(whoisfaker|songuessr|cee)\/room\/[^/]+$/.exec(normalized);
   return room ? "@room/" + room[1] : null;
 }

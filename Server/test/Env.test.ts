@@ -586,3 +586,39 @@ describe("速率类环境变量启动期强校验", () => {
     }
   });
 });
+
+describe("private roster operator configuration", () => {
+  it("is off without both settings, and accepts only an explicit unique account ID allowlist", () => {
+    const keys = ["CEE_PRIVATE_ROSTER_DB", "CEE_PRIVATE_ROSTER_ORGANIZERS"] as const;
+    const saved = Object.fromEntries(keys.map((key) => [key, Bun.env[key]]));
+    try {
+      for (const key of keys) delete Bun.env[key];
+      expect(readEnv().privateTournament).toBeUndefined();
+      Bun.env.CEE_PRIVATE_ROSTER_DB = " ";
+      Bun.env.CEE_PRIVATE_ROSTER_ORGANIZERS = "";
+      expect(readEnv().privateTournament).toBeUndefined();
+
+      Bun.env.CEE_PRIVATE_ROSTER_DB = "./private/roster.sqlite";
+      expect(() => readEnv()).toThrow(AppError);
+      delete Bun.env.CEE_PRIVATE_ROSTER_DB;
+      Bun.env.CEE_PRIVATE_ROSTER_ORGANIZERS = " organizer ";
+      expect(() => readEnv()).toThrow(AppError);
+
+      Bun.env.CEE_PRIVATE_ROSTER_DB = " ./private/roster.sqlite ";
+      for (const organizers of ["a,a", "a,,b", "a,b@invalid", "a".repeat(129)]) {
+        Bun.env.CEE_PRIVATE_ROSTER_ORGANIZERS = organizers;
+        expect(() => readEnv()).toThrow(AppError);
+      }
+      Bun.env.CEE_PRIVATE_ROSTER_ORGANIZERS = " owner_123, helper-456 ";
+      expect(readEnv().privateTournament).toEqual({
+        path: "./private/roster.sqlite",
+        organizerUserIds: ["owner_123", "helper-456"],
+      });
+    } finally {
+      for (const key of keys) {
+        if (saved[key] === undefined) delete Bun.env[key];
+        else Bun.env[key] = saved[key];
+      }
+    }
+  });
+});

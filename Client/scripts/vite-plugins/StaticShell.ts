@@ -192,12 +192,20 @@ function writeRuntimeShells(distDir: string, original: string): void {
 }
 
 export function staticShellPlugin() {
+  let esaDir = path.resolve(import.meta.dirname, "../../esa");
+  let rosterEnabled = false;
   let distDir = path.resolve(import.meta.dirname, "../../dist");
   return {
     name: "static-shell",
     apply: "build" as const,
     // 产物目录取自实际生效的构建配置，不写死 ../../dist。
-    configResolved(config: { root: string; build: { outDir: string } }) {
+    configResolved(config: {
+      root: string;
+      build: { outDir: string };
+      env?: Record<string, unknown>;
+    }) {
+      esaDir = path.join(config.root, "esa");
+      rosterEnabled = config.env?.VITE_CEE_TOURNAMENT_ENABLED === "true";
       distDir = path.resolve(config.root, config.build.outDir);
     },
     async closeBundle() {
@@ -257,8 +265,11 @@ export function staticShellPlugin() {
         const key = game ? `@room/${game}` : page.file === "404.html" ? "@404" : "@runtime";
         esaShells[key] = fs.readFileSync(path.join(distDir, page.file), "utf8");
       }
-      const esaModule = path.resolve(import.meta.dirname, "../../esa/shells.generated.mjs");
-      fs.writeFileSync(esaModule, `export const shells = ${JSON.stringify(esaShells)};\n`);
+      fs.mkdirSync(esaDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(esaDir, "shells.generated.mjs"),
+        `export const rosterEnabled = ${rosterEnabled};\nexport const shells = ${JSON.stringify(esaShells)};\n`
+      );
 
       // 产物冒烟的期望值与外壳同源：把登记的路径、标题、正文 H1 与 canonical 序列化出去，
       // asset-smoke 读它来核对产物，免得在脚本里再手抄一份站名、标题与站点地图地址。
