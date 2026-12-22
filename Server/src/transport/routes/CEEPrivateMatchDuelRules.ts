@@ -9,6 +9,7 @@ type DuelRulesInput = Omit<CEEDuelRules, "resetBPOnOvertime"> & {
 
 interface RulesView {
   readonly rules: CEEDuelRules;
+  readonly bestOfLocked?: true;
   readonly editable: boolean;
   readonly revision: number;
 }
@@ -124,6 +125,7 @@ function reply(view: RulesView | null) {
         {
           rules: { ...rules, resetBPOnOvertime: rules.resetBPOnOvertime ?? true },
           editable: view.editable,
+          ...(view.bestOfLocked === true ? { bestOfLocked: true } : {}),
           revision: view.revision,
         },
         { headers }

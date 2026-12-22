@@ -24,7 +24,7 @@ type DuelRules = {
   overtime: { mode: "race"; target: number } | { mode: "cs" };
 };
 
-type RuleDocument = { rules: DuelRules; revision: number; editable: boolean };
+type RuleDocument = { rules: DuelRules; revision: number; editable: boolean; bestOfLocked?: true };
 type RuleDraft = {
   bestOf: 1 | 3 | 5;
   resetBPBetweenGames: boolean;
@@ -89,7 +89,14 @@ function decodeDocument(value: unknown): RuleDocument | null {
   const row = toCEERecord(value);
   if (!row || !isCEECount(row.revision) || typeof row.editable !== "boolean") return null;
   const rules = rulesFrom(row.rules);
-  return rules ? { rules, revision: row.revision, editable: row.editable } : null;
+  return rules
+    ? {
+        rules,
+        revision: row.revision,
+        editable: row.editable,
+        ...(row.bestOfLocked === true ? { bestOfLocked: true as const } : {}),
+      }
+    : null;
 }
 
 function draftFrom(rules: DuelRules): RuleDraft {
@@ -151,19 +158,21 @@ function RulesFields({
   draft,
   setDraft,
   disabled,
+  bestOfLocked,
 }: {
   id: string;
   draft: RuleDraft;
   setDraft: (draft: RuleDraft) => void;
   disabled: boolean;
+  bestOfLocked?: boolean;
 }) {
   return (
     <fieldset disabled={disabled}>
       <SettingsFields>
-        <SettingRow label="系列赛赛制" htmlFor={id + "best-of"} disabled={disabled}>
+        <SettingRow label="系列赛赛制" htmlFor={id + "best-of"} disabled={disabled || bestOfLocked}>
           <Select
             value={String(draft.bestOf)}
-            disabled={disabled}
+            disabled={disabled || bestOfLocked}
             onValueChange={(v) => {
               if (v === "1" || v === "3" || v === "5")
                 setDraft({ ...draft, bestOf: Number(v) as 1 | 3 | 5 });
@@ -469,7 +478,13 @@ function DuelRulesPanelSession({
                 draft={draft}
                 setDraft={setDraft}
                 disabled={!editable || saving || loading}
+                bestOfLocked={latest.bestOfLocked}
               />
+              {latest.bestOfLocked && (
+                <p className="text-sm text-muted-foreground">
+                  本场 BO 根据赛事对阵阶段锁定，其他规则仍可在首题前修改。
+                </p>
+              )}
               {changed && (locked || !latest.editable) ? (
                 <p role="status">这些是未保存的草稿，比赛仍使用服务器已保存的规则。</p>
               ) : null}

@@ -1,3 +1,5 @@
+import { CEETournamentBracketPanel } from "@/components/cee/CEETournamentBracketPanel";
+import type { BracketMatch } from "@/lib/CEETournamentBracket";
 import { CompetitionClueFields } from "@/components/cee/CEEPrivateCompetitionClues";
 import { newCompetitionClues, type CompetitionClueKey } from "@/lib/CEEPrivateCompetitionClueModel";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -205,12 +207,30 @@ const time = (n: number) => {
   const d = new Date(n);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
-function RoomBuilder({ view, busy, change }: { view: EventView; busy: boolean; change: Change }) {
+function RoomBuilder({
+  view,
+  busy,
+  change,
+  node,
+}: {
+  view: EventView;
+  busy: boolean;
+  change: Change;
+  node?: BracketMatch;
+}) {
   const [mode, setMode] = useState<RoomMode>("duel");
   const [initialTime] = useState(() => Date.now());
   const [clueKeys, setClueKeys] = useState<CompetitionClueKey[]>(() => [...newCompetitionClues]);
-  const [teams, st] = useState<string[]>([]);
-  const [members, sm] = useState<string[]>([]);
+  const [teams, st] = useState<string[]>(
+    () => node?.teams.filter((t): t is string => t !== null) ?? []
+  );
+  const [members, sm] = useState<string[]>(() =>
+    node
+      ? (view.applications ?? [])
+          .filter((a) => a.status === "approved" && node.teams.includes(a.teamId ?? ""))
+          .map((a) => a.applicationId)
+      : []
+  );
   const [error, err] = useState("");
   const all = (view.applications ?? []).filter((a) => a.status === "approved" || a.teamId);
   const options = all.filter(
@@ -254,22 +274,36 @@ function RoomBuilder({ view, busy, change }: { view: EventView; busy: boolean; c
       teamIds: roomTeams,
       applicationIds: apps,
       clueKeys,
+      ...(node ? { bracketNodeId: node.id } : {}),
     });
   }
   return (
     <Block
-      title="安排比赛房间"
-      note="队伍与选手由主办方指定，每个房间独立计分、保存 BP。已创建房间的名单不随之后的赛事分队变更。"
+      title={node ? "安排对阵 " + node.id : "安排比赛房间"}
+      note={
+        node
+          ? "双方队伍和 BO" +
+            node.bestOf +
+            " 由对阵表锁定。选择选手、线索和赛程后创建正式比赛房间。"
+          : "队伍与选手由主办方指定，每个房间独立计分、保存 BP。已创建房间的名单不随之后的赛事分队变更。"
+      }
     >
       <form onSubmit={(e) => void submit(e)} className="grid gap-4">
-        <Label htmlFor="event-room-title">房间名称</Label>
-        <Input name="title" id="event-room-title" maxLength={80} required disabled={busy} />
+        <Label htmlFor={node ? "event-bracket-title" : "event-room-title"}>房间名称</Label>
+        <Input
+          name="title"
+          id={node ? "event-bracket-title" : "event-room-title"}
+          defaultValue={node ? "对阵 " + node.id : ""}
+          maxLength={80}
+          required
+          disabled={busy}
+        />
         <label className="grid gap-1 text-sm">
           房间玩法
           <select
             className={selectClass}
             value={mode}
-            disabled={busy}
+            disabled={busy || !!node}
             onChange={(e) => {
               setMode(e.target.value as RoomMode);
               st([]);
@@ -306,7 +340,7 @@ function RoomBuilder({ view, busy, change }: { view: EventView; busy: boolean; c
                   <input
                     type="checkbox"
                     checked={teams.includes(t.id)}
-                    disabled={busy}
+                    disabled={busy || !!node}
                     onChange={() => st(toggle(t.id, teams))}
                   />
                   {t.label}
@@ -339,7 +373,7 @@ function RoomBuilder({ view, busy, change }: { view: EventView; busy: boolean; c
         </fieldset>
         <CompetitionClueFields selected={clueKeys} change={setClueKeys} disabled={busy} />
         <Button type="submit" disabled={busy || !valid()} className="w-fit">
-          创建比赛房间
+          {node ? "创建正式对局" : "创建比赛房间"}
         </Button>
         {error && <p role="alert">{error}</p>}
       </form>
@@ -398,10 +432,12 @@ function Owner({ view, busy, change }: { view: EventView; busy: boolean; change:
 }
 function EventDetail({ id }: { id: string }) {
   const path = eventApi + "/" + encodeURIComponent(id);
-  const { data, failed, reload } = useEventRead(path, eventView);
+  const { data, failed, reload } = useEventRead(path, eventView, 5000);
+  const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const [busy, b] = useState(false),
     [message, m] = useState("");
   const view = data?.eventId === id ? data : null;
+  const selected = view?.stage?.matches.find((m) => m.id === selectedNode && m.status === "ready");
   const change: Change = async (suffix, body) => {
     if (!view || view.role !== "owner" || view.revision === undefined || busy) return false;
     b(true);
@@ -429,7 +465,7 @@ function EventDetail({ id }: { id: string }) {
       </main>
     );
   return (
-    <main className="mx-auto max-w-4xl space-y-5 px-4 py-6">
+    <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
       <header className="space-y-2">
         <Badge variant="outline">{eventRoles[view.role]}</Badge>
         <h1 className="font-serif text-3xl font-bold">{view.title}</h1>
@@ -442,6 +478,15 @@ function EventDetail({ id }: { id: string }) {
           </p>
         )}
       </header>
+      <CEETournamentBracketPanel
+        view={view}
+        busy={busy}
+        change={change}
+        onSchedule={setSelectedNode}
+      />
+      {view.role === "owner" && selected && (
+        <RoomBuilder key={selected.id} node={selected} view={view} busy={busy} change={change} />
+      )}
       <Block
         title="比赛房间"
         note={

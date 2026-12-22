@@ -34,6 +34,13 @@ export function createCEEProvisionedMatchTransport(
         !!(await verifyAssignedCapture(headers, id))
     )
   );
-  if (options.eventDirectory) app.use(ceePrivateTournamentEvents(provision, options.trustedOrigin));
+  if (options.eventDirectory)
+    app.use(
+      ceePrivateTournamentEvents(
+        provision,
+        options.trustedOrigin,
+        (id) => options.findRuntime(id)?.committedDuelResult() ?? null
+      )
+    );
   return app;
 }

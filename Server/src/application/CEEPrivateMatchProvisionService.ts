@@ -1,3 +1,4 @@
+import { projectEliminationStage } from "../domain/CEETournamentBracket";
 import { CEEPrivateEventService } from "./CEEPrivateEventService";
 import { validCEEPrivateClueKeys } from "../domain/CEEPrivateCluePolicy";
 import type { CEETournamentClueKey } from "../shared/CEETournamentClues";
@@ -588,6 +589,12 @@ export class CEEPrivateMatchProvisionService extends CEEPrivateEventService {
       .digest("hex");
     const labels = new Map(match.applications.map(({ userId, label }) => [userId, label]));
     const { duelRules, qualifierRules, checkpoint, ...native } = setup;
+    const directory = this.options.store.events;
+    const eventId = directory?.linked(matchId);
+    const stage = eventId ? directory?.read(eventId)?.stage : undefined;
+    const fixedBestOf = projectEliminationStage(stage)?.matches.find(
+      (node) => node.matchId === matchId
+    )?.bestOf;
     return new CEEPrivateMatchRuntime({
       ...native,
       ...(match.teamNames ? { approvedTeamLabels: this.approvedTeamLabels(matchId) } : {}),
@@ -602,7 +609,11 @@ export class CEEPrivateMatchProvisionService extends CEEPrivateEventService {
       seats: manifest.entrants.map((item) => ({ ...item, name: labels.get(item.userId)! })),
       ...(match.mode === "duel"
         ? {
-            duel: { teams: ["team-1", "team-2"], rules: duelRules },
+            duel: {
+              teams: ["team-1", "team-2"],
+              rules: fixedBestOf ? { ...duelRules, bestOf: fixedBestOf } : duelRules,
+              ...(fixedBestOf ? { fixedBestOf } : {}),
+            },
           }
         : { qualifier: qualifierRules ?? { questions: 1, matchPoint: 30 } }),
       ...(checkpoint ? { checkpoint: { ...checkpoint, rosterVersion } } : {}),

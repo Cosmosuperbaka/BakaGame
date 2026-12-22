@@ -1,4 +1,5 @@
 import { Elysia } from "elysia";
+import type { BracketResult, SeriesLength } from "../../domain/CEETournamentBracket";
 import type { CEEPrivateMatchProvisionService } from "../../application/CEEPrivateMatchProvisionService";
 
 const base = "/api/cee/tournament-events";
@@ -74,6 +75,7 @@ function publicView(v: View | null) {
             endAt: r.endAt,
             timeZone: r.timeZone,
           })),
+    ...(v.role !== "applicant" && v.stage ? { stage: v.stage } : {}),
     ...(v.role === "owner"
       ? { revision: v.revision, applications: v.applications?.map(app) ?? [] }
       : v.own
@@ -82,7 +84,11 @@ function publicView(v: View | null) {
   };
 }
 
-export function ceePrivateTournamentEvents(svc: CEEPrivateMatchProvisionService, origin: string) {
+export function ceePrivateTournamentEvents(
+  svc: CEEPrivateMatchProvisionService,
+  origin: string,
+  readResult?: (matchId: string) => (BracketResult & { bestOf: SeriesLength }) | null
+) {
   if (new URL(origin).origin !== origin || !/^https?:\/\//u.test(origin))
     throw TypeError("Invalid trusted origin");
   async function handle(req: Request, fn: () => Promise<unknown>) {
@@ -135,7 +141,7 @@ export function ceePrivateTournamentEvents(svc: CEEPrivateMatchProvisionService,
     .get(`${base}/:eventId`, ({ request, params }) =>
       handle(request, async () =>
         idOK(params.eventId)
-          ? publicView(await svc.readEvent(request.headers, params.eventId))
+          ? publicView(await svc.readEvent(request.headers, params.eventId, readResult))
           : null
       )
     )
@@ -168,6 +174,17 @@ export function ceePrivateTournamentEvents(svc: CEEPrivateMatchProvisionService,
       { parse: "none" }
     )
     .post(
+      `${base}/:eventId/stage/elimination`,
+      ({ request, params }) =>
+        change(
+          request,
+          params.eventId,
+          ["expectedRevision", "seeds", "bestOf", "finalBestOf", "resetFinal"],
+          (v) => svc.configureEliminationStage(request.headers, params.eventId, v)
+        ),
+      { parse: "none" }
+    )
+    .post(
       `${base}/:eventId/rooms`,
       ({ request, params }) =>
         change(
@@ -184,7 +201,7 @@ export function ceePrivateTournamentEvents(svc: CEEPrivateMatchProvisionService,
             "applicationIds",
           ],
           (v) => svc.createEventRoom(request.headers, params.eventId, v),
-          ["clueKeys"]
+          ["clueKeys", "bracketNodeId"]
         ),
       { parse: "none" }
     )

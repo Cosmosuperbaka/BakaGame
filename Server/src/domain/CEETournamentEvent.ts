@@ -1,3 +1,4 @@
+import { projectEliminationStage, type EliminationStage } from "./CEETournamentBracket";
 import type { CEEPrivateMatchProvisionRecord } from "../infrastructure/CEEPrivateMatchProvisionStore";
 
 type Mode = CEEPrivateMatchProvisionRecord["mode"];
@@ -25,6 +26,7 @@ export interface CEETournamentEventRecord {
   teamNames: string[];
   members: EventMember[];
   rooms: EventRoom[];
+  stage?: EliminationStage;
 }
 export const eventIdentifier = (v: unknown): v is string =>
   typeof v === "string" && /^[\w-]{1,100}$/u.test(v);
@@ -93,6 +95,16 @@ export function validEvent(record: unknown): record is CEETournamentEventRecord 
     )
       return false;
     rooms.add(r.matchId);
+  }
+  if (e.stage !== undefined) {
+    const projected = projectEliminationStage(e.stage);
+    if (!projected || !projected.seeds.every((team) => teams.has(team))) return false;
+    if (
+      !e.stage.bindings.every((binding) =>
+        e.rooms.some((room) => room.matchId === binding.matchId && room.mode === "duel")
+      )
+    )
+      return false;
   }
   return true;
 }

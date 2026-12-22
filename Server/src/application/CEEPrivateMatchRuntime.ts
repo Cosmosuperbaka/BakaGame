@@ -154,6 +154,7 @@ interface Options {
   readonly duel?: {
     readonly teams: readonly [string, string];
     readonly rules?: Partial<CEEDuelRules>;
+    readonly fixedBestOf?: 1 | 3 | 5;
   };
 }
 export interface CEEPrivateMatchPauseView {
@@ -225,6 +226,7 @@ export interface CEEPrivateMatchRuntimeView {
 
 export interface CEEPrivateMatchDuelRulesView {
   readonly rules: CEEDuelRules;
+  readonly bestOfLocked?: true;
   readonly editable: boolean;
   readonly revision: number;
 }
@@ -461,6 +463,7 @@ export class CEEPrivateMatchRuntime {
       this.duelTeams = Object.freeze([left, right] as const);
       this.mode = "duel";
       this.duel = createCEEMatchDuel(options.duel.rules);
+      if (!this.validFixedBestOf(this.duel.rules)) throw new Error("Invalid bracket series length");
       this.savedDuelRules = this.duel.rules;
     }
   }
@@ -580,7 +583,7 @@ export class CEEPrivateMatchRuntime {
     if (!this.canEditDuelRules(event.at) || event.roundId !== "pre-first")
       throw new Error("Native rules changed after the first question");
     const rules = toDuelRules(event.rules, true);
-    if (!rules) throw new Error("Invalid native rules journal");
+    if (!rules || !this.validFixedBestOf(rules)) throw new Error("Invalid native rules journal");
     this.installDuelRules(createCEEMatchDuel(rules));
     return;
   }
@@ -1022,6 +1025,7 @@ export class CEEPrivateMatchRuntime {
       availableModes: this.availableCompetitionModes(),
       editable:
         !this.journal &&
+        !this.options.duel?.fixedBestOf &&
         this.room.roundNumber === 0 &&
         !this.opening &&
         getCEEMatchLifecycleView(this.lifecycle, this.now()).phase !== "archive",
@@ -1797,6 +1801,23 @@ export class CEEPrivateMatchRuntime {
     );
   }
 
+  private validFixedBestOf(rules: CEEDuelRules) {
+    const fixed = this.options.duel?.fixedBestOf;
+    return !fixed || (rules.bestOf ?? 1) === fixed;
+  }
+  /** Tournament advancement reads only the active writer's committed series result. */
+  committedDuelResult() {
+    if (!this.journal) return null;
+    this.journal.assertCurrent();
+    const result = this.duelSeriesView();
+    if (result?.phase !== "finished" || result.winner === null) return null;
+    return {
+      bestOf: result.bestOf,
+      winner: result.winner,
+      wins: [result.wins[0], result.wins[1]] as [number, number],
+      revision: result.revision,
+    };
+  }
   duelSeriesView(): CEEDuelSeriesView | null {
     return this.duel
       ? projectCEEDuelSeries(
@@ -1889,6 +1910,7 @@ export class CEEPrivateMatchRuntime {
     return this.duel
       ? {
           rules: this.duel.rules,
+          ...(this.options.duel?.fixedBestOf ? { bestOfLocked: true as const } : {}),
           editable: this.canEditDuelRules(now),
           revision: this.journal?.cursorRevision ?? this.revision,
         }
@@ -1920,7 +1942,7 @@ export class CEEPrivateMatchRuntime {
         const current = this.duelRuleView();
         if (!current?.editable || current.revision !== expectedRevision) return null;
         const rules = toDuelRules(value, current.rules.resetBPOnOvertime, current.rules);
-        if (!rules) return null;
+        if (!rules || !this.validFixedBestOf(rules)) return null;
         const replacement = createCEEMatchDuel(rules);
         if (this.journal) {
           if (JSON.stringify(current.rules) === JSON.stringify(replacement.rules)) return current;

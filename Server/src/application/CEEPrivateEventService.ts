@@ -1,3 +1,13 @@
+import {
+  bindEliminationRoom,
+  projectEliminationStage,
+  seriesLength,
+  settleEliminationRoom,
+  type BracketView,
+  type BracketResult,
+  type EliminationStage,
+  type SeriesLength,
+} from "../domain/CEETournamentBracket";
 import { validCEEPrivateClueKeys } from "../domain/CEEPrivateCluePolicy";
 import {
   eventIdentifier,
@@ -47,23 +57,34 @@ export interface CEETournamentEventView {
   revision?: number;
   applications?: ReturnType<typeof publicMember>[];
   own?: ReturnType<typeof publicMember>;
+  stage?: BracketView;
 }
 function view(e: Event, user: string): CEETournamentEventView | null {
   const r = role(e, user);
   if (!r) return null;
   const own = e.members.find((m) => m.userId === user);
   const owner = r === "owner";
+  const visibleRooms = e.rooms.filter(
+    (room) => owner || (r === "player" && !!own && room.applicationIds.includes(own.applicationId))
+  );
+  const stage = r !== "applicant" && e.stage ? projectEliminationStage(e.stage) : null;
+  const scopedStage = stage
+    ? {
+        ...stage,
+        matches: stage.matches.map(({ matchId, ...row }) =>
+          matchId && visibleRooms.some((room) => room.matchId === matchId)
+            ? { ...row, matchId }
+            : row
+        ),
+      }
+    : null;
   return {
     eventId: e.eventId,
     title: e.title,
     role: r,
     teams: r !== "applicant" ? byTeams(e) : [],
-    rooms: e.rooms
-      .filter(
-        (room) =>
-          owner || (r === "player" && !!own && room.applicationIds.includes(own.applicationId))
-      )
-      .map(({ applicationIds: _, ...publicRoom }) => publicRoom),
+    rooms: visibleRooms.map(({ applicationIds: _, ...publicRoom }) => publicRoom),
+    ...(scopedStage ? { stage: scopedStage } : {}),
     ...(owner
       ? { revision: e.revision, applications: e.members.map(publicMember) }
       : own
@@ -91,8 +112,9 @@ function readEventRoomInput(input: unknown, now: () => number) {
         "teamIds",
         "applicationIds",
       ],
-      ["clueKeys"]
+      ["clueKeys", "bracketNodeId"]
     ) ||
+    (input.bracketNodeId !== undefined && !eventIdentifier(input.bracketNodeId)) ||
     (input.clueKeys !== undefined && !validCEEPrivateClueKeys(input.clueKeys)) ||
     !eventText(input.title, 80) ||
     !eventText(input.timeZone, 64) ||
@@ -125,6 +147,7 @@ function readEventRoomInput(input: unknown, now: () => number) {
     teamIds: input.teamIds,
     applicationIds: input.applicationIds,
     clueKeys: input.clueKeys,
+    bracketNodeId: input.bracketNodeId,
   };
 }
 function selectEventRoomSeats(
@@ -154,6 +177,31 @@ function selectEventRoomSeats(
   return { seats, teamNames: teamIds.map((id) => names.get(id)!) };
 }
 
+type CommittedSeriesReader = (matchId: string) => (BracketResult & { bestOf: SeriesLength }) | null;
+function synchronizeStage(
+  stage: EliminationStage,
+  readResult: CommittedSeriesReader
+): EliminationStage {
+  let nextStage = stage;
+  const projected = projectEliminationStage(stage);
+  if (!projected) return stage;
+  for (const binding of stage.bindings.filter((item) => !item.result)) {
+    try {
+      const result = readResult(binding.matchId);
+      if (
+        !result ||
+        result.bestOf !== projected.matches.find((node) => node.id === binding.nodeId)?.bestOf
+      )
+        continue;
+      const { winner, wins, revision } = result;
+      nextStage =
+        settleEliminationRoom(nextStage, binding.matchId, { winner, wins, revision }) ?? nextStage;
+    } catch {
+      /* Unavailable or fenced runtime: do not publish its result. */
+    }
+  }
+  return nextStage;
+}
 export class CEEPrivateEventService {
   constructor(private readonly eventOptions: Options) {}
   private actor(h: Headers) {
@@ -175,11 +223,53 @@ export class CEEPrivateEventService {
       }),
     };
   }
-  async readEvent(headers: Headers, eventId: string) {
+  async readEvent(headers: Headers, eventId: string, readResult?: CommittedSeriesReader) {
     const actor = await this.actor(headers);
     if (!actor || !eventIdentifier(eventId)) return null;
-    const e = this.records.read(eventId);
-    return e ? view(e, actor) : null;
+    let e = this.records.read(eventId);
+    if (!e || !role(e, actor)) return null;
+    if (readResult && role(e, actor) !== "applicant") {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const stage = e.stage;
+        if (!stage) break;
+        const nextStage = synchronizeStage(stage, readResult);
+        if (nextStage === stage) break;
+        const next = { ...e, stage: nextStage, revision: e.revision + 1 };
+        if (this.records.replace(next, e.revision)) {
+          e = next;
+          break;
+        }
+        e = this.records.read(eventId);
+        if (!e || !role(e, actor)) return null;
+      }
+    }
+    return view(e, actor);
+  }
+  async configureEliminationStage(headers: Headers, eventId: string, input: unknown) {
+    if (
+      !shape(input, ["expectedRevision", "seeds", "bestOf", "finalBestOf", "resetFinal"]) ||
+      !arrayIds(input.seeds, 32) ||
+      input.seeds.length < 2 ||
+      !seriesLength(input.bestOf) ||
+      !seriesLength(input.finalBestOf) ||
+      typeof input.resetFinal !== "boolean"
+    )
+      return null;
+    const e = await this.owner(headers, eventId, input.expectedRevision);
+    if (!e || e.stage?.bindings.length) return null;
+    const eligible = new Set(e.members.filter((m) => m.status === "approved").map((m) => m.teamId));
+    if (!input.seeds.every((team) => eligible.has(team))) return null;
+    const stage: EliminationStage = {
+      kind: "elimination",
+      template: "doubleElimination",
+      seeds: [...input.seeds],
+      bestOf: input.bestOf,
+      finalBestOf: input.finalBestOf,
+      resetFinal: input.resetFinal,
+      bindings: [],
+    };
+    const next = { ...e, stage, revision: e.revision + 1 };
+    return this.records.replace(next, e.revision) ? view(next, e.ownerUserId) : null;
   }
   async createEvent(headers: Headers, input: unknown) {
     const actor = await this.actor(headers);
@@ -265,6 +355,15 @@ export class CEEPrivateEventService {
       return null;
     const e = await this.owner(headers, eventId, input.expectedRevision);
     if (!e || input.teamNames.length < e.teamNames.length) return null;
+    const names = input.teamNames;
+    if (
+      e.stage?.bindings.length &&
+      e.stage.seeds.some((id) => {
+        const index = byTeams(e).findIndex((team) => team.id === id);
+        return names[index] !== e.teamNames[index];
+      })
+    )
+      return null;
     const next = { ...e, revision: e.revision + 1, teamNames: [...input.teamNames] };
     return this.records.replace(next, e.revision) ? view(next, e.ownerUserId) : null;
   }
@@ -273,7 +372,19 @@ export class CEEPrivateEventService {
     if (!input) return null;
     const e = await this.owner(headers, eventId, input.expectedRevision);
     if (!e || e.rooms.length >= 128) return null;
-    const { mode, teamIds, applicationIds } = input;
+    const { mode, teamIds, applicationIds, bracketNodeId } = input;
+    const bracketNode =
+      bracketNodeId === undefined
+        ? undefined
+        : projectEliminationStage(e.stage)?.matches.find((node) => node.id === bracketNodeId);
+    if (
+      bracketNodeId !== undefined &&
+      (mode !== "duel" ||
+        bracketNode?.status !== "ready" ||
+        bracketNode.teams[0] !== teamIds[0] ||
+        bracketNode.teams[1] !== teamIds[1])
+    )
+      return null;
     if (mode !== "duel" && mode !== "teamQualifier" && mode !== "individualQualifier") return null;
     if (
       applicationIds.length < (mode === "duel" ? 2 : 3) ||
@@ -302,8 +413,12 @@ export class CEEPrivateEventService {
       seatLimit: seats.length,
       applications: seats,
     };
+    const stage =
+      bracketNode && e.stage ? bindEliminationRoom(e.stage, bracketNode.id, room.matchId) : e.stage;
+    if (bracketNode && !stage) return null;
     const next = {
       ...e,
+      ...(stage ? { stage } : {}),
       revision: e.revision + 1,
       rooms: [...e.rooms, safeRoom(room, applicationIds)],
     };
