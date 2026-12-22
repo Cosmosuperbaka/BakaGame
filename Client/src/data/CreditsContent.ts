@@ -265,6 +265,12 @@ export const CONTRIBUTING_MODELS: readonly ContributingCompany[] = [
         logo: "claude",
         url: "https://www.anthropic.com/claude-fable-and-mythos-5-2",
       },
+      {
+        name: "Claude Opus 5.6",
+        releasedAt: "2026-12-21",
+        logo: "claude",
+        url: "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+      },
     ],
   },
   {
