@@ -314,6 +314,9 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0(jiti@2.7.0))
+      '@playwright/test':
+        specifier: 1.65.1
+        version: 1.65.1
       '@types/nodemailer':
         specifier: 8.0.2
         version: 8.0.2
@@ -338,6 +341,9 @@ importers:
       picomatch:
         specifier: ^4.0.7
         version: 4.0.7
+      playwright:
+        specifier: 1.65.1
+        version: 1.65.1
       typescript:
         specifier: npm:@typescript/typescript6
         version: '@typescript/typescript6@6.0.2'

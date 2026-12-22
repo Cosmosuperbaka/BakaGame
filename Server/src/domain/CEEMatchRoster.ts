@@ -59,10 +59,3 @@ export function createCEEMatchRoster(input: CEEMatchRosterManifest): CEEMatchRos
       typeof userId === "string" ? grants.get(userId) : undefined,
   });
 }
-
-export function readCEEMatchRosterGrant(
-  roster: CEEMatchRoster,
-  userId: string | null | undefined
-): CEEMatchRosterGrant | undefined {
-  return roster.grant(userId);
-}
