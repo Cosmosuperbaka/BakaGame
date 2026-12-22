@@ -470,11 +470,11 @@ const adminContract = {
   },
   settings: {
     list: op(
-      "读取运行期旋钮（T3）：环境变量缺省、库内覆盖值与当前生效值一起给出。",
+      "读取运行期设置（T3）：环境变量缺省、库内覆盖值与当前生效值一起给出。",
       "admin"
     ).output(z.object({ items: z.array(adminRuntimeSettingSchema) })),
     set: op(
-      "改一个运行期旋钮：按该键的校验通过后落 `app_setting`，本进程立即生效，其余分片按缓存周期收敛。未配置数据库时拒绝。",
+      "改一项运行期设置：按该键的校验通过后落 `app_setting`，本进程立即生效，其余分片按缓存周期收敛。未配置数据库时拒绝。",
       "admin"
     )
       .input(z.object({ key: runtimeSettingKeySchema, value: z.string().max(64) }))

@@ -572,7 +572,7 @@ describe("对局记录查询", () => {
   });
 });
 
-describe("运行期旋钮", () => {
+describe("运行期设置", () => {
   /** 只替掉数据库这一层：校验、审计、快照与昵称解析都走生产路径。 */
   class MemoryAppSettingRepository implements AppSettingRepository {
     rows: Record<string, StoredAppSetting> = {};
@@ -600,10 +600,12 @@ describe("运行期旋钮", () => {
       adminCookie
     );
     expect(denied.body.code).toBe("CONFIG_ERROR");
+    // 这句直接显示给站长看，不带环境变量名。
+    expect(denied.body.message).not.toMatch(/[A-Z]+_[A-Z]+/);
     expect(audit.entries).toEqual([]);
   });
 
-  test("改一个旋钮：立刻生效、审计写在改动之前、返回里带昵称；非法取值两边都不写", async () => {
+  test("改一项设置：立刻生效、审计写在改动之前、返回里带昵称；非法取值两边都不写", async () => {
     const repository = new MemoryAppSettingRepository();
     const settings = new AppSettings({
       repository,
@@ -633,7 +635,7 @@ describe("运行期旋钮", () => {
       adminCookie
     );
     expect(rejected.body.code).toBe("VALIDATION_ERROR");
-    expect(rejected.body.message).toContain("版本要形如");
+    expect(rejected.body.message).toBe("版本号要写成 0.1.2 这样，留空就是不限制");
     expect(settings.version("clientMinDesktopVersion")).toBe("0.9.0");
     expect(audit.entries).toHaveLength(1);
   });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { SiteFeatureKey } from "./SiteFeatures";
 
 /**
- * 运行期旋钮（T3）：线上生效值存 `app_setting`，环境变量同名项只是**缺省**。
+ * 运行期设置（T3）：线上生效值存 `app_setting`，环境变量同名项只是**缺省**。
  *
  * 入选判据只有一条：改它的时候正好在停机窗口外，且改了只影响后续行为。
  * 凭据、数据库地址、监听与来源名单永远不在此列（分层见 `Agents/Conventions.md` §5
@@ -29,13 +29,13 @@ const versionOrEmpty = z
   .trim()
   .refine(
     (value) => value === "" || /^\d+\.\d+\.\d+$/.test(value),
-    "版本要形如 0.1.2，空串表示不设门槛"
+    "版本号要写成 0.1.2 这样，留空就是不限制"
   );
 
 const booleanText = z
   .string()
   .trim()
-  .refine((value) => value === "true" || value === "false", "只能是 true 或 false");
+  .refine((value) => value === "true" || value === "false", "只能选打开或关掉");
 
 export interface RuntimeSettingDescriptor {
   key: RuntimeSettingKey;
@@ -69,8 +69,8 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   clientMinDesktopVersion: {
     key: "clientMinDesktopVersion",
     envVar: "CLIENT_MIN_DESKTOP_VERSION",
-    title: "桌面壳最低准入版本",
-    note: "低于该版本的桌面壳不能进反作弊房；通道证明协议破坏性变更时必须抬它。留空表示不设门槛。",
+    title: "桌面客户端",
+    note: "低于这个版本进不了反作弊房，也打不了排位赛，普通房间不受影响。",
     schema: versionOrEmpty,
     defaultValue: (defaults) => defaults.clientMinDesktopVersion ?? "",
     kind: "version",
@@ -78,8 +78,8 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   clientMinMobileVersion: {
     key: "clientMinMobileVersion",
     envVar: "CLIENT_MIN_MOBILE_VERSION",
-    title: "移动壳最低准入版本",
-    note: "同桌面项，作用于移动壳。发新版后在这里抬门槛，不需要重建容器。",
+    title: "手机客户端",
+    note: "低于这个版本进不了反作弊房，也打不了排位赛，普通房间不受影响。",
     schema: versionOrEmpty,
     defaultValue: (defaults) => defaults.clientMinMobileVersion ?? "",
     kind: "version",
@@ -87,8 +87,8 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableGeneralUnblock: {
     key: "enableGeneralUnblock",
     envVar: "ENABLE_GENERAL_UNBLOCK",
-    title: "网易云全局解灰",
-    note: "关闭后受限曲目只回试听片段判定，不再尝试换取完整音频；改动只影响其后的请求。",
+    title: "网易云受限歌曲",
+    note: "打开时会尽量放出需要会员或没有版权的完整歌曲。关掉后，房间里没有账号能播的这类歌多半放不出来，得换一首。",
     schema: booleanText,
     defaultValue: (defaults) => (defaults.enableGeneralUnblock === false ? "false" : "true"),
     kind: "boolean",
@@ -96,8 +96,8 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableAnonymousQqSearch: {
     key: "enableAnonymousQqSearch",
     envVar: "ENABLE_ANONYMOUS_QQ_SEARCH",
-    title: "QQ 音乐匿名补充检索",
-    note: "关闭后没有 QQ 账号的房间不再用匿名通道补充检索；已选中的匿名曲目仍会尝试播放。上游限流时可手动止损，系统也会在连续失败后自动熔断。",
+    title: "QQ 音乐免登录搜索",
+    note: "房间里没人登录 QQ 音乐时，也能搜它的歌、用它的歌单。被限流时可以先关掉，已经选中的歌照常播放。",
     schema: booleanText,
     defaultValue: (defaults) => (defaults.enableAnonymousQqSearch === false ? "false" : "true"),
     kind: "boolean",
@@ -106,7 +106,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
     key: "enableFakerEntry",
     envVar: null,
     title: "谁是卧底",
-    note: "临时关闭后首页入口置灰并标注「暂时关闭」，不能新开房间；已开的房间、凭链接加入和进行中的对局不受影响。",
+    note: "关掉后首页入口变灰，不能再开新房间；已经开着的房间照常玩。",
     schema: booleanText,
     defaultValue: () => "true",
     kind: "boolean",
@@ -114,8 +114,8 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableSongSoloEntry: {
     key: "enableSongSoloEntry",
     envVar: null,
-    title: "Songuessr 单人模式",
-    note: "临时关闭后首页的单人入口置灰并标注「暂时关闭」，不能新开单人局；进行中的单人局不受影响。",
+    title: "猜歌单人模式",
+    note: "关掉后首页入口变灰，不能再开新的单人局；进行中的照常玩。",
     schema: booleanText,
     defaultValue: () => "true",
     kind: "boolean",
@@ -123,8 +123,8 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableSongMultiplayerEntry: {
     key: "enableSongMultiplayerEntry",
     envVar: null,
-    title: "Songuessr 多人模式",
-    note: "临时关闭后首页的多人入口置灰并标注「暂时关闭」，不能新开多人房间；已开的房间、凭链接加入和进行中的对局不受影响。",
+    title: "猜歌多人模式",
+    note: "关掉后首页入口变灰，不能再开新房间；已经开着的房间照常玩。",
     schema: booleanText,
     defaultValue: () => "true",
     kind: "boolean",
@@ -133,7 +133,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
     key: "enableCeeMultiplayerEntry",
     envVar: null,
     title: "那个游戏多人模式",
-    note: "临时关闭后首页的多人入口置灰并标注「暂时关闭」，增强房和原版房都不能新开；已开的房间、凭链接加入和进行中的对局不受影响。",
+    note: "关掉后首页入口变灰，增强房和原版房都不能再开；已经开着的房间照常玩。",
     schema: booleanText,
     defaultValue: () => "true",
     kind: "boolean",
@@ -141,8 +141,8 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableCeeRankedEntry: {
     key: "enableCeeRankedEntry",
     envVar: "ENABLE_CEE_RANKED_ENTRY",
-    title: "那个游戏排位赛入口",
-    note: "关闭后主页上的排位入口置灰并标注「暂时关闭」，不可进入，下一次读取站点配置即生效；只停入口不停服务，直连 /cee/ranked 与已在页面内的玩家不受影响。入口生效还要求当前有进行中的排位赛季，赛季之外同样置灰。",
+    title: "那个游戏排位赛",
+    note: "关掉后首页入口变灰，但只关入口：已经在排位页面里、或直接打开排位网址的玩家不受影响。没有进行中的赛季时，入口本来就是灰的。",
     schema: booleanText,
     defaultValue: (defaults) => (defaults.enableCeeRankedEntry === false ? "false" : "true"),
     kind: "boolean",
@@ -153,7 +153,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
     title: "测试房",
     // 缺省关闭且不随部署形态推断：缺标记时推断会静默失效，而测试房的特权（单人开局、测试指令、
     // 调试信息、不写对局记录）一旦被任何人用同号房间拿到就是越权。
-    note: "打开后测试房号成为合法房号并享有测试特权；关闭时该房号与其它非法房号一样被拒。只应在本地开发与测试环境打开，改动只影响其后的建房与入房。",
+    note: "打开后可以用测试房号开房，能单人开局、用测试指令。正式环境请保持关闭。",
     schema: booleanText,
     defaultValue: (defaults) => (defaults.enableTestRooms === true ? "true" : "false"),
     kind: "boolean",
@@ -162,7 +162,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
 
 export const RUNTIME_SETTING_KEYS = runtimeSettingKeySchema.options;
 
-/** 站点模式开关与旋钮键一一对应：`/api/site/config` 和建房闸门都按这张表读生效值。 */
+/** 站点模式开关与运行期设置的键一一对应：`/api/site/config` 和建房闸门都按这张表读生效值。 */
 export const SITE_FEATURE_SETTING_KEYS = {
   fakerEntry: "enableFakerEntry",
   songSoloEntry: "enableSongSoloEntry",

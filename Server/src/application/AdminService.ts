@@ -85,7 +85,7 @@ export interface AdminServiceOptions {
   siteStats: SiteStatsRepository;
   /** 身份徽章的授予关系；目录由启动时补齐，这里只读写账号与徽章的关系。 */
   badges: BadgeRepository;
-  /** 运行期旋钮（T3）：后台读它的内存快照，写它经校验后落 `app_setting`。 */
+  /** 运行期设置（T3）：后台读它的内存快照，写它经校验后落 `app_setting`。 */
   settings: AppSettings;
   /** 未配置 `SENTRY_API_TOKEN` 时为 null，概览展示未配置。 */
   sentry: SentryApiClient | null;
@@ -574,7 +574,7 @@ export class AdminService {
     return this.options.bangumiMirror.status();
   }
 
-  // ==================== 运行期旋钮（T3） ====================
+  // ==================== 运行期设置（T3） ====================
 
   /** 环境变量缺省、库内覆盖值与当前生效值一起给出；`updatedBy` 解析成管理员昵称。 */
   async listRuntimeSettings(): Promise<AdminRuntimeSetting[]> {
@@ -587,7 +587,7 @@ export class AdminService {
   }
 
   /**
-   * 改一个旋钮：先过校验（取值与是否配了数据库），再写审计、后落库 ——
+   * 改一项运行期设置：先过校验（取值与是否配了数据库），再写审计、后落库 ——
    * 与其余后台动作同一口径，被拒的请求不会留下一条没发生的审计。
    */
   async updateRuntimeSetting(

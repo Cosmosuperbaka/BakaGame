@@ -3,7 +3,7 @@ import { OPEN_SITE_FEATURES, type SiteFeatures } from "../../shared/SiteFeatures
 
 export interface SiteConfigRoutesDependencies {
   /**
-   * 各模式入口的可用性，值由运行期旋钮（`enable*Entry`）给出；
+   * 各模式入口的可用性，值由功能开关（`enable*Entry`）给出；
    * 未装配时全部开放，与没有数据库的实例一致。
    */
   features?: () => SiteFeatures;
@@ -29,7 +29,7 @@ export const siteConfigRoutes = ({ features }: SiteConfigRoutesDependencies = {}
         tags: ["System"],
         summary: "读取站点配置",
         description:
-          "返回各模式入口的可用性，由后台运行期旋钮控制（排位入口还要求当前有进行中的赛季）；响应不缓存，开关改完即生效。关掉的入口在页面上仍然呈现，置灰并标注「暂时关闭」。",
+          "返回各模式入口的可用性，由后台的功能开关控制（排位入口还要求当前有进行中的赛季）；响应不缓存，开关改完即生效。关掉的入口在页面上仍然呈现，置灰并标注「暂时关闭」。",
       },
       response: {
         200: t.Object({
@@ -37,7 +37,7 @@ export const siteConfigRoutes = ({ features }: SiteConfigRoutesDependencies = {}
           songSoloEntry: flag("Songuessr 单人模式是否开放"),
           songMultiplayerEntry: flag("Songuessr 多人模式是否开放"),
           ceeMultiplayerEntry: flag("那个游戏多人模式是否开放"),
-          ceeRankedEntry: flag("排位赛入口是否可用（旋钮开启且有进行中的赛季）"),
+          ceeRankedEntry: flag("排位赛入口是否可用（功能开关打开且有进行中的赛季）"),
         }),
       },
     }

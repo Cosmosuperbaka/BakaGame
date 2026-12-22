@@ -1459,7 +1459,7 @@
           "System"
         ],
         "summary": "读取站点配置",
-        "description": "返回各模式入口的可用性，由后台运行期旋钮控制（排位入口还要求当前有进行中的赛季）；响应不缓存，开关改完即生效。关掉的入口在页面上仍然呈现，置灰并标注「暂时关闭」。",
+        "description": "返回各模式入口的可用性，由后台的功能开关控制（排位入口还要求当前有进行中的赛季）；响应不缓存，开关改完即生效。关掉的入口在页面上仍然呈现，置灰并标注「暂时关闭」。",
         "responses": {
           "200": {
             "description": "Response for status 200",
@@ -1492,7 +1492,7 @@
                       "type": "boolean"
                     },
                     "ceeRankedEntry": {
-                      "description": "排位赛入口是否可用（旋钮开启且有进行中的赛季）",
+                      "description": "排位赛入口是否可用（功能开关打开且有进行中的赛季）",
                       "type": "boolean"
                     }
                   }
@@ -4190,7 +4190,7 @@
         ],
         "operationId": "admin.settings.list",
         "summary": "admin.settings.list",
-        "description": "读取运行期旋钮（T3）：环境变量缺省、库内覆盖值与当前生效值一起给出。",
+        "description": "读取运行期设置（T3）：环境变量缺省、库内覆盖值与当前生效值一起给出。",
         "security": [
           {
             "sessionCookie": []
@@ -4339,7 +4339,7 @@
         ],
         "operationId": "admin.settings.set",
         "summary": "admin.settings.set",
-        "description": "改一个运行期旋钮：按该键的校验通过后落 `app_setting`，本进程立即生效，其余分片按缓存周期收敛。未配置数据库时拒绝。",
+        "description": "改一项运行期设置：按该键的校验通过后落 `app_setting`，本进程立即生效，其余分片按缓存周期收敛。未配置数据库时拒绝。",
         "security": [
           {
             "sessionCookie": []

@@ -67,7 +67,7 @@ export function createServer(
   options: Omit<AppDependencies, "games" | "disposeResources"> & {
     database?: Database;
     gameRecords?: GameRecordService;
-    /** 运行期旋钮快照：由入口创建，测试房策略与它的开关同源。 */
+    /** 运行期设置快照：由入口创建，测试房策略与它的开关同源。 */
     settings: AppSettings;
     /** 测试房策略：三款玩法共用同一份，与 `settings` 的开关同源。 */
     testRooms: TestRoomPolicy;
@@ -145,7 +145,7 @@ export function createServer(
         },
       })
     : undefined;
-  // 运行期旋钮（T3）：值存 app_setting，环境变量项退成缺省。没有数据库时这里不接仓储，
+  // 运行期设置（T3）：值存 app_setting，环境变量项退成缺省。没有数据库时这里不接仓储，
   // 快照永远是缺省值，行为与引入本表之前逐字一致。
   const local = data.song;
   const netease = new NeteaseMusicProvider({
@@ -260,7 +260,7 @@ export function createServer(
     clientChannel,
     clientArtifacts,
     clientWebBundle,
-    // 入口可见性读运行期旋钮的同步快照：没库时就是环境变量缺省，与其它 T3 项同一口径。
+    // 入口可见性读运行期设置的同步快照：没库时就是环境变量缺省，与其它 T3 项同一口径。
     // 同一份快照还给建房闸门用：关掉的模式不能新开房间。
     siteFeatures: () => settings.siteFeatures(),
     disposeResources: async () => {

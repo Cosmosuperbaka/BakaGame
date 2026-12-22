@@ -38,7 +38,7 @@ export interface AggregatedMusicProviderOptions {
   logger?: EventLogger;
   /**
    * 无 QQ 账号时是否允许匿名检索 QQ。匿名只能播免费曲（`pay_play=0`），
-   * 且上游会对连续检索限流，因此这里默认开启但由运行期旋钮随时可关。
+   * 且上游会对连续检索限流，因此这里默认开启但由运行期设置随时可关。
    * 传函数是为了让 T3 设置改动在下一个请求就生效。
    */
   allowAnonymousQqSearch?: boolean | (() => boolean);
@@ -126,7 +126,7 @@ export class AggregatedMusicProvider implements MusicProvider {
 
     // 网易云检索不需要登录态（匿名即可），结果还能走解灰兜底播放，所以恒发。
     // QQ 也接受匿名检索：免费曲（pay_play=0）能拿到 128k/m4a 直链，会员曲才需要
-    // 池里有会员账号。匿名通道会被上游限流，因此由运行期旋钮控制，并只作为补充源。
+    // 池里有会员账号。匿名通道会被上游限流，因此由运行期设置控制，并只作为补充源。
     const qqAuthenticated = qqCookie !== undefined;
     const anonymousQqAllowed = this.anonymousQqAllowed();
     const qqAvailable = qqAuthenticated || anonymousQqAllowed;

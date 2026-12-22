@@ -435,7 +435,7 @@ export const createAccountTestApp = (
     /** 默认只接真实的谁是卧底服务，另两款为空房间桩；各游戏的后台控制口在各自测试里覆盖。 */
     rooms?: Partial<Record<RecordedGame, AdminRoomControl>>;
     sentry?: SentryApiClient;
-    /** 运行期旋钮：默认不带库（一律读到环境变量缺省），要测写入的用例自己注入带仓储的实例。 */
+    /** 运行期设置：默认不带库（一律读到环境变量缺省），要测写入的用例自己注入带仓储的实例。 */
     settings?: AppSettings;
     /** 状态事件仓储：默认不注入（`admin.statusEvents.*` 回 503），要测事件发布的用例自己带内存实现。 */
     statusEvents?: StatusEventRepository;
@@ -532,7 +532,7 @@ export const createAccountTestApp = (
     rooms,
     siteStats,
     badges,
-    // 夹具默认不带库：后台读到的旋钮一律是环境变量缺省那侧。
+    // 夹具默认不带库：后台读到的运行期设置一律是环境变量缺省那侧。
     settings: options.settings ?? new AppSettings({ defaults: {} }),
     sentry: options.sentry ?? null,
     ownerQqNumber: options.ownerQqNumber ?? options.adminQqNumbers?.[0],

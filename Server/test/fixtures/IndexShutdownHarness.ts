@@ -164,7 +164,7 @@ export async function createIndexShutdownHarness(
         }
       },
     },
-    // 运行期旋钮与测试房策略：停机用例只关心资源收口，这里是恒关闭的替身。
+    // 运行期设置与测试房策略：停机用例只关心资源收口，这里是恒关闭的替身。
     "./application/AppSettings": {
       AppSettings: class {
         boolean() {

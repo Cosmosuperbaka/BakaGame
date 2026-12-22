@@ -8,7 +8,7 @@ import { ROOM_ID_TEST_MODE } from "../shared/ModelValues";
  * 关闭时测试房号既不享受豁免，也不该被当成合法房号（由建房入口据 `isEnabled` 拒绝）。
  */
 export interface TestRoomPolicy {
-  /** 现读：运行期旋钮可以不重启开合，调用方不得缓存结论。 */
+  /** 现读：运行期设置可以不重启开合，调用方不得缓存结论。 */
   isEnabled(): boolean;
   /** 开关打开且房号是测试房号（大小写不敏感，与房号校验同一口径）。 */
   isTestRoom(roomId: string): boolean;
