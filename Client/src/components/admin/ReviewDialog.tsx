@@ -61,7 +61,15 @@ const DECISIONS = [
   "actioned",
 ] as const satisfies readonly AntiCheatReviewStatus[];
 
-function ReviewBody({ item, onClose }: { item: AdminAntiCheatReview; onClose: () => void }) {
+function ReviewDetail({
+  item,
+  open,
+  onClose,
+}: {
+  item: AdminAntiCheatReview;
+  open: boolean;
+  onClose: () => void;
+}) {
   const { player, features } = item;
   const action = useAdminAction();
   const [user, setUser] = useState<UserRef | null>(null);
@@ -74,70 +82,88 @@ function ReviewBody({ item, onClose }: { item: AdminAntiCheatReview; onClose: ()
   };
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <Section
-        title="哪里可疑"
-        note={
-          <span className="text-xs text-muted-foreground">
-            可疑度 <span className="font-semibold text-foreground">{item.score}</span>
+    <AdminDetailDialog
+      open={open}
+      action={action}
+      onClose={onClose}
+      contentClassName="sm:max-w-xl"
+      title={item.playerName}
+      titleClassName="break-words leading-snug"
+      description={
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span>
+            <span className="font-mono">{item.roomId}</span> 房第 {item.roundNumber} 回合
           </span>
-        }
-      >
-        <ul className="divide-y divide-border rounded-md border bg-card text-sm shadow-2xs">
-          {reviewReasons(item).map((reason) => (
-            <li key={reason.full} className="break-words px-3 py-2">
-              {reason.full}
-            </li>
-          ))}
-          {item.clientType === "web" ? (
-            <li className="px-3 py-2">是从网页进的，增强房本来只让客户端进</li>
-          ) : null}
-        </ul>
-      </Section>
-      <Section title="两次猜测隔了几秒">
-        <GuessIntervals intervals={features.intervals} />
-      </Section>
-      <Section title="这个人最近的记录">
-        <RecentReviews id={item.id} />
-      </Section>
-      {player ? (
-        <AdminLedger label="账号">
-          <AdminLedgerRow className="px-3">
-            <RowButton onClick={() => setUser(player)} className="flex items-center gap-2.5">
-              <PlayerAvatar name={player.name} image={player.image} className="size-7 text-xs" />
-              <span className="min-w-0 truncate">{player.name}</span>
-              <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">
-                {player.qqNumber}
-              </span>
-            </RowButton>
-            <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
-          </AdminLedgerRow>
-        </AdminLedger>
-      ) : (
-        <p className="text-sm text-muted-foreground">当时没有登录，或者账号已经注销</p>
-      )}
+          <span className="tabular-nums">{formatMoment(item.createdAt)}</span>
+          <span>{CEE_CLIENT_TYPE_LABELS[item.clientType]}</span>
+        </span>
+      }
+    >
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+        <Section
+          title="哪里可疑"
+          note={
+            <span className="text-xs text-muted-foreground">
+              可疑度 <span className="font-semibold text-foreground">{item.score}</span>
+            </span>
+          }
+        >
+          <ul className="divide-y divide-border rounded-md border bg-card text-sm shadow-2xs">
+            {reviewReasons(item).map((reason) => (
+              <li key={reason.full} className="break-words px-3 py-2">
+                {reason.full}
+              </li>
+            ))}
+            {item.clientType === "web" ? (
+              <li className="px-3 py-2">是从网页进的，增强房本来只让客户端进</li>
+            ) : null}
+          </ul>
+        </Section>
+        <Section title="两次猜测隔了几秒">
+          <GuessIntervals intervals={features.intervals} />
+        </Section>
+        <Section title="这个人最近的记录">
+          <RecentReviews id={item.id} />
+        </Section>
+        {player ? (
+          <AdminLedger label="账号">
+            <AdminLedgerRow className="px-3">
+              <RowButton onClick={() => setUser(player)} className="flex items-center gap-2.5">
+                <PlayerAvatar name={player.name} image={player.image} className="size-7 text-xs" />
+                <span className="min-w-0 truncate">{player.name}</span>
+                <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">
+                  {player.qqNumber}
+                </span>
+              </RowButton>
+              <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+            </AdminLedgerRow>
+          </AdminLedger>
+        ) : (
+          <p className="text-sm text-muted-foreground">当时没有登录，或者账号已经注销</p>
+        )}
 
-      <div className="grid gap-3 border-t pt-4">
-        {action.error ? <FormAlert>{action.error}</FormAlert> : null}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <p className="mr-auto text-xs text-muted-foreground">只在这里做标记，不会自动封号</p>
-          {DECISIONS.filter((status) => status !== item.status).map((status) => (
-            <Button
-              key={status}
-              type="button"
-              variant={status === "open" ? "ghost" : "outline"}
-              size="sm"
-              disabled={action.busy !== null}
-              loading={action.busy === status}
-              onClick={() => void decide(status)}
-            >
-              {ANTI_CHEAT_REVIEW_ACTION_LABELS[status]}
-            </Button>
-          ))}
+        <div className="grid gap-3 border-t pt-4">
+          {action.error ? <FormAlert>{action.error}</FormAlert> : null}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <p className="mr-auto text-xs text-muted-foreground">只在这里做标记，不会自动封号</p>
+            {DECISIONS.filter((status) => status !== item.status).map((status) => (
+              <Button
+                key={status}
+                type="button"
+                variant={status === "open" ? "ghost" : "outline"}
+                size="sm"
+                disabled={action.busy !== null}
+                loading={action.busy === status}
+                onClick={() => void decide(status)}
+              >
+                {ANTI_CHEAT_REVIEW_ACTION_LABELS[status]}
+              </Button>
+            ))}
+          </div>
         </div>
+        <UserDetailDialog user={user} onClose={() => setUser(null)} />
       </div>
-      <UserDetailDialog user={user} onClose={() => setUser(null)} />
-    </div>
+    </AdminDetailDialog>
   );
 }
 
@@ -154,24 +180,5 @@ export function ReviewDialog({
 }) {
   const shown = useLastValue(review);
   if (shown === null) return null;
-  return (
-    <AdminDetailDialog
-      open={review !== null}
-      onClose={onClose}
-      contentClassName="sm:max-w-xl"
-      title={shown.playerName}
-      titleClassName="break-words leading-snug"
-      description={
-        <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span>
-            <span className="font-mono">{shown.roomId}</span> 房第 {shown.roundNumber} 回合
-          </span>
-          <span className="tabular-nums">{formatMoment(shown.createdAt)}</span>
-          <span>{CEE_CLIENT_TYPE_LABELS[shown.clientType]}</span>
-        </span>
-      }
-    >
-      <ReviewBody key={shown.id} item={shown} onClose={onClose} />
-    </AdminDetailDialog>
-  );
+  return <ReviewDetail key={shown.id} item={shown} open={review !== null} onClose={onClose} />;
 }

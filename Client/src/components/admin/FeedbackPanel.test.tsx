@@ -2,6 +2,7 @@ import { admin, openDetail, renderPanel } from "@/test/AdminKit";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { AdminFeedback, AdminFeedbackDetail } from "@bakagame/shared";
+import { deferred } from "@/test/Deferred";
 import { FeedbackPanel } from "./FeedbackPanel";
 
 /** 一条登录用户提交的反馈；详情比列表多正文、UA 与回复。 */
@@ -113,6 +114,26 @@ describe("反馈详情", () => {
     expect(reply).toHaveValue("");
     expect(dialog.getByRole("radio", { name: "处理中" })).toBeChecked();
     expect(admin.feedback.list).toHaveBeenCalledTimes(2);
+  });
+
+  it("回复还在路上时不让关：没发出去的话，写好的内容和原因都还在", async () => {
+    const sending = deferred<AdminFeedbackDetail>();
+    admin.feedback.reply.mockReturnValue(sending.promise);
+    const { events, dialog } = await openFeedback();
+    await events.type(dialog.getByLabelText("回复"), "已修复");
+    await events.click(dialog.getByRole("button", { name: "发送回复" }));
+    await events.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-state", "open");
+    await act(async () => sending.reject(new Error("断网")));
+    expect(dialog.getByRole("alert")).toHaveTextContent("回复失败，请稍后重试");
+    expect(dialog.getByLabelText("回复")).toHaveValue("已修复");
+
+    // 上一次的失败不留到下一次打开。
+    await events.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const again = within(await openDetail(events, detail.title));
+    await again.findByText(detail.content);
+    expect(again.queryByRole("alert")).toBeNull();
   });
 
   it("改状态当场就变；没改成就退回去并说明", async () => {

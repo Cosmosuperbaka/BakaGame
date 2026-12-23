@@ -26,7 +26,7 @@ import {
   type UserActionSpec,
 } from "@/components/admin/UserActions";
 import { AdminMark } from "@/components/admin/UserFlags";
-import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
+import { useAdminAction, useAdminQuery, type AdminAction } from "@/hooks/UseAdminQuery";
 import { useLastValue } from "@/hooks/UseLastValue";
 import { useTabJump } from "@/hooks/UseTabJump";
 import { apiErrorMessage } from "@/lib/Api";
@@ -145,10 +145,17 @@ function RecentGames({
   );
 }
 
-function UserDetailBody({ user, onClose }: { user: AdminUserDetail; onClose: () => void }) {
+function UserDetailBody({
+  user,
+  action,
+  onClose,
+}: {
+  user: AdminUserDetail;
+  action: AdminAction;
+  onClose: () => void;
+}) {
   const self = useAccountStore((state) => state.profile?.id) === user.id;
   const limits = userLimits(user, self);
-  const action = useAdminAction();
   const jump = useTabJump();
   const [record, setRecord] = useState<string | null>(null);
   // 确认框的文案在点下按钮时定稿（见 userActionSpec），open 与 spec 分开存：关闭后文案保留到退场动画结束。
@@ -192,6 +199,7 @@ function UserDetailBody({ user, onClose }: { user: AdminUserDetail; onClose: () 
           <AdminLedgerRow className="min-h-10 px-3 py-2">
             <RowButton
               onClick={() => {
+                action.clearError();
                 onClose();
                 jump("feedback", { status: "all", user: user.id });
               }}
@@ -305,11 +313,13 @@ function UserDialog({
   onClose: () => void;
 }) {
   const query = useAdminQuery(adminQueries.user(seed.id), "这位用户的资料没有读出来");
+  const action = useAdminAction();
   const { data } = query;
   const { name, image, qqNumber } = data ?? seed;
   return (
     <AdminDetailDialog
       open={open}
+      action={action}
       onClose={onClose}
       contentClassName="sm:max-w-xl"
       leading={<PlayerAvatar name={name} image={image} className="size-11 text-lg" />}
@@ -329,7 +339,7 @@ function UserDialog({
     >
       <QueryState query={query} skeleton={<UserDetailSkeleton />} />
       {/* 不按角色与封禁状态换 key：操作成功后详情重读，重挂载会吞掉成功说明、切断确认框的退场动画。 */}
-      {data ? <UserDetailBody user={data} onClose={onClose} /> : null}
+      {data ? <UserDetailBody user={data} action={action} onClose={onClose} /> : null}
     </AdminDetailDialog>
   );
 }

@@ -65,6 +65,8 @@ export function useCachedQuery<T>({ key }: Query<T>): T | null {
   return useSyncExternalStore(subscribe, () => readQuery<T>(key)).data;
 }
 
+export type AdminAction = ReturnType<typeof useAdminAction>;
+
 /** 把写操作包成「进行中 / 失败文案」。 */
 export function useAdminAction() {
   const [busy, setBusy] = useState<string | null>(null);

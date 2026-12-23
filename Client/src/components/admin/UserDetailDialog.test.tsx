@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { AdminUserDetail } from "@bakagame/shared";
 import { ADMIN_GAME_RECORDS } from "@/stories/fixtures/AdminGameRecords";
+import { deferred } from "@/test/Deferred";
 import { UsersPanel } from "./UsersPanel";
 
 /** 详情接口返回的 Alice，按用例改几项。 */
@@ -146,6 +147,18 @@ describe("封禁与解封", () => {
     await events.click(dialog.getByRole("button", { name: "解封" }));
     expect(admin.users.unban).toHaveBeenCalledExactlyOnceWith({ userId: "u-1" });
     expect(await dialog.findByText("已解封「Alice」。")).toBeInTheDocument();
+  });
+
+  it("解封还在路上时不让关：成没成都要看得到", async () => {
+    detailIs({ banned: true, banReason: "刷屏" });
+    const saving = deferred<never>();
+    admin.users.unban.mockReturnValue(saving.promise);
+    const { events, dialog } = await openAlice();
+    await events.click(dialog.getByRole("button", { name: "解封" }));
+    await events.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-state", "open");
+    await act(async () => saving.reject(new Error("断网")));
+    expect(dialog.getByRole("alert")).toBeInTheDocument();
   });
 });
 

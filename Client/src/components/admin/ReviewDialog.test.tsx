@@ -1,7 +1,8 @@
 import { admin, openDetail, renderPanel, review } from "@/test/AdminKit";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AdminAntiCheatReview } from "@bakagame/shared";
+import { deferred } from "@/test/Deferred";
 import { AntiCheatPanel } from "./AntiCheatPanel";
 
 beforeEach(() => {
@@ -55,6 +56,17 @@ describe("复核详情", () => {
     expect(admin.antiCheat.setStatus).toHaveBeenLastCalledWith({ id: "rev-1", status: "cleared" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(admin.antiCheat.list).toHaveBeenCalledTimes(2);
+  });
+
+  it("标记还在路上时不让关：关了再点开下一条，会被这一次的回执一起关掉", async () => {
+    const saving = deferred<{ ok: true }>();
+    admin.antiCheat.setStatus.mockReturnValue(saving.promise);
+    const { events, dialog } = await openReview();
+    await events.click(dialog.getByRole("button", { name: "放行" }));
+    await events.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Bob" })).toHaveAttribute("data-state", "open");
+    await act(async () => saving.resolve({ ok: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("近期记录读不出来只空那一块，照样能做决定", async () => {

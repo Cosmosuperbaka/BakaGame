@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Hint } from "@/components/ui/Tooltip";
 import { AdminDetailDialog, AdminSegmentedFilter, QueryState } from "@/components/admin/AdminParts";
 import { CopyableValue } from "@/components/admin/CopyableValue";
-import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
+import { useAdminAction, useAdminQuery, type AdminAction } from "@/hooks/UseAdminQuery";
 import { useLastValue } from "@/hooks/UseLastValue";
 import { formatMoment } from "@/lib/AdminFormat";
 import { adminQueries } from "@/lib/AdminQueries";
@@ -67,13 +67,12 @@ function Message({
   );
 }
 
-function FeedbackThread({ detail }: { detail: AdminFeedbackDetail }) {
+function FeedbackThread({ detail, action }: { detail: AdminFeedbackDetail; action: AdminAction }) {
   const { id, user, replies } = detail;
   const [reply, setReply] = useState("");
   // 点了就先显示成新状态，失败再退回去。
   const [choice, setChoice] = useState<FeedbackStatus | null>(null);
   const replyId = useId();
-  const action = useAdminAction();
   const left = FEEDBACK_REPLY_MAX_LENGTH - reply.length;
 
   const submit = async (event: FormEvent) => {
@@ -199,12 +198,14 @@ function FeedbackDetail({
   onClose: () => void;
 }) {
   const query = useAdminQuery(adminQueries.feedback(seed.id), "这条反馈没有读出来");
+  const action = useAdminAction();
   const { data } = query;
   const place = seed.page ? placeOf(seed.page) : null;
   const device = data?.userAgent ? deviceOf(data.userAgent) : null;
   return (
     <AdminDetailDialog
       open={open}
+      action={action}
       onClose={onClose}
       title={seed.title}
       titleClassName="break-words leading-snug"
@@ -232,7 +233,7 @@ function FeedbackDetail({
       }
     >
       <QueryState query={query} skeleton={<ThreadSkeleton />} />
-      {data ? <FeedbackThread detail={data} /> : null}
+      {data ? <FeedbackThread detail={data} action={action} /> : null}
     </AdminDetailDialog>
   );
 }

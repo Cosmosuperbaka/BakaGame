@@ -31,7 +31,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Hint } from "@/components/ui/Tooltip";
 import { FormAlert } from "@/components/account/FormAlert";
 import { SettingsFields } from "@/components/common/room/settings/Layout";
-import type { AdminQuery } from "@/hooks/UseAdminQuery";
+import type { AdminAction, AdminQuery } from "@/hooks/UseAdminQuery";
 import { useFocusReturn } from "@/hooks/UseFocusReturn";
 import { formatClock, formatNumber } from "@/lib/AdminFormat";
 import { cn } from "@/lib/Utils";
@@ -341,6 +341,7 @@ export function AdminNotice({
 /** 列表行点开的详情弹窗：关闭时只通知调用方清掉选中项，焦点回到点开它的那一行。 */
 export function AdminDetailDialog({
   open,
+  action,
   onClose,
   leading,
   title,
@@ -350,6 +351,8 @@ export function AdminDetailDialog({
   children,
 }: {
   open: boolean;
+  /** 弹窗里的写操作：在途时不让关（关了就看不到成没成，写好的内容也没了），关上时清掉上次的失败。 */
+  action?: AdminAction;
   onClose: () => void;
   /** 标题左边跨两行的东西，如头像。 */
   leading?: ReactNode;
@@ -364,7 +367,9 @@ export function AdminDetailDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (next || action?.busy) return;
+        action?.clearError();
+        onClose();
       }}
     >
       <DialogContent className={contentClassName} {...focusReturn}>
