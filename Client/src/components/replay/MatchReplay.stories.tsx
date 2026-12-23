@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { GameReplayRound } from "@bakagame/shared";
 import { stubApi, type StubReply } from "@/stories/fixtures/Account";
@@ -26,17 +26,13 @@ interface StoryArgs {
 }
 
 /** 正片走真实的取数：概览直接给，回合详情由故事桩住接口。 */
-function StoryTheater({ rounds, step }: StoryArgs) {
-  const [kit, setKit] = useState<ReplayKit | null>(null);
+function StoryTheater({ rounds, step, kit }: StoryArgs & { kit: ReplayKit }) {
   const [match] = useState(() =>
     matchReplay(
       rounds[0].game,
       rounds.map((round, index) => ({ ...round, number: index + 1 }))
     )
   );
-  const { game } = match.replay;
-  useEffect(() => void loadReplayKit(game).then((loaded) => setKit(() => loaded)), [game]);
-  if (!kit) return null;
   const chapter = rounds.length - 1;
   const last = kit.build(match.rounds[chapter]).moments.length;
   return (
@@ -57,10 +53,12 @@ function StoryTheater({ rounds, step }: StoryArgs) {
  */
 const meta = {
   title: "对局回放/放映",
-  component: StoryTheater,
   tags: ["page"],
   parameters: { layout: "fullscreen" },
   args: { rounds: [songReplayRound()], step: 1 },
+  // 各游戏的舞台是单独的分片：先取到再出故事，点按钮的步骤不用跟下载赛跑
+  loaders: [async ({ args }) => ({ kit: await loadReplayKit(args.rounds[0].game) })],
+  render: (args, { loaded }) => <StoryTheater {...args} kit={(loaded as { kit: ReplayKit }).kit} />,
   beforeEach: ({ args }) =>
     stubApi({
       "replays/round":
@@ -71,7 +69,7 @@ const meta = {
         }),
       "replays/characterImage": { imageUrl: null },
     }),
-} satisfies Meta<typeof StoryTheater>;
+} satisfies Meta<StoryArgs>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;

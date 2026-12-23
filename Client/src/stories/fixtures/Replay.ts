@@ -6,6 +6,7 @@ import type {
   GameReplayItem,
   GameReplayRound,
   PlayerAccount,
+  PublicProfile,
   RankedReplay,
   RoundRecordRef,
   SongReplayRound,
@@ -438,13 +439,24 @@ export const signedInSeat = <P extends { id: string; account?: PlayerAccount }>(
     player.id === id ? { ...player, account: { userId: "u-story", image: null } } : player
   );
 
-/** 桩住一份回放的接口。 */
+/** 登录的那位玩家的资料卡：玩家栏凭用户编号去读。 */
+const SEAT_PROFILE: PublicProfile = {
+  id: "u-story",
+  name: ME.name,
+  image: null,
+  qqNumber: null,
+  badges: [],
+  equippedBadge: null,
+};
+
+/** 桩住一份回放的接口，连同房间里登录玩家的资料。 */
 export function stubReplay(game: GameId): () => void {
   const { replay, rounds } = matchReplay(game);
   return stubApi({
     "replays/get": replay,
     "replays/round": (input: unknown) => rounds[(input as { number: number }).number - 1],
     "replays/characterImage": { imageUrl: null },
+    "account/publicProfile": SEAT_PROFILE,
   });
 }
 
