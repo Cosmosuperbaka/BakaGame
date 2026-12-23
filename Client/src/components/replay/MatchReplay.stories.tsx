@@ -165,6 +165,12 @@ export const ManyRounds: Story = {
   args: { rounds: Array.from({ length: 60 }, () => songReplayRound()), step: 6, chapter: 41 },
 };
 
+/** 停在一回合的末尾、后面还有：放映条上方给出去处。 */
+export const ChapterDone: Story = {
+  name: "放完一回合",
+  args: { rounds: [songReplayRound(), songReplayRound()], step: -1, chapter: 0 },
+};
+
 export const Loading: Story = {
   name: "正在读取",
   args: { rounds: cee, step: 0, reply: "pending" },
