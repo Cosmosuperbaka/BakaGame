@@ -1,8 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { matchReplay, REPLAY_ITEMS } from "../src/stories/fixtures/Replay";
+import { REPLAY, REPLAY_ITEM, REPLAY_ROUNDS, REPLAY_SONG_TITLE } from "./fixtures/SongReplay";
 
-const { replay, rounds } = matchReplay("song");
-const path = `/replay/${replay.id}`;
+const path = `/replay/${REPLAY.id}`;
 
 async function mockRpc(page: Page, procedure: string, result: unknown) {
   await page.route(`**/api/rpc/${procedure}`, (route) =>
@@ -23,9 +22,9 @@ async function signIn(page: Page) {
   await mockRpc(page, "account/me", { id: "participant", name: "海豹", badges: [] });
   await mockRpc(page, "feedback/listMine", { items: [], unread: 0 });
   await mockRpc(page, "settings/get", { preferences: null, music: { netease: null, qq: null } });
-  await mockRpc(page, "replays/get", replay);
+  await mockRpc(page, "replays/get", REPLAY);
   await mockRpc(page, "replays/round", ({ number }: { number: number }) =>
-    rounds.find((round) => round.number === number)!
+    REPLAY_ROUNDS.find((round) => round.number === number)!
   );
 }
 
@@ -44,12 +43,12 @@ test("窄屏从我的对局进入回放，逐步看到揭晓，再换一轮并�
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await mockRpc(page, "replays/list", {
-    items: [{ ...REPLAY_ITEMS[1]!, id: replay.id, roundCount: 2 }],
+    items: [REPLAY_ITEM],
     total: 1,
   });
   await page.goto("/");
   await page.getByRole("button", { name: /^账号菜单/ }).click();
-  await page.getByRole("menuitem", { name: "我的对局" }).click();
+  await page.getByRole("button", { name: "我的对局" }).click();
   await page.getByRole("dialog", { name: "我的对局" }).getByRole("link").click();
   await expect(page).toHaveURL(new RegExp(`${path}$`));
 
@@ -64,17 +63,14 @@ test("窄屏从我的对局进入回放，逐步看到揭晓，再换一轮并�
   // 揭晓前猜中也不说歌名，揭晓后才摆出来。
   const stage = page.locator("main");
   await expect(stage.getByText("这是哪首歌？")).toBeVisible();
-  const hit =
-    rounds[1]!.game === "song"
-      ? rounds[1]!.events.findIndex(({ result }) => result === "correct")
-      : -1;
+  const hit = REPLAY_ROUNDS[1]!.events.findIndex(({ result }) => result === "correct");
   for (let step = 0; step <= hit; step += 1)
     await bar.getByRole("button", { name: "下一步" }).click();
   await expect(bar.getByText("海豹 猜中了")).toBeVisible();
-  await expect(stage.getByText("月見ソーダ")).toHaveCount(0);
+  await expect(stage.getByText(REPLAY_SONG_TITLE)).toHaveCount(0);
   await seek.press("End");
   await expect(stage.getByRole("heading", { name: "答案揭晓" })).toBeVisible();
-  await expect(stage.getByText("月見ソーダ").first()).toBeVisible();
+  await expect(stage.getByText(REPLAY_SONG_TITLE).first()).toBeVisible();
 
   await page.getByRole("button", { name: "退出回放" }).click();
   await expect(page).toHaveURL(/\/$/);
