@@ -52,6 +52,12 @@ export function ConfirmDialog({
   const [error, setError] = useState<string | null>(null);
   const inFlight = busy || pending;
   const focusReturn = useFocusReturn();
+  // 各条关闭路径共用：关上就清掉失败说明，下次打开不带着上一次的。
+  const close = () => {
+    if (inFlight) return;
+    setError(null);
+    onOpenChange(false);
+  };
   const confirm = async () => {
     const request = onConfirm();
     if (!request) return;
@@ -73,10 +79,7 @@ export function ConfirmDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!inFlight) {
-          setError(null);
-          onOpenChange(next);
-        }
+        if (!next) close();
       }}
       origin={origin}
     >
@@ -91,7 +94,7 @@ export function ConfirmDialog({
             type="button"
             variant="outline"
             disabled={inFlight}
-            onClick={() => onOpenChange(false)}
+            onClick={close}
             data-agent-control={agentControlPrefix ? `${agentControlPrefix}.cancel` : undefined}
           >
             {cancelLabel}
