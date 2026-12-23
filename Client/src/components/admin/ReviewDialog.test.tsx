@@ -69,6 +69,17 @@ describe("复核详情", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("标记还在路上时账号详情点不开：刚打开就会被这一次的回执一起关掉", async () => {
+    const saving = deferred<{ ok: true }>();
+    admin.antiCheat.setStatus.mockReturnValue(saving.promise);
+    const { events, dialog } = await openReview();
+    await events.click(dialog.getByRole("button", { name: "放行" }));
+    await events.click(dialog.getByRole("button", { name: /Alice/ }));
+    expect(screen.queryByRole("dialog", { name: "Alice" })).toBeNull();
+    await act(async () => saving.resolve({ ok: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("近期记录读不出来只空那一块，照样能做决定", async () => {
     admin.antiCheat.history.mockRejectedValue(new Error("boom"));
     admin.antiCheat.setStatus.mockResolvedValue({ ok: true });

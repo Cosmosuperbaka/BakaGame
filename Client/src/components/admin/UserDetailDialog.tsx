@@ -197,7 +197,9 @@ function UserDetailBody({
       {user.feedbackCount ? (
         <AdminLedger label="反馈">
           <AdminLedgerRow className="min-h-10 px-3 py-2">
+            {/* 跳走会关掉弹窗：解封在途时先不让，免得看不到成没成。 */}
             <RowButton
+              disabled={action.busy !== null}
               onClick={() => {
                 action.clearError();
                 onClose();

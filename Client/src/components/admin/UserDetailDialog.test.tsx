@@ -149,14 +149,16 @@ describe("封禁与解封", () => {
     expect(await dialog.findByText("已解封「Alice」。")).toBeInTheDocument();
   });
 
-  it("解封还在路上时不让关：成没成都要看得到", async () => {
-    detailIs({ banned: true, banReason: "刷屏" });
+  it("解封还在路上时不让关，也不让跳走：成没成都要看得到", async () => {
+    detailIs({ banned: true, banReason: "刷屏", feedbackCount: 3 });
     const saving = deferred<never>();
     admin.users.unban.mockReturnValue(saving.promise);
     const { events, dialog } = await openAlice();
     await events.click(dialog.getByRole("button", { name: "解封" }));
     await events.keyboard("{Escape}");
+    await events.click(dialog.getByRole("button", { name: "提过 3 条反馈" }));
     expect(screen.getByRole("dialog")).toHaveAttribute("data-state", "open");
+    expect(screen.getByLabelText("地址")).not.toHaveTextContent("tab=feedback");
     await act(async () => saving.reject(new Error("断网")));
     expect(dialog.getByRole("alert")).toBeInTheDocument();
   });

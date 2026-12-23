@@ -54,6 +54,34 @@ function RecentReviews({ id }: { id: string }) {
   );
 }
 
+/** 这条记录是哪个账号的，点开看用户详情。标记在途时点不开：回执一到复核弹窗就关，会把刚叠开的详情一起带走。 */
+function ReviewAccount({ player, busy }: { player: UserRef | null; busy: boolean }) {
+  const [user, setUser] = useState<UserRef | null>(null);
+  if (!player)
+    return <p className="text-sm text-muted-foreground">当时没有登录，或者账号已经注销</p>;
+  return (
+    <>
+      <AdminLedger label="账号">
+        <AdminLedgerRow className="px-3">
+          <RowButton
+            onClick={() => setUser(player)}
+            disabled={busy}
+            className="flex items-center gap-2.5"
+          >
+            <PlayerAvatar name={player.name} image={player.image} className="size-7 text-xs" />
+            <span className="min-w-0 truncate">{player.name}</span>
+            <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">
+              {player.qqNumber}
+            </span>
+          </RowButton>
+          <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+        </AdminLedgerRow>
+      </AdminLedger>
+      <UserDetailDialog user={user} onClose={() => setUser(null)} />
+    </>
+  );
+}
+
 /** 按这个顺序摆，已经是的那个状态不出现。 */
 const DECISIONS = [
   "open",
@@ -70,9 +98,7 @@ function ReviewDetail({
   open: boolean;
   onClose: () => void;
 }) {
-  const { player, features } = item;
   const action = useAdminAction();
-  const [user, setUser] = useState<UserRef | null>(null);
   const decide = async (status: AntiCheatReviewStatus) => {
     const done = await action.run(status, () =>
       adminWrites.setReviewStatus({ id: item.id, status })
@@ -120,27 +146,12 @@ function ReviewDetail({
           </ul>
         </Section>
         <Section title="两次猜测隔了几秒">
-          <GuessIntervals intervals={features.intervals} />
+          <GuessIntervals intervals={item.features.intervals} />
         </Section>
         <Section title="这个人最近的记录">
           <RecentReviews id={item.id} />
         </Section>
-        {player ? (
-          <AdminLedger label="账号">
-            <AdminLedgerRow className="px-3">
-              <RowButton onClick={() => setUser(player)} className="flex items-center gap-2.5">
-                <PlayerAvatar name={player.name} image={player.image} className="size-7 text-xs" />
-                <span className="min-w-0 truncate">{player.name}</span>
-                <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">
-                  {player.qqNumber}
-                </span>
-              </RowButton>
-              <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
-            </AdminLedgerRow>
-          </AdminLedger>
-        ) : (
-          <p className="text-sm text-muted-foreground">当时没有登录，或者账号已经注销</p>
-        )}
+        <ReviewAccount player={item.player} busy={action.busy !== null} />
 
         <div className="grid gap-3 border-t pt-4">
           {action.error ? <FormAlert>{action.error}</FormAlert> : null}
@@ -161,7 +172,6 @@ function ReviewDetail({
             ))}
           </div>
         </div>
-        <UserDetailDialog user={user} onClose={() => setUser(null)} />
       </div>
     </AdminDetailDialog>
   );

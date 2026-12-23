@@ -487,20 +487,23 @@ export function ShareBar({
 export function RowButton({
   children,
   onClick,
+  disabled = false,
   className,
 }: {
   children: ReactNode;
   onClick: () => void;
+  disabled?: boolean;
   className?: string;
 }) {
   return (
     <button
       type="button"
-      data-opens=""
+      data-opens={disabled ? undefined : ""}
+      disabled={disabled}
       onClick={onClick}
       // 块级且不超过单元格：里面的 truncate 才有可截断的宽度，长标题不会压到右边几列上。
       className={cn(
-        "block min-w-0 max-w-full cursor-pointer text-left font-medium outline-none before:absolute before:inset-0",
+        "block min-w-0 max-w-full cursor-pointer text-left font-medium outline-none before:absolute before:inset-0 disabled:cursor-default",
         className
       )}
     >
