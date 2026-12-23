@@ -156,7 +156,7 @@ export function ReplayTheater({
         className="relative shrink-0 border-t bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 md:px-4"
       >
         <ReplayUpNext player={player} />
-        <ReplaySeekBar player={player} />
+        <ReplaySeekBar player={player} unit={unit} />
         <ReplayTransport
           player={player}
           unit={unit}

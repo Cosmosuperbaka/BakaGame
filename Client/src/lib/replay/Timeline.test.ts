@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildReplayTrack,
   rebaseReplayPosition,
+  replayChapterWindow,
   replayClockAt,
   replayPace,
   replayStepAt,
@@ -76,6 +77,18 @@ describe("放映的时间轴", () => {
     expect(replayStepAt(full, moved)).toBe(1);
     expect(replayClockAt(one, full, moved)).toBeCloseTo(replayClockAt(one, condensed, position));
     expect(rebaseReplayPosition(full, condensed, moved)).toBeCloseTo(position);
+  });
+
+  it("章太多时进度条只画前后几章：总段数不超过放得下的，正在看的始终在里面，两头都走得到", () => {
+    expect(replayChapterWindow(10, 4, 9)).toEqual({ from: 0, to: 9 });
+    for (const slots of [2, 5, 9])
+      for (let index = 0; index < 30; index += 1) {
+        const { from, to } = replayChapterWindow(30, index, slots);
+        const folds = Number(from > 0) + Number(to < 29);
+        expect(from).toBeLessThanOrEqual(index);
+        expect(to).toBeGreaterThanOrEqual(index);
+        expect(to - from + folds).toBe(slots);
+      }
   });
 
   it("没有事件或还没取到的一章只有开场", () => {

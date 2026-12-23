@@ -20,7 +20,10 @@ const ENDING = track.duration - track.starts[2];
 
 const mount = (step: number, playing: boolean) =>
   renderHook(() => useReplayPlayer(chapters, { step, playing })).result;
-const run = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+const run = (ms: number) =>
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
 
 beforeEach(() => {
   vi.useFakeTimers({

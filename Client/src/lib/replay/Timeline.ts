@@ -84,6 +84,31 @@ export function buildReplayTrack(chapter: ReplayChapter, condensed: boolean): Re
   return { starts, duration: position + Math.max(replayPace.ending, ending) };
 }
 
+/** 进度条上画出来的一段连续的章，首尾之外的收进「之前」「之后」。 */
+export interface ReplayChapterWindow {
+  from: number;
+  to: number;
+}
+
+/**
+ * 进度条排不下全部章时画哪几章：正在看的居中，靠近两头时往里补满。
+ * `slots` 是除当前章外还放得下几段；「之前」「之后」各占其中一段。
+ */
+export function replayChapterWindow(
+  count: number,
+  index: number,
+  slots: number
+): ReplayChapterWindow {
+  if (count - 1 <= slots) return { from: 0, to: count - 1 };
+  const room = Math.max(2, slots);
+  // 贴着一头时那一头不用收口，省下的一段给另一头。
+  const half = Math.floor(room / 2);
+  if (index <= half) return { from: 0, to: Math.max(index, room - 1) };
+  if (index >= count - 1 - half) return { from: Math.min(index, count - room), to: count - 1 };
+  const before = Math.floor((room - 2) / 2);
+  return { from: index - before, to: index + (room - 2 - before) };
+}
+
 /** 位置落在第几步。 */
 export function replayStepAt(track: ReplayTrack, position: number): number {
   let low = 0;

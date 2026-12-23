@@ -1,39 +1,62 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion, useTransform } from "framer-motion";
+import { Ellipsis } from "lucide-react";
 import { clamp } from "@bakagame/shared/values";
+import { useMeasuredWidth } from "@/hooks/UseMeasuredHeight";
 import type { ReplayPlayer } from "@/hooks/UseReplayPlayer";
 import { fadeSwap, hoverMarkFade } from "@/lib/motion/NamedMoves";
 import { popover } from "@/lib/motion/Choreography";
 import { spring } from "@/lib/motion/Transitions";
 import {
+  replayChapterWindow,
   replayClockAt,
   replayStepAt,
   type ReplayChapter,
-  type ReplayMark,
 } from "@/lib/replay/Timeline";
 import { formatClockTime } from "@/lib/Time";
 import { cn } from "@/lib/Utils";
+import { ReplayMarkGlyph } from "./ReplayMarkGlyph";
 
-const MARK_CLASS: Record<ReplayMark, string> = {
-  hit: "bg-success",
-  out: "bg-destructive",
-  vote: "bg-foreground/60",
-  reveal: "bg-primary",
-};
+/** 一段最少占多宽（像素，含段间距）：再窄手指就点不准了，排不下的收进「之前」「之后」。 */
+const SEGMENT_MIN = 20;
 
 /** 指针停着的地方：哪一章、章内的比例，以及在整条上的比例（气泡按它贴边，不会伸出屏幕）。 */
 interface Pointed {
   index: number;
   within: number;
   across: number;
+  /** 指着「之前」「之后」时，里面收着几章。 */
+  folded?: { side: "前面" | "后面"; count: number };
 }
 
 /** 正在看的这一章至少占一半：别的章只要点得到，这一章里的刻度要分得开。 */
-const currentWeight = (chapterCount: number) => Math.max(3, chapterCount - 1);
+const currentWeight = (others: number) => Math.max(3, others);
+
+/** 进度条上画出来的几段，以及两头各收起了几章。还没量到宽度时全画。 */
+function useSegments(chapters: readonly ReplayChapter[], index: number, width: number | null) {
+  return useMemo(() => {
+    const slots = width === null ? chapters.length : Math.floor(width / 2 / SEGMENT_MIN);
+    const { from, to } = replayChapterWindow(chapters.length, index, slots);
+    return {
+      shown: chapters.slice(from, to + 1).map((chapter, offset) => ({
+        chapter,
+        segment: from + offset,
+      })),
+      before: from,
+      after: chapters.length - 1 - to,
+    };
+  }, [chapters, index, width]);
+}
 
 /** 悬停、拖动时说清那一刻是什么：落在这一章里念那一步，落在别的章上念那一章。 */
-function describe(player: ReplayPlayer, pointed: Pointed) {
+function describe(player: ReplayPlayer, pointed: Pointed, unit: string) {
   const chapter = player.chapters[pointed.index];
+  if (pointed.folded)
+    return {
+      time: `${pointed.folded.side}还有 ${pointed.folded.count} ${unit}`,
+      label: `点一下到${chapter.label}`,
+      mark: undefined,
+    };
   if (pointed.index !== player.index)
     return { time: chapter.label, label: chapter.note ?? "", mark: undefined };
   const position = pointed.within * player.track.duration;
@@ -46,8 +69,16 @@ function describe(player: ReplayPlayer, pointed: Pointed) {
   };
 }
 
-function Bubble({ player, pointed }: { player: ReplayPlayer; pointed: Pointed }) {
-  const { time, label, mark } = describe(player, pointed);
+function Bubble({
+  player,
+  pointed,
+  unit,
+}: {
+  player: ReplayPlayer;
+  pointed: Pointed;
+  unit: string;
+}) {
+  const { time, label, mark } = describe(player, pointed, unit);
   const percent = `${pointed.across * 100}%`;
   return (
     <div
@@ -61,7 +92,11 @@ function Bubble({ player, pointed }: { player: ReplayPlayer; pointed: Pointed })
         exit="exit"
         className="floating-surface flex origin-bottom items-center gap-2 px-2.5 py-1.5 text-xs shadow-md"
       >
-        {mark ? <span className={cn("size-2 shrink-0 rounded-full", MARK_CLASS[mark])} /> : null}
+        {mark ? (
+          <span className="flex shrink-0 px-0.5">
+            <ReplayMarkGlyph mark={mark} />
+          </span>
+        ) : null}
         <span className="shrink-0 tabular-nums text-muted-foreground">{time}</span>
         {label ? <span className="min-w-0 truncate">{label}</span> : null}
       </motion.div>
@@ -85,13 +120,11 @@ function Marks({ player }: { player: ReplayPlayer }) {
           <span
             key={index}
             data-mark={step.mark}
-            className={cn(
-              "absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background",
-              step.mark === "reveal" ? "size-2" : "h-2.5 w-1",
-              MARK_CLASS[step.mark]
-            )}
+            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
             style={{ left: `${(track.starts[index + 1] / track.duration) * 100}%` }}
-          />
+          >
+            <ReplayMarkGlyph mark={step.mark} />
+          </span>
         ) : null
       )}
     </motion.div>
@@ -132,24 +165,30 @@ const readout = (chapter: ReplayChapter, step: number) =>
   }`;
 
 /**
- * 分段进度条：一回合一段，正在看的那段撑开并带刻度，其余收窄。
+ * 分段进度条：一回合一段，正在看的那段撑开并带刻度，其余收窄；回合多到排不下时只画前后几段。
  * 拖动只在当前这一段里走，拖到头也不会滑进别的回合；点别的段就跳到那一回合开头。
  * 方向键由放映外壳统一处理，焦点在不在这里都一样。
  */
-export function ReplaySeekBar({ player }: { player: ReplayPlayer }) {
+export function ReplaySeekBar({ player, unit }: { player: ReplayPlayer; unit: string }) {
   const { chapters, index, step, track } = player;
   const barRef = useRef<HTMLDivElement>(null);
   const [pointed, setPointed] = useState<Pointed | null>(null);
   const [scrubbing, setScrubbing] = useState<{ resume: boolean } | null>(null);
-  const weight = currentWeight(chapters.length);
+  const { shown, before, after } = useSegments(chapters, index, useMeasuredWidth(barRef));
+  const weight = currentWeight(shown.length - 1 + Number(before > 0) + Number(after > 0));
 
-  const pointAt = (event: PointerEvent<HTMLElement>, segment: number) => {
+  const pointAt = (
+    event: PointerEvent<HTMLElement>,
+    segment: number,
+    folded?: Pointed["folded"]
+  ) => {
     const bar = barRef.current!.getBoundingClientRect();
     const part = event.currentTarget.getBoundingClientRect();
     const next = {
       index: segment,
       within: clamp((event.clientX - part.left) / part.width, 0, 1),
       across: clamp((event.clientX - bar.left) / bar.width, 0, 1),
+      folded,
     };
     setPointed(next);
     return next;
@@ -161,9 +200,29 @@ export function ReplaySeekBar({ player }: { player: ReplayPlayer }) {
     if (scrubbing.resume) player.resume();
   };
 
+  /** 排不下的几章收成一枚省略号，点下去到紧挨着的那一章，窗口随之往那头挪。 */
+  const fold = (side: "前面" | "后面", count: number, segment: number) =>
+    count > 0 ? (
+      <div
+        data-folded={count}
+        aria-hidden="true"
+        className="flex min-w-0 flex-1 cursor-pointer items-center justify-center text-muted-foreground"
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          setPointed(null);
+          player.goToChapter(segment);
+        }}
+        onPointerMove={(event) => pointAt(event, segment, { side, count })}
+        onPointerLeave={() => setPointed(null)}
+      >
+        <Ellipsis className="size-4 shrink-0" />
+      </div>
+    ) : null;
+
   return (
     <div ref={barRef} className="relative flex h-6 touch-none select-none items-stretch gap-0.5">
-      {chapters.map((chapter, segment) => {
+      {fold("前面", before, before - 1)}
+      {shown.map(({ chapter, segment }) => {
         const current = segment === index;
         return (
           <div
@@ -213,7 +272,7 @@ export function ReplaySeekBar({ player }: { player: ReplayPlayer }) {
               )}
             />
             <AnimatePresence>
-              {pointed?.index === segment && !current ? (
+              {pointed?.index === segment && !pointed.folded && !current ? (
                 <motion.span
                   key="hover"
                   variants={hoverMarkFade}
@@ -230,8 +289,9 @@ export function ReplaySeekBar({ player }: { player: ReplayPlayer }) {
           </div>
         );
       })}
+      {fold("后面", after, chapters.length - after)}
       <AnimatePresence>
-        {pointed ? <Bubble key="bubble" player={player} pointed={pointed} /> : null}
+        {pointed ? <Bubble key="bubble" player={player} pointed={pointed} unit={unit} /> : null}
       </AnimatePresence>
     </div>
   );

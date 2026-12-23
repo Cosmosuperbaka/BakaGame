@@ -17,8 +17,10 @@ import { MatchReplay } from "./MatchReplay";
 import { loadReplayKit, type ReplayKit } from "./ReplayKits";
 
 interface StoryArgs {
-  /** 从早到晚的几回合；停在最后一回合。 */
+  /** 从早到晚的几回合。 */
   rounds: GameReplayRound[];
+  /** 停在第几回合（从 0 数）；默认最后一回合。 */
+  chapter?: number;
   /** 停在第几步；负数从末尾倒着数，-1 是揭晓。 */
   step: number;
   /** 回合详情接口的答复；默认给 `rounds` 里对应的那一回合。 */
@@ -26,14 +28,18 @@ interface StoryArgs {
 }
 
 /** 正片走真实的取数：概览直接给，回合详情由故事桩住接口。 */
-function StoryTheater({ rounds, step, kit }: StoryArgs & { kit: ReplayKit }) {
+function StoryTheater({
+  rounds,
+  step,
+  kit,
+  chapter = rounds.length - 1,
+}: StoryArgs & { kit: ReplayKit }) {
   const [match] = useState(() =>
     matchReplay(
       rounds[0].game,
       rounds.map((round, index) => ({ ...round, number: index + 1 }))
     )
   );
-  const chapter = rounds.length - 1;
   const last = kit.build(match.rounds[chapter]).moments.length;
   return (
     <div className="h-screen">
@@ -151,6 +157,12 @@ export const CEEReveal: Story = { name: "那个游戏 · 揭晓", args: { rounds
 export const CEEOld: Story = {
   name: "那个游戏 · 早先的记录",
   args: { rounds: [oldCEEReplayRound()], step: 6 },
+};
+
+/** 一间房打了很多回合：进度条排不下，只画前后几段。 */
+export const ManyRounds: Story = {
+  name: "回合很多",
+  args: { rounds: Array.from({ length: 60 }, () => songReplayRound()), step: 6, chapter: 41 },
 };
 
 export const Loading: Story = {
