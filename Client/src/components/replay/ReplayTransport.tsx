@@ -1,11 +1,12 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useTransform } from "framer-motion";
 import {
   ChevronFirst,
   ChevronLast,
   Eye,
   EyeOff,
-  FastForward,
+  FoldHorizontal,
+  ListVideo,
   Pause,
   Play,
   RotateCcw,
@@ -143,8 +144,26 @@ function TransportKeys({ player, unit }: { player: ReplayPlayer; unit: string })
   );
 }
 
+/** 说明在读数里露面多久（毫秒），够读完一句短话。 */
+const NOTICE_MS = 2_400;
+
+/** 刚拨过的开关说一句它现在是什么意思：触屏看不到悬停提示，窄屏连名字都收着。 */
+function useNotice(step: string) {
+  const [notice, setNotice] = useState<{ step: string; text: string } | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  return {
+    // 放映走到下一步就让位，不盖住刚发生的事。
+    text: notice?.step === step ? notice.text : null,
+    say: (text: string) => setNotice({ step, text }),
+  };
+}
+
 /** 对局里的真实钟点与刚发生的那件事。钟点逐帧走，不念给读屏；事件换一句念一句。 */
-function Readout({ player }: { player: ReplayPlayer }) {
+function Readout({ player, notice }: { player: ReplayPlayer; notice: string | null }) {
   const { chapter, track, position, step } = player;
   const clock = useTransform(() => formatClockTime(replayClockAt(chapter, track, position.get())));
   const label = step === 0 ? chapter.label : (chapter.steps?.[step - 1]?.label ?? "");
@@ -160,14 +179,14 @@ function Readout({ player }: { player: ReplayPlayer }) {
       <span role="status" className="min-w-0 flex-1 overflow-hidden">
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
-            key={`${chapter.id}:${step}`}
+            key={notice ?? `${chapter.id}:${step}`}
             variants={readoutSwap}
             initial="initial"
             animate="animate"
             exit="exit"
-            className="block truncate"
+            className={cn("block truncate", notice && "text-primary")}
           >
-            {label}
+            {notice ?? label}
           </motion.span>
         </AnimatePresence>
       </span>
@@ -188,8 +207,15 @@ function ChapterSelect({
   if (chapters.length < 2) return null;
   return (
     <Select value={String(index)} onValueChange={(value) => player.goToChapter(Number(value))}>
-      <SelectTrigger aria-label={`选择${unit}`} className="h-8 w-auto shrink-0 px-2.5 text-xs">
-        <SelectValue />
+      <SelectTrigger
+        aria-label={`选择${unit}`}
+        className="h-8 w-auto shrink-0 px-2.5 text-xs max-sm:gap-1 max-sm:px-2"
+      >
+        {/* 手机上只留图标，宽度让给读数；是第几回合，开场字卡与顶栏都写着 */}
+        <ListVideo aria-hidden="true" className="size-4 sm:hidden" />
+        <span className="max-sm:sr-only">
+          <SelectValue />
+        </span>
       </SelectTrigger>
       <SelectContent side="top" align="end" onCloseAutoFocus={onMenuClose}>
         {chapters.map((chapter, position) => (
@@ -247,10 +273,12 @@ function Options({
   player,
   spoiler,
   onMenuClose,
+  onNotice,
 }: {
   player: ReplayPlayer;
   spoiler?: ReplaySpoilerControl;
   onMenuClose: (event: Event) => void;
+  onNotice: (text: string) => void;
 }) {
   return (
     <div className="flex shrink-0 items-center gap-0.5 sm:gap-1 md:order-1">
@@ -265,15 +293,21 @@ function Options({
               icon={spoiler.revealed ? Eye : EyeOff}
             />
           }
-          onPressedChange={spoiler.onRevealedChange}
+          onPressedChange={(revealed) => {
+            spoiler.onRevealedChange(revealed);
+            onNotice(revealed ? `${spoiler.label}：从头就亮着` : `${spoiler.label}：等到揭晓再亮`);
+          }}
         />
       ) : null}
       <BarToggle
         pressed={player.condensed}
         label={player.condensed ? "没动静的时候快进" : "按当时的快慢播放"}
         text="跳过空白"
-        icon={<FastForward aria-hidden="true" />}
-        onPressedChange={player.setCondensed}
+        icon={<FoldHorizontal aria-hidden="true" />}
+        onPressedChange={(condensed) => {
+          player.setCondensed(condensed);
+          onNotice(condensed ? "没动静的时候快进" : "按当时的快慢播放");
+        }}
       />
       <Select
         value={String(player.speed)}
@@ -309,14 +343,20 @@ export function ReplayTransport({
   /** 下拉菜单合上时焦点落到哪里，由外壳定。 */
   onMenuClose: (event: Event) => void;
 }) {
+  const notice = useNotice(`${player.chapter.id}:${player.step}`);
   return (
     <div className="flex flex-col-reverse gap-1 md:flex-row md:items-center md:gap-3">
       <div className="flex items-center justify-between gap-1 md:contents">
         <TransportKeys player={player} unit={unit} />
-        <Options player={player} spoiler={spoiler} onMenuClose={onMenuClose} />
+        <Options
+          player={player}
+          spoiler={spoiler}
+          onMenuClose={onMenuClose}
+          onNotice={notice.say}
+        />
       </div>
       <div className="flex min-h-8 min-w-0 items-center gap-2 md:contents">
-        <Readout player={player} />
+        <Readout player={player} notice={notice.text} />
         <ChapterSelect player={player} unit={unit} onMenuClose={onMenuClose} />
       </div>
     </div>

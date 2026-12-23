@@ -95,6 +95,18 @@ describe("放映条", () => {
     expect(roles).toHaveFocus();
   });
 
+  it("拨开关时在读数的位置说一句现在是什么意思，走到下一步就让位", async () => {
+    await open("faker");
+    fireEvent.click(screen.getByRole("button", { name: "看身份" }));
+    expect(screen.getByText("看身份：从头就亮着")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "跳过空白" }));
+    expect(screen.getByText("按当时的快慢播放")).toBeInTheDocument();
+    press("ArrowRight");
+    await waitFor(() =>
+      expect(screen.queryByText("按当时的快慢播放")).not.toBeInTheDocument()
+    );
+  });
+
   it("停在一回合末尾时给出「接着看」", async () => {
     await open("song", { ...paused, step: await lengthOf("song", 0) });
     const next = await screen.findByRole("button", { name: "接着看第 2 轮" });
