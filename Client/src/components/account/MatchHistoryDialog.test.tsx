@@ -45,13 +45,13 @@ it("按游戏筛选重新取第一页，再点一次取消筛选", async () => {
 
 it("往前翻页接在后面，空当里多出来的一场不会列两遍", async () => {
   list
-    .mockResolvedValueOnce({ items: REPLAY_ITEMS.slice(0, 3), total: 5 })
-    .mockResolvedValueOnce({ items: REPLAY_ITEMS.slice(2), total: 5 });
+    .mockResolvedValueOnce({ items: REPLAY_ITEMS.slice(0, 3), total: 25 })
+    .mockResolvedValueOnce({ items: REPLAY_ITEMS.slice(2), total: 25 });
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "加载更早的对局" }));
   expect(await screen.findByText("共 5 场，已经到底了")).toBeInTheDocument();
   expect(screen.getAllByRole("link")).toHaveLength(5);
-  expect(list.mock.lastCall?.[0]).toMatchObject({ offset: 3 });
+  expect(list.mock.lastCall?.[0]).toMatchObject({ offset: 20 });
 });
 
 it("第一页没读出来可以重试", async () => {

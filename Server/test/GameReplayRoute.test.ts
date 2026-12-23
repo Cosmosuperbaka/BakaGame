@@ -21,26 +21,11 @@ const memoryReplays = (rounds: StoredGameRecordRound[]) => {
       : [];
   };
   const records: GameReplayRepository = {
-    list: async ({ userId, game, limit, offset }) => {
-      reads.push(userId ?? "所有人");
-      return {
-        total: 1,
-        items: [
-          {
-            id: "record",
-            game: game ?? "cee",
-            roomId: "1234",
-            roundCount: rounds.length,
-            playerCount: 2,
-            startedAt: new Date(1000),
-            endedAt: new Date(3000),
-            players: [
-              { playerId: "seat-one", userId: userId ?? null, name: "梨", score: 10 },
-              { playerId: "seat-two", userId: "other-account", name: "桃", score: limit + offset },
-            ],
-          },
-        ],
-      };
+    listReplays: async ({ userId }) => {
+      const found = mine("record", userId);
+      return found.length > 0
+        ? { total: 1, items: [{ id: "record", game: "cee", roomId: "1234", rounds: found }] }
+        : { total: 0, items: [] };
     },
     listReplayRounds: async (id, userId) => {
       const found = mine(id, userId);
@@ -86,7 +71,7 @@ test("回放先验证会话，逐回合核对身份并剔除内部字段", async
     number: 1,
     startedAt: new Date(1000),
     endedAt: new Date(3000),
-    players: [player],
+    players: [player, { playerId: "seat-two", userId: "other-account", name: "桃", score: 20 }],
     summary: { answer: { name: "甲" } },
     timeline: [
       { type: "guess", at: 2000, name: "梨", correct: true, character: "甲", searchedAt: 1500 },
@@ -99,9 +84,19 @@ test("回放先验证会话，逐回合核对身份并剔除内部字段", async
     { limit: 20, offset: 0 },
     cookie
   );
-  expect(listed.body.items[0]?.players).toEqual([
-    { name: "梨", score: 10, self: true },
-    { name: "桃", score: 20, self: false },
+  expect(listed.body.items).toEqual([
+    {
+      id: "record",
+      game: "cee",
+      roomId: "1234",
+      roundCount: 1,
+      startedAt: 1000,
+      endedAt: 3000,
+      players: [
+        { name: "桃", score: 20, self: false },
+        { name: "梨", score: 10, self: true },
+      ],
+    },
   ]);
   expect(JSON.stringify(listed.body)).not.toContain("other-account");
 
@@ -115,7 +110,7 @@ test("回放先验证会话，逐回合核对身份并剔除内部字段", async
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("no-store");
   const { json: replay } = (await response.json()) as { json: GameReplay };
-  expect(replay.rounds).toEqual([{ number: 1, startedAt: 1000, endedAt: 3000, players: 1 }]);
+  expect(replay.rounds).toEqual([{ number: 1, startedAt: 1000, endedAt: 3000, players: 2 }]);
 
   const detail = await rpc<GameReplayRound>("replays/round", { id: "record", number: 1 }, cookie);
   expect(detail.body).toMatchObject({ game: "cee", answerName: "甲", events: [{ correct: true }] });

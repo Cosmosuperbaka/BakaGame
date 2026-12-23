@@ -80,7 +80,17 @@ function MatchRow({ item }: { item: GameReplayItem }) {
 type Matches =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; items: GameReplayItem[]; total: number; more: "idle" | "loading" | "failed" };
+  | {
+      kind: "ready";
+      items: GameReplayItem[];
+      total: number;
+      /** 已经翻过几页。一页可能不满（没有内容可看的局不列出来），不能拿条数当下一页的起点。 */
+      pages: number;
+      more: "idle" | "loading" | "failed";
+    };
+
+const hasMorePages = ({ pages, total }: { pages: number; total: number }) =>
+  pages * PAGE_SIZE < total;
 
 const readPage = (game: GameId | null, offset: number, signal: AbortSignal) =>
   api.replays.list(
@@ -98,7 +108,8 @@ function useMatches(game: GameId | null) {
     lifetime.current = controller;
     void readPage(game, 0, controller.signal).then(
       ({ items, total }) => {
-        if (!controller.signal.aborted) setMatches({ kind: "ready", items, total, more: "idle" });
+        if (!controller.signal.aborted)
+          setMatches({ kind: "ready", items, total, pages: 1, more: "idle" });
       },
       (cause: unknown) => {
         if (!controller.signal.aborted)
@@ -108,12 +119,12 @@ function useMatches(game: GameId | null) {
     return () => controller.abort();
   }, [game, attempt]);
 
-  const count = matches.kind === "ready" ? matches.items.length : null;
+  const pages = matches.kind === "ready" ? matches.pages : null;
   const loadMore = useCallback(() => {
     const signal = lifetime.current?.signal;
-    if (count === null || !signal || signal.aborted) return;
+    if (pages === null || !signal || signal.aborted) return;
     setMatches((current) => (current.kind === "ready" ? { ...current, more: "loading" } : current));
-    void readPage(game, count, signal).then(
+    void readPage(game, pages * PAGE_SIZE, signal).then(
       ({ items, total }) => {
         if (signal.aborted) return;
         // 翻页的空当里又打完一局时，后面的整体往后挪一位：按编号去重。
@@ -121,7 +132,13 @@ function useMatches(game: GameId | null) {
           if (current.kind !== "ready") return current;
           const known = new Set(current.items.map(({ id }) => id));
           const fresh = items.filter(({ id }) => !known.has(id));
-          return { kind: "ready", items: [...current.items, ...fresh], total, more: "idle" };
+          return {
+            kind: "ready",
+            items: [...current.items, ...fresh],
+            total,
+            pages: pages + 1,
+            more: "idle",
+          };
         });
       },
       () => {
@@ -131,7 +148,7 @@ function useMatches(game: GameId | null) {
           );
       }
     );
-  }, [game, count]);
+  }, [game, pages]);
   const retry = () => {
     setMatches({ kind: "loading" });
     setAttempt((value) => value + 1);
@@ -141,7 +158,7 @@ function useMatches(game: GameId | null) {
 
 /** 读到的对局与列表末尾的翻页：滚到底自动往前取，没读出来时留着按钮。 */
 function MatchRows({
-  matches: { items, total, more },
+  matches,
   sentinelRef,
   onLoadMore,
 }: {
@@ -149,6 +166,7 @@ function MatchRows({
   sentinelRef: Ref<HTMLDivElement>;
   onLoadMore: () => void;
 }) {
+  const { items, more } = matches;
   return (
     <>
       <motion.ul
@@ -162,7 +180,7 @@ function MatchRows({
         ))}
       </motion.ul>
       <div ref={sentinelRef} className="flex justify-center pt-2">
-        {items.length < total ? (
+        {hasMorePages(matches) ? (
           <Button variant="ghost" size="sm" loading={more === "loading"} onClick={onLoadMore}>
             {more === "failed" ? "没有读出来，再试一次" : "加载更早的对局"}
           </Button>
@@ -180,12 +198,10 @@ function MatchRows({
 function MatchList({ game }: { game: GameId | null }) {
   const { matches, loadMore, retry } = useMatches(game);
   const ready = matches.kind === "ready" ? matches : null;
-  const count = ready?.items.length ?? null;
   const scrollRef = useRef<HTMLDivElement>(null);
-  const hasMore = ready !== null && ready.items.length < ready.total;
   const sentinelRef = useLoadMoreSentinel(scrollRef, {
-    count,
-    hasMore: hasMore && ready.more === "idle",
+    count: ready?.pages ?? null,
+    hasMore: ready !== null && hasMorePages(ready) && ready.more === "idle",
     onLoadMore: loadMore,
   });
 

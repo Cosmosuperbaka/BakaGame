@@ -30,9 +30,25 @@ export interface StoredGameRecordDetail extends StoredGameRecord {
   rounds: StoredGameRecordRound[];
 }
 
+/** 一局里本人参加过的回合，不带摘要与时间线。 */
+export interface GameReplayListItem {
+  id: string;
+  game: RecordedGame;
+  roomId: string;
+  rounds: Array<Pick<StoredGameRecordRound, "startedAt" | "endedAt" | "players">>;
+}
+
+export interface GameReplayFilter {
+  userId: string;
+  game?: RecordedGame;
+  limit: number;
+  offset: number;
+}
+
 /** 玩家回放只读到本人参加过的回合；没有任何一回合可看时与记录不存在同样返回 null。 */
 export interface GameReplayRepository {
-  list(filter: GameRecordFilter): Promise<{ items: GameRecordListItem[]; total: number }>;
+  /** 最近结束的房间在前。回合没写进去的局（写入失败）没有可看的内容，那一页会少一条。 */
+  listReplays(filter: GameReplayFilter): Promise<{ items: GameReplayListItem[]; total: number }>;
   listReplayRounds(
     id: string,
     userId: string
@@ -96,9 +112,9 @@ const toStoredRound = (round: typeof gameRecordRound.$inferSelect): StoredGameRe
 });
 
 /** 本人打过的回合。同一席位可在回合间换账号，整局的累计玩家行不能证明某个回合的参与资格。 */
-const playedRound = (id: string, userId: string): SQL =>
+const playedRound = (ids: string[], userId: string): SQL =>
   and(
-    eq(gameRecordRound.recordId, id),
+    inArray(gameRecordRound.recordId, ids),
     sql`JSON_CONTAINS(${gameRecordRound.players}, JSON_OBJECT('userId', ${userId}))`
   )!;
 
@@ -161,7 +177,8 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
     });
   }
 
-  async list(filter: GameRecordFilter): Promise<{ items: GameRecordListItem[]; total: number }> {
+  /** 一页对局的聚合行与总数。 */
+  private async recordPage(filter: GameRecordFilter) {
     const db = await this.database.client();
     const conditions: SQL[] = [];
     if (filter.game) conditions.push(eq(gameRecord.game, filter.game));
@@ -200,6 +217,11 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
         .from(gameRecord)
         .where(where),
     ]);
+    return { rows, total: Number(count?.total ?? 0) };
+  }
+
+  async list(filter: GameRecordFilter): Promise<{ items: GameRecordListItem[]; total: number }> {
+    const { rows, total } = await this.recordPage(filter);
     const players = await this.playersOf(rows.map((row) => row.id));
     return {
       items: rows.map((row) => ({
@@ -207,7 +229,7 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
         game: row.game as RecordedGame,
         players: players.get(row.id) ?? [],
       })),
-      total: Number(count?.total ?? 0),
+      total,
     };
   }
 
@@ -232,6 +254,42 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
     };
   }
 
+  /**
+   * 先按累计玩家行（账号上有索引）翻出这一页是哪几局，再只取这几局里本人打过的回合：
+   * 直接按回合筛要把整张回合表的大字段读一遍。
+   */
+  async listReplays({ userId, ...page }: GameReplayFilter) {
+    const { rows, total } = await this.recordPage({ ...page, userId });
+    if (!rows.length) return { items: [], total };
+    const db = await this.database.client();
+    const rounds = await db
+      .select({
+        recordId: gameRecordRound.recordId,
+        startedAt: gameRecordRound.startedAt,
+        endedAt: gameRecordRound.endedAt,
+        players: gameRecordRound.players,
+      })
+      .from(gameRecordRound)
+      .where(
+        playedRound(
+          rows.map(({ id }) => id),
+          userId
+        )
+      )
+      .orderBy(gameRecordRound.recordId, gameRecordRound.number);
+    const items = rows.flatMap(({ id, game, roomId }) => {
+      const own = rounds
+        .filter(({ recordId }) => recordId === id)
+        .map(({ startedAt, endedAt, players }) => ({
+          startedAt,
+          endedAt,
+          players: players as GameRecordPlayer[],
+        }));
+      return own.length ? [{ id, game: game as RecordedGame, roomId, rounds: own }] : [];
+    });
+    return { items, total };
+  }
+
   async listReplayRounds(id: string, userId: string) {
     const db = await this.database.client();
     const rows = await db
@@ -245,7 +303,7 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
       })
       .from(gameRecordRound)
       .innerJoin(gameRecord, eq(gameRecord.id, gameRecordRound.recordId))
-      .where(playedRound(id, userId))
+      .where(playedRound([id], userId))
       .orderBy(gameRecordRound.number);
     const first = rows[0];
     if (!first) return null;
@@ -262,7 +320,7 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
       .select({ game: gameRecord.game, round: gameRecordRound })
       .from(gameRecordRound)
       .innerJoin(gameRecord, eq(gameRecord.id, gameRecordRound.recordId))
-      .where(and(playedRound(id, userId), eq(gameRecordRound.number, number)))
+      .where(and(playedRound([id], userId), eq(gameRecordRound.number, number)))
       .limit(1);
     return row ? { game: row.game as RecordedGame, round: toStoredRound(row.round) } : null;
   }

@@ -2,6 +2,7 @@ import { buildCEEFeedback } from "../domain/CEERules";
 import { AppError } from "../domain/Errors";
 import type { CEEDataProvider } from "../infrastructure/CEEData";
 import type {
+  GameReplayListItem,
   GameReplayRepository,
   StoredGameRecordRound,
 } from "../infrastructure/db/GameRecordRepository";
@@ -58,6 +59,24 @@ const unknownCharacter = (id: number, name: string): CEECharacterView => ({
   extraTags: [],
 });
 
+/** 同场的人与得分，只算本人参加过的回合：来之前、走之后房间里发生的事与他无关。 */
+function standingsOf(
+  rounds: GameReplayListItem["rounds"],
+  userId: string
+): GameReplayItem["players"] {
+  const seats = new Map<string, GameReplayItem["players"][number]>();
+  for (const { players } of rounds)
+    for (const player of players) {
+      const seat = seats.get(player.playerId);
+      seats.set(player.playerId, {
+        name: player.name,
+        score: (seat?.score ?? 0) + player.score,
+        self: seat?.self || player.userId === userId,
+      });
+    }
+  return [...seats.values()].sort((left, right) => right.score - left.score);
+}
+
 /** 玩家回看自己打过的对局：逐回合核对身份，猜角色的反馈由题库现算。 */
 export class GameReplayService {
   constructor(private readonly options: GameReplayServiceOptions) {}
@@ -66,21 +85,17 @@ export class GameReplayService {
     userId: string,
     page: { game?: GameId; limit: number; offset: number }
   ): Promise<{ items: GameReplayItem[]; total: number }> {
-    const { items, total } = await this.options.records.list({ ...page, userId });
+    const { items, total } = await this.options.records.listReplays({ ...page, userId });
     return {
       total,
-      items: items.map((item) => ({
-        id: item.id,
-        game: item.game,
-        roomId: item.roomId,
-        roundCount: item.roundCount,
-        startedAt: item.startedAt.getTime(),
-        endedAt: item.endedAt.getTime(),
-        players: item.players.map((player) => ({
-          name: player.name,
-          score: player.score,
-          self: player.userId === userId,
-        })),
+      items: items.map(({ id, game, roomId, rounds }) => ({
+        id,
+        game,
+        roomId,
+        roundCount: rounds.length,
+        startedAt: Math.min(...rounds.map(({ startedAt }) => startedAt.getTime())),
+        endedAt: Math.max(...rounds.map(({ endedAt }) => endedAt.getTime())),
+        players: standingsOf(rounds, userId),
       })),
     };
   }

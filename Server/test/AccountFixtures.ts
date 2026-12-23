@@ -527,7 +527,7 @@ export const createAccountTestApp = (
   });
   const replays = new GameReplayService({
     records: {
-      list: async () => ({ items: [], total: 0 }),
+      listReplays: async () => ({ items: [], total: 0 }),
       listReplayRounds: async () => null,
       getReplayRound: async () => null,
     },

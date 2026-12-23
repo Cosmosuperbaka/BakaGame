@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { GameRecordService } from "../src/application/GameRecordService";
+import { GameReplayService } from "../src/application/GameReplayService";
 import {
   skipTestRooms,
   type GameRecorder,
@@ -20,6 +21,8 @@ import type {
   GameRecordFilter,
   GameRecordListItem,
   GameRecordRepository,
+  GameReplayFilter,
+  GameReplayRepository,
   StoredGameRecord,
   StoredGameRecordDetail,
   StoredGameRecordRound,
@@ -36,7 +39,7 @@ import {
 } from "./songuessr/Fixtures";
 
 /** 仅测试使用的内存仓储：按房间聚合行 + 回合行还原真实读写。 */
-class MemoryGameRecordRepository implements GameRecordRepository {
+class MemoryGameRecordRepository implements GameRecordRepository, GameReplayRepository {
   readonly rows = new Map<string, StoredGameRecordDetail>();
   failNext = false;
 
@@ -75,6 +78,38 @@ class MemoryGameRecordRepository implements GameRecordRepository {
 
   async dailyCounts(): Promise<GameDailyCount[]> {
     return [];
+  }
+
+  /** 与真实仓储同一条路：按累计玩家行找到是哪几局，再只留本人打过的回合。 */
+  async listReplays({ userId, limit, offset }: GameReplayFilter) {
+    const matched = [...this.rows.values()].filter(({ players }) =>
+      players.some((player) => player.userId === userId)
+    );
+    const items = matched.slice(offset, offset + limit).map((row) => ({
+      ...row,
+      rounds: this.ownRounds(row, userId),
+    }));
+    return { items: items.filter(({ rounds }) => rounds.length > 0), total: matched.length };
+  }
+
+  async listReplayRounds(id: string, userId: string) {
+    const row = this.rows.get(id);
+    const rounds = row ? this.ownRounds(row, userId) : [];
+    return row && rounds.length > 0
+      ? {
+          game: row.game,
+          roomId: row.roomId,
+          rounds: rounds.map((item) => ({ ...item, playerCount: item.players.length })),
+        }
+      : null;
+  }
+
+  async getReplayRound() {
+    return null;
+  }
+
+  private ownRounds({ rounds }: StoredGameRecordDetail, userId: string) {
+    return rounds.filter(({ players }) => players.some((player) => player.userId === userId));
   }
 }
 
@@ -215,6 +250,80 @@ describe("GameRecordService", () => {
     expect(only(repository).endedAt.getTime()).toBe(3_000);
     expect(logs.some((message) => message.includes("重复的回合记录"))).toBe(true);
     expect(logs.some((message) => message.includes("房间已结束"))).toBe(true);
+  });
+
+  describe("我的对局", () => {
+    const seat = (playerId: string, userId: string | null, name: string, score: number) => ({
+      playerId,
+      userId,
+      name,
+      score,
+    });
+    /** 依次打完几个回合，返回按账号看的列表与点进去的回合。 */
+    const play = async (rounds: Array<GameRoundRecord["players"]>) => {
+      const repository = new MemoryGameRecordRepository();
+      const service = new GameRecordService({ repository, logger: new EventLogger(() => {}) });
+      rounds.forEach((players, index) =>
+        service.record(
+          round({
+            roundNumber: index + 1,
+            startedAt: (index + 1) * 1_000,
+            endedAt: (index + 1) * 1_000 + 500,
+            players,
+          })
+        )
+      );
+      await service.close();
+      const replays = new GameReplayService({
+        records: repository,
+        ranked: { getSeriesAudit: async () => null },
+        characters: {
+          getCharacter: () => Promise.reject(new Error("用不到")),
+          resolveCharacterImage: async () => undefined,
+        },
+      });
+      return async (userId: string) => {
+        const { items } = await replays.list(userId, { limit: 20, offset: 0 });
+        const opened = await replays.get(userId, only(repository).id);
+        return { items, opened: opened.rounds.map(({ number }) => number) };
+      };
+    };
+
+    test("中途加入的人只看得到自己在场的回合：回合数、时间、同场的人与得分都不含之前的", async () => {
+      const see = await play([
+        [seat("a", "ua", "老玩家", 3), seat("b", "ub", "早就走了的人", 5)],
+        [seat("a", "ua", "老玩家", 3), seat("b", "ub", "早就走了的人", 5)],
+        [seat("a", "ua", "老玩家", 4), seat("c", "uc", "后来的人", 1)],
+        [seat("a", "ua", "老玩家", 2), seat("c", "uc", "后来的人", 8)],
+      ]);
+      const { items, opened } = await see("uc");
+      expect(items).toMatchObject([{ roundCount: 2, startedAt: 3_000, endedAt: 4_500 }]);
+      expect(items[0]?.players).toEqual([
+        { name: "后来的人", score: 9, self: true },
+        { name: "老玩家", score: 6, self: false },
+      ]);
+      expect(opened).toEqual([3, 4]);
+      expect((await see("ua")).items[0]?.roundCount).toBe(4);
+    });
+
+    test("同一席位换了账号，前后两个账号各自看到自己打的那几回合", async () => {
+      const see = await play([
+        [seat("a", null, "还没登录", 1)],
+        [seat("a", "ua", "先来的", 3)],
+        [seat("a", "ub", "后来的", 5)],
+        [seat("a", "ua", "先来的", 7)],
+      ]);
+      const first = await see("ua");
+      expect(first.items).toMatchObject([
+        { roundCount: 2, players: [{ name: "先来的", score: 10, self: true }] },
+      ]);
+      expect(first.opened).toEqual([2, 4]);
+      const second = await see("ub");
+      expect(second.items).toMatchObject([
+        { roundCount: 1, players: [{ name: "后来的", score: 5, self: true }] },
+      ]);
+      expect(second.opened).toEqual([3]);
+    });
   });
 
   test("一回合都没打的房间不落空记录", async () => {

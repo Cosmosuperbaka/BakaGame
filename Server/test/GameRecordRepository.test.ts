@@ -194,6 +194,49 @@ describe("对局记录仓储（连接桩）", () => {
     expect(select.params).toEqual(["u1", 5, 20]);
   });
 
+  test("我的对局先按账号翻页，再只取这一页里本人打过的回合；没有回合的局不列", async () => {
+    const stub = createDrizzleStub();
+    const repository = new DatabaseGameRecordRepository(stub.database);
+    const own = [{ playerId: "p1", userId: "u1", name: "小明", score: 10 }];
+    stub.reply(
+      [
+        tupleOf("rec-1", "song", "1234", 9, stamp(T0), stamp(T1)),
+        tupleOf("rec-2", "song", "5678", 1, stamp(T0), stamp(T1)),
+      ],
+      [tupleOf(7)],
+      [tupleOf("rec-1", stamp(T0), stamp(T1), own)]
+    );
+
+    expect(
+      await repository.listReplays({ userId: "u1", game: "song", limit: 2, offset: 4 })
+    ).toEqual({
+      total: 7,
+      items: [
+        {
+          id: "rec-1",
+          game: "song",
+          roomId: "1234",
+          rounds: [{ startedAt: new Date(T0), endedAt: new Date(T1), players: own }],
+        },
+      ],
+    });
+    expect(stub.queryAt(0).params).toEqual(["song", "u1", 2, 4]);
+    expect(stub.queryAt(1).params).toEqual(["song", "u1"]);
+    const rounds = stub.queryAt(2);
+    expect(rounds.statement).toContain("JSON_CONTAINS(`game_record_round`.`players`");
+    expect(rounds.statement).not.toContain("timeline");
+    expect(rounds.params).toEqual(["rec-1", "rec-2", "u1"]);
+
+    // 一局都没有时不再去读回合表。
+    stub.reset();
+    stub.reply([], [tupleOf(0)]);
+    expect(await repository.listReplays({ userId: "u2", limit: 5, offset: 0 })).toEqual({
+      items: [],
+      total: 0,
+    });
+    expect(stub.queries).toHaveLength(2);
+  });
+
   test("详情按回合序号读回整局，缺失时返回 null 而不是空壳", async () => {
     const stub = createDrizzleStub();
     const repository = new DatabaseGameRecordRepository(stub.database);

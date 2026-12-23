@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 
 /**
  * 滚到底自动往前翻一页。哨兵放在列表末尾，快进入可视区时就取下一页；
- * `count` 是已经列出的条数，没有列表时给 `null`。
+ * `count` 随每翻一页变大（条数或页数），没有列表时给 `null`。
  */
 export function useLoadMoreSentinel(
   scrollRef: RefObject<HTMLElement | null>,
