@@ -13,6 +13,7 @@ import { CollapsibleRegion } from "@/components/ui/Collapsible";
 import { Input } from "@/components/ui/Input";
 import { Spinner } from "@/components/ui/Spinner";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
+import { SettlementActions } from "@/components/common/room/SettlementActions";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SearchOptionContent } from "@/components/common/search/SearchPanel";
 import { CountdownBadge } from "@/components/common/room/CountdownBadge";
@@ -698,57 +699,59 @@ function CEESettlement({
           反作弊房：本局已记录，仅用于人工复核
         </p>
       )}
-      <div className="flex flex-wrap items-start justify-center gap-2">
-        {summary.record && played && me?.account ? (
-          <SettledReplay
-            game="cee"
-            record={summary.record}
-            notify={useCEEStore.getState().showToast}
-          />
-        ) : null}
-        {isHost ? (
-          native ? (
-            <>
-              <Button
-                variant="outline"
-                size="lg"
-                disabled={advancing || starting}
-                loading={advancing}
-                onClick={() => void run("cee.game.next", {})}
-                data-agent-control="cee.next"
-              >
-                返回等待房间
-              </Button>
-              <Button
-                size="lg"
-                disabled={!privateState.canStart || advancing || starting}
-                loading={starting}
-                onClick={() => void run("cee.game.start", {})}
-                data-agent-control="cee.start"
-              >
-                再来一轮
-              </Button>
-            </>
-          ) : (
+      <SettlementActions
+        note={
+          isHost
+            ? undefined
+            : native
+              ? "等待房主开始下一轮"
+              : manual
+                ? "等待房主指定下一局出题人"
+                : "等待房主开始下一局"
+        }
+        replay={
+          summary.record && played && me?.account ? (
+            <SettledReplay
+              game="cee"
+              record={summary.record}
+              notify={useCEEStore.getState().showToast}
+            />
+          ) : null
+        }
+      >
+        {native ? (
+          <>
             <Button
+              variant="outline"
               size="lg"
+              disabled={advancing || starting}
               loading={advancing}
               onClick={() => void run("cee.game.next", {})}
               data-agent-control="cee.next"
             >
-              {manual ? "指定下一局出题人" : "开始下一局"}
+              返回等待房间
             </Button>
-          )
+            <Button
+              size="lg"
+              disabled={!privateState.canStart || advancing || starting}
+              loading={starting}
+              onClick={() => void run("cee.game.start", {})}
+              data-agent-control="cee.start"
+            >
+              再来一轮
+            </Button>
+          </>
         ) : (
-          <p className="basis-full text-center text-sm text-muted-foreground">
-            {native
-              ? "等待房主开始下一轮"
-              : manual
-                ? "等待房主指定下一局出题人"
-                : "等待房主开始下一局"}
-          </p>
+          <Button
+            size="lg"
+            loading={advancing}
+            onClick={() => void run("cee.game.next", {})}
+            data-agent-control="cee.next"
+          >
+            {manual ? "指定下一局出题人" : "开始下一局"}
+          </Button>
         )}
-      </div>
+      </SettlementActions>
       <CEEFeedbackTable guesses={summary.guesses} showRound={snapshot.settings.syncMode} />
     </div>
   );

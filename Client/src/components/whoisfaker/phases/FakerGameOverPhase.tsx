@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Trophy, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
+import { SettlementActions } from "@/components/common/room/SettlementActions";
 import { SettledReplay } from "@/components/replay/SettledReplay";
 import { useWhoIsFakerStore } from "@/stores/UseWhoIsFakerStore";
 import { FakerRoundResult } from "./FakerRoundResult";
@@ -41,15 +42,19 @@ export function FakerGameOverPhase() {
       <FakerRoundResult summary={summary} players={snapshot.players} />
 
       {/* 房主可让全房回到等待阶段。 */}
-      <div className="flex flex-wrap items-start justify-center gap-2 pt-2">
-        {summary.record && played && me?.account ? (
-          <SettledReplay
-            game="faker"
-            record={summary.record}
-            notify={useWhoIsFakerStore.getState().showToast}
-          />
-        ) : null}
-        {isHost ? (
+      <div className="pt-2">
+        <SettlementActions
+          note={isHost ? undefined : "等待房主返回房间"}
+          replay={
+            summary.record && played && me?.account ? (
+              <SettledReplay
+                game="faker"
+                record={summary.record}
+                notify={useWhoIsFakerStore.getState().showToast}
+              />
+            ) : null
+          }
+        >
           <Button
             size="lg"
             onClick={handleReturnToWaiting}
@@ -59,9 +64,7 @@ export function FakerGameOverPhase() {
             {returning ? null : <RotateCcw className="h-4 w-4" />}
             返回房间等待
           </Button>
-        ) : (
-          <p className="basis-full text-center text-sm text-muted-foreground">等待房主返回房间</p>
-        )}
+        </SettlementActions>
       </div>
     </div>
   );

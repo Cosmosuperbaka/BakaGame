@@ -5,6 +5,7 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
+import { SettlementActions } from "@/components/common/room/SettlementActions";
 import { ScoreTable, type ScoreTableColumn } from "@/components/common/room/ScoreTable";
 import { SettledReplay } from "@/components/replay/SettledReplay";
 import { followDelay, listItem } from "@/lib/motion/Choreography";
@@ -335,9 +336,9 @@ function RoundActions({
   snapshot,
   run,
   isPending,
-  children,
+  replay,
 }: Pick<SongRoundResultPhaseProps, "snapshot" | "run" | "isPending"> & {
-  children?: ReactNode;
+  replay: ReactNode;
 }) {
   const isNextRound = Boolean(isPending?.("song.game.nextRound"));
   const isFinishing = Boolean(isPending?.("song.game.finish"));
@@ -345,8 +346,7 @@ function RoundActions({
     snapshot.settings.questionMode === "automatic" && !hasMusicAccount(snapshot);
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-start justify-center gap-2">
-        {children}
+      <SettlementActions replay={replay}>
         <Button
           variant="outline"
           size="lg"
@@ -366,7 +366,7 @@ function RoundActions({
         >
           再来一轮
         </Button>
-      </div>
+      </SettlementActions>
       {/* 自动出题缺账号时「再来一轮」是灰的：说出原因和出路，否则房主只看到按钮按不动 */}
       {nextRoundBlocked ? (
         <p className="text-center text-xs text-muted-foreground">
@@ -423,15 +423,10 @@ export function SongRoundResultPhase({
         />
       )}
       {isHost ? (
-        <RoundActions snapshot={snapshot} run={run} isPending={isPending}>
-          {replay}
-        </RoundActions>
+        <RoundActions snapshot={snapshot} run={run} isPending={isPending} replay={replay} />
       ) : (
-        <div className="flex flex-col items-center gap-3">
-          {replay}
-          {/* 自动出题同样由房主点「再来一轮」才开始，措辞不分出题方式 */}
-          <p className="text-center text-sm text-muted-foreground">等待房主开始下一轮</p>
-        </div>
+        // 自动出题同样由房主点「再来一轮」才开始，措辞不分出题方式
+        <SettlementActions replay={replay} note="等待房主开始下一轮" />
       )}
     </div>
   );
