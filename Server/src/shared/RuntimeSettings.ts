@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RUNTIME_SETTING_COPY } from "./RuntimeSettingValues";
 import type { SiteFeatureKey } from "./SiteFeatures";
 
 /**
@@ -69,8 +70,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   clientMinDesktopVersion: {
     key: "clientMinDesktopVersion",
     envVar: "CLIENT_MIN_DESKTOP_VERSION",
-    title: "桌面客户端",
-    note: "低于这个版本进不了反作弊房，也打不了排位赛，普通房间不受影响。",
+    ...RUNTIME_SETTING_COPY.clientMinDesktopVersion,
     schema: versionOrEmpty,
     defaultValue: (defaults) => defaults.clientMinDesktopVersion ?? "",
     kind: "version",
@@ -78,8 +78,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   clientMinMobileVersion: {
     key: "clientMinMobileVersion",
     envVar: "CLIENT_MIN_MOBILE_VERSION",
-    title: "手机客户端",
-    note: "低于这个版本进不了反作弊房，也打不了排位赛，普通房间不受影响。",
+    ...RUNTIME_SETTING_COPY.clientMinMobileVersion,
     schema: versionOrEmpty,
     defaultValue: (defaults) => defaults.clientMinMobileVersion ?? "",
     kind: "version",
@@ -87,8 +86,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableGeneralUnblock: {
     key: "enableGeneralUnblock",
     envVar: "ENABLE_GENERAL_UNBLOCK",
-    title: "网易云受限歌曲",
-    note: "打开时会尽量放出需要会员或没有版权的完整歌曲。关掉后，房间里没有账号能播的这类歌多半放不出来，得换一首。",
+    ...RUNTIME_SETTING_COPY.enableGeneralUnblock,
     schema: booleanText,
     defaultValue: (defaults) => (defaults.enableGeneralUnblock === false ? "false" : "true"),
     kind: "boolean",
@@ -96,8 +94,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableAnonymousQqSearch: {
     key: "enableAnonymousQqSearch",
     envVar: "ENABLE_ANONYMOUS_QQ_SEARCH",
-    title: "QQ 音乐免登录搜索",
-    note: "房间里没人登录 QQ 音乐时，也能搜它的歌、用它的歌单。被限流时可以先关掉，已经选中的歌照常播放。",
+    ...RUNTIME_SETTING_COPY.enableAnonymousQqSearch,
     schema: booleanText,
     defaultValue: (defaults) => (defaults.enableAnonymousQqSearch === false ? "false" : "true"),
     kind: "boolean",
@@ -105,8 +102,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableFakerEntry: {
     key: "enableFakerEntry",
     envVar: null,
-    title: "谁是卧底",
-    note: "关掉后首页入口变灰，不能再开新房间；已经开着的房间照常玩。",
+    ...RUNTIME_SETTING_COPY.enableFakerEntry,
     schema: booleanText,
     defaultValue: () => "true",
     kind: "boolean",
@@ -114,8 +110,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableSongSoloEntry: {
     key: "enableSongSoloEntry",
     envVar: null,
-    title: "猜歌单人模式",
-    note: "关掉后首页入口变灰，不能再开新的单人局；进行中的照常玩。",
+    ...RUNTIME_SETTING_COPY.enableSongSoloEntry,
     schema: booleanText,
     defaultValue: () => "true",
     kind: "boolean",
@@ -123,8 +118,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableSongMultiplayerEntry: {
     key: "enableSongMultiplayerEntry",
     envVar: null,
-    title: "猜歌多人模式",
-    note: "关掉后首页入口变灰，不能再开新房间；已经开着的房间照常玩。",
+    ...RUNTIME_SETTING_COPY.enableSongMultiplayerEntry,
     schema: booleanText,
     defaultValue: () => "true",
     kind: "boolean",
@@ -132,8 +126,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableCeeMultiplayerEntry: {
     key: "enableCeeMultiplayerEntry",
     envVar: null,
-    title: "那个游戏多人模式",
-    note: "关掉后首页入口变灰，增强房和原版房都不能再开；已经开着的房间照常玩。",
+    ...RUNTIME_SETTING_COPY.enableCeeMultiplayerEntry,
     schema: booleanText,
     defaultValue: () => "true",
     kind: "boolean",
@@ -141,8 +134,7 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableCeeRankedEntry: {
     key: "enableCeeRankedEntry",
     envVar: "ENABLE_CEE_RANKED_ENTRY",
-    title: "那个游戏排位赛",
-    note: "关掉后首页入口变灰，但只关入口：已经在排位页面里、或直接打开排位网址的玩家不受影响。没有进行中的赛季时，入口本来就是灰的。",
+    ...RUNTIME_SETTING_COPY.enableCeeRankedEntry,
     schema: booleanText,
     defaultValue: (defaults) => (defaults.enableCeeRankedEntry === false ? "false" : "true"),
     kind: "boolean",
@@ -150,10 +142,9 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
   enableTestRooms: {
     key: "enableTestRooms",
     envVar: "ENABLE_TEST_ROOMS",
-    title: "测试房",
+    ...RUNTIME_SETTING_COPY.enableTestRooms,
     // 缺省关闭且不随部署形态推断：缺标记时推断会静默失效，而测试房的特权（单人开局、测试指令、
     // 调试信息、不写对局记录）一旦被任何人用同号房间拿到就是越权。
-    note: "打开后可以用测试房号开房，能单人开局、用测试指令。正式环境请保持关闭。",
     schema: booleanText,
     defaultValue: (defaults) => (defaults.enableTestRooms === true ? "true" : "false"),
     kind: "boolean",

@@ -34,6 +34,7 @@ export {
 } from "./CEERankedValues";
 export { CEE_RANKED_SEASONS } from "./CEERankedSeasons";
 export { CLIENT_CHAT_WINDOW, mergeChatWindow } from "./ChatWindow";
+export { CLIENT_UA_UNKNOWN, parseClientUserAgent } from "./ClientUserAgent";
 export { GAME_ROUTES, gameOfPath, roomIdOfPath } from "./GameRoutes";
 export { clamp } from "./NumberBounds";
 export {
@@ -43,6 +44,7 @@ export {
   ROOM_ID_TEST_MODE,
 } from "./ModelValues";
 export { GAME_IDS, SERVER_SHUTDOWN_MESSAGE } from "./Protocol";
+export { RUNTIME_SETTING_COPY } from "./RuntimeSettingValues";
 export { SITE_PAGE_ENTRIES } from "./SitePages";
 export { SENTRY_TUNNEL_PATH, canRetrySentryEvent, waitForSentryRetry } from "./Telemetry";
 export {
