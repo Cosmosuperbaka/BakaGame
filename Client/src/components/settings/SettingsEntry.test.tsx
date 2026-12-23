@@ -6,6 +6,8 @@ import {
   getCloudSyncEnabled,
   setCloudSyncEnabled,
 } from "@/lib/CloudSyncPreference";
+import { initSnowfall } from "@/lib/Snowfall";
+import { SNOWFALL_KEY } from "@/lib/Storage";
 import { setPageControl } from "@/stores/UsePageControl";
 import {
   getSoundEnabled,
@@ -104,6 +106,22 @@ describe("SettingsEntry", () => {
 
     expect(getSoundVolume()).toBeCloseTo(0.95, 5);
     expect(window.localStorage.getItem(SOUND_VOLUME_STORAGE_KEY)).toBe("0.95");
+  });
+
+  it("圣诞落雪只在节日期间列出，默认开着，关掉写入本地偏好", async () => {
+    const loadScene = () => new Promise<never>(() => {});
+    let stop = initSnowfall({ now: () => new Date(2026, 6, 1), loadScene });
+    const { user, dialog } = await openSettings();
+    expect(within(dialog).queryByRole("switch", { name: "圣诞落雪" })).toBeNull();
+    act(() => {
+      stop = initSnowfall({ now: () => new Date(2026, 11, 25), loadScene });
+    });
+    const snowSwitch = within(dialog).getByRole("switch", { name: "圣诞落雪" });
+    expect(snowSwitch).toBeChecked();
+    await user.click(snowSwitch);
+    expect(snowSwitch).not.toBeChecked();
+    expect(window.localStorage.getItem(SNOWFALL_KEY)).toBe("0");
+    act(() => stop());
   });
 
   it("开启接管后展示一次性配对码与交给 Agent 的指令", async () => {

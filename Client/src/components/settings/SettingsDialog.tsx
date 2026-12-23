@@ -18,6 +18,7 @@ import { SegmentedControl, type SegmentedOption } from "@/components/ui/Segmente
 import { setCloudSyncEnabled, useCloudSyncEnabled } from "@/lib/CloudSyncPreference";
 import { mcpEndpoint } from "@/lib/McpConfig";
 import { useSiteLinkConnected } from "@/lib/SiteWs";
+import { setSnowfallEnabled, useSnowfallEnabled, useSnowSeason } from "@/lib/Snowfall";
 import { usePageControl } from "@/stores/UsePageControl";
 import {
   setSoundEnabled,
@@ -126,6 +127,8 @@ function AppearanceFields() {
   const scheme = useThemePreference();
   const themeLabelId = useId();
   const schemeLabelId = useId();
+  const snowSeason = useSnowSeason();
+  const snowfall = useSnowfallEnabled();
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -152,6 +155,15 @@ function AppearanceFields() {
           size="sm"
         />
       </div>
+      {/* 只在节日期间列出：平时没有雪，留一个拨了没反应的开关只会让人困惑。 */}
+      {snowSeason ? (
+        <SettingSwitchRow
+          label="圣诞落雪"
+          description="页面飘雪，卡片慢慢积雪；1 月 6 日后自动收起。"
+          checked={snowfall}
+          onCheckedChange={setSnowfallEnabled}
+        />
+      ) : null}
     </div>
   );
 }

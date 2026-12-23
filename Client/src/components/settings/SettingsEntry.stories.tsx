@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { initSnowfall } from "@/lib/Snowfall";
 import { setSoundEnabled } from "@/lib/SoundEffects";
 import { dropFocus, findDialog } from "@/stories/PlayHelpers";
 import { STORY_PROFILE, presetAccount } from "@/stories/fixtures/Account";
@@ -55,6 +56,24 @@ export const ConnectionOpen: Story = {
     await userEvent.click(dialog.getByRole("button", { name: "连接信息" }));
     await dialog.findByText("复制地址");
     dropFocus();
+  },
+};
+
+/** 节日期间：外观一节多出「圣诞落雪」。场景不加载，截图里没有随机的雪。 */
+export const SnowSeason: Story = {
+  name: "设置面板 · 节日期间",
+  render: () => <OpenSettings />,
+  tags: ["overlay"],
+  beforeEach: () => {
+    const restoreAccount = presetAccount({ status: "guest" });
+    const stopSnowfall = initSnowfall({
+      now: () => new Date(2026, 11, 25),
+      loadScene: () => new Promise(() => {}),
+    });
+    return () => {
+      stopSnowfall();
+      restoreAccount();
+    };
   },
 };
 
