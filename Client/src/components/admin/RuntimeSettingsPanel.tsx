@@ -1,195 +1,238 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import type { AdminRuntimeSetting } from "@bakagame/shared";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { SettingSwitchRow } from "@/components/common/room/settings/ChoiceFields";
+import { Switch } from "@/components/ui/Switch";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SettingTextField } from "@/components/common/room/settings/TextFields";
-import {
-  AdminFormDialog,
-  AdminTable,
-  AdminToolbar,
-  QueryState,
-} from "@/components/admin/AdminParts";
+import { AdminFormDialog, AdminPanelHeader, QueryState } from "@/components/admin/AdminParts";
 import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
 import { usePanelDialog } from "@/hooks/UsePanelDialog";
-import { formatDateTime } from "@/lib/AdminFormat";
+import { apiErrorMessage } from "@/lib/Api";
+import { formatMoment } from "@/lib/AdminFormat";
 import { adminQueries } from "@/lib/AdminQueries";
 import { adminWrites } from "@/lib/AdminWrites";
 
-/** 旋钮对管理员只有「开 / 关」与「版本号」两种读法；`true`/`false` 只存在于存储与校验里。 */
-const readValue = (kind: AdminRuntimeSetting["kind"], value: string): string =>
-  kind === "boolean" ? (value === "true" ? "开" : "关") : value || "不设门槛";
+type Group = "entry" | "music" | "client" | "test";
 
-/** 生效值与库内覆盖值不一致，说明库里那条已经不被当前校验接受。 */
-const isStaleStored = (item: AdminRuntimeSetting): boolean =>
+/** 一组里各项后果相同时只在组名下说一次；含义各不相同的跟在各自名字下面。 */
+const GROUPS: Array<{ id: Group; title: string; note?: string }> = [
+  {
+    id: "entry",
+    title: "玩法入口",
+    note: "关掉后首页入口变灰，不能再开新的；正在玩的不受影响。",
+  },
+  { id: "music", title: "音乐来源" },
+  {
+    id: "client",
+    title: "客户端最低版本",
+    note: "低于这个版本进不了反作弊房，也打不了排位赛。",
+  },
+  { id: "test", title: "测试" },
+];
+
+const GROUP_OF: Record<AdminRuntimeSetting["key"], Group> = {
+  enableFakerEntry: "entry",
+  enableSongSoloEntry: "entry",
+  enableSongMultiplayerEntry: "entry",
+  enableCeeMultiplayerEntry: "entry",
+  enableCeeRankedEntry: "entry",
+  enableGeneralUnblock: "music",
+  enableAnonymousQqSearch: "music",
+  clientMinDesktopVersion: "client",
+  clientMinMobileVersion: "client",
+  enableTestRooms: "test",
+};
+
+const isOn = (item: AdminRuntimeSetting) => item.effectiveValue === "true";
+
+/** 存着的值与实际生效的对不上：它已经通不过现在的校验，服务端按默认值执行。 */
+const isUnreadable = (item: AdminRuntimeSetting) =>
   item.storedValue !== null && item.storedValue !== item.effectiveValue;
 
-function Editor({
-  item,
-  value,
-  onChange,
-}: {
-  item: AdminRuntimeSetting;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  if (item.kind === "boolean") {
+/** 谁在什么时候动过。名字多长都在自己这一行里折行，不和右边的开关争宽度。 */
+function LastChange({ item }: { item: AdminRuntimeSetting }) {
+  if (isUnreadable(item))
     return (
-      <SettingSwitchRow
-        label={item.title}
-        description={item.note}
-        checked={value === "true"}
-        onCheckedChange={(checked) => onChange(checked ? "true" : "false")}
-      />
+      <p className="mt-1 flex items-start gap-1 text-xs text-warning">
+        <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        之前保存的值读不懂，现在按默认执行
+      </p>
     );
-  }
+  if (!item.updatedAt) return null;
+  const action = item.kind === "version" ? "修改" : isOn(item) ? "打开" : "关掉";
   return (
-    <SettingTextField
-      label={item.title}
-      value={value}
-      onChange={onChange}
-      placeholder="0.1.2，留空表示不设门槛"
-      maxLength={64}
-      description={item.note}
-    />
+    <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">
+      {formatMoment(item.updatedAt)}
+      {item.updatedBy ? (
+        <>
+          ，由 <span className="text-foreground">{item.updatedBy}</span>
+        </>
+      ) : null}{" "}
+      {action}
+    </p>
   );
 }
 
-/** 改一个旋钮：只提交这一个键，失败文案留在弹窗里。 */
-function EditDialog({
+function SettingItem({
   item,
-  onOpenChange,
+  withNote,
+  disabled,
+  onChange,
 }: {
   item: AdminRuntimeSetting;
-  onOpenChange: (open: boolean) => void;
+  withNote: boolean;
+  disabled: boolean;
+  onChange: () => void;
 }) {
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3">
+      <div>
+        <p className="text-sm font-medium">{item.title}</p>
+        {withNote ? (
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{item.note}</p>
+        ) : null}
+        <LastChange item={item} />
+      </div>
+      {item.kind === "boolean" ? (
+        <Switch
+          aria-label={item.title}
+          checked={isOn(item)}
+          disabled={disabled}
+          onCheckedChange={onChange}
+        />
+      ) : (
+        <div className="flex flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+          <span className="text-sm tabular-nums">
+            {item.effectiveValue ? `${item.effectiveValue} 以上` : "不限制"}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={`修改${item.title}最低版本`}
+            disabled={disabled}
+            onClick={onChange}
+          >
+            修改
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function VersionDialog({ item, onClose }: { item: AdminRuntimeSetting; onClose: () => void }) {
   const [value, setValue] = useState(item.effectiveValue);
   const action = useAdminAction();
   const save = async () => {
-    const ok = await action.run(
+    const saved = await action.run(
       "save",
       () => adminWrites.updateSetting({ key: item.key, value }),
-      "保存失败，请稍后重试"
+      "没有保存成功，请稍后重试"
     );
-    if (ok) onOpenChange(false);
+    if (saved) onClose();
   };
   return (
     <AdminFormDialog
-      title={item.title}
-      description={
-        item.envVar
-          ? `环境变量 ${item.envVar} 的缺省值是 ${readValue(item.kind, item.defaultValue)}。这里填的值会盖过它；填成与缺省相同的值即可回到跟随环境变量。`
-          : `缺省为${readValue(item.kind, item.defaultValue)}，没有对应的环境变量。这里填的值会盖过缺省，改回${readValue(item.kind, item.defaultValue)}即恢复。`
-      }
+      title={`${item.title}最低版本`}
+      description={item.note}
       busy={Boolean(action.busy)}
       error={action.error}
       submitLabel="保存"
-      onClose={() => onOpenChange(false)}
+      onClose={onClose}
       onSubmit={() => void save()}
     >
-      <Editor item={item} value={value} onChange={setValue} />
+      <SettingTextField
+        label="最低版本"
+        value={value}
+        onChange={setValue}
+        placeholder="例如 0.1.2"
+        maxLength={64}
+        description={`空着就是不限制。默认${item.defaultValue ? `是 ${item.defaultValue}` : "不限制"}。`}
+        action={
+          value === item.defaultValue ? undefined : (
+            <Button type="button" variant="outline" onClick={() => setValue(item.defaultValue)}>
+              恢复默认
+            </Button>
+          )
+        }
+      />
     </AdminFormDialog>
   );
 }
 
 /**
- * 运行期旋钮（T3）：值存在数据库里，环境变量同名项只是缺省（见 Server/docs/Database.md）。
- * 改完本进程立刻生效，其余分片按缓存周期收敛。
+ * 功能开关：改完马上生效，不用重新部署。值存在数据库里，环境变量里的同名项只是默认值
+ * （见 Server/docs/Database.md）；本进程立刻生效，其余分片按缓存周期跟上。
  */
 export function RuntimeSettingsPanel() {
-  const query = useAdminQuery(adminQueries.settings(), "运行期设置加载失败");
+  const query = useAdminQuery(adminQueries.settings(), "功能开关没有读出来");
   const dialog = usePanelDialog<AdminRuntimeSetting>();
-  const editing = dialog.value;
+  const changing = dialog.value;
+  const headingId = useId();
   const items = query.data ?? [];
 
+  const toggling = changing?.kind === "boolean" ? changing : null;
+  const next = toggling ? !isOn(toggling) : false;
+  const verb = next ? "打开" : "关掉";
+  const toggle = async () => {
+    if (!toggling) return null;
+    try {
+      await adminWrites.updateSetting({ key: toggling.key, value: String(next) });
+      return null;
+    } catch (cause) {
+      return apiErrorMessage(cause, `没有${verb}成功，请稍后重试`);
+    }
+  };
+
   return (
-    <div>
-      <AdminToolbar title="运行期旋钮" onReload={query.reload} loading={query.refreshing} />
-      <p className="mb-4 text-sm text-muted-foreground">
-        这几项的生效值存在站点数据库里，环境变量同名项只作缺省；改完不需要重建容器。
-        各模式开关用来临时关闭某个玩法，缺省为开。保存的写操作会记进审计。
-      </p>
-      <QueryState query={query} empty={!items.length} emptyText="没有可运行期调整的配置项" />
-      {items.length ? (
-        <AdminTable label="运行期旋钮">
-          <thead>
-            <tr>
-              <th scope="col">旋钮</th>
-              <th scope="col">生效值</th>
-              <th scope="col">取值来源</th>
-              <th scope="col">缺省值</th>
-              <th scope="col">最后修改</th>
-              <th scope="col">
-                <span className="sr-only">操作</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.key}>
-                {/* 限宽写在块级子元素上：表格单元格上的 max-width 不生效，窄屏时其余不折行的列会把这一列挤到三个字宽。 */}
-                <td>
-                  <span className="block w-56 font-serif font-medium">{item.title}</span>
-                  <span className="block w-56 text-xs leading-relaxed text-muted-foreground">
-                    {item.note}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap font-mono">
-                  {readValue(item.kind, item.effectiveValue)}
-                </td>
-                <td className="whitespace-nowrap">
-                  <span className="flex flex-wrap gap-1">
-                    {item.storedValue === null ? (
-                      <Badge variant="subtle" size="xs">
-                        {item.envVar ? "环境变量缺省" : "缺省"}
-                      </Badge>
-                    ) : (
-                      <Badge variant="active" size="xs">
-                        库内覆盖
-                      </Badge>
-                    )}
-                    {isStaleStored(item) ? (
-                      <Badge variant="restricted" size="xs">
-                        库值已失效
-                      </Badge>
-                    ) : null}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap font-mono text-muted-foreground">
-                  {readValue(item.kind, item.defaultValue)}
-                  {item.envVar ? (
-                    <span className="ml-2 font-mono text-xs">{item.envVar}</span>
-                  ) : null}
-                </td>
-                <td className="whitespace-nowrap text-muted-foreground">
-                  {item.updatedAt
-                    ? `${item.updatedBy ?? "未知"} · ${formatDateTime(item.updatedAt)}`
-                    : "—"}
-                </td>
-                <td>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
+    // 限宽：名字在左、开关在右，离得太远就要用手指着看哪个开关管哪一行。
+    <div className="max-w-2xl">
+      <AdminPanelHeader title="功能开关" query={query} />
+      <QueryState query={query} empty={!items.length} emptyText="没有可以调整的开关" />
+      <div className="grid gap-6">
+        {GROUPS.map((group) => {
+          const members = items.filter((item) => GROUP_OF[item.key] === group.id);
+          if (!members.length) return null;
+          return (
+            <section key={group.id} aria-labelledby={`${headingId}-${group.id}`}>
+              <h3 id={`${headingId}-${group.id}`} className="text-sm font-semibold">
+                {group.title}
+              </h3>
+              {group.note ? (
+                <p className="mt-0.5 text-xs text-muted-foreground">{group.note}</p>
+              ) : null}
+              <ul className="mt-2 divide-y divide-border rounded-md border bg-card shadow-2xs">
+                {members.map((item) => (
+                  <SettingItem
+                    key={item.key}
+                    item={item}
+                    withNote={!group.note}
                     disabled={query.outdated}
-                    onClick={() => dialog.show(item)}
-                  >
-                    修改
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </AdminTable>
-      ) : null}
-      {editing ? (
-        <EditDialog
-          key={editing.key}
-          item={editing}
-          onOpenChange={(open) => {
-            if (!open) dialog.close();
-          }}
-        />
+                    onChange={() => dialog.show(item)}
+                  />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+      <ConfirmDialog
+        key={`toggle-${dialog.key}`}
+        open={toggling !== null}
+        onOpenChange={(open) => {
+          if (!open) dialog.close();
+        }}
+        title={`${verb}${toggling?.title ?? ""}？`}
+        description={toggling?.note ?? ""}
+        confirmLabel={verb}
+        // 离开默认状态的那一下才用危险色；恢复原样不必吓人。
+        destructive={toggling !== null && String(next) !== toggling.defaultValue}
+        onConfirm={toggle}
+      />
+      {changing?.kind === "version" ? (
+        <VersionDialog key={`version-${dialog.key}`} item={changing} onClose={dialog.close} />
       ) : null}
     </div>
   );

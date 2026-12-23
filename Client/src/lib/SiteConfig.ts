@@ -8,7 +8,7 @@ import { createPromiseCache } from "@/lib/PromiseCache";
 export type { SiteFeatures };
 
 /**
- * 站点级功能可见性，服务端 `GET /api/site/config` 现读运行期旋钮。
+ * 站点级功能可见性，服务端 `GET /api/site/config` 现读后台的功能开关。
  *
  * 入口开关是运维止血手段（后台可以临时关掉任一模式），因此这里只做一件事：
  * 把服务端说的「该露哪些入口」搬到页面。读不到、还没回来、字段不合预期一律按**全部开放**处理 ——

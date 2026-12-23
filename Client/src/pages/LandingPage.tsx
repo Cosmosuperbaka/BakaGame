@@ -632,7 +632,7 @@ function LandingFooter({ versionLabel }: { versionLabel: string }) {
 }
 
 export default function LandingPage() {
-  // 入口可用性读服务端运行期旋钮；没读到之前按全开。关掉的入口仍会渲染，只是置灰不可点。
+  // 入口可用性读后台的功能开关；没读到之前按全开。关掉的入口仍会渲染，只是置灰不可点。
   const features = useSiteFeatures();
   const gamesHeadingId = useId();
   const [mysteryNotice, setMysteryNotice] = useState("");

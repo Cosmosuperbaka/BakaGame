@@ -2,129 +2,169 @@ import { admin, renderPanel } from "@/test/AdminKit";
 import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AdminRuntimeSetting } from "@bakagame/shared";
+import { LONG_NAME, runtimeSetting } from "@/stories/fixtures/Admin";
 import { RuntimeSettingsPanel } from "./RuntimeSettingsPanel";
 
-/** 每个旋钮给一种典型状态：跟随缺省、库内覆盖、布尔项、没有环境变量的模式开关。 */
-const runtimeSettings: AdminRuntimeSetting[] = [
-  {
-    key: "clientMinDesktopVersion",
-    title: "桌面壳最低准入版本",
-    note: "低于该版本的桌面壳不能进反作弊房。",
+const settings: AdminRuntimeSetting[] = [
+  runtimeSetting("clientMinDesktopVersion", {
+    kind: "version",
     envVar: "CLIENT_MIN_DESKTOP_VERSION",
-    kind: "version",
     defaultValue: "0.1.1",
-    storedValue: null,
     effectiveValue: "0.1.1",
-    updatedAt: null,
-    updatedBy: null,
-  },
-  {
-    key: "clientMinMobileVersion",
-    title: "移动壳最低准入版本",
-    note: "同桌面项，作用于移动壳。",
-    envVar: "CLIENT_MIN_MOBILE_VERSION",
+  }),
+  runtimeSetting("clientMinMobileVersion", {
     kind: "version",
+    envVar: "CLIENT_MIN_MOBILE_VERSION",
     defaultValue: "",
     storedValue: "0.2.0",
     effectiveValue: "0.2.0",
     updatedAt: "2026-10-18T10:05:00.000Z",
-    updatedBy: "Alice",
-  },
-  {
-    key: "enableGeneralUnblock",
-    title: "网易云全局解灰",
-    note: "关闭后受限曲目不再换取完整音频。",
-    envVar: "ENABLE_GENERAL_UNBLOCK",
-    kind: "boolean",
-    defaultValue: "true",
-    storedValue: null,
-    effectiveValue: "true",
-    updatedAt: null,
-    updatedBy: null,
-  },
-  {
-    key: "enableFakerEntry",
-    title: "谁是卧底",
-    note: "临时关闭后首页入口置灰并标注「暂时关闭」，不能新开房间。",
-    envVar: null,
-    kind: "boolean",
-    defaultValue: "true",
+    updatedBy: LONG_NAME,
+  }),
+  runtimeSetting("enableGeneralUnblock", { envVar: "ENABLE_GENERAL_UNBLOCK" }),
+  runtimeSetting("enableFakerEntry", {
     storedValue: "false",
     effectiveValue: "false",
     updatedAt: "2026-11-07T10:05:00.000Z",
     updatedBy: "Alice",
-  },
+  }),
 ];
 
-beforeEach(() => {
-  admin.settings.list.mockResolvedValue({ items: runtimeSettings });
-  admin.settings.set.mockResolvedValue({ items: runtimeSettings });
+/** 服务端回执：整份列表，其中一项换成改过之后的样子。 */
+const receipt = (key: AdminRuntimeSetting["key"], value: string) => ({
+  items: settings.map((item) =>
+    item.key === key
+      ? { ...item, storedValue: value, effectiveValue: value, updatedBy: "Alice" }
+      : item
+  ),
 });
 
-describe("运行期旋钮", () => {
-  it("三行给出生效值、取值来源与环境变量缺省", async () => {
+const rowOf = (title: string) => {
+  const row = screen.getByText(title).closest("li");
+  if (!row) throw new Error(`没有「${title}」这一行`);
+  return within(row);
+};
+
+beforeEach(() => {
+  admin.settings.list.mockResolvedValue({ items: settings });
+});
+
+describe("功能开关", () => {
+  it("按用途分组，只写名字与现在的状态，不露存储里的写法", async () => {
     renderPanel(<RuntimeSettingsPanel />);
-    const table = await screen.findByRole("table", { name: "运行期旋钮" });
-    const rows = within(table).getAllByRole("row");
-    const [, desktop, mobile, unblock] = rows;
-    const cells = (row: HTMLElement) => within(row).getAllByRole("cell");
-    // 没有覆盖时，生效值就是环境变量缺省。
-    expect(cells(desktop)[1]).toHaveTextContent("0.1.1");
-    expect(cells(desktop)[2]).toHaveTextContent("环境变量缺省");
-    // 移动壳：库内 0.2.0 盖过「不设门槛」的环境变量缺省，并写明谁改的。
-    expect(cells(mobile)[1]).toHaveTextContent("0.2.0");
-    expect(cells(mobile)[2]).toHaveTextContent("库内覆盖");
-    expect(cells(mobile)[3]).toHaveTextContent("不设门槛");
-    expect(cells(mobile)[4]).toHaveTextContent("Alice");
-    // 布尔项只显示开/关，true 与 false 不露给管理员。
-    expect(cells(unblock)[1]).toHaveTextContent("开");
-    expect(unblock).not.toHaveTextContent("true");
+    const entry = within(await screen.findByRole("region", { name: "玩法入口" }));
+    expect(entry.getByRole("switch", { name: "谁是卧底" })).not.toBeChecked();
+    const music = within(screen.getByRole("region", { name: "音乐来源" }));
+    expect(music.getByRole("switch", { name: "网易云受限歌曲" })).toBeChecked();
+    expect(rowOf("桌面客户端").getByText("0.1.1 以上")).toBeInTheDocument();
+    // 没有成员的分组整组不出现。
+    expect(screen.queryByRole("region", { name: "测试" })).toBeNull();
+    expect(document.body).not.toHaveTextContent(/true|false|CLIENT_MIN|ENABLE_/);
   });
 
-  it("模式开关没有环境变量，缺省一栏只写开，弹窗不提环境变量", async () => {
+  it("改动的人名字顶满时也写全，修改按钮照常可用", async () => {
     const events = renderPanel(<RuntimeSettingsPanel />);
-    const table = await screen.findByRole("table", { name: "运行期旋钮" });
-    const faker = within(table).getAllByRole("row")[4];
-    const cells = within(faker).getAllByRole("cell");
-    expect(cells[1]).toHaveTextContent("关");
-    expect(cells[2]).toHaveTextContent("库内覆盖");
-    expect(cells[3]).toHaveTextContent(/^开$/);
-
-    await events.click(within(faker).getByRole("button", { name: "修改" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("缺省为开，没有对应的环境变量");
-    expect(dialog).not.toHaveTextContent("null");
-    expect(within(dialog).getByRole("switch", { name: "谁是卧底" })).not.toBeChecked();
-  });
-
-  it("改版本门槛写回服务端：失败留在弹窗内，成功后直接显示回执里的新值，不重读", async () => {
-    const saved = runtimeSettings.map((item) =>
-      item.key === "clientMinDesktopVersion"
-        ? { ...item, storedValue: "0.3.0", effectiveValue: "0.3.0", updatedBy: "Alice" }
-        : item
+    await screen.findByText("手机客户端");
+    const row = rowOf("手机客户端");
+    expect(row.getByText(LONG_NAME).parentElement).toHaveTextContent(
+      new RegExp(`由 ${LONG_NAME} 修改$`)
     );
-    admin.settings.set.mockRejectedValueOnce(new Error("boom")).mockResolvedValue({ items: saved });
-    const events = renderPanel(<RuntimeSettingsPanel />);
-    const table = await screen.findByRole("table", { name: "运行期旋钮" });
-    await events.click(within(table).getAllByRole("button", { name: "修改" })[0]);
+    await events.click(row.getByRole("button", { name: "修改手机客户端最低版本" }));
+    expect(await screen.findByRole("dialog", { name: "手机客户端最低版本" })).toBeInTheDocument();
+  });
 
-    const dialog = await screen.findByRole("dialog");
-    const input = within(dialog).getByLabelText("桌面壳最低准入版本");
+  it("拨开关先问一遍：取消什么都不发，确认后按回执显示，不重读", async () => {
+    admin.settings.set.mockResolvedValue(receipt("enableGeneralUnblock", "false"));
+    const events = renderPanel(<RuntimeSettingsPanel />);
+    const toggle = await screen.findByRole("switch", { name: "网易云受限歌曲" });
+
+    await events.click(toggle);
+    let dialog = await screen.findByRole("dialog", { name: "关掉网易云受限歌曲？" });
+    await events.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(admin.settings.set).not.toHaveBeenCalled();
+    expect(toggle).toBeChecked();
+
+    await events.click(toggle);
+    dialog = await screen.findByRole("dialog", { name: "关掉网易云受限歌曲？" });
+    await events.click(within(dialog).getByRole("button", { name: "关掉" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(admin.settings.set).toHaveBeenCalledExactlyOnceWith({
+      key: "enableGeneralUnblock",
+      value: "false",
+    });
+    expect(toggle).not.toBeChecked();
+    expect(admin.settings.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("没关成时原因留在确认框里，开关不动", async () => {
+    admin.settings.set.mockRejectedValue(new Error("boom"));
+    const events = renderPanel(<RuntimeSettingsPanel />);
+    const toggle = await screen.findByRole("switch", { name: "谁是卧底" });
+    await events.click(toggle);
+    const dialog = await screen.findByRole("dialog", { name: "打开谁是卧底？" });
+    await events.click(within(dialog).getByRole("button", { name: "打开" }));
+    expect(await within(dialog).findByText("没有打开成功，请稍后重试")).toBeInTheDocument();
+    expect(toggle).not.toBeChecked();
+  });
+
+  it("改最低版本：失败留在弹窗里，成功后按回执显示，不重读", async () => {
+    admin.settings.set
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue(receipt("clientMinDesktopVersion", "0.3.0"));
+    const events = renderPanel(<RuntimeSettingsPanel />);
+    await events.click(await screen.findByRole("button", { name: "修改桌面客户端最低版本" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "桌面客户端最低版本" });
+    const input = within(dialog).getByLabelText("最低版本");
     expect(input).toHaveValue("0.1.1");
     await events.clear(input);
     await events.type(input, "0.3.0");
     await events.click(within(dialog).getByRole("button", { name: "保存" }));
-    expect(await within(dialog).findByText("保存失败，请稍后重试")).toBeInTheDocument();
-    // 弹窗开着时底下的表格对读屏隐藏。
-    expect(within(table).getAllByRole("row", { hidden: true })[1]).not.toHaveTextContent("0.3.0");
+    expect(await within(dialog).findByText("没有保存成功，请稍后重试")).toBeInTheDocument();
+    expect(rowOf("桌面客户端").getByText("0.1.1 以上")).toBeInTheDocument();
 
     await events.click(within(dialog).getByRole("button", { name: "保存" }));
-    expect(admin.settings.set).toHaveBeenCalledWith({
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(admin.settings.set).toHaveBeenLastCalledWith({
       key: "clientMinDesktopVersion",
       value: "0.3.0",
     });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("0.3.0");
+    expect(rowOf("桌面客户端").getByText("0.3.0 以上")).toBeInTheDocument();
     expect(admin.settings.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("清空版本就是不限制；恢复默认只填回输入框，保存后才发出", async () => {
+    admin.settings.set.mockResolvedValue(receipt("clientMinMobileVersion", ""));
+    const events = renderPanel(<RuntimeSettingsPanel />);
+    await events.click(await screen.findByRole("button", { name: "修改手机客户端最低版本" }));
+    const dialog = await screen.findByRole("dialog");
+    await events.click(within(dialog).getByRole("button", { name: "恢复默认" }));
+    expect(within(dialog).getByLabelText("最低版本")).toHaveValue("");
+    expect(admin.settings.set).not.toHaveBeenCalled();
+    await events.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(admin.settings.set).toHaveBeenCalledExactlyOnceWith({
+      key: "clientMinMobileVersion",
+      value: "",
+    });
+    expect(rowOf("手机客户端").getByText("不限制")).toBeInTheDocument();
+  });
+
+  it("之前存的值读不懂时说清现在按默认执行", async () => {
+    admin.settings.list.mockResolvedValue({
+      items: [
+        runtimeSetting("clientMinDesktopVersion", {
+          kind: "version",
+          defaultValue: "0.1.1",
+          storedValue: "abc",
+          effectiveValue: "0.1.1",
+          updatedAt: "2026-10-18T10:05:00.000Z",
+        }),
+      ],
+    });
+    renderPanel(<RuntimeSettingsPanel />);
+    expect(await screen.findByText("之前保存的值读不懂，现在按默认执行")).toBeInTheDocument();
+    expect(rowOf("桌面客户端").getByText("0.1.1 以上")).toBeInTheDocument();
   });
 });
