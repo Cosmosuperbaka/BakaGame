@@ -159,7 +159,7 @@ describe("CreditsView", () => {
     expect(within(reactCard).getByText("v19.3.0")).toBeInTheDocument();
   });
 
-  it("特别鸣谢按顺序列出玩法原型和资料站，使用各自的原站图标与外链", () => {
+  it("特别鸣谢按顺序列出玩法原型、资料站与音源，每条都有图标与外链", () => {
     renderView();
 
     const section = screen.getByRole("region", { name: "特别鸣谢" });
@@ -168,6 +168,7 @@ describe("CreditsView", () => {
       "anime-character-guessr",
       "Bangumi 番组计划",
       "萌娘百科",
+      "VCSL",
     ]);
     // 每条的图标格里都真有一枚标识：品牌字形、彩色官方矢量或通用图标都算。
     // 不能只查条目里有没有 svg——外链箭头本身就是 svg，那样这条断言会空过。
@@ -177,7 +178,7 @@ describe("CreditsView", () => {
     }
 
     const links = within(section).getAllByRole("link");
-    expect(links).toHaveLength(3);
+    expect(links).toHaveLength(4);
     for (const link of links) {
       expect(link).toHaveAttribute("target", "_blank");
       expect(link).toHaveAttribute("rel", "noreferrer");

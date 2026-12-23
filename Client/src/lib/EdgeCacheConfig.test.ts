@@ -113,6 +113,7 @@ describe("edgeone.json 边缘缓存配置", () => {
       "/assets/index-tr6SU87_.js",
       "/assets/index-2xJxDFL9.css",
       "/assets/lxgw-wenkai-400-00.woff2",
+      "/assets/roundStart-B3kq_9Zx.mp3",
     ]) {
       expect(resolveCacheControl(asset), `${asset} 应长期 immutable`).toContain("immutable");
     }

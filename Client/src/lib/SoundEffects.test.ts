@@ -13,15 +13,6 @@ import {
 
 class FakeParam {
   setValueAtTime = vi.fn();
-  linearRampToValueAtTime = vi.fn();
-}
-
-class FakeOscillator {
-  type = "sine";
-  frequency = new FakeParam();
-  connect = vi.fn();
-  start = vi.fn();
-  stop = vi.fn();
 }
 
 class FakeGain {
@@ -44,7 +35,6 @@ class FakeAudioContext {
   currentTime = 0;
   destination = {} as AudioDestinationNode;
   sampleRate = 48_000;
-  oscillators: FakeOscillator[] = [];
   gains: FakeGain[] = [];
   sources: FakeBufferSource[] = [];
   resumeCalls = 0;
@@ -75,14 +65,20 @@ class FakeAudioContext {
     return gain;
   }
 
-  createOscillator() {
-    const oscillator = new FakeOscillator();
-    this.oscillators.push(oscillator);
-    return oscillator;
-  }
-
   createBuffer() {
     return {} as AudioBuffer;
+  }
+
+  /** 解码结果带上来源地址，断言时能认出播的是哪一段。 */
+  decodeAudioData = (data: ArrayBuffer) =>
+    Promise.resolve({ url: new TextDecoder().decode(data) } as unknown as AudioBuffer);
+
+  /** 已经播出的提示音名，不含解锁用的静音帧。 */
+  get played(): string[] {
+    return this.sources.flatMap(({ buffer, start }) => {
+      const url = (buffer as unknown as { url?: string } | null)?.url;
+      return url && start.mock.calls.length > 0 ? [url.replace(/^.*\/(\w+)\.mp3.*$/, "$1")] : [];
+    });
   }
 
   createBufferSource() {
@@ -114,11 +110,26 @@ class FakeAudioContext {
   };
 }
 
+const fetchSound = vi.fn((url: string) =>
+  Promise.resolve(new Response(new TextEncoder().encode(url)))
+);
+
 const stubAudio = () => {
   vi.stubGlobal("AudioContext", FakeAudioContext as unknown as typeof AudioContext);
+  vi.stubGlobal("fetch", fetchSound);
 };
 
 const press = () => window.dispatchEvent(new Event("pointerdown"));
+
+/** 等在途的下载与解码落定。 */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** 首次点击并等三段音频就绪。 */
+async function unlockAndLoad(): Promise<FakeAudioContext> {
+  press();
+  await settle();
+  return FakeAudioContext.instances[0]!;
+}
 
 let stop: (() => void) | null = null;
 
@@ -126,6 +137,7 @@ beforeEach(() => {
   FakeAudioContext.instances = [];
   FakeAudioContext.initialState = "running";
   FakeAudioContext.blockResume = false;
+  fetchSound.mockClear();
   window.localStorage.clear();
 });
 
@@ -138,95 +150,112 @@ afterEach(() => {
 });
 
 describe("sound effects", () => {
-  it("waits for the first gesture and schedules the round-start recipe", () => {
+  it("首次手势之前不建上下文也不下载，之后每段只下载一次", async () => {
     stubAudio();
     stop = initSoundEffects();
 
     playSound("roundStart");
     expect(FakeAudioContext.instances).toHaveLength(0);
+    expect(fetchSound).not.toHaveBeenCalled();
 
-    press();
-    const ctx = FakeAudioContext.instances[0]!;
+    const ctx = await unlockAndLoad();
     expect(ctx.state).toBe("running");
-    expect(ctx.sources).toHaveLength(1);
+    expect(fetchSound).toHaveBeenCalledTimes(3);
 
     playSound("roundStart");
-    expect(ctx.oscillators).toHaveLength(2);
-    expect(ctx.gains[0]!.gain.setValueAtTime).toHaveBeenCalledWith(0.5, 0);
-
-    const [first, second] = ctx.oscillators;
-    expect(first!.type).toBe("triangle");
-    expect(first!.frequency.setValueAtTime).toHaveBeenCalledWith(659.25, 0);
-    expect(first!.start).toHaveBeenCalledWith(0);
-    expect(first!.stop).toHaveBeenCalledWith(0.24);
-    expect(ctx.gains[1]!.gain.setValueAtTime).toHaveBeenNthCalledWith(1, 0.0001, 0);
-    expect(ctx.gains[1]!.gain.linearRampToValueAtTime).toHaveBeenNthCalledWith(1, 0.5, 0.012);
-    expect(ctx.gains[1]!.gain.setValueAtTime).toHaveBeenNthCalledWith(2, 0.5, 0.072);
-    expect(ctx.gains[1]!.gain.linearRampToValueAtTime).toHaveBeenNthCalledWith(2, 0.0001, 0.22);
-
-    expect(second!.type).toBe("sine");
-    expect(second!.frequency.setValueAtTime).toHaveBeenCalledWith(987.77, 0.09);
-    expect(second!.start).toHaveBeenCalledWith(0.09);
-    expect(second!.stop).toHaveBeenCalledWith(0.49);
+    playSound("actionRequired");
+    playSound("chatMessage");
+    playSound("chatMessage");
+    expect(ctx.played).toEqual(["roundStart", "actionRequired", "chatMessage", "chatMessage"]);
+    expect(fetchSound).toHaveBeenCalledTimes(3);
   });
 
-  it("keeps retrying after a blocked resume instead of going permanently silent", () => {
+  it("没加载好时本次不响，加载完也不补播过期的提示", async () => {
+    stubAudio();
+    stop = initSoundEffects();
+    press();
+    const ctx = FakeAudioContext.instances[0]!;
+
+    playSound("actionRequired");
+    await settle();
+    expect(ctx.played).toEqual([]);
+
+    playSound("actionRequired");
+    expect(ctx.played).toEqual(["actionRequired"]);
+  });
+
+  it("下载失败后，下一次要播时重新取", async () => {
+    stubAudio();
+    stop = initSoundEffects();
+    fetchSound.mockImplementationOnce(() => Promise.reject(new TypeError("offline")));
+    fetchSound.mockImplementationOnce(() => Promise.resolve(new Response(null, { status: 503 })));
+    const ctx = await unlockAndLoad();
+
+    playSound("roundStart");
+    playSound("actionRequired");
+    playSound("chatMessage");
+    expect(ctx.played).toEqual(["chatMessage"]);
+
+    await settle();
+    playSound("roundStart");
+    playSound("actionRequired");
+    expect(ctx.played).toEqual(["chatMessage", "roundStart", "actionRequired"]);
+  });
+
+  it("keeps retrying after a blocked resume instead of going permanently silent", async () => {
     FakeAudioContext.initialState = "suspended";
     FakeAudioContext.blockResume = true;
     stubAudio();
     stop = initSoundEffects();
 
-    press();
-    const ctx = FakeAudioContext.instances[0]!;
+    const ctx = await unlockAndLoad();
     expect(ctx.state).toBe("suspended");
     expect(ctx.resumeCalls).toBeGreaterThan(0);
 
     playSound("roundStart");
-    expect(ctx.oscillators).toHaveLength(0);
+    expect(ctx.played).toEqual([]);
 
     FakeAudioContext.blockResume = false;
     press();
     expect(ctx.state).toBe("running");
     playSound("roundStart");
-    expect(ctx.oscillators).toHaveLength(2);
+    expect(ctx.played).toEqual(["roundStart"]);
   });
 
   it("drops sounds while suspended and resumes on visibility change", async () => {
     stubAudio();
     stop = initSoundEffects();
-    press();
-    const ctx = FakeAudioContext.instances[0]!;
+    const ctx = await unlockAndLoad();
 
     playSound("actionRequired");
-    expect(ctx.oscillators).toHaveLength(3);
+    expect(ctx.played).toHaveLength(1);
 
     await ctx.suspend();
     playSound("actionRequired");
-    expect(ctx.oscillators).toHaveLength(3);
+    expect(ctx.played).toHaveLength(1);
 
     document.dispatchEvent(new Event("visibilitychange"));
     expect(ctx.state).toBe("running");
     playSound("actionRequired");
-    expect(ctx.oscillators).toHaveLength(6);
+    expect(ctx.played).toHaveLength(2);
   });
 
-  it("persists the global toggle and silences playback while off", () => {
+  it("persists the global toggle and silences playback while off", async () => {
     stubAudio();
     stop = initSoundEffects();
-    press();
-    const ctx = FakeAudioContext.instances[0]!;
+    const ctx = await unlockAndLoad();
 
     setSoundEnabled(false);
     expect(window.localStorage.getItem(SOUND_STORAGE_KEY)).toBe("0");
     expect(ctx.suspendCalls).toBeGreaterThan(0);
     playSound("chatMessage");
-    expect(ctx.oscillators).toHaveLength(0);
+    expect(ctx.played).toEqual([]);
 
     setSoundEnabled(true);
     expect(window.localStorage.getItem(SOUND_STORAGE_KEY)).toBe("1");
     expect(ctx.resumeCalls).toBeGreaterThan(0);
     playSound("chatMessage");
-    expect(ctx.oscillators).toHaveLength(2);
+    expect(ctx.played).toEqual(["chatMessage"]);
   });
 
   it("落盘的键名与取值格式固定：开关是 0/1，音量是十进制串", () => {
@@ -244,15 +273,17 @@ describe("sound effects", () => {
     expect(window.localStorage.getItem("bakagame:sound-volume")).toBe("1");
   });
 
-  it("restores a stored off preference without creating a context", () => {
+  it("关着提示音进来的玩家不建上下文，也不下载音频", async () => {
     stubAudio();
     window.localStorage.setItem(SOUND_STORAGE_KEY, "0");
     stop = initSoundEffects();
 
     expect(getSoundEnabled()).toBe(false);
     press();
+    await settle();
     playSound("roundStart");
     expect(FakeAudioContext.instances).toHaveLength(0);
+    expect(fetchSound).not.toHaveBeenCalled();
   });
 
   it("stays silent when Web Audio is unavailable", () => {
@@ -264,42 +295,21 @@ describe("sound effects", () => {
     }).not.toThrow();
   });
 
-  it("uses distinct levels and notes for action and chat sounds", () => {
+  it("persists the cue volume and applies it to the output gain", async () => {
     stubAudio();
     stop = initSoundEffects();
-    press();
-    const ctx = FakeAudioContext.instances[0]!;
-
-    playSound("actionRequired");
-    expect(ctx.oscillators).toHaveLength(3);
-    expect(ctx.gains[0]!.gain.setValueAtTime).toHaveBeenCalledWith(0.7, 0);
-    expect(ctx.oscillators[0]!.frequency.setValueAtTime).toHaveBeenCalledWith(880, 0);
-    expect(ctx.oscillators[1]!.frequency.setValueAtTime).toHaveBeenCalledWith(1108.73, 0.08);
-    expect(ctx.oscillators[2]!.frequency.setValueAtTime).toHaveBeenCalledWith(1318.51, 0.16);
-
-    playSound("chatMessage");
-    expect(ctx.oscillators).toHaveLength(5);
-    expect(ctx.gains[4]!.gain.setValueAtTime).toHaveBeenCalledWith(0.55, 0);
-    expect(ctx.oscillators[3]!.frequency.setValueAtTime).toHaveBeenCalledWith(1046.5, 0);
-    expect(ctx.oscillators[4]!.frequency.setValueAtTime).toHaveBeenCalledWith(523.25, 0);
-  });
-
-  it("persists the cue volume and applies it to the master gain", () => {
-    stubAudio();
-    stop = initSoundEffects();
-    press();
-    const ctx = FakeAudioContext.instances[0]!;
+    const ctx = await unlockAndLoad();
 
     expect(getSoundVolume()).toBe(1);
     setSoundVolume(0.5);
     expect(window.localStorage.getItem(SOUND_VOLUME_STORAGE_KEY)).toBe("0.5");
     playSound("roundStart");
-    expect(ctx.gains[0]!.gain.setValueAtTime).toHaveBeenCalledWith(0.25, 0);
-    expect(ctx.oscillators).toHaveLength(2);
+    expect(ctx.gains[0]!.gain.setValueAtTime).toHaveBeenCalledWith(0.5, 0);
+    expect(ctx.sources.at(-1)!.connect).toHaveBeenCalledWith(ctx.gains[0]);
 
     setSoundVolume(0);
     playSound("roundStart");
-    expect(ctx.oscillators).toHaveLength(2);
+    expect(ctx.played).toHaveLength(1);
 
     setSoundVolume(2);
     expect(getSoundVolume()).toBe(1);
@@ -307,15 +317,14 @@ describe("sound effects", () => {
     expect(getSoundVolume()).toBe(0);
   });
 
-  it("restores a stored volume before the first sound", () => {
+  it("restores a stored volume before the first sound", async () => {
     stubAudio();
     window.localStorage.setItem(SOUND_VOLUME_STORAGE_KEY, "0.4");
     stop = initSoundEffects();
-    press();
-    const ctx = FakeAudioContext.instances[0]!;
+    const ctx = await unlockAndLoad();
 
     expect(getSoundVolume()).toBe(0.4);
     playSound("roundStart");
-    expect(ctx.gains[0]!.gain.setValueAtTime).toHaveBeenCalledWith(0.2, 0);
+    expect(ctx.gains[0]!.gain.setValueAtTime).toHaveBeenCalledWith(0.4, 0);
   });
 });

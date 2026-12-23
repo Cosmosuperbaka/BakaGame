@@ -324,6 +324,12 @@ export const SPECIAL_THANKS: readonly SpecialThanksEntry[] = [
     url: "https://zh.moegirl.org.cn/",
     icon: "moegirl",
   },
+  {
+    name: "VCSL",
+    description: "提供了提示音用的真实乐器录音",
+    url: "https://github.com/sgossner/VCSL",
+    icon: "music",
+  },
 ];
 
 /**

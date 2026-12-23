@@ -1,122 +1,28 @@
+import actionRequiredUrl from "@/assets/sounds/actionRequired.mp3";
+import chatMessageUrl from "@/assets/sounds/chatMessage.mp3";
+import roundStartUrl from "@/assets/sounds/roundStart.mp3";
 import { createExternalStore } from "@/lib/ExternalStore";
+import { captureClientLog } from "@/lib/Sentry";
 
-/** 可播放的音效。新增时在 `RECIPES` 里补一条合成配方即可，不引入音频文件。 */
+/** 可播放的音效。新增时在渲染脚本里补一段曲谱，再把成品登记进 `SOURCES`。 */
 export type SoundName = "roundStart" | "actionRequired" | "chatMessage";
 
 /** 与音效开关共用；刷新后保持上一次选择。 */
 export const SOUND_STORAGE_KEY = "bakagame:sound";
-/** 提示音音量（0–1 的字符串）；默认满音量，保持既有提示音响度。 */
+/** 提示音音量（0–1 的字符串）；默认满音量，即成品本身的响度。 */
 export const SOUND_VOLUME_STORAGE_KEY = "bakagame:sound-volume";
 
 const DEFAULT_VOLUME = 1;
 
-type Tone = {
-  frequency: number;
-  /** 相对整段音效起点的延迟（秒） */
-  offset: number;
-  duration: number;
-  type: OscillatorType;
-  gain: number;
-  /** 起音时长，避免方波边缘产生爆音 */
-  attack?: number;
-  /** 起音结束后保持满增益的时长 */
-  hold?: number;
-};
-
-type Recipe = {
-  /** 整段音效的输出增益：不同用途的提示音需要不同响度 */
-  master: number;
-  tones: readonly Tone[];
-};
-
 /**
- * 短促、柔和的提示音：振荡器现场合成，没有音频资源，
- * 不受 `<audio>` 的 `crossOrigin` 与解码链影响（猜歌灰化链也不碰它）。
- *
- * 包络在起音后保留一小段满增益，再用线性收尾。旧版直接指数衰减到 0.0001，
- * 听感上几十毫秒就没了；标称时长不能当可闻时长用。
+ * 真实乐器录音的成品，曲谱、混音与响度都在 `scripts/render-sound-cues.mjs` 里，
+ * 这里不再调音。走 Web Audio 解码播放，不用 `<audio>`：不占媒体会话，
+ * 也不会和猜歌的播放器互相打断。
  */
-const RECIPES: Record<SoundName, Recipe> = {
-  roundStart: {
-    master: 0.5,
-    tones: [
-      {
-        frequency: 659.25,
-        offset: 0,
-        duration: 0.22,
-        type: "triangle",
-        gain: 0.5,
-        attack: 0.012,
-        hold: 0.06,
-      },
-      {
-        frequency: 987.77,
-        offset: 0.09,
-        duration: 0.38,
-        type: "sine",
-        gain: 0.36,
-        attack: 0.012,
-        hold: 0.1,
-      },
-    ],
-  },
-  /** 轮到本人操作：A5–C#6–E6 上行三音，和开局的 E5–B5 两音区分开。 */
-  actionRequired: {
-    master: 0.7,
-    tones: [
-      {
-        frequency: 880,
-        offset: 0,
-        duration: 0.14,
-        type: "triangle",
-        gain: 0.42,
-        attack: 0.01,
-        hold: 0.04,
-      },
-      {
-        frequency: 1108.73,
-        offset: 0.08,
-        duration: 0.14,
-        type: "triangle",
-        gain: 0.42,
-        attack: 0.01,
-        hold: 0.04,
-      },
-      {
-        frequency: 1318.51,
-        offset: 0.16,
-        duration: 0.26,
-        type: "sine",
-        gain: 0.4,
-        attack: 0.01,
-        hold: 0.08,
-      },
-    ],
-  },
-  /** 收到他人聊天：单声短促的 C6，不和行动提示抢注意力。 */
-  chatMessage: {
-    master: 0.55,
-    tones: [
-      {
-        frequency: 1046.5,
-        offset: 0,
-        duration: 0.16,
-        type: "sine",
-        gain: 0.5,
-        attack: 0.008,
-        hold: 0.04,
-      },
-      {
-        frequency: 523.25,
-        offset: 0,
-        duration: 0.1,
-        type: "triangle",
-        gain: 0.14,
-        attack: 0.008,
-        hold: 0.02,
-      },
-    ],
-  },
+const SOURCES: Record<SoundName, string> = {
+  roundStart: roundStartUrl,
+  actionRequired: actionRequiredUrl,
+  chatMessage: chatMessageUrl,
 };
 
 const GESTURE_EVENTS = ["pointerdown", "keydown", "touchend"] as const;
@@ -128,6 +34,8 @@ let gestureArmed = false;
 let primed = false;
 let activeTeardown: (() => void) | null = null;
 let stateListener: (() => void) | null = null;
+const buffers = new Map<SoundName, AudioBuffer>();
+const loading = new Set<SoundName>();
 
 function readStoredEnabled(): boolean {
   try {
@@ -249,16 +157,37 @@ function resumeContext(): void {
   );
 }
 
+/** 加载失败不在这里重试：下一次要播这个音时再取，断网期间不会空转。 */
+async function loadSound(ctx: AudioContext, name: SoundName): Promise<void> {
+  if (buffers.has(name) || loading.has(name)) return;
+  loading.add(name);
+  try {
+    const response = await fetch(SOURCES[name]);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    buffers.set(name, await ctx.decodeAudioData(await response.arrayBuffer()));
+  } catch (error) {
+    captureClientLog("提示音加载失败", "warning", {
+      sound: name,
+      reason: error instanceof Error ? error.message : String(error),
+    });
+  } finally {
+    loading.delete(name);
+  }
+}
+
 /**
  * 只在用户交互里创建 AudioContext。创建或 resume 失败时不拆手势监听：
- * 下一次点击还能重试，不会永久静音。
+ * 下一次点击还能重试，不会永久静音。音频也等到这时才下载，不和首屏抢带宽。
  */
 function unlock(): void {
   if (!enabled.get()) return;
-  if (ensureContext()) resumeContext();
+  const ctx = ensureContext();
+  if (!ctx) return;
+  for (const name of Object.keys(SOURCES) as SoundName[]) void loadSound(ctx, name);
+  resumeContext();
 }
 
-/** 播放一个音效。未解锁、已关闭、不支持或上下文不在运行态时静默返回。 */
+/** 播放一个音效。未解锁、已关闭、不支持、没加载好或上下文不在运行态时静默返回。 */
 export function playSound(name: SoundName): void {
   if (!enabled.get() || volume.get() === 0) return;
   const ctx = context;
@@ -267,29 +196,20 @@ export function playSound(name: SoundName): void {
     armGestureUnlock();
     return;
   }
+  const buffer = buffers.get(name);
+  if (!buffer) {
+    // 只补加载，不补播：等下载完再响，已经是一条过期的提示。
+    void loadSound(ctx, name);
+    return;
+  }
   try {
-    const recipe = RECIPES[name];
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(recipe.master * volume.get(), ctx.currentTime);
-    master.connect(ctx.destination);
-    for (const tone of recipe.tones) {
-      const start = ctx.currentTime + tone.offset;
-      const end = start + tone.duration;
-      const attackEnd = start + Math.min(tone.attack ?? 0.012, tone.duration / 2);
-      const holdEnd = Math.min(end, attackEnd + (tone.hold ?? 0.06));
-      const oscillator = ctx.createOscillator();
-      const envelope = ctx.createGain();
-      oscillator.type = tone.type;
-      oscillator.frequency.setValueAtTime(tone.frequency, start);
-      envelope.gain.setValueAtTime(0.0001, start);
-      envelope.gain.linearRampToValueAtTime(tone.gain, attackEnd);
-      if (holdEnd > attackEnd) envelope.gain.setValueAtTime(tone.gain, holdEnd);
-      envelope.gain.linearRampToValueAtTime(0.0001, end);
-      oscillator.connect(envelope);
-      envelope.connect(master);
-      oscillator.start(start);
-      oscillator.stop(end + 0.02);
-    }
+    const output = ctx.createGain();
+    output.gain.setValueAtTime(volume.get(), ctx.currentTime);
+    output.connect(ctx.destination);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(output);
+    source.start();
   } catch {
     // 上下文在播放途中被关闭等边缘情况：本次静默，不打断游戏流程。
   }
@@ -351,6 +271,7 @@ export function initSoundEffects(): () => void {
     const current = context;
     context = null;
     primed = false;
+    buffers.clear();
     if (current) {
       if (stateListener) current.removeEventListener("statechange", stateListener);
       void current.close().catch(() => {});

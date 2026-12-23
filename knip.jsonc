@@ -36,6 +36,8 @@
         "*.ts",
         ".storybook/**/*.{ts,tsx}",
       ],
+      // 渲染提示音的脚本手动运行，用的是本机安装的 ffmpeg，不是 npm 依赖。
+      "ignoreBinaries": ["ffmpeg"],
     },
     "Server": {
       "entry": [

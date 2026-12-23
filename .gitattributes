@@ -6,3 +6,6 @@
 *.otf binary
 *.woff binary
 *.woff2 binary
+
+# 提示音成品，由 Client/scripts/render-sound-cues.mjs 渲染。
+*.mp3 binary
