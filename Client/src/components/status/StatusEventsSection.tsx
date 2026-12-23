@@ -3,18 +3,16 @@ import type { PublicStatusEvent } from "@bakagame/shared";
 import { CalendarClock, CircleCheck, CloudOff, TriangleAlert, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { popover } from "@/lib/motion/Choreography";
-import { STATUS_COMPONENT_LABELS, STATUS_EVENT_STATUS_LABELS } from "@/lib/SystemStatus";
+import { STATUS_EVENT_STATUS_LABELS } from "@/lib/SystemStatus";
 import { cn } from "@/lib/Utils";
 import {
   DATETIME_FORMAT,
   DAY_FORMAT,
   HISTORY_WINDOW_LABEL,
   TIME_FORMAT,
+  affectedOf,
   isEventActive,
 } from "./StatusFormat";
-
-const affectedOf = (event: PublicStatusEvent): string =>
-  event.components.map((component) => STATUS_COMPONENT_LABELS[component]).join("、") || "全站";
 
 /** 事件卡的元信息：时间段与受影响组件，维护窗口带计划结束。 */
 function EventMeta({ event }: { event: PublicStatusEvent }) {
@@ -36,7 +34,7 @@ function EventMeta({ event }: { event: PublicStatusEvent }) {
   );
 }
 
-function EventStatusBadge({ event }: { event: PublicStatusEvent }) {
+export function EventStatusBadge({ event }: { event: PublicStatusEvent }) {
   const active = isEventActive(event);
   return (
     <Badge
@@ -48,7 +46,7 @@ function EventStatusBadge({ event }: { event: PublicStatusEvent }) {
   );
 }
 
-function EventIcon({ event, className }: { event: PublicStatusEvent; className?: string }) {
+export function EventIcon({ event, className }: { event: PublicStatusEvent; className?: string }) {
   if (event.kind === "incident") {
     return (
       <TriangleAlert

@@ -39,6 +39,19 @@ export function formatRelativeTime(dateStr: string): string {
   return rtf.format(-Math.floor(months / 12), "year");
 }
 
+/**
+ * 粗略的时长：`45 分钟`、`2 小时`、`1 小时 30 分`、`7 天`、`1 天 12 小时`。
+ * 只留最大的两档，为零的那档不写；不足一分钟按一分钟算。
+ */
+export function formatRoughSpan(milliseconds: number): string {
+  const minutes = Math.max(1, Math.round(milliseconds / 60_000));
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} 小时 ${minutes % 60} 分` : `${hours} 小时`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days} 天 ${hours % 24} 小时` : `${days} 天`;
+}
+
 /** 绝对时间一律按北京时间写（与后台、构建时间同口径），格式器建一次复用，不随系统时区变化。 */
 const ABSOLUTE_FORMAT = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",

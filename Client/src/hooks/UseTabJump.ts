@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useSearchParams } from "react-router";
+import { useLastValue } from "@/hooks/UseLastValue";
 import type { AdminTab } from "@/lib/AdminQueries";
 
 type Filters = Record<string, string>;
@@ -16,19 +17,23 @@ export function useTabJump() {
   );
 }
 
+/** 地址里的取值对着选项认：认不出的（手改过、选项已经下线）当作没选。 */
+export const knownOption = <T extends string>(
+  options: ReadonlyArray<{ value: T }>,
+  value: string,
+  fallback: T
+): T => options.find((option) => option.value === value)?.value ?? fallback;
+
 /**
  * 写在地址栏里的筛选，如 `?tab=feedback&status=resolved`：从别处跳过来、刷新、后退都认它。
- * 别的标签开着时地址里的参数不归自己管，一律按缺省值；缺省值不写进地址。
- * 取值不在这里校验，由面板对着自己的选项认。
+ * 别的标签开着时地址里的参数不归自己管：藏起来的面板停在离开时的筛选上，切回来不用重画。缺省值不写进地址。
+ * 取值不在这里校验，由面板用 `knownOption` 对着自己的选项认。搜索框里敲的字不放进来，留在面板自己手里。
  */
 export function useTabFilters<F extends Filters>(tab: AdminTab, defaults: F) {
   const [params, setParams] = useSearchParams();
-  const mine = params.get("tab") === tab;
+  const own = useLastValue(params.get("tab") === tab ? params : null);
   const filters = Object.fromEntries(
-    Object.entries(defaults).map(([name, fallback]) => [
-      name,
-      (mine ? params.get(name) : null) ?? fallback,
-    ])
+    Object.entries(defaults).map(([name, fallback]) => [name, own?.get(name) ?? fallback])
   ) as Record<keyof F, string>;
   const change = (patch: Partial<Record<keyof F, string>>) => {
     const changed = Object.entries({ ...filters, ...patch }).filter(

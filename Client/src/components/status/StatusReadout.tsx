@@ -59,10 +59,18 @@ const GLYPH = {
   operational: { Icon: CheckCircle2, tone: "bg-success/10 text-success" },
   degraded: { Icon: TriangleAlert, tone: "bg-destructive/10 text-destructive" },
   unknown: { Icon: CircleHelp, tone: "bg-muted text-muted-foreground" },
+  // 只有后台的番剧数据用：能用，但有事要留意。
+  attention: { Icon: TriangleAlert, tone: "bg-warning/10 text-warning" },
 } as const;
 
 /** 主卡左侧的状态图标：等级变了才换档，读取中按统一呼吸令牌起伏。 */
-export function StatusGlyph({ level, loading }: { level: PublicStatusLevel; loading: boolean }) {
+export function StatusGlyph({
+  level,
+  loading,
+}: {
+  level: PublicStatusLevel | "attention";
+  loading: boolean;
+}) {
   const { Icon, tone } = GLYPH[loading ? "unknown" : level];
   return (
     <span

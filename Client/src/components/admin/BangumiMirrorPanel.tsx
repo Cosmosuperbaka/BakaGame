@@ -1,289 +1,296 @@
 import type { ReactNode } from "react";
-import { CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
+import { CircleAlert, TriangleAlert } from "lucide-react";
+import { BANGUMI_MAINTENANCE_LABELS } from "@bakagame/shared/values";
 import type { AdminBangumiMirrorStatus } from "@bakagame/shared";
-import { Badge } from "@/components/ui/Badge";
-import { AdminTable, AdminToolbar, QueryState, Stat } from "@/components/admin/AdminParts";
+import {
+  AdminLedger,
+  AdminLedgerRow,
+  AdminLedgerSkeleton,
+  AdminPanelHeader,
+  QueryState,
+} from "@/components/admin/AdminParts";
+import { StatusGlyph } from "@/components/status/StatusReadout";
+import { Collapsible } from "@/components/ui/Collapsible";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useAdminQuery } from "@/hooks/UseAdminQuery";
-import { formatDateTime, formatNumber } from "@/lib/AdminFormat";
+import { formatDay, formatMoment, formatNumber } from "@/lib/AdminFormat";
 import { adminQueries } from "@/lib/AdminQueries";
 import { cn } from "@/lib/Utils";
 
-type Alert = AdminBangumiMirrorStatus["alerts"][number];
-type Dataset = NonNullable<AdminBangumiMirrorStatus["dataset"]>;
+type Status = AdminBangumiMirrorStatus;
+type Dataset = NonNullable<Status["dataset"]>;
 type Run = Dataset["maintenance"][number];
 
-const TASKS = [
-  { task: "discovery", label: "新条目发现" },
-  { task: "backup", label: "数据集备份" },
-  { task: "tagDiff", label: "角色标签增量" },
-] as const;
-
-const ALERT_STYLES = {
-  error: {
-    icon: CircleAlert,
-    label: "故障",
-    box: "border-destructive/40 bg-destructive/10",
-    tone: "text-destructive",
-  },
-  warning: {
-    icon: TriangleAlert,
-    label: "注意",
-    box: "border-warning/40 bg-warning/10",
-    tone: "text-warning",
-  },
+const ALERT = {
+  error: { Icon: CircleAlert, label: "故障", tone: "text-destructive" },
+  warning: { Icon: TriangleAlert, label: "留意", tone: "text-warning" },
 } as const;
 
-function Moment({ value }: { value: number | null }) {
-  if (value === null) return <>—</>;
-  return <span className="font-mono">{formatDateTime(value)}</span>;
-}
+/** 现在正不正常，一句话。哪些算问题由服务端判定。 */
+const verdictOf = ({ alerts }: Status) => {
+  if (!alerts.length) return { level: "operational", title: "资料库一切正常" } as const;
+  return alerts.some((alert) => alert.level === "error")
+    ? ({ level: "degraded", title: "资料库出了问题" } as const)
+    : ({ level: "attention", title: "资料库能用，但有事要留意" } as const);
+};
 
-/** 面板最上方：有问题就列问题，判定来自服务端，这里只负责展示。 */
-function MirrorAlerts({ alerts }: { alerts: Alert[] }) {
-  if (!alerts.length) {
-    return (
-      <p className="flex items-center gap-2 rounded-md border bg-card px-4 py-3 text-sm">
-        <CircleCheck className="size-4 shrink-0 text-success" aria-hidden="true" />
-        更新正常，没有超期或失败的任务
-      </p>
-    );
-  }
+function Figure({ label, value, className }: { label: string; value: string; className?: string }) {
   return (
-    <ul aria-label="需要处理的问题" className="grid gap-2">
-      {alerts.map((alert) => {
-        const style = ALERT_STYLES[alert.level];
-        const Icon = style.icon;
-        return (
-          <li
-            key={alert.code}
-            className={cn("flex items-start gap-2 rounded-md border px-4 py-3 text-sm", style.box)}
-          >
-            <Icon className={cn("mt-0.5 size-4 shrink-0", style.tone)} aria-hidden="true" />
-            <span className="min-w-0 break-words">
-              <strong className={cn("mr-2 font-semibold", style.tone)}>{style.label}</strong>
-              {alert.message}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+    <div className={cn("flex min-w-0 flex-col-reverse justify-end gap-1.5", className)}>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-xl leading-none tabular-nums">{value}</dd>
+    </div>
   );
 }
 
-function Fields({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Verdict({ status }: { status: Status }) {
+  const { alerts, dataset } = status;
+  const { level, title } = verdictOf(status);
   return (
-    <section aria-labelledby={id} className="rounded-md border bg-card p-4">
-      <h3 id={id} className="font-semibold">
-        {title}
-      </h3>
-      <dl className="mt-2 grid gap-1 text-sm">{children}</dl>
+    <section
+      aria-labelledby="bangumi-verdict"
+      className={cn(
+        "rounded-md border bg-card p-5 shadow-2xs",
+        level === "degraded" && "border-destructive/40"
+      )}
+    >
+      <div className={cn("flex gap-3 sm:gap-4", alerts.length ? "items-start" : "items-center")}>
+        <StatusGlyph level={level} loading={false} />
+        <div className="min-w-0 flex-1">
+          <h3 id="bangumi-verdict" className="text-base leading-snug font-semibold sm:text-lg">
+            {title}
+          </h3>
+          {alerts.length ? (
+            <ul aria-label="要处理的事" className="mt-2 grid gap-1.5 text-sm">
+              {alerts.map((alert) => {
+                const { Icon, label, tone } = ALERT[alert.level];
+                return (
+                  <li key={alert.code} className="flex items-start gap-1.5 leading-relaxed">
+                    <Icon aria-hidden="true" className={cn("mt-1 size-3.5 shrink-0", tone)} />
+                    <span className="sr-only">{label}：</span>
+                    <span className="min-w-0 wrap-anywhere">{alert.message}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              {dataset?.latestRefreshAt
+                ? `${formatMoment(dataset.latestRefreshAt)} 更新过`
+                : "收录以后还没有更新过"}
+            </p>
+          )}
+        </div>
+      </div>
+      {dataset ? (
+        <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-5 border-t border-border pt-4 sm:grid-cols-3">
+          <Figure label="作品" value={formatNumber(dataset.subjects)} />
+          <Figure label="角色" value={formatNumber(dataset.characters)} />
+          {dataset.latestSubjectDate ? (
+            <Figure
+              label="最新一部的日期"
+              value={formatDay(`${dataset.latestSubjectDate}T00:00:00+08:00`)}
+              className="max-sm:col-span-2"
+            />
+          ) : null}
+        </dl>
+      ) : null}
     </section>
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+const TASKS = Object.entries(BANGUMI_MAINTENANCE_LABELS).map(([task, label]) => ({ task, label }));
+
+function TaskResult({ run, configured }: { run?: Run; configured: boolean }) {
+  if (!run) return <>{configured ? "还没有运行过" : "没有接入来源，不会自动更新"}</>;
+  if (run.ok) return <>{run.summary}</>;
+  // 没有错误说明的是跑完了、只有一部分没成。
+  const { Icon, label, tone } = ALERT[run.error ? "error" : "warning"];
   return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words text-right tabular-nums">{children}</dd>
-    </div>
+    <span className="flex items-start gap-1.5 text-foreground">
+      <Icon aria-hidden="true" className={cn("mt-0.5 size-3.5 shrink-0", tone)} />
+      <span className="sr-only">{label}：</span>
+      <span className="min-w-0">{run.summary}</span>
+    </span>
   );
 }
 
-function FreshnessFields({ dataset }: { dataset: Dataset }) {
-  return (
-    <Fields id="bangumi-freshness" title="数据新鲜度">
-      <Field label="最近回源刷新">
-        {dataset.latestRefreshAt === null ? "尚无" : <Moment value={dataset.latestRefreshAt} />}
-      </Field>
-      <Field label="基线登记">
-        <Moment value={dataset.baselineAt} />
-      </Field>
-      <Field label="数据文件写入">
-        <Moment value={dataset.fileUpdatedAt} />
-      </Field>
-      <Field label="最新作品日期">
-        <span className="font-mono">{dataset.latestSubjectDate ?? "—"}</span>
-      </Field>
-      <Field label="已跟踪作品">{formatNumber(dataset.refreshed)}</Field>
-    </Fields>
-  );
-}
-
-function UpdaterState({ status }: { status: AdminBangumiMirrorStatus }) {
-  const { role, updater } = status;
-  if (!updater) {
-    return role === "reader" ? (
-      <Badge variant="subtle">由主分片负责</Badge>
-    ) : (
-      <Badge variant="restricted">未启用</Badge>
-    );
-  }
-  if (!updater.running) return <Badge variant="destructive">已停止</Badge>;
-  return updater.paused ? (
-    <Badge variant="upcoming">备份中暂停</Badge>
-  ) : (
-    <Badge variant="matched">运行中</Badge>
-  );
-}
-
-function UpdaterFields({ status }: { status: AdminBangumiMirrorStatus }) {
-  const { updater } = status;
-  return (
-    <Fields id="bangumi-updater" title="更新器">
-      <Field label="状态">
-        <UpdaterState status={status} />
-      </Field>
-      <Field label="当前速率">{updater ? `${updater.rate.toFixed(1)} 次/秒` : "—"}</Field>
-      <Field label="在线玩家">{formatNumber(updater?.players)}</Field>
-      <Field label="本次启动">
-        <Moment value={updater?.startedAt ?? null} />
-      </Field>
-      <Field label="上轮完成">
-        <Moment value={updater?.lastRound?.at ?? null} />
-      </Field>
-      <Field label="上轮刷新">
-        {updater?.lastRound ? `${formatNumber(updater.lastRound.refreshed)} 条` : "—"}
-      </Field>
-    </Fields>
-  );
-}
-
-function ProviderFields({ provider }: { provider: AdminBangumiMirrorStatus["provider"] }) {
-  return (
-    <Fields id="bangumi-provider" title="查询链路">
-      <Field label="当前查询">
-        {provider.mode === "local" ? (
-          <Badge variant="matched">本地数据</Badge>
-        ) : (
-          <Badge variant="destructive">网络回源</Badge>
-        )}
-      </Field>
-      <Field label="启动以来降级">{`${formatNumber(provider.degradedCount)} 次`}</Field>
-      <Field label="最近降级">
-        <Moment value={provider.lastDegradedAt} />
-      </Field>
-      <Field label="最近错误码">
-        <span className="font-mono text-xs">{provider.lastErrorCode ?? "—"}</span>
-      </Field>
-      <Field label="下次探测本地">
-        <Moment value={provider.retryAt} />
-      </Field>
-    </Fields>
-  );
-}
-
-function SearchState({ search }: { search: AdminBangumiMirrorStatus["search"] }) {
-  if (!search.configured) return <Badge variant="unavailable">未配置</Badge>;
-  return search.healthy ? (
-    <Badge variant="matched">可用</Badge>
-  ) : (
-    <Badge variant="destructive">不可用</Badge>
-  );
-}
-
-function SearchFields({ search }: { search: AdminBangumiMirrorStatus["search"] }) {
-  return (
-    <Fields id="bangumi-search" title="搜索索引">
-      <Field label="状态">
-        <SearchState search={search} />
-      </Field>
-      <Field label="作品文档">{formatNumber(search.subjects)}</Field>
-      <Field label="角色文档">{formatNumber(search.characters)}</Field>
-      <Field label="索引任务">{search.isIndexing ? "进行中" : "空闲"}</Field>
-    </Fields>
-  );
-}
-
-function RunResult({ run, configured }: { run?: Run; configured: boolean }) {
-  if (!configured) return <Badge variant="unavailable">未配置</Badge>;
-  if (!run) return <Badge variant="upcoming">暂无记录</Badge>;
-  return run.ok ? <Badge variant="matched">成功</Badge> : <Badge variant="destructive">失败</Badge>;
-}
-
-const runSummary = (run: Run | undefined, configured: boolean): string => {
-  if (!configured) return "未配置增量来源，角色标签不会自动更新";
-  if (!run) return "—";
-  return run.error ? `${run.summary}：${run.error}` : run.summary;
-};
-
-function MaintenanceTable({ status }: { status: AdminBangumiMirrorStatus }) {
+function Tasks({ status }: { status: Status }) {
+  const { schedule } = status;
   const runs = status.dataset?.maintenance ?? [];
   return (
-    <AdminTable label="维护任务">
-      <thead>
-        <tr>
-          <th scope="col">任务</th>
-          <th scope="col">结果</th>
-          <th scope="col">最近完成</th>
-          <th scope="col">摘要</th>
-          <th scope="col">下次计划</th>
-        </tr>
-      </thead>
-      <tbody>
+    <section aria-labelledby="bangumi-tasks">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 id="bangumi-tasks" className="text-sm font-semibold">
+          例行任务
+        </h3>
+        {schedule.nextDailyAt === null ? null : (
+          <p className="text-xs tabular-nums text-muted-foreground">
+            下次在 {formatMoment(schedule.nextDailyAt)}
+          </p>
+        )}
+      </div>
+      <AdminLedger
+        label="例行任务"
+        columns="md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6"
+        className="mt-2"
+      >
         {TASKS.map(({ task, label }) => {
           const run = runs.find((item) => item.task === task);
-          const configured = task !== "tagDiff" || status.schedule.tagDiffConfigured;
           return (
-            <tr key={task}>
-              <td className="whitespace-nowrap">{label}</td>
-              <td className="whitespace-nowrap">
-                <RunResult run={run} configured={configured} />
-              </td>
-              <td className="whitespace-nowrap">
-                <Moment value={run?.finishedAt ?? null} />
-              </td>
-              <td className="break-words">{runSummary(run, configured)}</td>
-              <td className="whitespace-nowrap">
-                <Moment value={task === "tagDiff" ? null : status.schedule.nextDailyAt} />
-              </td>
-            </tr>
+            <AdminLedgerRow key={task}>
+              <span className="font-medium">{label}</span>
+              <span className="text-xs leading-relaxed text-muted-foreground wrap-anywhere max-md:col-span-full max-md:row-start-2">
+                <TaskResult
+                  run={run}
+                  configured={task !== "tagDiff" || schedule.tagDiffConfigured}
+                />
+              </span>
+              <span className="text-right text-xs tabular-nums text-muted-foreground">
+                {run ? formatMoment(run.finishedAt) : null}
+              </span>
+            </AdminLedgerRow>
           );
         })}
-      </tbody>
-    </AdminTable>
+      </AdminLedger>
+    </section>
   );
 }
 
-export function BangumiMirrorView({ status }: { status: AdminBangumiMirrorStatus }) {
-  const { dataset } = status;
+type Fact = [label: string, value: ReactNode] | null;
+
+const updaterFacts = ({ role, updater, dataset }: Status): Fact[] => [
+  [
+    "现在",
+    updater
+      ? !updater.running
+        ? "停了"
+        : updater.paused
+          ? "正在备份，先停一下"
+          : "正在更新"
+      : role === "reader"
+        ? "由另一个服务进程负责"
+        : "没有打开",
+  ],
+  updater?.lastRound
+    ? [
+        "上一轮",
+        `${formatMoment(updater.lastRound.at)}，${formatNumber(updater.lastRound.refreshed)} 部作品`,
+      ]
+    : null,
+  updater ? ["速度", `每秒 ${updater.rate.toFixed(1)} 次`] : null,
+  updater?.startedAt ? ["启动", formatMoment(updater.startedAt)] : null,
+  dataset?.failingSubjects
+    ? ["过会儿再试的", `${formatNumber(dataset.failingSubjects)} 部作品`]
+    : null,
+];
+
+const datasetFacts = ({ dataset }: Status): Fact[] =>
+  dataset
+    ? [
+        [
+          "最近更新",
+          dataset.latestRefreshAt ? formatMoment(dataset.latestRefreshAt) : "还没有更新过",
+        ],
+        ["跟着更新的", `${formatNumber(dataset.refreshed)} 部作品`],
+        dataset.baselineAt ? ["首次收录", formatMoment(dataset.baselineAt)] : null,
+        dataset.fileUpdatedAt ? ["文件写入", formatMoment(dataset.fileUpdatedAt)] : null,
+      ]
+    : [];
+
+const searchFacts = ({ search, dataset }: Status): Fact[] => [
+  ["现在", !search.configured ? "没有接入" : search.healthy ? "能用" : "连不上"],
+  search.subjects === null || search.characters === null
+    ? null
+    : [
+        "能搜到",
+        `${formatNumber(search.subjects)} 部作品，${formatNumber(search.characters)} 个角色`,
+      ],
+  search.configured && dataset
+    ? [
+        "等着加进去",
+        dataset.pendingIndex ? `${formatNumber(dataset.pendingIndex)} 部作品或角色` : "没有",
+      ]
+    : null,
+];
+
+const lookupFacts = ({ provider }: Status): Fact[] => [
+  ["现在", provider.mode === "local" ? "用本站的资料库" : "直接问 Bangumi"],
+  [
+    "改问过 Bangumi",
+    provider.degradedCount ? `${formatNumber(provider.degradedCount)} 次` : "没有过",
+  ],
+  provider.lastDegradedAt ? ["最近一次改问", formatMoment(provider.lastDegradedAt)] : null,
+  provider.retryAt ? ["再试本站资料库", formatMoment(provider.retryAt)] : null,
+];
+
+/** 排查时才看的细节。读不到的那一项整行不写，不摆横杠。 */
+function Details({ status }: { status: Status }) {
+  const groups = [
+    { title: "自动更新", facts: updaterFacts(status) },
+    { title: "资料库", facts: datasetFacts(status) },
+    { title: "搜索", facts: searchFacts(status) },
+    { title: "查询", facts: lookupFacts(status) },
+  ].map(({ title, facts }) => ({ title, facts: facts.filter((fact) => fact !== null) }));
+  return (
+    <Collapsible title="更多">
+      <div className="gap-x-10 rounded-md border bg-card px-4 pt-4 shadow-2xs md:columns-2">
+        {groups.map(({ title, facts }) =>
+          facts.length ? (
+            <section key={title} className="break-inside-avoid pb-4">
+              <h4 className="text-xs font-semibold text-muted-foreground">{title}</h4>
+              <dl className="mt-1.5 grid gap-1 text-sm">
+                {facts.map(([label, value]) => (
+                  <div key={label} className="flex items-baseline justify-between gap-4">
+                    <dt className="shrink-0 text-muted-foreground">{label}</dt>
+                    <dd className="min-w-0 text-right tabular-nums wrap-anywhere">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ) : null
+        )}
+      </div>
+    </Collapsible>
+  );
+}
+
+function MirrorSkeleton() {
   return (
     <div className="grid gap-6">
-      <MirrorAlerts alerts={status.alerts} />
-      {dataset ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Stat label="作品" value={dataset.subjects} />
-          <Stat label="角色" value={dataset.characters} />
-          <Stat label="刷新退避中" value={dataset.failingSubjects} detail="连续失败，等待重试" />
-          <Stat label="待同步索引" value={dataset.pendingIndex} />
+      <div className="rounded-md border bg-card p-5 shadow-2xs">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <Skeleton className="size-10 rounded-md sm:size-11" />
+          <div className="grid flex-1 gap-2">
+            <Skeleton className="h-4 w-2/5" />
+            <Skeleton className="h-3.5 w-1/2" />
+          </div>
         </div>
-      ) : null}
-      <div className="grid gap-3 md:grid-cols-2">
-        {dataset ? <FreshnessFields dataset={dataset} /> : null}
-        <UpdaterFields status={status} />
-        <ProviderFields provider={status.provider} />
-        <SearchFields search={status.search} />
+        <div className="mt-5 grid grid-cols-2 gap-4 border-t border-border pt-4 sm:grid-cols-3">
+          <Skeleton className="h-9 w-24" />
+          <Skeleton className="h-9 w-24" />
+        </div>
       </div>
-      <section aria-labelledby="bangumi-tasks" className="grid gap-3">
-        <h3 id="bangumi-tasks" className="font-semibold">
-          维护任务
-        </h3>
-        <MaintenanceTable status={status} />
-        <p className="text-xs text-muted-foreground">
-          状态生成于 <Moment value={status.generatedAt} />
-        </p>
-      </section>
+      <AdminLedgerSkeleton rows={3} />
     </div>
   );
 }
 
+/** 番剧数据：本站的番剧资料库现在正不正常。 */
 export function BangumiMirrorPanel() {
-  const query = useAdminQuery(adminQueries.bangumiMirror(), "镜像状态加载失败");
+  const query = useAdminQuery(adminQueries.bangumiMirror(), "番剧数据的状态没有读出来");
+  const status = query.data;
   return (
-    <div>
-      <AdminToolbar title="Bangumi 镜像" onReload={query.reload} loading={query.refreshing} />
-      <QueryState query={query} />
-      {query.data ? <BangumiMirrorView status={query.data} /> : null}
+    <div className="max-w-2xl">
+      <AdminPanelHeader title="番剧数据" query={query} />
+      <QueryState query={query} skeleton={<MirrorSkeleton />} />
+      {status ? (
+        <div className="grid gap-6">
+          <Verdict status={status} />
+          <Tasks status={status} />
+          <Details status={status} />
+        </div>
+      ) : null}
     </div>
   );
 }
