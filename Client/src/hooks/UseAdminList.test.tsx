@@ -159,4 +159,29 @@ describe("后台分页列表", () => {
     await events.click(await screen.findByRole("button", { name: "下一页" }));
     expect(await screen.findByText("第 2 条")).toBeInTheDocument();
   });
+
+  it("那一页是走开以后才读成空的：列表又长回来时，一下就翻得过去", async () => {
+    const events = userEvent.setup();
+    let total = 3;
+    const answer = ({ offset }: Input) => ({
+      items: offset < total ? [`第 ${offset} 条`] : [],
+      total,
+    });
+    fetch.mockImplementation(async (input) => answer(input));
+    render(<Fruits />);
+    await events.click(await screen.findByRole("button", { name: "下一页" }));
+    expect(await screen.findByText("第 2 条")).toBeInTheDocument();
+
+    total = 2;
+    const late = deferred<{ items: string[]; total: number }>();
+    fetch.mockReturnValueOnce(late.promise);
+    act(() => invalidateQueries(["fruits"]));
+    await events.click(screen.getByRole("button", { name: "上一页" }));
+    await act(async () => late.resolve(answer({ limit: 2, offset: 2 })));
+
+    total = 3;
+    act(() => invalidateQueries(["fruits"]));
+    await events.click(await screen.findByRole("button", { name: "下一页" }));
+    expect(await screen.findByText("第 2 条")).toBeInTheDocument();
+  });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAdminQuery } from "@/hooks/UseAdminQuery";
 import { IDLE_SEARCH_MS } from "@/hooks/UseIdleSearch";
-import { dropQuery, type Query } from "@/lib/QueryCache";
+import { dropQuery, readQuery, type Query } from "@/lib/QueryCache";
 
 /** 值稳定 `delay` 毫秒后才跟上：输入框连续敲字时，下游的查询不逐字触发。初值立即生效。 */
 export function useDebouncedValue<T>(value: T, delay = IDLE_SEARCH_MS): T {
@@ -37,27 +37,21 @@ export function useAdminList<F extends object, T>({
   fallback: string;
 }) {
   const filterKey = JSON.stringify(filters);
-  const [paged, setPaged] = useState<{ filterKey: string; offset: number; emptied?: string }>({
-    filterKey,
-    offset: 0,
-  });
+  const [paged, setPaged] = useState({ filterKey, offset: 0 });
   const offset = paged.filterKey === filterKey ? paged.offset : 0;
-  const page = queryOf({ ...filters, limit, offset });
-  const query = useAdminQuery(page, fallback);
+  const query = useAdminQuery(queryOf({ ...filters, limit, offset }), fallback);
   const items = query.data?.items ?? [];
   const total = query.data?.total ?? 0;
   // 处理完最后一页的最后一条，这一页就没了：退到现在的最后一页，不停在空页上。
   if (query.data && !query.switching && offset > 0 && offset >= total)
-    setPaged({
-      filterKey,
-      offset: Math.max(0, Math.ceil(total / limit) - 1) * limit,
-      emptied: page.key,
-    });
-  // 空页不留在缓存里：列表再长回来时，翻到那一页要重新去取，而不是照着旧的空页又退一次。
-  const { emptied } = paged;
-  useEffect(() => {
-    if (emptied) dropQuery(emptied);
-  }, [emptied]);
+    setPaged({ filterKey, offset: Math.max(0, Math.ceil(total / limit) - 1) * limit });
+  const turnTo = (next: number) => {
+    // 那一页上次读到时已经空了：能翻过去说明列表又长回来了，重新去取，不照着旧的空页又退回来。
+    const { key } = queryOf({ ...filters, limit, offset: next });
+    const known = readQuery<Page<T>>(key).data;
+    if (known && next >= known.total) dropQuery(key);
+    setPaged({ filterKey, offset: next });
+  };
   return {
     query,
     items,
@@ -65,11 +59,6 @@ export function useAdminList<F extends object, T>({
     /** 标题旁的总数，还没读到时为 null。 */
     count: query.data ? total : null,
     /** 分页器的全部属性，直接展开给 `Pager`。 */
-    pager: {
-      offset,
-      limit,
-      total,
-      onChange: (next: number) => setPaged({ filterKey, offset: next }),
-    },
+    pager: { offset, limit, total, onChange: turnTo },
   };
 }
