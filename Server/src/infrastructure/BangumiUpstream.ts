@@ -35,6 +35,11 @@ export interface UpstreamRequest {
   priority: UpstreamPriority;
   /** 调用方自己的取消信号（例如整次任务的总预算），与超时任一触发都中止请求。 */
   signal?: AbortSignal;
+  /**
+   * 瞬时失败（超时、断连、5xx）后每次重试前的等待，长度即重试次数；缺省不重试。
+   * 只给等得起、且失败代价大的后台读取用：限流不在此列，它由共享冷却统一处理。
+   */
+  retryDelaysMs?: readonly number[];
 }
 
 export interface BangumiUpstreamOptions {
@@ -80,8 +85,26 @@ export class BangumiUpstream {
   /**
    * 发一次请求，返回上游的响应（非 2xx 也原样返回，由调用方判断状态码）。
    * 只有两种情况本部件自己抛错：玩家请求撞上冷却、上游回了限流（`BANGUMI_RATE_LIMITED`）。
+   * 给了 `retryDelaysMs` 时瞬时失败会重试，次数用完后按最后一次的结果返回或抛出。
    */
   async fetch(url: string, request: UpstreamRequest): Promise<Response> {
+    for (const delay of request.retryDelaysMs ?? []) {
+      try {
+        const response = await this.attempt(url, request);
+        if (response.status < 500) return response;
+        await response.body?.cancel();
+      } catch (error) {
+        // 限流交给冷却；调用方自己取消（总预算用尽）时再试也没有意义。
+        if (error instanceof AppError || request.signal?.aborted) throw error;
+      }
+      await this.sleep(delay);
+      request.signal?.throwIfAborted();
+    }
+    return this.attempt(url, request);
+  }
+
+  /** 发出一次请求；每次重试都重新过冷却与限速时隙。 */
+  private async attempt(url: string, request: UpstreamRequest): Promise<Response> {
     await this.waitCooldown(request);
     await this.waitSlot();
     // 等时隙的间隙里别处可能刚收到了限流：再确认一次，别在冷却里发出去。

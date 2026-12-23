@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { BANGUMI_DISCOVERY_RETRY_DELAYS_MS } from "../src/config/Constants";
 import { BangumiSearchIndex } from "../src/infrastructure/BangumiSearchIndex";
 import { CharacterIdScan } from "../src/infrastructure/DiscoveryIdScan";
 import { discoverNewSubjects } from "../src/infrastructure/SubjectDiscovery";
@@ -260,7 +261,42 @@ test("翻页走查询串且按 total 结束：上游单页压到 20 时也要取
 test("搜索失败要抛出，不能伪装成这段时间没有新条目", async () => {
   const db = makeDb();
   const fetcher = fakeFetch(async () => new Response(null, { status: 503 }));
-  await expect(discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0 })).rejects.toThrow("503");
+  await expect(
+    discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0, retryDelaysMs: [] })
+  ).rejects.toThrow("503");
+  db.close();
+});
+
+test("翻页途中偶发失败时重试那一页，整轮照常跑完、候选不缺", async () => {
+  const db = makeDb();
+  const attempts = new Map<string, number>();
+  const sleeps: number[] = [];
+  const fetcher = fakeFetch(async (input: string | URL | Request, init?: RequestInit) => {
+    if (init?.method !== "POST") return Response.json([]);
+    const url = new URL(requestUrlText(input));
+    const { filter } = JSON.parse(requestBodyText(init)) as { filter: { type: number[] } };
+    if (filter.type[0] !== 2) return Response.json({ data: [], total: 0 });
+    const offset = Number(url.searchParams.get("offset"));
+    const attempt = (attempts.get(String(offset)) ?? 0) + 1;
+    attempts.set(String(offset), attempt);
+    // 第二页先超时、再回 5xx，第三次才正常。
+    if (offset === 20 && attempt === 1) throw new DOMException("超时", "TimeoutError");
+    if (offset === 20 && attempt === 2) return new Response(null, { status: 502 });
+    const data = Array.from({ length: 20 }, (_, index) => ({ id: 900_000 + offset + index }));
+    return Response.json({ data, total: 60 });
+  });
+  const result = await discoverNewSubjects({
+    db,
+    base: BASE,
+    fetcher,
+    pauseMs: 0,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+  expect(result).toMatchObject({ candidates: 60, skipped: 60, failed: 0 });
+  expect(Object.fromEntries(attempts)).toEqual({ 0: 1, 20: 3, 40: 1 });
+  expect(sleeps).toEqual([...BANGUMI_DISCOVERY_RETRY_DELAYS_MS]);
   db.close();
 });
 
@@ -395,7 +431,13 @@ test("角色详情中途失败时整部作品不落库，下次发现仍当作�
   const db = makeDb();
   const failing = new Set([`${BASE}/v0/characters/700002`]);
   const fetcher = makeSingleSubjectFetcher(richPayloads(), failing);
-  const first = await discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0 });
+  const first = await discoverNewSubjects({
+    db,
+    base: BASE,
+    fetcher,
+    pauseMs: 0,
+    retryDelaysMs: [],
+  });
   expect(first).toMatchObject({ added: 0, failed: 1 });
   // 失败要带出作品编号与原因，运维才能排查。
   expect(first.failures).toHaveLength(1);
@@ -414,7 +456,13 @@ test("角色详情中途失败时整部作品不落库，下次发现仍当作�
 test("关联音乐详情失败时同样整体不落库", async () => {
   const db = makeDb();
   const fetcher = makeSingleSubjectFetcher(richPayloads(), new Set([`${BASE}/v0/subjects/800001`]));
-  const result = await discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0 });
+  const result = await discoverNewSubjects({
+    db,
+    base: BASE,
+    fetcher,
+    pauseMs: 0,
+    retryDelaysMs: [],
+  });
   expect(result).toMatchObject({ added: 0, failed: 1 });
   expect(countRows(db)).toEqual({ subjects: 0, characters: 0, relations: 0, music: 0 });
   db.close();
@@ -448,7 +496,14 @@ test("搜索请求挂起时按请求超时中止并抛出，不会让每日任�
   const fetcher = fakeFetch((_: unknown, init?: RequestInit) => hang(init));
   const startedAt = Date.now();
   await expect(
-    discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0, requestTimeoutMs: 30 })
+    discoverNewSubjects({
+      db,
+      base: BASE,
+      fetcher,
+      pauseMs: 0,
+      requestTimeoutMs: 30,
+      retryDelaysMs: [],
+    })
   ).rejects.toThrow();
   expect(Date.now() - startedAt).toBeLessThan(1_000);
   db.close();
@@ -466,6 +521,7 @@ test("详情请求挂起时该作品记为失败，其余流程继续", async ()
     fetcher,
     pauseMs: 0,
     requestTimeoutMs: 30,
+    retryDelaysMs: [],
   });
   expect(result).toMatchObject({ added: 0, failed: 1 });
   db.close();
@@ -829,6 +885,7 @@ test("编号扫描遇到限流原地重试，抓取失败就停在失败处，�
       base: BASE,
       fetcher,
       pauseMs: 0,
+      retryDelaysMs: [],
       now: () => now,
       sleep: async (ms) => {
         sleeps.push(ms);
@@ -889,7 +946,7 @@ test("角色编号扫描：老作品顺着新角色补上关联，库外作品�
     [`${BASE}/v0/characters/14`]: { id: 14, name: "游戏主角", stat: {} },
   });
   state.statuses = { [`${BASE}/v0/characters/13/subjects`]: [500] };
-  const run = () => discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0 });
+  const run = () => discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0, retryDelaysMs: [] });
 
   // 第一次：11 补上老番的两个新角色（12 随之入库，不再单独回源）；13 抓取失败，停在 12。
   const first = await run();
@@ -943,7 +1000,7 @@ test("角色已随第一部作品入库时仍重试其未处理的作品", async
     [`${BASE}/v0/characters/11`]: { id: 11, name: "新角色" },
   });
   state.statuses[`${BASE}/v0/subjects/51/characters`] = [500];
-  const run = () => discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0 });
+  const run = () => discoverNewSubjects({ db, base: BASE, fetcher, pauseMs: 0, retryDelaysMs: [] });
   const first = await run();
   expect(first.addedIds).toEqual([50]);
   expect(first.characterScan?.cursor).toBe(10);
