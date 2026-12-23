@@ -481,15 +481,17 @@ export const ADMIN_SOLO_RECORD: GameRecordDetail = {
   id: "record-solo",
 };
 
-/** 打了几回合谁都没得分。 */
+/** 只打了一回合，谁都没猜中：取猜歌那一局没人得分的第 2 回合，当成这一局的第 1 回合。 */
 export const ADMIN_SCORELESS_RECORD: GameRecordDetail = {
   ...SONG,
   id: "record-scoreless",
   roomId: "R50026",
   roundCount: 1,
   players: SONG.players.map((player) => ({ ...player, score: 0 })),
-  rounds: SONG.rounds.slice(1, 2),
-  timeline: SONG.timeline.filter((event) => event.round === 2),
+  rounds: [{ ...SONG.rounds[1], number: 1 }],
+  timeline: SONG.timeline
+    .filter((event) => event.round === 2)
+    .map((event) => ({ ...event, round: 1 })),
 };
 
 /** 40 回合、每回合 30 条猜测，用来看全部展开时卡不卡。 */
