@@ -18,7 +18,7 @@ import {
 import { FeedbackDialog } from "@/components/admin/FeedbackDialog";
 import { useAdminList } from "@/hooks/UseAdminList";
 import { usePanelDialog } from "@/hooks/UsePanelDialog";
-import { useTabFilters } from "@/hooks/UseTabJump";
+import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
 import { formatMoment } from "@/lib/AdminFormat";
 import { ADMIN_PAGE_SIZE, QUEUE_STATUS, adminQueries } from "@/lib/AdminQueries";
 import {
@@ -113,8 +113,8 @@ export function FeedbackPanel() {
     kind: "",
     user: "",
   });
-  const status = STATUSES.find((option) => option.value === filters.status)?.value ?? QUEUE_STATUS;
-  const kind = KINDS.find((option) => option.value === filters.kind)?.value ?? "";
+  const status = knownOption(STATUSES, filters.status, QUEUE_STATUS);
+  const kind = knownOption(KINDS, filters.kind, "");
   const { user } = filters;
   const dialog = usePanelDialog<AdminFeedback>();
   const list = useAdminList({

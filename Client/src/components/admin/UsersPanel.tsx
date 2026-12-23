@@ -19,6 +19,7 @@ import { UserDetailDialog } from "@/components/admin/UserDetailDialog";
 import { UserFlags } from "@/components/admin/UserFlags";
 import { useAdminList, useDebouncedValue } from "@/hooks/UseAdminList";
 import { usePanelDialog } from "@/hooks/UsePanelDialog";
+import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
 import { formatDay } from "@/lib/AdminFormat";
 import { ADMIN_PAGE_SIZE, adminQueries } from "@/lib/AdminQueries";
 
@@ -69,7 +70,8 @@ function UserRow({ user, onOpen }: { user: AdminUser; onOpen: () => void }) {
 /** 用户：找到一个人，看看资料，再给徽章、封禁或设为管理员。 */
 export function UsersPanel() {
   const [keyword, setKeyword] = useState("");
-  const [group, setGroup] = useState<Group>("all");
+  const [filters, setFilters] = useTabFilters("users", { group: "all" });
+  const group = knownOption(GROUPS, filters.group, "all");
   const detail = usePanelDialog<AdminUser>();
   // 停止输入后再查，连续敲字不逐字请求。
   const query = useDebouncedValue(keyword.trim());
@@ -90,7 +92,12 @@ export function UsersPanel() {
   return (
     <div>
       <AdminPanelHeader title="用户" count={list.count} query={list.query}>
-        <AdminSegmentedFilter label="看哪些人" value={group} options={GROUPS} onChange={setGroup} />
+        <AdminSegmentedFilter
+          label="看哪些人"
+          value={group}
+          options={GROUPS}
+          onChange={(value) => setFilters({ group: value })}
+        />
         <AdminSearchField label="QQ 号或昵称" value={keyword} onChange={setKeyword} />
       </AdminPanelHeader>
       <SwitchingContent query={list.query}>
@@ -103,7 +110,7 @@ export function UsersPanel() {
             filtered
               ? () => {
                   setKeyword("");
-                  setGroup("all");
+                  setFilters({ group: "all" });
                 }
               : undefined
           }

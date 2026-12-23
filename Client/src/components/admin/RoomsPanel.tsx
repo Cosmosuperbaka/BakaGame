@@ -14,7 +14,7 @@ import {
 import { roomPhaseLabel } from "@/components/admin/AdminPhases";
 import { useAdminQuery } from "@/hooks/UseAdminQuery";
 import { usePanelDialog } from "@/hooks/UsePanelDialog";
-import { useTabFilters } from "@/hooks/UseTabJump";
+import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
 import { apiErrorMessage } from "@/lib/Api";
 import { GAME_FILTER, GAME_LABELS, formatAgo, formatDateTime } from "@/lib/AdminFormat";
 import { adminQueries } from "@/lib/AdminQueries";
@@ -185,7 +185,7 @@ function RoomsSkeleton() {
 /** 房间：现在开着哪些、谁在里面；可以关掉一间，或把谁移出去。 */
 export function RoomsPanel() {
   const [filters, setFilters] = useTabFilters("rooms", { game: "" });
-  const game = GAME_FILTER.find((option) => option.value === filters.game)?.value ?? "";
+  const game = knownOption(GAME_FILTER, filters.game, "");
   const dialog = usePanelDialog<Pending>();
   const pending = dialog.value;
   const rooms = useAdminQuery(adminQueries.rooms(game), "房间列表没有读出来");

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Swords } from "lucide-react";
-import type { GameRecordItem, RecordedGameKind } from "@bakagame/shared";
+import type { GameRecordItem } from "@bakagame/shared";
 import {
   AdminLedger,
   AdminLedgerRow,
@@ -16,6 +16,7 @@ import {
 import { GameRecordDialog } from "@/components/admin/GameRecordDialog";
 import { useAdminList, useDebouncedValue } from "@/hooks/UseAdminList";
 import { usePanelDialog } from "@/hooks/UsePanelDialog";
+import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
 import { GAME_FILTER, GAME_LABELS, formatDuration, formatMoment } from "@/lib/AdminFormat";
 import { ADMIN_PAGE_SIZE, adminQueries } from "@/lib/AdminQueries";
 
@@ -61,7 +62,8 @@ function GameRow({ item, onOpen }: { item: GameRecordItem; onOpen: () => void })
 
 /** 对局：一个房间从创建到关闭是一局，点开看笔录。 */
 export function GamesPanel() {
-  const [game, setGame] = useState<RecordedGameKind | "">("");
+  const [filters, setFilters] = useTabFilters("games", { game: "" });
+  const game = knownOption(GAME_FILTER, filters.game, "");
   const [roomId, setRoomId] = useState("");
   const dialog = usePanelDialog<string>();
   // 房号是精确匹配，停止输入后再查：输入过程中的中间串不会各发一次请求。
@@ -77,14 +79,19 @@ export function GamesPanel() {
   });
   const { items, query } = list;
   const clearFilters = () => {
-    setGame("");
     setRoomId("");
+    setFilters({ game: "" });
   };
 
   return (
     <div>
       <AdminPanelHeader title="对局" count={list.count} query={query}>
-        <AdminSegmentedFilter label="游戏" value={game} options={GAME_FILTER} onChange={setGame} />
+        <AdminSegmentedFilter
+          label="游戏"
+          value={game}
+          options={GAME_FILTER}
+          onChange={(value) => setFilters({ game: value })}
+        />
         <AdminSearchField
           label="房号"
           placeholder="完整房号"

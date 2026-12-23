@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import type { AdminAntiCheatReview, AntiCheatReviewStatus } from "@bakagame/shared";
 import { PlayerAvatar } from "@/components/common/PlayerAvatar";
@@ -17,6 +16,7 @@ import {
 import { ReviewDialog } from "@/components/admin/ReviewDialog";
 import { useAdminList } from "@/hooks/UseAdminList";
 import { usePanelDialog } from "@/hooks/UsePanelDialog";
+import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
 import { formatMoment } from "@/lib/AdminFormat";
 import { ADMIN_PAGE_SIZE, QUEUE_STATUS, adminQueries } from "@/lib/AdminQueries";
 import { ANTI_CHEAT_REVIEW_LABELS, CEE_CLIENT_TYPE_LABELS } from "@/lib/AntiCheatCopy";
@@ -70,7 +70,8 @@ function ReviewRow({ item, onOpen }: { item: AdminAntiCheatReview; onOpen: () =>
 
 /** 反作弊：系统觉得可疑的回合排在这里，由人看过再决定。 */
 export function AntiCheatPanel() {
-  const [status, setStatus] = useState<AntiCheatReviewStatus>(QUEUE_STATUS);
+  const [filters, setFilters] = useTabFilters("anticheat", { status: QUEUE_STATUS });
+  const status = knownOption(STATUSES, filters.status, QUEUE_STATUS);
   const dialog = usePanelDialog<AdminAntiCheatReview>();
   const list = useAdminList({
     query: adminQueries.antiCheatList,
@@ -83,7 +84,12 @@ export function AntiCheatPanel() {
   return (
     <div>
       <AdminPanelHeader title="反作弊" count={list.count} query={list.query}>
-        <AdminSegmentedFilter label="状态" value={status} options={STATUSES} onChange={setStatus} />
+        <AdminSegmentedFilter
+          label="状态"
+          value={status}
+          options={STATUSES}
+          onChange={(value) => setFilters({ status: value })}
+        />
       </AdminPanelHeader>
       <SwitchingContent query={list.query}>
         <QueryState
