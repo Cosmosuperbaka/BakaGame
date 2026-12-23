@@ -20,6 +20,12 @@ import {
   ROOM_VISIBILITIES,
 } from "./ModelValues";
 import { GAME_IDS } from "./Protocol";
+import {
+  gameReplayItemSchema,
+  gameReplayRoundSchema,
+  gameReplaySchema,
+  rankedReplaySchema,
+} from "./ReplayContract";
 import { adminRuntimeSettingSchema, runtimeSettingKeySchema } from "./RuntimeSettings";
 import { adminBangumiMirrorStatusSchema } from "./BangumiMirror";
 import {
@@ -210,21 +216,6 @@ const gameRecordPlayerSchema = z.object({
   userId: z.string().nullable(),
   name: z.string(),
   score: z.number().int(),
-});
-/** 玩家仅可读取本人参加过的已结算回合；字段白名单与后台记录相互独立。 */
-export const gameReplaySchema = z.object({
-  game: recordedGameSchema,
-  roomId: z.string(),
-  rounds: z.array(
-    z.object({
-      number: z.number().int(),
-      startedAt: z.number().int(),
-      endedAt: z.number().int(),
-      events: z.array(z.object({ at: z.number().int(), title: z.string(), detail: z.string() })),
-      result: z.string(),
-      scores: z.array(z.object({ name: z.string(), score: z.number() })),
-    })
-  ),
 });
 export const gameRecordItemSchema = z.object({
   id: z.string(),
@@ -425,6 +416,8 @@ export type RpcAuth = "public" | "session" | "admin";
 export type RpcBusinessStatus = 401 | 403 | 404 | 409;
 const op = (description: string, auth: RpcAuth, ...businessStatuses: RpcBusinessStatus[]) =>
   oc.meta({ description, auth, businessStatuses });
+
+const replayId = z.string().min(1).max(36);
 
 const adminContract = {
   users: {
@@ -703,13 +696,6 @@ export const apiContract = {
       "当前登录资料与身份徽章；未登录返回 `null`（不报 401）。顺带按节流刷新 QQ 头像，每次访问调用一次即可。",
       "public"
     ).output(accountProfileSchema.nullable()),
-    gameReplay: op(
-      "读取本人参与的已结算回合及其关键事件。没有可见回合与记录不存在均返回 404。",
-      "session",
-      404
-    )
-      .input(z.object({ id: z.string().min(1).max(36) }))
-      .output(gameReplaySchema),
     updateProfile: op(
       "修改账号资料：QQ 号公开开关与账号昵称。昵称经统一清洗与敏感词检测，与当前昵称相同视为未修改；" +
         "距上次改名不足冷却期时回 `NAME_CHANGE_COOLDOWN`，文案带可再次修改的时间。",
@@ -737,6 +723,33 @@ export const apiContract = {
     )
       .input(z.object({ userId: z.string().min(1).max(64) }))
       .output(publicProfileSchema),
+  },
+  replays: {
+    list: op("本人参加过的对局，最近结束的在前；可只看一款游戏。", "session")
+      .input(z.object({ game: recordedGameSchema.optional(), ...page }))
+      .output(paged(gameReplayItemSchema)),
+    get: op(
+      "一局里本人参加过的已结算回合。没有可见回合与记录不存在均返回 404；刚结算的回合可能还在落库，稍后再取。",
+      "session",
+      404
+    )
+      .input(z.object({ id: replayId }))
+      .output(gameReplaySchema),
+    round: op(
+      "一个回合的完整经过，按游戏区分形状。猜角色的反馈由题库现算，不在记录里。",
+      "session",
+      404
+    )
+      .input(z.object({ id: replayId, number: z.number().int().min(1).max(100_000) }))
+      .output(gameReplayRoundSchema),
+    ranked: op("本人打过的一场排位：逐局答案与双方猜测。", "session", 404)
+      .input(z.object({ seriesId: replayId }))
+      .output(rankedReplaySchema),
+    characterImage: op("回放里的角色图；没有图时为空。", "session")
+      .input(
+        z.object({ characterId: z.number().int().positive(), size: z.enum(["grid", "large"]) })
+      )
+      .output(z.object({ imageUrl: z.string().nullable() })),
   },
   settings: {
     get: op("读取云端设置：偏好文档与两个音乐平台的账号会话。", "session").output(
@@ -793,7 +806,6 @@ export type AdminUser = z.infer<typeof adminUserSchema>;
 export type AdminUserDetail = z.infer<typeof adminUserDetailSchema>;
 export type GameRecordItem = z.infer<typeof gameRecordItemSchema>;
 export type GameRecordDetail = z.infer<typeof gameRecordDetailSchema>;
-export type GameReplay = z.infer<typeof gameReplaySchema>;
 export type AdminFeedback = z.infer<typeof adminFeedbackSchema>;
 export type AdminFeedbackDetail = z.infer<typeof adminFeedbackDetailSchema>;
 export type AdminAntiCheatReview = z.infer<typeof adminAntiCheatReviewSchema>;

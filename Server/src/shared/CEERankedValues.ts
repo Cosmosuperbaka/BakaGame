@@ -23,6 +23,8 @@ export const CEE_RANKED_COUNTDOWN_MS = 5_000;
 /** 每局常规时段。 */
 export const CEE_RANKED_GAME_MS = 180_000;
 export const CEE_RANKED_OVERTIME_MS = 45_000;
+/** 每局每方能猜的次数。 */
+export const CEE_RANKED_ATTEMPTS = 10;
 /** 骤死加时每方追加的次数。 */
 export const CEE_RANKED_OVERTIME_ATTEMPTS = 2;
 /** 局间展示上一局结果的时长。 */
@@ -74,7 +76,7 @@ export function createCEERankedSettings(
     topNSubjects: tier.topNSubjects,
     useSubjectPerYear: false,
     mainCharacterOnly: true,
-    maxAttempts: 10,
+    maxAttempts: CEE_RANKED_ATTEMPTS,
     timeLimit: 0,
     subjectSearch: true,
     subjectTagNum: 4,

@@ -1,24 +1,28 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ORPCError } from "@orpc/client";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { GameReplay } from "@bakagame/shared";
-import { SONG_REPLAY } from "@/stories/fixtures/GameReplay";
+import { matchReplay } from "@/stories/fixtures/Replay";
 import { useAccountStore, resetAccountStoreForTest } from "@/stores/UseAccountStore";
 import { deferred } from "@/test/Deferred";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import GameReplayPage from "./GameReplayPage";
 
-const read = vi.hoisted(() => vi.fn());
+const { replay, rounds } = matchReplay("song");
+const get = vi.hoisted(() => vi.fn());
+const round = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/Api", async (actual) => ({
   ...(await actual<typeof import("@/lib/Api")>()),
-  api: { account: { gameReplay: read } },
+  api: { replays: { get, round } },
 }));
 
-function openPage() {
+function openPage(entries = ["/", "/replay/first"]) {
   return render(
-    <MemoryRouter initialEntries={["/replay/first"]}>
+    <MemoryRouter initialEntries={entries}>
       <Link to="/replay/next">切换记录</Link>
       <Routes>
+        <Route path="/" element={<p>首页</p>} />
         <Route path="/replay/:id" element={<GameReplayPage />} />
       </Routes>
     </MemoryRouter>
@@ -26,43 +30,69 @@ function openPage() {
 }
 
 beforeEach(() => {
-  read.mockReset();
+  stubMatchMedia(true);
+  get.mockReset();
+  round.mockReset();
+  round.mockImplementation(async ({ number }: { number: number }) => rounds[number - 1]);
   useAccountStore.setState({ status: "signedIn" });
 });
-afterEach(resetAccountStoreForTest);
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetAccountStoreForTest();
+});
 
-it("游客看到登录按钮，登录后加载回放，退出即隐藏", async () => {
-  read.mockResolvedValue(SONG_REPLAY);
+const room = (id: string) => screen.findByText(new RegExp(id));
+
+it("游客看到登录按钮，登录后进到当时的房间，退出登录立即收起", async () => {
+  get.mockResolvedValue(replay);
   useAccountStore.setState({ status: "guest" });
   openPage();
-  expect(screen.getByRole("button", { name: "登录" })).toBeVisible();
-  expect(read).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "登录" })).toBeInTheDocument();
+  expect(get).not.toHaveBeenCalled();
   act(() => useAccountStore.setState({ status: "signedIn" }));
-  expect(await screen.findByText("房间 1234")).toBeVisible();
+  expect(await screen.findByRole("region", { name: "放映控制" })).toBeInTheDocument();
+  expect(await room("1234")).toBeInTheDocument();
   act(() => useAccountStore.setState({ status: "guest" }));
-  expect(screen.queryByText("房间 1234")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("region", { name: "放映控制" })).toBeNull());
 });
 
 it("切换记录立即取消旧读取，旧响应晚到不会覆盖新对局", async () => {
   const pending = deferred<GameReplay>();
-  read
-    .mockReturnValueOnce(pending.promise)
-    .mockResolvedValueOnce({ ...SONG_REPLAY, roomId: "5678" });
+  get.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ ...replay, roomId: "5678" });
   openPage();
-  const signal = read.mock.calls[0]?.[1].signal as AbortSignal;
+  const signal = get.mock.calls[0]?.[1].signal as AbortSignal;
   fireEvent.click(screen.getByRole("link", { name: "切换记录" }));
   expect(signal.aborted).toBe(true);
-  expect(await screen.findByText("房间 5678")).toBeVisible();
-  await act(async () => pending.resolve(SONG_REPLAY));
-  expect(screen.queryByText("房间 1234")).toBeNull();
+  expect(await room("5678")).toBeInTheDocument();
+  await act(async () => pending.resolve(replay));
+  expect(screen.queryByText(/1234/)).toBeNull();
 });
 
-it("临时请求失败允许重试，无可见记录给出统一结果", async () => {
-  read
+it("临时失败可以重试；看不到的记录给同一句说明，不给重试", async () => {
+  get
     .mockRejectedValueOnce(new Error("network"))
     .mockRejectedValueOnce(new ORPCError("NOT_FOUND", { status: 404 }));
   openPage();
-  fireEvent.click(await screen.findByRole("button", { name: "重新加载" }));
-  expect(await screen.findByText("找不到可供当前账号查看的对局回放。")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "重新加载" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "再试一次" }));
+  expect(await screen.findByRole("heading", { name: "没有找到这场对局" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "再试一次" })).toBeNull();
+});
+
+it("登录已过期时改为请他重新登录", async () => {
+  get.mockRejectedValue(new ORPCError("UNAUTHORIZED", { status: 401 }));
+  openPage();
+  expect(await screen.findByRole("button", { name: "登录" })).toBeInTheDocument();
+});
+
+it("退出回放：站内进来的退回原处，直接打开链接的去首页", async () => {
+  get.mockResolvedValue(replay);
+  const direct = openPage(["/replay/first"]);
+  fireEvent.click(await screen.findByRole("button", { name: "退出回放" }));
+  expect(await screen.findByText("首页")).toBeInTheDocument();
+  direct.unmount();
+
+  openPage();
+  fireEvent.click(screen.getByRole("link", { name: "切换记录" }));
+  fireEvent.click(await screen.findByRole("button", { name: "退出回放" }));
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith({ id: "first" }, expect.anything()));
 });

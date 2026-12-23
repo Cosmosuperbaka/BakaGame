@@ -4,7 +4,12 @@ import { AccountService } from "../src/application/AccountService";
 import { AdminService } from "../src/application/AdminService";
 import { AppSettings } from "../src/application/AppSettings";
 import { InMemoryAntiCheatReviewQueue } from "../src/application/CEEAntiCheatSignals";
+import {
+  GameReplayService,
+  type GameReplayServiceOptions,
+} from "../src/application/GameReplayService";
 import { SiteStatsService } from "../src/application/SiteStatsService";
+import { AppError } from "../src/domain/Errors";
 import type { SentryApiClient } from "../src/infrastructure/SentryApi";
 import type {
   PageDelta,
@@ -28,10 +33,7 @@ import type {
 } from "../src/infrastructure/db/AuditLogRepository";
 import type { BadgeRepository } from "../src/infrastructure/db/BadgeRepository";
 import type { RegistrationRepository } from "../src/infrastructure/db/RegistrationRepository";
-import type {
-  GameRecordRepository,
-  GameReplayRepository,
-} from "../src/infrastructure/db/GameRecordRepository";
+import type { GameRecordRepository } from "../src/infrastructure/db/GameRecordRepository";
 import type { StatusEventRepository } from "../src/infrastructure/db/StatusEventRepository";
 import type {
   FeedbackFilter,
@@ -435,7 +437,8 @@ export const createAccountTestApp = (
     ownerQqNumber?: string;
     now?: () => number;
     gameRecords?: GameRecordRepository;
-    replayRecords?: GameReplayRepository;
+    /** 回放的三个来源；默认一局也查不到。 */
+    replays?: Partial<GameReplayServiceOptions>;
     /** 默认只接真实的谁是卧底服务，另两款为空房间桩；各游戏的后台控制口在各自测试里覆盖。 */
     rooms?: Partial<Record<RecordedGame, AdminRoomControl>>;
     sentry?: SentryApiClient;
@@ -509,7 +512,6 @@ export const createAccountTestApp = (
   const sentFeedback: Array<Parameters<FeedbackSink>[0]> = [];
   const sentry = { enabled: true, fail: false };
   const userData = new UserDataService({
-    replayRecords: options.replayRecords ?? { getForReplay: async () => null },
     settings,
     feedback,
     cipher: new SettingCipher(ACCOUNT_TEST_SECRET),
@@ -522,6 +524,21 @@ export const createAccountTestApp = (
     },
     logger,
     now: options.now,
+  });
+  const replays = new GameReplayService({
+    records: {
+      list: async () => ({ items: [], total: 0 }),
+      listReplayRounds: async () => null,
+      getReplayRound: async () => null,
+    },
+    ranked: { getSeriesAudit: async () => null },
+    characters: {
+      getCharacter: async () => {
+        throw new AppError("CEE_CHARACTER_NOT_FOUND", "本地角色资料不存在");
+      },
+      resolveCharacterImage: async () => undefined,
+    },
+    ...options.replays,
   });
   const audit = new MemoryAuditLogRepository();
   const siteStats = new MemorySiteStatsRepository(() => db.user as UserCountRow[]);
@@ -555,7 +572,7 @@ export const createAccountTestApp = (
     env,
     logger,
     games: { faker: whoIsFakerService },
-    account: { auth, service, userData, admin, visits, ready: Promise.resolve() },
+    account: { auth, service, userData, replays, admin, visits, ready: Promise.resolve() },
   });
 
   /** `B` 是响应信封里 `json` 的类型：默认按对象写，输出为标量的过程显式传。 */

@@ -69,9 +69,11 @@ function gameView(game: CEERankedGame, seat: CEERankedSeatIndex): CEERankedGameV
 function gameSummary(game: CEERankedGame, seat: CEERankedSeatIndex): CEERankedGameSummary {
   return {
     number: game.number,
+    startedAt: game.startsAt,
+    // 进入 games 的局必已结算，兜底只为收窄类型。
+    endedAt: game.endedAt ?? game.startsAt,
     answer: game.answer,
     winner: game.winner === null ? null : game.winner === seat ? "self" : "opponent",
-    // 进入 games 的局必已结算并带结束原因，兜底只为收窄类型。
     reason: game.endReason ?? "draw",
     overtime: game.overtime,
     guesses: game.seats[seat].guesses,

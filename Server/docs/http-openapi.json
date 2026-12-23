@@ -24,6 +24,10 @@
       "description": "QQ 邮箱验证码登录、账号资料与公开资料卡。"
     },
     {
+      "name": "Other",
+      "description": ""
+    },
+    {
       "name": "Settings",
       "description": "跨设备云同步的偏好与音乐账号会话。"
     },
@@ -2597,87 +2601,6 @@
         }
       }
     },
-    "/api/rpc/account/gameReplay": {
-      "post": {
-        "tags": [
-          "Account"
-        ],
-        "operationId": "account.gameReplay",
-        "summary": "account.gameReplay",
-        "description": "读取本人参与的已结算回合及其关键事件。没有可见回合与记录不存在均返回 404。",
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "json": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 36
-                      }
-                    },
-                    "required": [
-                      "id"
-                    ]
-                  }
-                },
-                "required": [
-                  "json"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "调用成功；业务数据在 `json` 字段内。",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "json": {
-                      "$ref": "#/components/schemas/GameReplay"
-                    }
-                  },
-                  "required": [
-                    "json"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "$ref": "#/components/responses/AccountDisabled"
-          }
-        }
-      }
-    },
     "/api/rpc/account/updateProfile": {
       "post": {
         "tags": [
@@ -2910,6 +2833,461 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
+    "/api/rpc/replays/list": {
+      "post": {
+        "tags": [
+          "Other"
+        ],
+        "operationId": "replays.list",
+        "summary": "replays.list",
+        "description": "本人参加过的对局，最近结束的在前；可只看一款游戏。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "game": {
+                        "type": "string",
+                        "enum": [
+                          "faker",
+                          "song",
+                          "cee"
+                        ]
+                      },
+                      "limit": {
+                        "default": 20,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                      },
+                      "offset": {
+                        "default": 0,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100000
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/GameReplayItem"
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "total"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
+    "/api/rpc/replays/get": {
+      "post": {
+        "tags": [
+          "Other"
+        ],
+        "operationId": "replays.get",
+        "summary": "replays.get",
+        "description": "一局里本人参加过的已结算回合。没有可见回合与记录不存在均返回 404；刚结算的回合可能还在落库，稍后再取。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 36
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "$ref": "#/components/schemas/GameReplay"
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
+    "/api/rpc/replays/round": {
+      "post": {
+        "tags": [
+          "Other"
+        ],
+        "operationId": "replays.round",
+        "summary": "replays.round",
+        "description": "一个回合的完整经过，按游戏区分形状。猜角色的反馈由题库现算，不在记录里。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 36
+                      },
+                      "number": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "$ref": "#/components/schemas/GameReplayRound"
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
+    "/api/rpc/replays/ranked": {
+      "post": {
+        "tags": [
+          "Other"
+        ],
+        "operationId": "replays.ranked",
+        "summary": "replays.ranked",
+        "description": "本人打过的一场排位：逐局答案与双方猜测。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "seriesId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 36
+                      }
+                    },
+                    "required": [
+                      "seriesId"
+                    ]
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "$ref": "#/components/schemas/RankedReplay"
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
+    "/api/rpc/replays/characterImage": {
+      "post": {
+        "tags": [
+          "Other"
+        ],
+        "operationId": "replays.characterImage",
+        "summary": "replays.characterImage",
+        "description": "回放里的角色图；没有图时为空。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "characterId": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "size": {
+                        "type": "string",
+                        "enum": [
+                          "grid",
+                          "large"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "characterId",
+                      "size"
+                    ]
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "imageUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "imageUrl"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -8305,6 +8683,9 @@
       "GameReplay": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string"
+          },
           "game": {
             "type": "string",
             "enum": [
@@ -8336,49 +8717,2714 @@
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
                 },
-                "events": {
-                  "type": "array",
-                  "items": {
+                "players": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "number",
+                "startedAt",
+                "endedAt",
+                "players"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "game",
+          "roomId",
+          "rounds"
+        ],
+        "additionalProperties": false
+      },
+      "GameReplayItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "game": {
+            "type": "string",
+            "enum": [
+              "faker",
+              "song",
+              "cee"
+            ]
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "roundCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "startedAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "endedAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "players": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number"
+                },
+                "self": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "score",
+                "self"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "game",
+          "roomId",
+          "roundCount",
+          "startedAt",
+          "endedAt",
+          "players"
+        ],
+        "additionalProperties": false
+      },
+      "GameReplayRound": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "game": {
+                "type": "string",
+                "const": "faker"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "startedAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "endedAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "omitted": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "seats": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "type": "number"
+                    },
+                    "total": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "role": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "civilian",
+                            "undercover",
+                            "angel",
+                            "blank"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "score",
+                    "total",
+                    "role"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "questioner": {
+                "anyOf": [
+                  {
                     "type": "object",
                     "properties": {
-                      "at": {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      "title": {
+                      "id": {
                         "type": "string"
                       },
-                      "detail": {
+                      "name": {
                         "type": "string"
                       }
                     },
                     "required": [
-                      "at",
-                      "title",
-                      "detail"
+                      "id",
+                      "name"
                     ],
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
                   }
-                },
-                "result": {
-                  "type": "string"
-                },
-                "scores": {
-                  "type": "array",
-                  "items": {
+                ]
+              },
+              "words": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "civilianWord": {
+                        "type": "string"
+                      },
+                      "undercoverWord": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "civilianWord",
+                      "undercoverWord"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "winner": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "good",
+                      "undercover",
+                      "blank",
+                      "aborted"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "revealRoleOnDeath": {
+                "type": "boolean"
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "description"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "playerId": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "description",
+                            "tieBreak",
+                            "supplement"
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "cycle": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "order": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "tieBreakIndex": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "supplementIndex": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "at",
+                        "playerId",
+                        "kind",
+                        "text",
+                        "cycle",
+                        "order",
+                        "tieBreakIndex",
+                        "supplementIndex"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "vote"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "day": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "tieBreak": {
+                          "type": "boolean"
+                        },
+                        "votes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "voterId": {
+                                "type": "string"
+                              },
+                              "targetId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "voterId",
+                              "targetId"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "eliminatedIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "tieBreakCandidateIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "at",
+                        "day",
+                        "tieBreak",
+                        "votes",
+                        "eliminatedIds",
+                        "tieBreakCandidateIds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "night"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "day": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "actorId": {
+                                "type": "string"
+                              },
+                              "actorRole": {
+                                "type": "string",
+                                "enum": [
+                                  "civilian",
+                                  "undercover"
+                                ]
+                              },
+                              "targetId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "actorId",
+                              "actorRole"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "eliminatedIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "at",
+                        "day",
+                        "actions",
+                        "eliminatedIds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "blankGuess"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "day": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "playerId": {
+                          "type": "string"
+                        },
+                        "words": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "success": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "active",
+                                "eliminated",
+                                "finale"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reviewed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "at",
+                        "day",
+                        "playerId",
+                        "words",
+                        "success",
+                        "reason",
+                        "reviewed"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "removal"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "day": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "playerId": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "left",
+                            "timeout",
+                            "kicked",
+                            "disconnected"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "at",
+                        "day",
+                        "playerId",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "game",
+              "number",
+              "startedAt",
+              "endedAt",
+              "omitted",
+              "seats",
+              "questioner",
+              "words",
+              "winner",
+              "reason",
+              "revealRoleOnDeath",
+              "events"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "game": {
+                "type": "string",
+                "const": "song"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "startedAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "endedAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "omitted": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "questionType": {
+                "type": "string",
+                "enum": [
+                  "song",
+                  "anime"
+                ]
+              },
+              "automatic": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "maxGuesses": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "skipped": {
+                "type": "boolean"
+              },
+              "solo": {
+                "type": "boolean"
+              },
+              "seats": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "type": "number"
+                    },
+                    "total": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "team": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "part": {
+                      "type": "string",
+                      "enum": [
+                        "submitter",
+                        "guessing",
+                        "observing"
+                      ]
+                    },
+                    "correctGuesses": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "totalGuesses": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "score",
+                    "total",
+                    "team",
+                    "part",
+                    "correctGuesses",
+                    "totalGuesses"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "song": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "artist": {
+                        "type": "string"
+                      },
+                      "album": {
+                        "type": "string"
+                      },
+                      "pictureUrl": {
+                        "type": "string"
+                      },
+                      "releaseYear": {
+                        "type": "number"
+                      },
+                      "language": {
+                        "type": "string"
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "artist",
+                      "tags"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "anime": {
+                "anyOf": [
+                  {
                     "type": "object",
                     "properties": {
                       "name": {
                         "type": "string"
                       },
-                      "score": {
+                      "nameCn": {
+                        "type": "string"
+                      },
+                      "imageUrl": {
+                        "type": "string"
+                      },
+                      "year": {
                         "type": "number"
+                      },
+                      "rating": {
+                        "type": "number"
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
                       "name",
-                      "score"
+                      "nameCn",
+                      "tags"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "difficulty": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "factors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "playerId": {
+                      "type": "string"
+                    },
+                    "speed": {
+                      "type": "number"
+                    },
+                    "precision": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "playerId",
+                    "speed",
+                    "precision"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "guess"
+                    },
+                    "at": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "playerId": {
+                      "type": "string"
+                    },
+                    "guessNumber": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "wrong",
+                        "timeout",
+                        "correct",
+                        "gaveUp"
+                      ]
+                    },
+                    "song": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "artist": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "artist"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "anime": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "feedback": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "releaseYear": {
+                              "type": "number"
+                            },
+                            "releaseYearDirection": {
+                              "type": "string",
+                              "enum": [
+                                "higher",
+                                "lower",
+                                "equal",
+                                "unknown"
+                              ]
+                            },
+                            "popularity": {
+                              "type": "number"
+                            },
+                            "popularityDirection": {
+                              "type": "string",
+                              "enum": [
+                                "higher",
+                                "lower",
+                                "equal",
+                                "unknown"
+                              ]
+                            },
+                            "languageMatch": {
+                              "type": "boolean"
+                            },
+                            "sharedTags": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "releaseYearDirection",
+                            "popularityDirection",
+                            "sharedTags"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "at",
+                    "playerId",
+                    "guessNumber",
+                    "result",
+                    "song",
+                    "anime",
+                    "feedback"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "game",
+              "number",
+              "startedAt",
+              "endedAt",
+              "omitted",
+              "questionType",
+              "automatic",
+              "maxGuesses",
+              "skipped",
+              "solo",
+              "seats",
+              "song",
+              "anime",
+              "difficulty",
+              "factors",
+              "events"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "game": {
+                "type": "string",
+                "const": "cee"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "startedAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "endedAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "omitted": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "rules": {
+                "type": "object",
+                "properties": {
+                  "syncMode": {
+                    "type": "boolean"
+                  },
+                  "nonstopMode": {
+                    "type": "boolean"
+                  },
+                  "maxAttempts": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "syncMode",
+                  "nonstopMode",
+                  "maxAttempts"
+                ],
+                "additionalProperties": false
+              },
+              "seats": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "type": "number"
+                    },
+                    "total": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "team": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rank": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "base": {
+                              "type": "number"
+                            },
+                            "firstGuess": {
+                              "type": "number"
+                            },
+                            "quickGuess": {
+                              "type": "number"
+                            },
+                            "partial": {
+                              "type": "number"
+                            },
+                            "setter": {
+                              "type": "number"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "base",
+                            "firstGuess",
+                            "quickGuess",
+                            "partial",
+                            "setter",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "score",
+                    "total",
+                    "team",
+                    "rank",
+                    "detail"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "setterId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "answerName": {
+                "type": "string"
+              },
+              "answer": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "nameCn": {
+                        "type": "string"
+                      },
+                      "imageUrl": {
+                        "type": "string"
+                      },
+                      "gender": {
+                        "type": "string",
+                        "enum": [
+                          "male",
+                          "female",
+                          "?"
+                        ]
+                      },
+                      "popularity": {
+                        "type": "number"
+                      },
+                      "summary": {
+                        "type": "string"
+                      },
+                      "appearances": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "nameCn": {
+                              "type": "string"
+                            },
+                            "year": {
+                              "type": "number"
+                            },
+                            "rating": {
+                              "type": "number"
+                            },
+                            "ratingCount": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "nameCn",
+                            "year",
+                            "rating",
+                            "ratingCount"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "highestRating": {
+                        "type": "number"
+                      },
+                      "earliestAppearance": {
+                        "type": "number"
+                      },
+                      "latestAppearance": {
+                        "type": "number"
+                      },
+                      "subjectTags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "characterTags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "voiceActors": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "metaTags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "comparisonAppearances": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "nameCn": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "nameCn"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "extraTags": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "section": {
+                              "type": "string"
+                            },
+                            "tags": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "section",
+                            "tags"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "nameCn",
+                      "gender",
+                      "popularity",
+                      "summary",
+                      "appearances",
+                      "highestRating",
+                      "earliestAppearance",
+                      "latestAppearance",
+                      "subjectTags",
+                      "characterTags",
+                      "voiceActors",
+                      "metaTags",
+                      "comparisonAppearances",
+                      "extraTags"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "guess"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "playerId": {
+                          "type": "string"
+                        },
+                        "correct": {
+                          "type": "boolean"
+                        },
+                        "partial": {
+                          "type": "boolean"
+                        },
+                        "syncRound": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "characterName": {
+                          "type": "string"
+                        },
+                        "character": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameCn": {
+                                  "type": "string"
+                                },
+                                "imageUrl": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "nameCn"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "feedback": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "gender": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ]
+                                    },
+                                    "comparison": {
+                                      "type": "string",
+                                      "enum": [
+                                        "=",
+                                        "+",
+                                        "++",
+                                        "-",
+                                        "--",
+                                        "?",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "comparison"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "popularity": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ]
+                                    },
+                                    "comparison": {
+                                      "type": "string",
+                                      "enum": [
+                                        "=",
+                                        "+",
+                                        "++",
+                                        "-",
+                                        "--",
+                                        "?",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "comparison"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "rating": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ]
+                                    },
+                                    "comparison": {
+                                      "type": "string",
+                                      "enum": [
+                                        "=",
+                                        "+",
+                                        "++",
+                                        "-",
+                                        "--",
+                                        "?",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "comparison"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "appearancesCount": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ]
+                                    },
+                                    "comparison": {
+                                      "type": "string",
+                                      "enum": [
+                                        "=",
+                                        "+",
+                                        "++",
+                                        "-",
+                                        "--",
+                                        "?",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "comparison"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "earliestAppearance": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ]
+                                    },
+                                    "comparison": {
+                                      "type": "string",
+                                      "enum": [
+                                        "=",
+                                        "+",
+                                        "++",
+                                        "-",
+                                        "--",
+                                        "?",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "comparison"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "latestAppearance": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ]
+                                    },
+                                    "comparison": {
+                                      "type": "string",
+                                      "enum": [
+                                        "=",
+                                        "+",
+                                        "++",
+                                        "-",
+                                        "--",
+                                        "?",
+                                        "yes",
+                                        "no"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "comparison"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "sharedAppearances": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "nameCn": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "nameCn"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "tags": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string"
+                                      },
+                                      "matched": {
+                                        "type": "boolean"
+                                      },
+                                      "hidden": {
+                                        "type": "boolean"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "subject",
+                                          "character",
+                                          "voice"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "text",
+                                      "matched",
+                                      "hidden",
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "extraTags": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "section": {
+                                        "type": "string"
+                                      },
+                                      "tags": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "text": {
+                                              "type": "string"
+                                            },
+                                            "matched": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": [
+                                            "text",
+                                            "matched"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "section",
+                                      "tags"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "gender",
+                                "popularity",
+                                "rating",
+                                "appearancesCount",
+                                "earliestAppearance",
+                                "latestAppearance",
+                                "sharedAppearances",
+                                "tags",
+                                "extraTags"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "at",
+                        "playerId",
+                        "correct",
+                        "partial",
+                        "syncRound",
+                        "characterName",
+                        "character",
+                        "feedback"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "surrender",
+                            "timeout"
+                          ]
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "playerIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "used": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "at",
+                        "playerIds",
+                        "used"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "game",
+              "number",
+              "startedAt",
+              "endedAt",
+              "omitted",
+              "rules",
+              "seats",
+              "setterId",
+              "answerName",
+              "answer",
+              "events"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "RankedReplay": {
+        "type": "object",
+        "properties": {
+          "seriesId": {
+            "type": "string"
+          },
+          "endedAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "tier": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "d1",
+                  "d2",
+                  "d3",
+                  "d4",
+                  "d5"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "self": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "points": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "name",
+              "points"
+            ],
+            "additionalProperties": false
+          },
+          "opponent": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "points": {
+                "type": "number"
+              },
+              "isBot": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "points",
+              "isBot"
+            ],
+            "additionalProperties": false
+          },
+          "games": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "startedAt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "endedAt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "answer": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "nameCn": {
+                      "type": "string"
+                    },
+                    "imageUrl": {
+                      "type": "string"
+                    },
+                    "gender": {
+                      "type": "string",
+                      "enum": [
+                        "male",
+                        "female",
+                        "?"
+                      ]
+                    },
+                    "popularity": {
+                      "type": "number"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "appearances": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "nameCn": {
+                            "type": "string"
+                          },
+                          "year": {
+                            "type": "number"
+                          },
+                          "rating": {
+                            "type": "number"
+                          },
+                          "ratingCount": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "nameCn",
+                          "year",
+                          "rating",
+                          "ratingCount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "highestRating": {
+                      "type": "number"
+                    },
+                    "earliestAppearance": {
+                      "type": "number"
+                    },
+                    "latestAppearance": {
+                      "type": "number"
+                    },
+                    "subjectTags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "characterTags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "voiceActors": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "metaTags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "comparisonAppearances": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "nameCn": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "nameCn"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "extraTags": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "section": {
+                            "type": "string"
+                          },
+                          "tags": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "section",
+                          "tags"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "nameCn",
+                    "gender",
+                    "popularity",
+                    "summary",
+                    "appearances",
+                    "highestRating",
+                    "earliestAppearance",
+                    "latestAppearance",
+                    "subjectTags",
+                    "characterTags",
+                    "voiceActors",
+                    "metaTags",
+                    "comparisonAppearances",
+                    "extraTags"
+                  ],
+                  "additionalProperties": false
+                },
+                "winner": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "self",
+                        "opponent"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "solved",
+                    "surrender",
+                    "draw"
+                  ]
+                },
+                "overtime": {
+                  "type": "boolean"
+                },
+                "guesses": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "playerId": {
+                        "type": "string"
+                      },
+                      "playerName": {
+                        "type": "string"
+                      },
+                      "character": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "nameCn": {
+                            "type": "string"
+                          },
+                          "imageUrl": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "nameCn"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "correct": {
+                        "type": "boolean"
+                      },
+                      "partial": {
+                        "type": "boolean"
+                      },
+                      "syncRound": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "createdAt": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "feedback": {
+                        "type": "object",
+                        "properties": {
+                          "gender": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "popularity": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "rating": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "appearancesCount": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "earliestAppearance": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "latestAppearance": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "sharedAppearances": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameCn": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "nameCn"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "tags": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string"
+                                },
+                                "matched": {
+                                  "type": "boolean"
+                                },
+                                "hidden": {
+                                  "type": "boolean"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "subject",
+                                    "character",
+                                    "voice"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "matched",
+                                "hidden",
+                                "kind"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "extraTags": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "section": {
+                                  "type": "string"
+                                },
+                                "tags": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string"
+                                      },
+                                      "matched": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "text",
+                                      "matched"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "section",
+                                "tags"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "gender",
+                          "popularity",
+                          "rating",
+                          "appearancesCount",
+                          "earliestAppearance",
+                          "latestAppearance",
+                          "sharedAppearances",
+                          "tags",
+                          "extraTags"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "playerId",
+                      "playerName",
+                      "character",
+                      "correct",
+                      "partial",
+                      "syncRound",
+                      "createdAt",
+                      "feedback"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "opponentGuesses": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "playerId": {
+                        "type": "string"
+                      },
+                      "playerName": {
+                        "type": "string"
+                      },
+                      "character": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "nameCn": {
+                            "type": "string"
+                          },
+                          "imageUrl": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "nameCn"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "correct": {
+                        "type": "boolean"
+                      },
+                      "partial": {
+                        "type": "boolean"
+                      },
+                      "syncRound": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "createdAt": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "feedback": {
+                        "type": "object",
+                        "properties": {
+                          "gender": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "popularity": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "rating": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "appearancesCount": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "earliestAppearance": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "latestAppearance": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ]
+                              },
+                              "comparison": {
+                                "type": "string",
+                                "enum": [
+                                  "=",
+                                  "+",
+                                  "++",
+                                  "-",
+                                  "--",
+                                  "?",
+                                  "yes",
+                                  "no"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "comparison"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "sharedAppearances": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "nameCn": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "nameCn"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "tags": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string"
+                                },
+                                "matched": {
+                                  "type": "boolean"
+                                },
+                                "hidden": {
+                                  "type": "boolean"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "subject",
+                                    "character",
+                                    "voice"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "matched",
+                                "hidden",
+                                "kind"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "extraTags": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "section": {
+                                  "type": "string"
+                                },
+                                "tags": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string"
+                                      },
+                                      "matched": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "text",
+                                      "matched"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "section",
+                                "tags"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "gender",
+                          "popularity",
+                          "rating",
+                          "appearancesCount",
+                          "earliestAppearance",
+                          "latestAppearance",
+                          "sharedAppearances",
+                          "tags",
+                          "extraTags"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "playerId",
+                      "playerName",
+                      "character",
+                      "correct",
+                      "partial",
+                      "syncRound",
+                      "createdAt",
+                      "feedback"
                     ],
                     "additionalProperties": false
                   }
@@ -8388,18 +11434,24 @@
                 "number",
                 "startedAt",
                 "endedAt",
-                "events",
-                "result",
-                "scores"
+                "answer",
+                "winner",
+                "reason",
+                "overtime",
+                "guesses",
+                "opponentGuesses"
               ],
               "additionalProperties": false
             }
           }
         },
         "required": [
-          "game",
-          "roomId",
-          "rounds"
+          "seriesId",
+          "endedAt",
+          "tier",
+          "self",
+          "opponent",
+          "games"
         ],
         "additionalProperties": false
       },

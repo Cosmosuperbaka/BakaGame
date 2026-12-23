@@ -33,6 +33,8 @@ export interface PlayerListProps {
   questionType?: SongQuestionType;
   /** 每局猜测次数上限：组队时队伍标题给出共享的已用次数 */
   maxGuesses?: number;
+  /** 不知道总分的人（回放旧记录）；对局里恒为空 */
+  unknownScores?: ReadonlySet<string>;
 }
 
 export function SongPlayerList({
@@ -43,6 +45,7 @@ export function SongPlayerList({
   allowSpectators,
   questionType = "song",
   maxGuesses,
+  unknownScores,
 }: PlayerListProps) {
   const activePlayers = players.filter((player) => player.membership === "active");
   const observers = players.filter((player) => player.membership === "spectator");
@@ -73,6 +76,7 @@ export function SongPlayerList({
       phase={phase}
       questionType={questionType}
       hideSpectatorStatus={hideSpectatorStatus}
+      scoreUnknown={unknownScores?.has(player.id)}
       actionsPending={pending}
       onKick={kick}
       onTransferHost={transferHost}
@@ -99,6 +103,7 @@ export function SongPlayerList({
               members={members}
               phase={phase}
               maxGuesses={maxGuesses}
+              unknownScores={unknownScores}
             >
               {renderRows(members)}
             </SongTeamSection>
@@ -149,6 +154,7 @@ function SongTeamSection({
   members,
   phase,
   maxGuesses,
+  unknownScores,
   children,
 }: {
   ref?: Ref<HTMLElement>;
@@ -156,6 +162,7 @@ function SongTeamSection({
   members: SonGuessrPlayerView[];
   phase: SonGuessrPhase;
   maxGuesses?: number;
+  unknownScores?: ReadonlySet<string>;
   children: ReactNode;
 }) {
   const guessing = members.filter(
@@ -175,7 +182,7 @@ function SongTeamSection({
     <TeamSection
       ref={ref}
       team={team}
-      scores={members.map((player) => player.score)}
+      scores={members.map(({ id, score }) => (unknownScores?.has(id) ? undefined : score))}
       detail={detail}
     >
       {children}
@@ -191,6 +198,7 @@ interface SongPlayerRowProps {
   phase: SonGuessrPhase;
   questionType: SongQuestionType;
   hideSpectatorStatus: boolean;
+  scoreUnknown?: boolean;
   /** 有房主命令在途：管理动作保留在浮层里但不可点 */
   actionsPending: boolean;
   onKick: (playerId: string) => void;
@@ -205,6 +213,7 @@ function SongPlayerRow({
   phase,
   questionType,
   hideSpectatorStatus,
+  scoreUnknown = false,
   actionsPending,
   onKick,
   onTransferHost,
@@ -225,7 +234,7 @@ function SongPlayerRow({
   return (
     <PlayerRow
       name={player.name}
-      score={player.score}
+      score={scoreUnknown ? undefined : player.score}
       me={isMe}
       host={player.isHost}
       online={player.online}

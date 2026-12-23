@@ -29,7 +29,6 @@ export type {
   GameRecordItem,
   GameRecordDetail,
   AdminFeedback,
-  GameReplay,
   AdminFeedbackDetail,
   AntiCheatReviewStatus,
   AdminAntiCheatReview,
@@ -38,5 +37,17 @@ export type {
   AdminOverview,
   SentryOverview,
 } from "./ApiContract";
+export type {
+  GameReplay,
+  GameReplayItem,
+  GameReplayRound,
+  FakerReplayRound,
+  FakerReplayEvent,
+  SongReplayRound,
+  SongReplayEvent,
+  CEEReplayRound,
+  CEEReplayEvent,
+  RankedReplay,
+} from "./ReplayContract";
 export * from "./TextUnits";
 export * from "./ClientUserAgent";

@@ -26,6 +26,7 @@ import {
   presetSavedUsername,
   type CEERoomScenario,
 } from "@/stories/fixtures/CEE";
+import { SETTLED_RECORD, signedInSeat, stubReplay } from "@/stories/fixtures/Replay";
 import { removeCEESession } from "@/lib/CEESession";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 
@@ -334,6 +335,24 @@ export const SyncWaiting: Story = {
 export const Settled: Story = {
   name: "结算 · 房主",
   beforeEach: () => inRoom(ceeSettledRoom()),
+  play: ({ canvasElement }) => loadLazyImages(canvasElement),
+};
+
+/** 登录的人结算后就能看这局回放。 */
+export const SettledReplay: Story = {
+  name: "结算 · 可以看回放",
+  beforeEach: () => {
+    const { snapshot, privateState } = ceeSettledRoom();
+    inRoom({
+      privateState,
+      snapshot: {
+        ...snapshot,
+        players: signedInSeat(snapshot.players, privateState.playerId),
+        roundSummary: { ...snapshot.roundSummary!, record: SETTLED_RECORD },
+      },
+    });
+    return stubReplay("cee");
+  },
   play: ({ canvasElement }) => loadLazyImages(canvasElement),
 };
 

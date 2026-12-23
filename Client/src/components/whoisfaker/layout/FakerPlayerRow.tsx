@@ -41,6 +41,8 @@ export interface PlayerRowProps {
   onMarkChange: (playerId: string, mark: PlayerMark) => void;
   onKick: (playerId: string) => void;
   onTransferHost: (playerId: string) => void;
+  /** 不知道这个人的总分（回放旧记录） */
+  scoreUnknown?: boolean;
   /** 有房主命令在途：管理动作保留在浮层里但不可点 */
   actionsPending?: boolean;
   /** 嵌入发言历史首栏时去掉行自身的进出场动画，交由表格统一处理 */
@@ -63,6 +65,7 @@ export function PlayerRow(props: PlayerRowProps) {
     onMarkChange,
     onKick,
     onTransferHost,
+    scoreUnknown = false,
     actionsPending = false,
     embedded,
     ref,
@@ -76,7 +79,7 @@ export function PlayerRow(props: PlayerRowProps) {
   return (
     <PlayerRowBase
       name={player.name}
-      score={player.score}
+      score={scoreUnknown ? undefined : player.score}
       me={isMe}
       host={player.isHost}
       online={player.online}

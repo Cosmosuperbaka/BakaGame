@@ -8,10 +8,8 @@ import {
   CEE_NATIVE_ROOM_ID,
   ceeOriginalRoom,
   ceePrivateState,
-  ceeSettledRoom,
   ceeSnapshot,
 } from "@/stories/fixtures/CEE";
-import { CEE_REPLAY_STORAGE_KEY } from "@/lib/CeeReplay";
 import { stubMatchMedia } from "@/test/MatchMedia";
 import CEERoomPage from "./CEERoomPage";
 
@@ -34,13 +32,8 @@ vi.mock("@/hooks/UseCEERoomLifecycle", () => ({
     leave: vi.fn(),
   }),
 }));
-const gameArea = vi.hoisted(() => vi.fn<(props: { replayRounds?: unknown[] }) => void>());
-vi.mock("@/components/cee/CEEGameArea", () => ({
-  CEEGameArea: (props: { replayRounds?: unknown[] }) => {
-    gameArea(props);
-    return null;
-  },
-}));
+const gameArea = vi.hoisted(() => vi.fn(() => null));
+vi.mock("@/components/cee/CEEGameArea", () => ({ CEEGameArea: gameArea }));
 vi.mock("@/components/cee/CEEPlayerList", () => ({ CEEPlayerList: () => null }));
 
 const initial = useCEEStore.getState();
@@ -132,28 +125,6 @@ describe("CEE 房间页的窗口级防截屏", () => {
     enterRoom(true);
     expect(() => mount().unmount()).not.toThrow();
     expect(setSecureScreen).not.toHaveBeenCalled();
-  });
-});
-
-describe("CEE 房间页的猜测回放数据", () => {
-  const settle = () => {
-    const { snapshot, privateState } = ceeSettledRoom();
-    useCEEStore.setState({ connected: true, roomId: snapshot.roomId, snapshot, privateState });
-    lifecycle.roomId = snapshot.roomId;
-  };
-  const lastRounds = () => gameArea.mock.calls.at(-1)?.[0].replayRounds ?? [];
-
-  it("回放功能关闭时不累积回合数据", () => {
-    settle();
-    mount();
-    expect(lastRounds()).toEqual([]);
-  });
-
-  it("回放功能打开时累积已结算的回合", () => {
-    window.localStorage.setItem(CEE_REPLAY_STORAGE_KEY, "1");
-    settle();
-    mount();
-    expect(lastRounds()).toHaveLength(1);
   });
 });
 

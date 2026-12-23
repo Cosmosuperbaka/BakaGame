@@ -30,11 +30,22 @@ export interface StoredGameRecordDetail extends StoredGameRecord {
   rounds: StoredGameRecordRound[];
 }
 
+/** 玩家回放只读到本人参加过的回合；没有任何一回合可看时与记录不存在同样返回 null。 */
 export interface GameReplayRepository {
-  getForReplay(
+  list(filter: GameRecordFilter): Promise<{ items: GameRecordListItem[]; total: number }>;
+  listReplayRounds(
     id: string,
     userId: string
-  ): Promise<Pick<StoredGameRecordDetail, "game" | "roomId" | "rounds"> | null>;
+  ): Promise<{
+    game: RecordedGame;
+    roomId: string;
+    rounds: Array<{ number: number; startedAt: Date; endedAt: Date; playerCount: number }>;
+  } | null>;
+  getReplayRound(
+    id: string,
+    userId: string,
+    number: number
+  ): Promise<{ game: RecordedGame; round: StoredGameRecordRound } | null>;
 }
 
 export type GameRecordListItem = StoredGameRecord;
@@ -83,6 +94,13 @@ const toStoredRound = (round: typeof gameRecordRound.$inferSelect): StoredGameRe
   summary: round.summary as Record<string, unknown>,
   timeline: round.timeline as GameRecordEvent[],
 });
+
+/** 本人打过的回合。同一席位可在回合间换账号，整局的累计玩家行不能证明某个回合的参与资格。 */
+const playedRound = (id: string, userId: string): SQL =>
+  and(
+    eq(gameRecordRound.recordId, id),
+    sql`JSON_CONTAINS(${gameRecordRound.players}, JSON_OBJECT('userId', ${userId}))`
+  )!;
 
 export class DatabaseGameRecordRepository implements GameRecordRepository, GameReplayRepository {
   constructor(private readonly database: Database) {}
@@ -214,27 +232,39 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
     };
   }
 
-  async getForReplay(id: string, userId: string) {
+  async listReplayRounds(id: string, userId: string) {
     const db = await this.database.client();
-    // 同一席位可在回合间换账号，累计玩家行不能证明某个回合的参与资格。
     const rows = await db
-      .select({ game: gameRecord.game, roomId: gameRecord.roomId, round: gameRecordRound })
+      .select({
+        game: gameRecord.game,
+        roomId: gameRecord.roomId,
+        number: gameRecordRound.number,
+        startedAt: gameRecordRound.startedAt,
+        endedAt: gameRecordRound.endedAt,
+        playerCount: gameRecordRound.playerCount,
+      })
       .from(gameRecordRound)
       .innerJoin(gameRecord, eq(gameRecord.id, gameRecordRound.recordId))
-      .where(
-        and(
-          eq(gameRecordRound.recordId, id),
-          sql`JSON_CONTAINS(${gameRecordRound.players}, JSON_OBJECT('userId', ${userId}))`
-        )
-      )
+      .where(playedRound(id, userId))
       .orderBy(gameRecordRound.number);
     const first = rows[0];
     if (!first) return null;
     return {
       game: first.game as RecordedGame,
       roomId: first.roomId,
-      rounds: rows.map(({ round }) => toStoredRound(round)),
+      rounds: rows.map(({ game: _game, roomId: _roomId, ...round }) => round),
     };
+  }
+
+  async getReplayRound(id: string, userId: string, number: number) {
+    const db = await this.database.client();
+    const [row] = await db
+      .select({ game: gameRecord.game, round: gameRecordRound })
+      .from(gameRecordRound)
+      .innerJoin(gameRecord, eq(gameRecord.id, gameRecordRound.recordId))
+      .where(and(playedRound(id, userId), eq(gameRecordRound.number, number)))
+      .limit(1);
+    return row ? { game: row.game as RecordedGame, round: toStoredRound(row.round) } : null;
   }
 
   async dailyCounts(since: Date): Promise<GameDailyCount[]> {

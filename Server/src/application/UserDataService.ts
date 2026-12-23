@@ -10,8 +10,6 @@ import type {
   FeedbackRepository,
 } from "../infrastructure/db/FeedbackRepository";
 import type { UserSettingRepository } from "../infrastructure/db/UserSettingRepository";
-import type { GameReplayRepository } from "../infrastructure/db/GameRecordRepository";
-import { projectGameReplay } from "./GameReplay";
 import {
   musicSessionSchema,
   type CloudMusicSession,
@@ -19,7 +17,6 @@ import {
   type FeedbackDetail,
   type FeedbackKind,
   type FeedbackSummary,
-  type GameReplay,
   type MusicPlatform,
 } from "../shared/ApiContract";
 
@@ -42,7 +39,6 @@ export interface FeedbackSink {
 }
 
 export interface UserDataServiceOptions {
-  replayRecords: GameReplayRepository;
   settings: UserSettingRepository;
   feedback: FeedbackRepository;
   cipher: SettingCipher;
@@ -67,13 +63,6 @@ export class UserDataService {
 
   constructor(private readonly options: UserDataServiceOptions) {
     this.now = options.now ?? Date.now;
-  }
-
-  async gameReplay(userId: string, recordId: string): Promise<GameReplay> {
-    const record = await this.options.replayRecords.getForReplay(recordId, userId);
-    const replay = record && projectGameReplay(record, userId);
-    if (!replay) throw new AppError("NOT_FOUND", "没有可查看的对局回放");
-    return replay;
   }
 
   // ==================== 设置同步 ====================

@@ -10,11 +10,9 @@ import { CEEPlayerList } from "@/components/cee/CEEPlayerList";
 import { CEEGameArea } from "@/components/cee/CEEGameArea";
 import { useCEESecureScreen } from "@/components/cee/UseCEESecureScreen";
 import { CEE_PASSWORD_ERROR_CODES, useCEERoomLifecycle } from "@/hooks/UseCEERoomLifecycle";
-import { useCEERoundHistory } from "@/hooks/UseCEERoundHistory";
 import { useMinWidth } from "@/hooks/UseMinWidth";
 import { useUnreadCount } from "@/hooks/UseUnreadCount";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
-import { isCeeReplayEnabled } from "@/lib/CeeReplay";
 import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
 import { CEE_SOURCE_LABELS, ceeDisplayRound, ceePerspective, ceeRoomPath } from "@/lib/CEESession";
 
@@ -22,10 +20,6 @@ export default function CEERoomPage() {
   const lifecycle = useCEERoomLifecycle();
   const snapshot = useCEEStore((state) => state.snapshot);
   const privateState = useCEEStore((state) => state.privateState);
-  // 整局回放的历史要在房间页累积：游戏区按局数重挂载，放进去会被换局清空。
-  // 回放目前对玩家关闭（见 lib/CeeReplay），关闭时不累积，避免每个房间白存整局猜测。
-  const [replayEnabled] = useState(() => isCeeReplayEnabled());
-  const replayRounds = useCEERoundHistory(replayEnabled ? snapshot : null);
   const [panel, setPanel] = useState<"players" | "chat" | null>(null);
   const showError = (error: unknown) =>
     useCEEStore.getState().showToast(ceeErrorMessage(error), "error");
@@ -135,13 +129,7 @@ export default function CEERoomPage() {
             <CEEPlayerList snapshot={snapshot} privateState={privateState} />
           </PlayerColumn>
         }
-        game={
-          <CEEGameArea
-            snapshot={snapshot}
-            privateState={privateState}
-            replayRounds={replayRounds}
-          />
-        }
+        game={<CEEGameArea snapshot={snapshot} privateState={privateState} />}
         chat={<ChatColumn>{chatPanel}</ChatColumn>}
         openDrawer={panel}
         onDrawerChange={(key) => setPanel(key as "players" | "chat" | null)}

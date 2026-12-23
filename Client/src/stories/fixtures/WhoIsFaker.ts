@@ -254,7 +254,7 @@ function speechRecords(stage: SpeechStage, submitted?: string[]): DescriptionRec
 const SPEECH_STAGES: SpeechStage[] = ["day1", "day2", "sup2", "tie2", "day3"];
 
 /** 截至某个节点的公开发言：之前的子阶段全部公开，当前子阶段只公开连续前缀。 */
-function publicDescriptions(
+export function publicDescriptions(
   stage: WifStage,
   submitted: Partial<Record<SpeechStage, string[]>> = SUBMITTED_IN_PROGRESS
 ) {

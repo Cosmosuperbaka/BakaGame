@@ -64,6 +64,34 @@ const ABSOLUTE_FORMAT = new Intl.DateTimeFormat("zh-CN", {
   hourCycle: "h23",
 });
 
+const CLOCK_FORMAT = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/** 当天的钟点，到秒：回放里一件事发生的时刻。 */
+export const formatClockTime = (timestamp: number): string => CLOCK_FORMAT.format(timestamp);
+
+const DAY_TIME_FORMAT = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** 哪天的几点几分：对局列表与回放标题。 */
+export const formatDayTime = (timestamp: number): string => {
+  const parts = Object.fromEntries(
+    DAY_TIME_FORMAT.formatToParts(timestamp).map((part) => [part.type, part.value])
+  );
+  return `${parts.month} 月 ${parts.day} 日 ${parts.hour}:${parts.minute}`;
+};
+
 /**
  * 格式化绝对时间，用相对时间的悬停提示。
  * 「3 天前」说不出到底是哪一天，排查「我这边是不是旧版本」时需要确切时刻。

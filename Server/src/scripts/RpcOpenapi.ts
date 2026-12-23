@@ -16,13 +16,18 @@ import {
   feedbackSummarySchema,
   gameRecordDetailSchema,
   gameRecordItemSchema,
-  gameReplaySchema,
   musicSessionSchema,
   publicProfileSchema,
   sentryOverviewSchema,
   type RpcAuth,
   type RpcBusinessStatus,
 } from "../shared/ApiContract";
+import {
+  gameReplayItemSchema,
+  gameReplayRoundSchema,
+  gameReplaySchema,
+  rankedReplaySchema,
+} from "../shared/ReplayContract";
 
 type Json = Record<string, unknown>;
 
@@ -48,6 +53,9 @@ const responseModels: ReadonlyArray<readonly [string, z.ZodType]> = [
   ["GameRecordItem", gameRecordItemSchema],
   ["GameRecordDetail", gameRecordDetailSchema],
   ["GameReplay", gameReplaySchema],
+  ["GameReplayItem", gameReplayItemSchema],
+  ["GameReplayRound", gameReplayRoundSchema],
+  ["RankedReplay", rankedReplaySchema],
   ["AdminFeedback", adminFeedbackSchema],
   ["AdminFeedbackDetail", adminFeedbackDetailSchema],
   ["AdminRoom", adminRoomSchema],

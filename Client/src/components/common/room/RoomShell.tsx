@@ -84,6 +84,7 @@ export function ChatColumn({ className, children }: { className?: string; childr
 export function RoomShell({
   before,
   onLeave,
+  replay = false,
   title,
   roomId,
   roomTag,
@@ -101,6 +102,8 @@ export function RoomShell({
   /** 页面级不可见节点（Seo、audio 等），渲染在最外层容器里 */
   before?: ReactNode;
   onLeave: () => void;
+  /** 舞台上放的是回放而不是真的房间：离开就是退出回放，系统返回键照常往上一页走、不再问一句。 */
+  replay?: boolean;
   title: string;
   roomId?: string;
   /** 接在房号后的房间类别标签，见 RoomHeader */
@@ -140,7 +143,7 @@ export function RoomShell({
   // 移动壳的系统返回键不直接离房：先问一句，误触返回不会把玩家带出对局。
   // 顶栏的离开按钮是明确的操作，照旧直接离开；网页端没有壳，浏览器后退不受影响。
   const [backLeaveOpen, setBackLeaveOpen] = useState(false);
-  useShellBack(() => setBackLeaveOpen(true));
+  useShellBack(() => setBackLeaveOpen(true), !replay);
 
   // 进房编排只在房间页挂载后的一小段窗口里打开：窗口内挂载的栏依次就位（index.css 的 data-room-entering）；
   // 断线重连时房间页不重新挂载，之后补上的栏直接出现，不重播。
@@ -166,6 +169,7 @@ export function RoomShell({
         {before}
         <RoomHeader
           onLeave={onLeave}
+          replay={replay}
           leaveRef={leaveRef}
           title={title}
           roomId={roomId}

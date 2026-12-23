@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import * as Popover from "@radix-ui/react-popover";
 import { create } from "zustand";
-import { LogOut, MessageSquareText, ShieldCheck, UserRound } from "lucide-react";
+import { Clapperboard, LogOut, MessageSquareText, ShieldCheck, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Hint } from "@/components/ui/Tooltip";
 import { PlayerAvatar } from "@/components/common/PlayerAvatar";
@@ -12,6 +12,7 @@ import { FeedbackDialog } from "@/components/account/FeedbackDialog";
 import type { FeedbackDraft } from "@/components/account/FeedbackForm";
 import { FormAlert } from "@/components/account/FormAlert";
 import { LoginDialog } from "@/components/account/LoginDialog";
+import { MatchHistoryDialog } from "@/components/account/MatchHistoryDialog";
 import { ProfileDialog } from "@/components/account/ProfileDialog";
 import { prefetchAdminPage } from "@/config/AdminClient";
 import { originOfEvent, useOriginTracker } from "@/hooks/UseOriginTracker";
@@ -22,7 +23,7 @@ import { type OriginPoint } from "@/lib/motion/Origin";
 import { cn } from "@/lib/Utils";
 import { useAccountStore } from "@/stores/UseAccountStore";
 
-type DialogKind = "login" | "profile" | "feedback" | null;
+type DialogKind = "login" | "profile" | "matches" | "feedback" | null;
 
 /** 三个入口共用的弹窗状态，以及游客「登录并提交」时跨弹窗保留的反馈草稿。 */
 const useEntryStore = create<{
@@ -85,7 +86,7 @@ const NARROW_ICON_ONLY = "max-sm:w-9 max-sm:px-0";
 
 /**
  * 主页右上角的账号入口：未登录为「账号」按钮（点了才谈登录），登录后为头像菜单
- * （资料、反馈、后台、退出）。账号服务不可用时入口照常可见，登录失败由接口给出提示；
+ * （资料、对局、反馈、后台、退出）。账号服务不可用时入口照常可见，登录失败由接口给出提示；
  * 首屏读取中用同尺寸的禁用按钮占位，页头不跳。
  */
 export function AccountButton() {
@@ -161,6 +162,11 @@ export function AccountButton() {
                         icon={<UserRound className="h-3.5 w-3.5" />}
                         label="账号资料"
                         onClick={() => openDialog("profile", menuOrigin)}
+                      />
+                      <PlayerActionButton
+                        icon={<Clapperboard className="h-3.5 w-3.5" />}
+                        label="我的对局"
+                        onClick={() => openDialog("matches", menuOrigin)}
                       />
                       <PlayerActionButton
                         icon={<MessageSquareText className="h-3.5 w-3.5" />}
@@ -293,6 +299,7 @@ export function AccountDialogs() {
     <>
       <LoginDialog open={dialog === "login"} onOpenChange={closeLogin} origin={origin} />
       <ProfileDialog open={dialog === "profile"} onOpenChange={close} origin={origin} />
+      <MatchHistoryDialog open={dialog === "matches"} onOpenChange={close} origin={origin} />
       <FeedbackDialog
         open={dialog === "feedback"}
         onOpenChange={close}

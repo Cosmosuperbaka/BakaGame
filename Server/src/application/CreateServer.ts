@@ -32,6 +32,7 @@ import { createMailer } from "../infrastructure/auth/Mailer";
 import { QQAvatarService } from "../infrastructure/auth/QQAvatar";
 import { AccountService } from "./AccountService";
 import type { GameRecordService } from "./GameRecordService";
+import { GameReplayService } from "./GameReplayService";
 import { UserDataService } from "./UserDataService";
 import { AdminService } from "./AdminService";
 import type { AppSettings } from "./AppSettings";
@@ -44,6 +45,7 @@ import { DatabaseRegistrationRepository } from "../infrastructure/db/Registratio
 import { DatabaseGameRecordRepository } from "../infrastructure/db/GameRecordRepository";
 import { DatabaseStatusEventRepository } from "../infrastructure/db/StatusEventRepository";
 import { AntiCheatReviewRepository } from "../infrastructure/db/AntiCheatReviewRepository";
+import type { CEEDataProvider } from "../infrastructure/CEEData";
 import { CEERankedRepository } from "../infrastructure/db/CEERankedRepository";
 import { InMemoryAntiCheatReviewQueue, type CEEAntiCheatReviewBoard } from "./CEEAntiCheatSignals";
 import { createAndroidAttestationChecker } from "../infrastructure/AndroidAttestation";
@@ -216,6 +218,7 @@ export function createServer(
     rooms: games,
     reviews: antiCheatReviews,
     settings,
+    characters: data.cee,
     statusEvents,
     statusEnvironment,
     bangumiMirror: new BangumiMirrorMonitor({
@@ -308,6 +311,8 @@ interface AccountWiring {
   rooms: Record<RecordedGame, AdminRoomControl>;
   reviews: CEEAntiCheatReviewBoard;
   settings: AppSettings;
+  /** 猜角色的回放靠题库重算反馈。 */
+  characters: CEEDataProvider;
   statusEvents: DatabaseStatusEventRepository | undefined;
   statusEnvironment: string;
   bangumiMirror: BangumiMirrorMonitor;
@@ -322,6 +327,7 @@ const createAccount = (wiring: AccountWiring) => {
     rooms,
     reviews,
     settings,
+    characters,
     statusEvents,
     statusEnvironment,
     bangumiMirror,
@@ -391,13 +397,17 @@ const createAccount = (wiring: AccountWiring) => {
   const feedback = new DatabaseFeedbackRepository(database);
   const gameRecords = new DatabaseGameRecordRepository(database);
   const userData = new UserDataService({
-    replayRecords: gameRecords,
     settings: new DatabaseUserSettingRepository(database),
     feedback,
     cipher: new SettingCipher(env.account.secret),
     nameOf: (userId) => service.nameOf(userId),
     feedbackSink: captureServerFeedback,
     logger,
+  });
+  const replays = new GameReplayService({
+    records: gameRecords,
+    ranked: new CEERankedRepository(database),
+    characters,
   });
   const siteStats = new DatabaseSiteStatsRepository(database);
   const admin = new AdminService({
@@ -432,7 +442,7 @@ const createAccount = (wiring: AccountWiring) => {
     logger,
   });
   visits.start();
-  return { auth, service, userData, admin, visits, ready: database.ready };
+  return { auth, service, userData, replays, admin, visits, ready: database.ready };
 };
 
 const createClientDistribution = (options: {

@@ -29,6 +29,9 @@ export { ceeGuessResultLabel } from "./CEEGuessResult";
 export { createDefaultCEESettings } from "./CEEDefaults";
 export { isRecord } from "./Json";
 export {
+  CEE_RANKED_ATTEMPTS,
+  CEE_RANKED_GAME_MS,
+  CEE_RANKED_OVERTIME_ATTEMPTS,
   CEE_RANKED_PLACEMENT_SERIES,
   CEE_RANKED_SERIES_GAMES,
   ceeRankedTier,
