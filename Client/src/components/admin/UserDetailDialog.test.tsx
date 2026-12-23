@@ -1,70 +1,165 @@
-import { admin, alice, openDetail, renderPanel } from "@/test/AdminKit";
+import { admin, alice, openDetail, renderPanel, signIn } from "@/test/AdminKit";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import type { AdminUserDetail } from "@bakagame/shared";
+import { ADMIN_GAME_RECORDS } from "@/stories/fixtures/AdminGameRecords";
 import { UsersPanel } from "./UsersPanel";
 
+/** 详情接口返回的 Alice，按用例改几项。 */
+const detailIs = (patch: Partial<AdminUserDetail> = {}) =>
+  admin.users.get.mockResolvedValue({ ...alice, recentGames: [], feedbackCount: 0, ...patch });
+
+/** 从列表打开 Alice 的详情，等资料读完。 */
+const openAlice = async () => {
+  const events = renderPanel(<UsersPanel />);
+  const dialog = within(await openDetail(events, "Alice"));
+  await dialog.findByRole("region", { name: "徽章" });
+  return { events, dialog };
+};
+
 describe("用户详情", () => {
-  it("点开详情可以核对 QQ 号并封禁：没写原因不能提交", async () => {
+  it("写明是谁：昵称、QQ 号；没有对局也说清楚", async () => {
+    const { dialog } = await openAlice();
+    expect(dialog.getByRole("heading", { name: "Alice" })).toBeInTheDocument();
+    expect(dialog.getByText("10001")).toBeInTheDocument();
+    expect(dialog.getByText("还没有打完的对局")).toBeInTheDocument();
+  });
+
+  it("徽章写明戴着哪一枚，授予贡献者要先确认", async () => {
+    admin.users.grantBadge.mockResolvedValue({ ok: true });
+    const { events, dialog } = await openAlice();
+    expect(dialog.getByText("先行者·№42")).toBeInTheDocument();
+    expect(dialog.getByText("正戴着")).toBeInTheDocument();
+
+    await events.click(dialog.getByRole("button", { name: "授予贡献者" }));
+    const confirm = await screen.findByRole("dialog", { name: "授予贡献者徽章" });
+    expect(admin.users.grantBadge).not.toHaveBeenCalled();
+    await events.click(within(confirm).getByRole("button", { name: "授予" }));
+    expect(admin.users.grantBadge).toHaveBeenCalledExactlyOnceWith({
+      userId: "u-1",
+      badge: "contributor",
+    });
+    expect(await dialog.findByText("已授予「Alice」贡献者徽章。")).toBeInTheDocument();
+  });
+
+  it("收回贡献者徽章要先确认：取消不发请求，确认后只发一次并给出结果", async () => {
+    detailIs({
+      badges: [
+        { kind: "pioneer", serial: 42 },
+        { kind: "contributor", serial: null },
+      ],
+      equippedBadge: "contributor",
+    });
+    admin.users.revokeBadge.mockResolvedValue({ ok: true });
+    const { events, dialog } = await openAlice();
+    const title = "收回贡献者徽章";
+
+    await events.click(dialog.getByRole("button", { name: "收回贡献者" }));
+    const confirm = await screen.findByRole("dialog", { name: title });
+    expect(confirm).toHaveTextContent("「Alice」");
+    await events.click(within(confirm).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).toBeNull());
+    expect(admin.users.revokeBadge).not.toHaveBeenCalled();
+
+    await events.click(dialog.getByRole("button", { name: "收回贡献者" }));
+    const again = await screen.findByRole("dialog", { name: title });
+    await events.click(within(again).getByRole("button", { name: "收回" }));
+    expect(admin.users.revokeBadge).toHaveBeenCalledExactlyOnceWith({
+      userId: "u-1",
+      badge: "contributor",
+    });
+    expect(await dialog.findByText("已收回「Alice」的贡献者徽章。")).toBeInTheDocument();
+  });
+
+  it("最近对局先列五局，其余点一下再看；点开一局看笔录", async () => {
+    const { song } = ADMIN_GAME_RECORDS;
+    detailIs({
+      recentGames: Array.from({ length: 7 }, (_, index) => ({
+        id: index ? `g-${index}` : song.id,
+        game: "song" as const,
+        roomId: `R${100 + index}`,
+        roundCount: 3,
+        startedAt: "2026-10-11T23:30:00.000Z",
+        endedAt: "2026-10-12T00:00:00.000Z",
+        players: [],
+      })),
+    });
+    admin.games.get.mockResolvedValue(song);
+    const { events, dialog } = await openAlice();
+    expect(dialog.getAllByRole("button", { name: /^猜歌/ })).toHaveLength(5);
+    await events.click(dialog.getByRole("button", { name: "再看 2 局" }));
+    expect(dialog.getAllByRole("button", { name: /^猜歌/ })).toHaveLength(7);
+
+    await events.click(dialog.getByRole("button", { name: /R100/ }));
+    expect(await screen.findByRole("heading", { name: "名次" })).toBeInTheDocument();
+    expect(admin.games.get).toHaveBeenCalledExactlyOnceWith({ id: song.id });
+  });
+
+  it("提过反馈的可以跳去只看这个人的反馈", async () => {
+    detailIs({ feedbackCount: 3 });
+    const { events, dialog } = await openAlice();
+    await events.click(dialog.getByRole("button", { name: "提过 3 条反馈" }));
+    expect(screen.getByLabelText("地址")).toHaveTextContent("?tab=feedback&status=all&user=u-1");
+  });
+});
+
+describe("封禁与解封", () => {
+  /** 打开封禁弹窗并写好原因。 */
+  const openBan = async () => {
     admin.users.ban.mockResolvedValue({ ...alice, banned: true });
-    const events = renderPanel(<UsersPanel />);
-    const dialog = await openDetail(events, /Alice/);
-    expect(await within(dialog).findByText("还没有对局记录")).toBeInTheDocument();
-    expect(within(dialog).getByText("10001")).toBeInTheDocument();
-    await events.click(within(dialog).getByRole("button", { name: "封禁" }));
-    const submit = within(dialog).getByRole("button", { name: "封禁并踢下线" });
+    const { events, dialog } = await openAlice();
+    await events.click(dialog.getByRole("button", { name: "封禁" }));
+    const form = within(await screen.findByRole("dialog", { name: "封禁用户" }));
+    return { events, dialog, form, submit: form.getByRole("button", { name: "封禁" }) };
+  };
+
+  it("没写原因不能提交，写明什么时候自动解封", async () => {
+    const { events, dialog, form, submit } = await openBan();
     expect(submit).toBeDisabled();
-    await events.type(within(dialog).getByLabelText("封禁原因"), "刷屏");
+    expect(form.getByText(/自动解封$/)).toBeInTheDocument();
+    await events.type(form.getByLabelText("封禁原因"), "刷屏");
     await events.click(submit);
     expect(admin.users.ban).toHaveBeenCalledWith({
       userId: "u-1",
       reason: "刷屏",
       expiresInHours: 24,
     });
+    expect(await dialog.findByText("已封禁「Alice」。")).toBeInTheDocument();
   });
 
-  it("详情展示徽章与佩戴状态，授予贡献者要先确认", async () => {
-    admin.users.grantBadge.mockResolvedValue({ ok: true });
-    const events = renderPanel(<UsersPanel />);
-    const dialog = await openDetail(events, /Alice/);
-    expect(await within(dialog).findByText("先行者·№42")).toBeInTheDocument();
-    expect(within(dialog).getByText("佩戴中")).toBeInTheDocument();
-
-    await events.click(within(dialog).getByRole("button", { name: "授予贡献者" }));
-    const confirm = await screen.findByRole("dialog", { name: "授予贡献者徽章" });
-    expect(admin.users.grantBadge).not.toHaveBeenCalled();
-    await events.click(within(confirm).getByRole("button", { name: "授予" }));
-    expect(admin.users.grantBadge).toHaveBeenCalledTimes(1);
-    expect(admin.users.grantBadge).toHaveBeenCalledWith({
-      userId: "u-1",
-      badge: "contributor",
-    });
-    expect(await within(dialog).findByText("已授予「Alice」贡献者徽章。")).toBeInTheDocument();
+  it("永久封禁不带期限", async () => {
+    const { events, form, submit } = await openBan();
+    await events.type(form.getByLabelText("封禁原因"), "刷屏");
+    await events.click(form.getByRole("radio", { name: "永久" }));
+    expect(form.getByText("要管理员手动解封")).toBeInTheDocument();
+    await events.click(submit);
+    expect(admin.users.ban).toHaveBeenCalledWith({ userId: "u-1", reason: "刷屏" });
   });
 
+  it("封禁中的写明期限与原因，可以直接解封", async () => {
+    detailIs({ banned: true, banReason: "刷屏" });
+    admin.users.unban.mockResolvedValue({ ...alice, banned: false });
+    const { events, dialog } = await openAlice();
+    expect(dialog.getByText("永久封禁")).toBeInTheDocument();
+    expect(dialog.getByText("刷屏")).toBeInTheDocument();
+
+    await events.click(dialog.getByRole("button", { name: "解封" }));
+    expect(admin.users.unban).toHaveBeenCalledExactlyOnceWith({ userId: "u-1" });
+    expect(await dialog.findByText("已解封「Alice」。")).toBeInTheDocument();
+  });
+});
+
+describe("强制下线与管理员身份", () => {
   it.each([
-    [
-      "强制下线",
-      "强制下线",
-      "revokeSessions",
-      { userId: "u-1" },
-      "已让「Alice」的全部登录会话失效",
-    ],
-    [
-      "设为管理员",
-      "设为管理员",
-      "setRole",
-      { userId: "u-1", role: "admin" },
-      "已把「Alice」设为管理员。",
-    ],
+    ["强制下线", "revokeSessions", { userId: "u-1" }, "「Alice」在所有设备上都下线了。"],
+    ["设为管理员", "setRole", { userId: "u-1", role: "admin" }, "已把「Alice」设为管理员。"],
   ] as const)(
     "%s要先确认：未确认不发请求，取消不发请求，确认后只发一次并给出结果",
-    async (button, label, method, args, success) => {
+    async (label, method, args, success) => {
       admin.users[method].mockResolvedValue({ ok: true });
-      const events = renderPanel(<UsersPanel />);
-      const dialog = await openDetail(events, /Alice/);
-      await within(dialog).findByText("还没有对局记录");
+      const { events, dialog } = await openAlice();
 
-      await events.click(within(dialog).getByRole("button", { name: button }));
+      await events.click(dialog.getByRole("button", { name: label }));
       const confirm = await screen.findByRole("dialog", { name: label });
       // 确认框点名对象，写清后果。
       expect(confirm).toHaveTextContent("「Alice」");
@@ -74,12 +169,11 @@ describe("用户详情", () => {
       await waitFor(() => expect(screen.queryByRole("dialog", { name: label })).toBeNull());
       expect(admin.users[method]).not.toHaveBeenCalled();
 
-      await events.click(within(dialog).getByRole("button", { name: button }));
+      await events.click(dialog.getByRole("button", { name: label }));
       const again = await screen.findByRole("dialog", { name: label });
       await events.click(within(again).getByRole("button", { name: label }));
-      expect(admin.users[method]).toHaveBeenCalledTimes(1);
-      expect(admin.users[method]).toHaveBeenCalledWith(args);
-      expect(await within(dialog).findByText(new RegExp(success))).toBeInTheDocument();
+      expect(admin.users[method]).toHaveBeenCalledExactlyOnceWith(args);
+      expect(await dialog.findByText(success)).toBeInTheDocument();
     }
   );
 
@@ -87,11 +181,8 @@ describe("用户详情", () => {
     admin.users.revokeSessions.mockRejectedValueOnce(new Error("boom")).mockResolvedValue({
       ok: true,
     });
-    const events = renderPanel(<UsersPanel />);
-    const dialog = await openDetail(events, /Alice/);
-    await within(dialog).findByText("还没有对局记录");
-
-    await events.click(within(dialog).getByRole("button", { name: "强制下线" }));
+    const { events, dialog } = await openAlice();
+    await events.click(dialog.getByRole("button", { name: "强制下线" }));
     const confirm = await screen.findByRole("dialog", { name: "强制下线" });
     await events.click(within(confirm).getByRole("button", { name: "强制下线" }));
     expect(await within(confirm).findByRole("alert")).toBeInTheDocument();
@@ -108,11 +199,8 @@ describe("用户详情", () => {
         finish = resolve;
       })
     );
-    const events = renderPanel(<UsersPanel />);
-    const dialog = await openDetail(events, /Alice/);
-    await within(dialog).findByText("还没有对局记录");
-
-    await events.click(within(dialog).getByRole("button", { name: "强制下线" }));
+    const { events, dialog } = await openAlice();
+    await events.click(dialog.getByRole("button", { name: "强制下线" }));
     const confirm = await screen.findByRole("dialog", { name: "强制下线" });
     const submit = within(confirm).getByRole("button", { name: "强制下线" });
     await events.click(submit);
@@ -123,92 +211,30 @@ describe("用户详情", () => {
     await act(async () => finish({ ok: true }));
   });
 
-  it("主理人账号：强制下线与取消管理员禁用并写明原因，服务端一定会拒绝它们", async () => {
-    admin.users.get.mockResolvedValue({
-      ...alice,
-      role: "admin",
-      badges: [{ kind: "owner", serial: null }],
-      recentGames: [],
-      feedbackCount: 0,
-    });
-    const events = renderPanel(<UsersPanel />);
-    const dialog = await openDetail(events, /Alice/);
-    await within(dialog).findByText("还没有对局记录");
-
-    expect(within(dialog).getByRole("button", { name: "强制下线" })).toBeDisabled();
-    expect(within(dialog).getByRole("button", { name: "取消管理员" })).toBeDisabled();
-    expect(within(dialog).getByText(/主理人账号不能被强制下线或取消管理员/)).toBeInTheDocument();
+  it("主理人账号不摆服务端一定会拒绝的操作，写明为什么", async () => {
+    detailIs({ role: "admin", badges: [{ kind: "owner", serial: null }] });
+    const { dialog } = await openAlice();
+    for (const name of ["强制下线", "取消管理员", "封禁"])
+      expect(dialog.queryByRole("button", { name })).toBeNull();
+    expect(dialog.getByText(/^主理人的账号，别人不能封禁/)).toBeInTheDocument();
   });
 
-  it("其它管理员账号可以被取消管理员与强制下线（服务端只保护主理人）", async () => {
-    admin.users.get.mockResolvedValue({
-      ...alice,
-      role: "admin",
-      recentGames: [],
-      feedbackCount: 0,
-    });
-    const events = renderPanel(<UsersPanel />);
-    const dialog = await openDetail(events, /Alice/);
-    await within(dialog).findByText("还没有对局记录");
-
-    expect(within(dialog).getByRole("button", { name: "强制下线" })).toBeEnabled();
-    expect(within(dialog).getByRole("button", { name: "取消管理员" })).toBeEnabled();
+  it("自己的账号可以强制下线，不能封禁，也不能改管理员身份", async () => {
+    signIn("admin", "u-1");
+    detailIs({ role: "admin" });
+    const { dialog } = await openAlice();
+    expect(dialog.getByRole("button", { name: "强制下线" })).toBeEnabled();
+    expect(dialog.queryByRole("button", { name: "取消管理员" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "封禁" })).toBeNull();
+    expect(dialog.getByText(/^这是你自己的账号/)).toBeInTheDocument();
   });
 
-  it("解封按详情里的账号调用一次，成功后给出结果", async () => {
-    admin.users.get.mockResolvedValue({
-      ...alice,
-      banned: true,
-      banReason: "刷屏",
-      recentGames: [],
-      feedbackCount: 0,
-    });
-    admin.users.unban.mockResolvedValue({ ...alice, banned: false });
-    const events = renderPanel(<UsersPanel />);
-    const dialog = await openDetail(events, /Alice/);
-    await within(dialog).findByText("还没有对局记录");
-
-    await events.click(within(dialog).getByRole("button", { name: "解封" }));
-    expect(admin.users.unban).toHaveBeenCalledTimes(1);
-    expect(admin.users.unban).toHaveBeenCalledWith({ userId: "u-1" });
-    expect(await within(dialog).findByText("已解封「Alice」。")).toBeInTheDocument();
-  });
-
-  it("撤销贡献者徽章要先确认：取消不发请求，确认后只发一次并给出结果", async () => {
-    admin.users.get.mockResolvedValue({
-      ...alice,
-      badges: [
-        { kind: "pioneer", serial: 42 },
-        { kind: "contributor", serial: null },
-      ],
-      equippedBadge: "contributor",
-      recentGames: [],
-      feedbackCount: 0,
-    });
-    admin.users.revokeBadge.mockResolvedValue({ ok: true });
-    const events = renderPanel(<UsersPanel />);
-    const dialog = await openDetail(events, /Alice/);
-    await within(dialog).findByText("还没有对局记录");
-
-    await events.click(within(dialog).getByRole("button", { name: "撤销贡献者" }));
-    const confirm = await screen.findByRole("dialog", { name: "撤销贡献者徽章" });
-    expect(confirm).toHaveTextContent("「Alice」");
-    expect(admin.users.revokeBadge).not.toHaveBeenCalled();
-
-    await events.click(within(confirm).getByRole("button", { name: "取消" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "撤销贡献者徽章" })).toBeNull()
-    );
-    expect(admin.users.revokeBadge).not.toHaveBeenCalled();
-
-    await events.click(within(dialog).getByRole("button", { name: "撤销贡献者" }));
-    const again = await screen.findByRole("dialog", { name: "撤销贡献者徽章" });
-    await events.click(within(again).getByRole("button", { name: "撤销" }));
-    expect(admin.users.revokeBadge).toHaveBeenCalledTimes(1);
-    expect(admin.users.revokeBadge).toHaveBeenCalledWith({
-      userId: "u-1",
-      badge: "contributor",
-    });
-    expect(await within(dialog).findByText("已撤销「Alice」的贡献者徽章。")).toBeInTheDocument();
+  it("其它管理员可以强制下线与取消管理员，要封禁得先取消管理员", async () => {
+    detailIs({ role: "admin" });
+    const { dialog } = await openAlice();
+    expect(dialog.getByRole("button", { name: "强制下线" })).toBeEnabled();
+    expect(dialog.getByRole("button", { name: "取消管理员" })).toBeEnabled();
+    expect(dialog.queryByRole("button", { name: "封禁" })).toBeNull();
+    expect(dialog.getByText("要封禁管理员，得先取消管理员身份。")).toBeInTheDocument();
   });
 });

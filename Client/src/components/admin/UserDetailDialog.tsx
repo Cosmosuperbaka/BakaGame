@@ -1,81 +1,162 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { badgeDescriptionOf, PIONEER_BADGE_LIMIT } from "@bakagame/shared/values";
-import type { AdminUserDetail } from "@bakagame/shared";
+import { useState, type ReactNode } from "react";
+import { Ban, ChevronRight } from "lucide-react";
+import type { AccountBadge, AdminUser, AdminUserDetail } from "@bakagame/shared";
 import { FormAlert } from "@/components/account/FormAlert";
-import { Badge } from "@/components/ui/Badge";
 import { BadgeChip } from "@/components/common/BadgeList";
-import { Button } from "@/components/ui/Button";
-import { SettingsFields } from "@/components/common/room/settings/Layout";
-import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
-import { SettingTextField } from "@/components/common/room/settings/TextFields";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { PlayerAvatar } from "@/components/common/PlayerAvatar";
+import { Button } from "@/components/ui/Button";
+import { Skeleton } from "@/components/ui/Skeleton";
 import {
   AdminDetailDialog,
+  AdminLedger,
+  AdminLedgerRow,
   AdminNotice,
   QueryState,
-  UserCell,
+  RowButton,
 } from "@/components/admin/AdminParts";
-import { UserActionBar } from "@/components/admin/UserActionBar";
+import { BanDialog } from "@/components/admin/BanDialog";
+import { CopyableValue } from "@/components/admin/CopyableValue";
+import { GameRecordDialog } from "@/components/admin/GameRecordDialog";
 import {
+  banTermOf,
   userActionSpec,
+  userLimits,
   type UserActionKind,
   type UserActionSpec,
 } from "@/components/admin/UserActions";
+import { AdminMark } from "@/components/admin/UserFlags";
 import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
+import { useLastValue } from "@/hooks/UseLastValue";
+import { useTabJump } from "@/hooks/UseTabJump";
 import { apiErrorMessage } from "@/lib/Api";
-import {
-  BAN_DURATIONS,
-  GAME_LABELS,
-  ROLE_LABELS,
-  formatDateTime,
-  formatShortDateTime,
-} from "@/lib/AdminFormat";
+import { GAME_LABELS, formatDay } from "@/lib/AdminFormat";
 import { adminQueries } from "@/lib/AdminQueries";
 import { adminWrites } from "@/lib/AdminWrites";
 import { useAccountStore } from "@/stores/UseAccountStore";
 
-type Mode = "view" | "ban";
+/** 打开详情前手上已有的那几样：弹窗一开就能认出是谁，其余自己取。 */
+export type UserRef = Pick<AdminUser, "id" | "name" | "qqNumber" | "image">;
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+const CONTRIBUTOR: AccountBadge = { kind: "contributor", serial: null };
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
+    <section aria-label={title} className="grid gap-2">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** 封禁中的账号先说这件事：到什么时候、为什么。 */
+function BanBanner({ user }: { user: AdminUserDetail }) {
+  return (
+    <div className="grid gap-1 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm">
+      <p className="flex items-center gap-1.5 font-medium text-destructive">
+        <Ban aria-hidden="true" className="size-4 shrink-0" />
+        {banTermOf(user)}
+      </p>
+      <p className="min-w-0 break-words">{user.banReason ?? "当时没有写原因"}</p>
     </div>
   );
 }
 
-/** 状态行：封禁中带上原因与解除时间，没有到期时间即永久。 */
-const banStatusText = (user: AdminUserDetail) => {
-  if (!user.banned) return "正常";
-  const until = user.banExpires ? `${formatDateTime(user.banExpires)} 解除` : "永久";
-  return `封禁中（${user.banReason ?? "未写原因"}，${until}）`;
-};
+/** 有什么徽章、戴着哪一枚；贡献者由人授予，没有时也留一行给「授予」。其余两种系统自动给，只展示。 */
+function Badges({ user, onAsk }: { user: AdminUserDetail; onAsk: () => void }) {
+  const contributor = user.badges.some((badge) => badge.kind === "contributor");
+  return (
+    <ul className="divide-y divide-border rounded-md border bg-card text-sm shadow-2xs">
+      {user.badges.map((badge) => (
+        <li key={badge.kind} className="flex min-h-11 items-center gap-3 px-3 py-1.5">
+          <BadgeChip badge={badge} />
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+            {user.equippedBadge === badge.kind ? "正戴着" : null}
+          </span>
+          {badge.kind === "contributor" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              aria-label="收回贡献者"
+              onClick={onAsk}
+            >
+              收回
+            </Button>
+          ) : null}
+        </li>
+      ))}
+      {contributor ? null : (
+        <li className="flex min-h-11 items-center gap-3 px-3 py-1.5">
+          <BadgeChip badge={CONTRIBUTOR} className="border-dashed" />
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground">还没有</span>
+          <Button type="button" variant="outline" size="sm" aria-label="授予贡献者" onClick={onAsk}>
+            授予
+          </Button>
+        </li>
+      )}
+    </ul>
+  );
+}
 
-function UserDetailBody({ user }: { user: AdminUserDetail }) {
-  const selfId = useAccountStore((state) => state.profile?.id);
-  const self = selfId === user.id;
-  const [mode, setMode] = useState<Mode>("view");
-  const [reason, setReason] = useState("");
-  const [hours, setHours] = useState("24");
+/** 先列这么多局，其余收着：列满了会把下面的操作挤出弹窗。 */
+const GAMES_SHOWN = 5;
+
+function RecentGames({
+  games,
+  onOpen,
+}: {
+  games: AdminUserDetail["recentGames"];
+  onOpen: (id: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  if (!games.length) return <p className="text-sm text-muted-foreground">还没有打完的对局</p>;
+  const hidden = all ? 0 : games.length - GAMES_SHOWN;
+  return (
+    <AdminLedger label="最近对局" columns="md:grid-cols-[minmax(0,1fr)_auto_auto]">
+      {(hidden > 0 ? games.slice(0, GAMES_SHOWN) : games).map((game) => (
+        <AdminLedgerRow key={game.id} className="min-h-10 px-3 py-2">
+          <RowButton onClick={() => onOpen(game.id)} className="flex items-baseline gap-2">
+            <span className="shrink-0">{GAME_LABELS[game.game]}</span>
+            <span className="truncate font-mono text-xs font-normal text-muted-foreground">
+              {game.roomId}
+            </span>
+          </RowButton>
+          <span className="text-right text-xs tabular-nums text-muted-foreground max-md:hidden">
+            {game.roundCount} 回合
+          </span>
+          <span className="text-right text-xs tabular-nums text-muted-foreground">
+            {formatDay(game.endedAt)}
+          </span>
+        </AdminLedgerRow>
+      ))}
+      {hidden > 0 ? (
+        <AdminLedgerRow className="min-h-10 px-3 py-2">
+          <RowButton
+            onClick={() => setAll(true)}
+            className="text-xs font-normal text-muted-foreground"
+          >
+            再看 {hidden} 局
+          </RowButton>
+        </AdminLedgerRow>
+      ) : null}
+    </AdminLedger>
+  );
+}
+
+function UserDetailBody({ user, onClose }: { user: AdminUserDetail; onClose: () => void }) {
+  const self = useAccountStore((state) => state.profile?.id) === user.id;
+  const limits = userLimits(user, self);
   const action = useAdminAction();
+  const jump = useTabJump();
+  const [record, setRecord] = useState<string | null>(null);
   // 确认框的文案在点下按钮时定稿（见 userActionSpec），open 与 spec 分开存：关闭后文案保留到退场动画结束。
   const [confirm, setConfirm] = useState<{ spec: UserActionSpec; open: boolean } | null>(null);
+  // 每次打开都是一张空表，换 key 重建；关上时先不拆，留给退场动画。
+  const [ban, setBan] = useState({ key: 0, open: false });
   const [notice, setNotice] = useState<string | null>(null);
-  const hasContributor = user.badges.some((badge) => badge.kind === "contributor");
-  const banFormRef = useRef<HTMLFormElement>(null);
-  // 封禁表单接在长弹窗末尾，弹窗滚动条是隐藏的：展开后把整张表单（含确认按钮）滚进可见范围。
-  // jsdom 没有 scrollIntoView，按可选调用处理。
-  useEffect(() => {
-    if (mode === "ban") banFormRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [mode]);
-  const after = (ok: boolean, success: string) => {
-    if (!ok) return;
-    setMode("view");
-    setReason("");
-    setHours("24");
-    setNotice(success);
-  };
+
   const ask = (kind: UserActionKind) => {
     setNotice(null);
     action.clearError();
@@ -91,159 +172,83 @@ function UserDetailBody({ user }: { user: AdminUserDetail }) {
     setNotice(confirm.spec.success);
     return null;
   };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (mode === "ban" && reason.trim()) {
-      after(
-        await action.run("ban", () =>
-          adminWrites.banUser({
-            userId: user.id,
-            reason: reason.trim(),
-            ...(hours !== "0" ? { expiresInHours: Number(hours) } : {}),
-          })
-        ),
-        `已封禁「${user.name}」并踢下线。`
-      );
-    }
+  const unban = async () => {
+    setNotice(null);
+    const done = await action.run("unban", () => adminWrites.unbanUser({ userId: user.id }));
+    if (done) setNotice(`已解封「${user.name}」。`);
   };
 
   return (
-    <div className="grid gap-4">
-      <dl className="grid gap-2">
-        <Field label="账号">
-          <UserCell user={user} />
-        </Field>
-        <Field label="角色">{ROLE_LABELS[user.role]}</Field>
-        <Field label="状态">{banStatusText(user)}</Field>
-        <Field label="公开 QQ">{user.showQq ? "已公开" : "不公开"}</Field>
-        <Field label="注册时间">{formatDateTime(user.createdAt)}</Field>
-        <Field label="反馈">{user.feedbackCount} 条</Field>
-      </dl>
-
-      <section aria-label="最近对局" className="grid gap-2">
-        <h3 className="text-sm font-semibold">最近对局</h3>
-        {user.recentGames.length ? (
-          <ul className="grid gap-1 text-sm">
-            {user.recentGames.map((game) => (
-              <li
-                key={game.id}
-                className="flex flex-wrap items-center gap-x-2 text-muted-foreground"
-              >
-                <Badge variant="outline" size="xs">
-                  {GAME_LABELS[game.game]}
-                </Badge>
-                <span className="font-mono">{game.roomId}</span>
-                <span>{game.roundCount} 回合</span>
-                <span>{formatShortDateTime(game.endedAt)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">还没有对局记录</p>
-        )}
-      </section>
-
-      <section aria-label="身份徽章" className="grid gap-2">
-        <h3 className="text-sm font-semibold">身份徽章</h3>
-        {user.badges.length ? (
-          <ul className="grid gap-1 text-sm">
-            {user.badges.map((badge) => (
-              <li key={badge.kind} className="flex flex-wrap items-center gap-2">
-                <BadgeChip badge={badge} />
-                <span className="text-xs text-muted-foreground">{badgeDescriptionOf(badge)}</span>
-                {/* 佩戴状态是一枚标记，不是说明句的延续：裸灰字紧跟在说明后面会读成同一句话。 */}
-                {user.equippedBadge === badge.kind ? (
-                  <Badge variant="active" size="xs">
-                    佩戴中
-                  </Badge>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">还没有徽章</p>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            // 授予与撤销同为描边：实心主色在一屏操作里比「封禁」还抢眼，状态由按钮文字表达。
-            variant="outline"
-            size="sm"
-            disabled={action.busy !== null}
-            onClick={() => ask("badge")}
-          >
-            {hasContributor ? "撤销贡献者" : "授予贡献者"}
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            主理人由系统自动授予最高管理员，先行者按注册顺序自动授予前 {PIONEER_BADGE_LIMIT}
-            位，均不可手动修改。
-          </p>
-        </div>
-      </section>
-
-      {mode === "ban" ? (
-        <form
-          ref={banFormRef}
-          onSubmit={(event) => void submit(event)}
-          className="grid gap-3 rounded-md border bg-card p-3"
-        >
-          <SettingsFields>
-            <SettingTextField
-              label="封禁原因"
-              value={reason}
-              onChange={setReason}
-              placeholder="用户与审计里都能看到"
-              maxLength={200}
-              autoFocus
-              inputClassName="h-10"
-            />
-            <SettingSelect label="时长" value={hours} options={BAN_DURATIONS} onChange={setHours} />
-          </SettingsFields>
-          {action.error ? <FormAlert>{action.error}</FormAlert> : null}
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={action.busy !== null}
+    <div className="grid gap-5">
+      {user.banned ? <BanBanner user={user} /> : null}
+      <Section title="徽章">
+        <Badges user={user} onAsk={() => ask("badge")} />
+      </Section>
+      <Section title="最近对局">
+        <RecentGames games={user.recentGames} onOpen={setRecord} />
+      </Section>
+      {user.feedbackCount ? (
+        <AdminLedger label="反馈">
+          <AdminLedgerRow className="min-h-10 px-3 py-2">
+            <RowButton
               onClick={() => {
-                setMode("view");
-                action.clearError();
+                onClose();
+                jump("feedback", { status: "all", user: user.id });
               }}
             >
-              取消
+              提过 {user.feedbackCount} 条反馈
+            </RowButton>
+            <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+          </AdminLedgerRow>
+        </AdminLedger>
+      ) : null}
+
+      <div className="grid gap-3 border-t pt-4">
+        {action.error ? <FormAlert>{action.error}</FormAlert> : null}
+        {notice ? <AdminNotice>{notice}</AdminNotice> : null}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {limits.note ? (
+            <p className="mr-auto text-xs text-muted-foreground">{limits.note}</p>
+          ) : null}
+          {limits.revoke ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => ask("revoke")}>
+              强制下线
             </Button>
-            <Button
-              type="submit"
-              variant="destructive"
-              disabled={!reason.trim()}
-              loading={action.busy === "ban"}
-            >
-              封禁并踢下线
+          ) : null}
+          {limits.role ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => ask("role")}>
+              {user.role === "admin" ? "取消管理员" : "设为管理员"}
             </Button>
-          </div>
-        </form>
-      ) : (
-        <>
-          {action.error ? <FormAlert>{action.error}</FormAlert> : null}
-          {notice ? <AdminNotice>{notice}</AdminNotice> : null}
-          <UserActionBar
-            user={user}
-            self={self}
-            busy={action.busy}
-            onAsk={ask}
-            onUnban={() =>
-              void action
-                .run("unban", () => adminWrites.unbanUser({ userId: user.id }))
-                .then((ok) => after(ok, `已解封「${user.name}」。`))
-            }
-            onBan={() => {
-              setNotice(null);
-              setMode("ban");
-            }}
-          />
-        </>
-      )}
+          ) : null}
+          {limits.ban ? (
+            user.banned ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                loading={action.busy === "unban"}
+                onClick={() => void unban()}
+              >
+                解封
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => {
+                  setNotice(null);
+                  setBan(({ key }) => ({ key: key + 1, open: true }));
+                }}
+              >
+                封禁
+              </Button>
+            )
+          ) : null}
+        </div>
+      </div>
+
       {confirm ? (
         <ConfirmDialog
           open={confirm.open}
@@ -255,40 +260,83 @@ function UserDetailBody({ user }: { user: AdminUserDetail }) {
           onConfirm={confirmed}
         />
       ) : null}
+      {ban.key ? (
+        <BanDialog
+          key={ban.key}
+          user={user}
+          open={ban.open}
+          onClose={() => setBan((current) => ({ ...current, open: false }))}
+          onBanned={() => setNotice(`已封禁「${user.name}」。`)}
+        />
+      ) : null}
+      <GameRecordDialog id={record} onClose={() => setRecord(null)} />
     </div>
   );
 }
 
-/** 用户详情与管理操作；每次操作都由服务端先写审计（见 Server/docs/Account.md §8）。 */
-export function UserDetailDialog({
-  userId,
-  onOpenChange,
+/** 与详情同布局的占位：一条徽章、几行对局。 */
+function UserDetailSkeleton() {
+  return (
+    <div className="grid gap-5">
+      {[1, 4].map((rows) => (
+        <div key={rows} className="grid gap-3">
+          <Skeleton className="h-3.5 w-16" />
+          <div className="divide-y divide-border rounded-md border bg-card shadow-2xs">
+            {Array.from({ length: rows }, (_, index) => (
+              <div key={index} className="flex h-11 items-center gap-4 px-3">
+                <Skeleton className="h-3.5 w-2/5" />
+                <Skeleton className="ml-auto h-3 w-16" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function UserDialog({
+  seed,
+  open,
+  onClose,
 }: {
-  userId: string | null;
-  onOpenChange: (open: boolean) => void;
+  seed: UserRef;
+  open: boolean;
+  onClose: () => void;
 }) {
+  const query = useAdminQuery(adminQueries.user(seed.id), "这位用户的资料没有读出来");
+  const { data } = query;
+  const { name, image, qqNumber } = data ?? seed;
   return (
     <AdminDetailDialog
-      open={userId !== null}
-      onClose={() => onOpenChange(false)}
-      title="用户详情"
-      description="封禁、改角色、徽章与强制下线都会写入审计。账号昵称由玩家自填，核对身份以 QQ 号为准。"
+      open={open}
+      onClose={onClose}
       contentClassName="sm:max-w-xl"
+      leading={<PlayerAvatar name={name} image={image} className="size-11 text-lg" />}
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 break-words leading-snug">{name}</span>
+          {data?.role === "admin" ? <AdminMark /> : null}
+        </span>
+      }
+      description={
+        <span className="flex flex-wrap items-center gap-x-4">
+          {/* 核对身份以 QQ 号为准：昵称随便改，QQ 号改不了。 */}
+          <CopyableValue label="QQ" name=" QQ 号" value={qqNumber} />
+          {data ? <span>{formatDay(data.createdAt)}注册</span> : null}
+        </span>
+      }
     >
-      {userId ? <UserDetailLoader key={userId} userId={userId} /> : null}
+      <QueryState query={query} skeleton={<UserDetailSkeleton />} />
+      {/* 不按角色与封禁状态换 key：操作成功后详情重读，重挂载会吞掉成功说明、切断确认框的退场动画。 */}
+      {data ? <UserDetailBody user={data} onClose={onClose} /> : null}
     </AdminDetailDialog>
   );
 }
 
-function UserDetailLoader({ userId }: { userId: string }) {
-  const detail = useAdminQuery(adminQueries.user(userId), "用户详情加载失败");
-  return (
-    <>
-      <QueryState query={detail} />
-      {detail.data ? (
-        // 不按角色与封禁状态换 key：操作成功后详情重读，重挂载会吞掉成功说明、切断确认框的退场动画。
-        <UserDetailBody user={detail.data} />
-      ) : null}
-    </>
-  );
+/** 用户详情与管理操作。`user` 为空就是关着；用在保活面板里时，`usePanelDialog` 给的 `key` 要交给它。 */
+export function UserDetailDialog({ user, onClose }: { user: UserRef | null; onClose: () => void }) {
+  const shown = useLastValue(user);
+  if (shown === null) return null;
+  return <UserDialog key={shown.id} seed={shown} open={user !== null} onClose={onClose} />;
 }

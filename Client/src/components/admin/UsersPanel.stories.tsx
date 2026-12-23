@@ -1,11 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { screen } from "storybook/test";
-import { IDLE_SEARCH_MS } from "@/hooks/UseIdleSearch";
 import { dropFocus } from "@/stories/PlayHelpers";
 import { ADMIN_USERS, adminPanelFrame, installAdmin } from "@/stories/fixtures/Admin";
 import { UsersPanel } from "./UsersPanel";
 
-/** 用户列表：搜索、角色与状态筛选、分页；点名字打开用户详情（详情各态见 UserDetailDialog）。 */
+/** 用户：搜 QQ 号或昵称，只看管理员或封禁中的；点名字打开详情（各态见 UserDetailDialog）。 */
 const meta = {
   title: "Admin/UsersPanel",
   component: UsersPanel,
@@ -31,23 +30,21 @@ export const LastPage: Story = {
   beforeEach: () => installAdmin(),
   play: async ({ userEvent }) => {
     await ready();
-    // 搜索框的停输计时在挂载时也会跑一次并把页码归零，等它过去再翻页。
-    await new Promise((resolve) => setTimeout(resolve, IDLE_SEARCH_MS + 100));
     await userEvent.click(screen.getByRole("button", { name: "下一页" }));
-    await screen.findByText("21–40 / 57");
+    await screen.findByText("第 21–40 条，共 57 条");
     await userEvent.click(screen.getByRole("button", { name: "下一页" }));
-    await screen.findByText("41–57 / 57");
+    await screen.findByText("第 41–57 条，共 57 条");
     dropFocus();
   },
 };
 
-/** 搜索框已填、没有匹配：空态与筛选值同时可见。 */
+/** 搜索框已填、没有匹配：空态旁边可以一步清掉。 */
 export const NoMatch: Story = {
   name: "搜索无结果",
   beforeEach: () => installAdmin({ "admin/users/list": { items: [], total: 0 } }),
   play: async ({ userEvent }) => {
-    await userEvent.type(await screen.findByLabelText("搜索"), "不存在的昵称");
-    await screen.findByText("没有符合条件的用户");
+    await userEvent.type(await screen.findByLabelText("QQ 号或昵称"), "不存在的昵称");
+    await screen.findByText("没有找到这样的用户");
     dropFocus();
   },
 };
@@ -61,6 +58,6 @@ export const Failed: Story = {
   name: "读取失败",
   beforeEach: () => installAdmin({ "admin/users/list": "error" }),
   play: async () => {
-    await screen.findByText("用户列表加载失败");
+    await screen.findByText("用户列表没有读出来");
   },
 };

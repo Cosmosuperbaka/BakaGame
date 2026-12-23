@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { screen } from "storybook/test";
 import { dropFocus, findDialog } from "@/stories/PlayHelpers";
@@ -11,25 +11,20 @@ import {
 } from "@/stories/fixtures/Admin";
 import { UserDetailDialog } from "./UserDetailDialog";
 
-function OpenDetail({ userId }: { userId: string }) {
-  const [open, setOpen] = useState<string | null>(userId);
-  return (
-    <UserDetailDialog
-      userId={open}
-      onOpenChange={(next) => {
-        if (!next) setOpen(null);
-      }}
-    />
-  );
+type OpenUser = ComponentProps<typeof UserDetailDialog>["user"];
+
+function OpenDetail({ user }: { user: OpenUser }) {
+  const [open, setOpen] = useState(user);
+  return <UserDetailDialog user={open} onClose={() => setOpen(null)} />;
 }
 
-/** 用户详情弹窗：资料、最近对局、徽章与封禁、改角色、强制下线。 */
+/** 用户详情：是谁、徽章、最近对局、提过的反馈，以及封禁、强制下线与管理员身份。 */
 const meta = {
   title: "Admin/UserDetailDialog",
   component: UserDetailDialog,
   tags: ["overlay"],
-  args: { userId: ADMIN_USER_FULL.id, onOpenChange: () => {} },
-  render: (args) => <OpenDetail userId={args.userId ?? ADMIN_USER_FULL.id} />,
+  args: { user: ADMIN_USER_FULL, onClose: () => {} },
+  render: (args) => <OpenDetail user={args.user} />,
 } satisfies Meta<typeof UserDetailDialog>;
 
 export default meta;
@@ -50,46 +45,47 @@ export const Full: Story = {
 /** 信息很少：刚注册、没徽章没对局。 */
 export const Sparse: Story = {
   name: "信息很少",
-  args: { userId: ADMIN_USER_SPARSE.id },
+  args: { user: ADMIN_USER_SPARSE },
   beforeEach: () => installAdmin(),
   play: async () => {
-    await (await body()).findByText("还没有对局记录");
+    await (await body()).findByText("还没有打完的对局");
     dropFocus();
   },
 };
 
 export const Self: Story = {
   name: "自己的账号",
-  args: { userId: ADMIN_USER_SELF.id },
+  args: { user: ADMIN_USER_SELF },
   beforeEach: () => installAdmin(),
   play: async () => {
-    await (await body()).findByText("这是你自己的账号，不能封禁或修改角色。");
+    await (await body()).findByText("这是你自己的账号，不能封禁，也不能改管理员身份。");
     dropFocus();
   },
 };
 
-/** 封禁表单：原因未填时确认钮禁用。 */
+/** 封禁弹窗：没写原因时不能提交。 */
 export const BanForm: Story = {
-  name: "封禁表单",
-  args: { userId: ADMIN_USER_SPARSE.id },
+  name: "封禁",
+  args: { user: ADMIN_USER_SPARSE },
   beforeEach: () => installAdmin(),
   play: async ({ userEvent }) => {
     const scope = await body();
     await userEvent.click(await scope.findByRole("button", { name: "封禁" }));
-    await scope.findByLabelText("封禁原因");
+    await (await findDialog("封禁用户")).findByLabelText("封禁原因");
     dropFocus();
   },
 };
 
 export const BanRunning: Story = {
   name: "封禁 · 执行中",
-  args: { userId: ADMIN_USER_SPARSE.id },
+  args: { user: ADMIN_USER_SPARSE },
   beforeEach: () => installAdmin({ "admin/users/ban": "pending" }),
   play: async ({ userEvent }) => {
     const scope = await body();
     await userEvent.click(await scope.findByRole("button", { name: "封禁" }));
-    await userEvent.type(await scope.findByLabelText("封禁原因"), "刷屏广告");
-    await userEvent.click(scope.getByRole("button", { name: "封禁并踢下线" }));
+    const form = await findDialog("封禁用户");
+    await userEvent.type(form.getByLabelText("封禁原因"), "刷屏广告");
+    await userEvent.click(form.getByRole("button", { name: "封禁" }));
     dropFocus();
   },
 };
@@ -97,7 +93,7 @@ export const BanRunning: Story = {
 /** 强制下线先弹确认：写明对象与后果，确认之前不发请求。 */
 export const ConfirmRevoke: Story = {
   name: "强制下线 · 确认",
-  args: { userId: ADMIN_USER_SPARSE.id },
+  args: { user: ADMIN_USER_SPARSE },
   beforeEach: () => installAdmin(),
   play: async ({ userEvent }) => {
     const scope = await body();
@@ -110,7 +106,7 @@ export const ConfirmRevoke: Story = {
 /** 强制下线确认后请求失败：失败原因留在确认框内。 */
 export const ActionFailed: Story = {
   name: "强制下线 · 失败",
-  args: { userId: ADMIN_USER_SPARSE.id },
+  args: { user: ADMIN_USER_SPARSE },
   beforeEach: () => installAdmin({ "admin/users/revokeSessions": "error" }),
   play: async ({ userEvent }) => {
     const scope = await body();
@@ -125,7 +121,7 @@ export const ActionFailed: Story = {
 /** 确认请求在途：确认钮转圈、取消禁用。 */
 export const ConfirmRunning: Story = {
   name: "强制下线 · 执行中",
-  args: { userId: ADMIN_USER_SPARSE.id },
+  args: { user: ADMIN_USER_SPARSE },
   beforeEach: () => installAdmin({ "admin/users/revokeSessions": "pending" }),
   play: async ({ userEvent }) => {
     const scope = await body();
@@ -139,7 +135,7 @@ export const ConfirmRunning: Story = {
 /** 授予贡献者的确认：正向操作，确认钮不用危险色。 */
 export const ConfirmGrant: Story = {
   name: "授予贡献者 · 确认",
-  args: { userId: ADMIN_USER_SPARSE.id },
+  args: { user: ADMIN_USER_SPARSE },
   beforeEach: () => installAdmin(),
   play: async ({ userEvent }) => {
     const scope = await body();
@@ -152,7 +148,7 @@ export const ConfirmGrant: Story = {
 /** 操作成功：详情里出现一行结果说明。 */
 export const ActionDone: Story = {
   name: "设为管理员 · 成功",
-  args: { userId: ADMIN_USER_SPARSE.id },
+  args: { user: ADMIN_USER_SPARSE },
   beforeEach: () => installAdmin(),
   play: async ({ userEvent }) => {
     const scope = await body();
@@ -164,13 +160,13 @@ export const ActionDone: Story = {
   },
 };
 
-/** 主理人账号：强制下线与取消管理员禁用，并写明原因。 */
+/** 主理人账号：做不了的操作不摆出来，写明为什么。 */
 export const OwnerLocked: Story = {
   name: "主理人账号",
-  args: { userId: ADMIN_USER_OWNER.id },
+  args: { user: ADMIN_USER_OWNER },
   beforeEach: () => installAdmin(),
   play: async () => {
-    await (await body()).findByText("主理人账号不能被强制下线或取消管理员。");
+    await (await body()).findByText("主理人的账号，别人不能封禁、强制下线或取消管理员。");
     dropFocus();
   },
 };
@@ -184,6 +180,6 @@ export const Failed: Story = {
   name: "读取失败",
   beforeEach: () => installAdmin({ "admin/users/get": "error" }),
   play: async () => {
-    await (await body()).findByText("用户详情加载失败");
+    await (await body()).findByText("这位用户的资料没有读出来");
   },
 };
