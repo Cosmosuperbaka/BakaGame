@@ -143,6 +143,7 @@ export interface RpcOperation {
 const TAGS: Record<string, string> = {
   site: "Site",
   account: "Account",
+  replays: "Replay",
   settings: "Settings",
   feedback: "Feedback",
   admin: "Admin",
@@ -151,9 +152,16 @@ const TAGS: Record<string, string> = {
 const TAG_DESCRIPTIONS: Record<string, string> = {
   Site: "站点访问打点。",
   Account: "QQ 邮箱验证码登录、账号资料与公开资料卡。",
+  Replay: "本人参加过的对局与赛后回放，逐回合核对结算时的账号。",
   Settings: "跨设备云同步的偏好与音乐账号会话。",
   Feedback: "玩家提交的站内反馈。",
   Admin: "管理后台：账号、反馈、房间、对局记录、审计与统计。全部要求管理员角色。",
+};
+
+const tagOf = ([group = ""]: readonly string[]): string => {
+  const tag = TAGS[group];
+  if (!tag) throw new Error(`契约分组 ${group} 没有登记文档标签`);
+  return tag;
 };
 
 const procedureOf = (segments: readonly string[], node: OrpcProcedureNode): RpcOperation => {
@@ -169,7 +177,7 @@ const procedureOf = (segments: readonly string[], node: OrpcProcedureNode): RpcO
   return {
     segments,
     operationId: segments.join("."),
-    tag: TAGS[segments[0] ?? ""] ?? "Other",
+    tag: tagOf(segments),
     auth,
     businessStatuses: meta.businessStatuses ?? [],
     description,

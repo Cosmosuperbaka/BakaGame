@@ -24,8 +24,8 @@
       "description": "QQ 邮箱验证码登录、账号资料与公开资料卡。"
     },
     {
-      "name": "Other",
-      "description": ""
+      "name": "Replay",
+      "description": "本人参加过的对局与赛后回放，逐回合核对结算时的账号。"
     },
     {
       "name": "Settings",
@@ -2849,7 +2849,7 @@
     "/api/rpc/replays/list": {
       "post": {
         "tags": [
-          "Other"
+          "Replay"
         ],
         "operationId": "replays.list",
         "summary": "replays.list",
@@ -2957,7 +2957,7 @@
     "/api/rpc/replays/get": {
       "post": {
         "tags": [
-          "Other"
+          "Replay"
         ],
         "operationId": "replays.get",
         "summary": "replays.get",
@@ -3038,7 +3038,7 @@
     "/api/rpc/replays/round": {
       "post": {
         "tags": [
-          "Other"
+          "Replay"
         ],
         "operationId": "replays.round",
         "summary": "replays.round",
@@ -3125,7 +3125,7 @@
     "/api/rpc/replays/ranked": {
       "post": {
         "tags": [
-          "Other"
+          "Replay"
         ],
         "operationId": "replays.ranked",
         "summary": "replays.ranked",
@@ -3206,7 +3206,7 @@
     "/api/rpc/replays/characterImage": {
       "post": {
         "tags": [
-          "Other"
+          "Replay"
         ],
         "operationId": "replays.characterImage",
         "summary": "replays.characterImage",
