@@ -116,8 +116,10 @@ function RoomCard({
     <li className="min-w-0 rounded-md border bg-card px-4 pb-4 pt-3 shadow-2xs">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          {/* 房名是关房确认里核对对象的依据，折行完整显示，不截断。 */}
-          <h3 className="min-w-0 break-words font-semibold leading-snug">{room.name}</h3>
+          {/* 房名是关房确认里核对对象的依据，折行完整显示，不截断。不用标题缺省的均衡换行：长房名在窄屏会多折一行。 */}
+          <h3 className="min-w-0 text-pretty break-words font-semibold leading-snug max-md:text-sm">
+            {room.name}
+          </h3>
           {room.hasPassword ? <SeatMark icon={Lock} label="有密码" /> : null}
           {room.visibility === "private" ? (
             <Badge variant="subtle" size="xs">
