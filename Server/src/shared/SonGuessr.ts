@@ -5,6 +5,7 @@ import {
   RoomVisibilitySchema,
   type ChatMessage,
   type PlayerAccount,
+  type RoundRecordRef,
   type RoomVisibility,
 } from "./Model";
 import type { ClientEnvelope } from "./Protocol";
@@ -475,8 +476,7 @@ export interface SonGuessrRoundSummary {
    * 不假设它一定存在。
    */
   breakdown?: SonGuessrScoreBreakdown;
-  /** 对局记录编号，用来打开回放；没有落库的局为空。 */
-  recordId?: string;
+  record?: RoundRecordRef;
 }
 
 /**

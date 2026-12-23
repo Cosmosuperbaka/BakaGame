@@ -1,7 +1,7 @@
 import { schemaUnion } from "./SchemaUnion";
 import { Type as t, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
-import type { ChatMessage, PlayerAccount, RoomVisibility } from "./Model";
+import type { ChatMessage, PlayerAccount, RoomVisibility, RoundRecordRef } from "./Model";
 import type { ClientEnvelope } from "./Protocol";
 import {
   CEERankedPayloadSchemas,
@@ -217,8 +217,8 @@ export interface CEERoundSummary {
   scores: CEEScoreDetail[];
   guesses: CEEGuess[];
   winners: Array<{ playerId: string; rank: number; score: number }>;
-  /** 对局记录编号，用来打开回放；没有落库的局（含原版房）为空。 */
-  recordId?: string;
+  /** 原版房不落库，恒为空。 */
+  record?: RoundRecordRef;
 }
 export interface CEESpectateRequest {
   playerId: string;

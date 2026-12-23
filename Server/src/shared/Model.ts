@@ -45,6 +45,15 @@ export interface PlayerAccount {
 }
 
 /**
+ * 刚结算的回合记在哪份对局记录的第几回合，供结算画面引出回放；没有落库的局不带。
+ * 它不是查看凭证：取回放时仍按登录账号逐回合核对。
+ */
+export interface RoundRecordRef {
+  id: string;
+  round: number;
+}
+
+/**
  * 一次成功的通道证明落在连接上的最小结论：谁（`clientId`）、什么平台、哪个版本。
  * 验签细节留在传输层，业务层只问「有没有」，不再二次判断签名。
  */

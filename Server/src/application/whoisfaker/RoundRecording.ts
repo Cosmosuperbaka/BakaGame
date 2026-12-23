@@ -1,5 +1,10 @@
 import { NOOP_GAME_RECORDER, type GameRecordEvent } from "../../domain/GameRecord";
-import type { GameRound, RoundSummary, WhoIsFakerRoomRecord } from "../../shared/Index";
+import type {
+  GameRound,
+  RoundRecordRef,
+  RoundSummary,
+  WhoIsFakerRoomRecord,
+} from "../../shared/Index";
 import type { WhoIsFakerContext } from "./Context";
 
 /**
@@ -11,7 +16,7 @@ export const recordRound = (
   room: WhoIsFakerRoomRecord,
   round: GameRound,
   summary: RoundSummary
-): string | null => {
+): RoundRecordRef | null => {
   const startedAt = ctx.roundStartedAtById.get(round.id) ?? ctx.now();
   ctx.roundStartedAtById.delete(round.id);
   const deltas = new Map(summary.awardedScores.map((item) => [item.playerId, item.delta]));

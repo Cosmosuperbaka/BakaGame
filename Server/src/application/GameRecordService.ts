@@ -8,6 +8,7 @@ import type {
   RecordedGame,
 } from "../domain/GameRecord";
 import type { EventLogger } from "../infrastructure/EventLogger";
+import type { RoundRecordRef } from "../shared/Model";
 import type {
   GameRecordRepository,
   StoredGameRecord,
@@ -82,7 +83,7 @@ export class GameRecordService implements GameRecorder {
 
   constructor(private readonly options: GameRecordServiceOptions) {}
 
-  record(round: GameRoundRecord): string | null {
+  record(round: GameRoundRecord): RoundRecordRef | null {
     const key = sessionKey(round);
     if (this.closedKeys.has(key)) {
       this.options.logger.warn("房间已结束，忽略迟到的回合记录", {
@@ -129,7 +130,7 @@ export class GameRecordService implements GameRecorder {
       timeline: capTimeline(round.timeline),
     });
     this.flush(key, session);
-    return session.id;
+    return { id: session.id, round: round.roundNumber };
   }
 
   /** 房间销毁：补一次聚合行，把结束时刻推进到销毁时刻。 */

@@ -1,3 +1,4 @@
+import type { RoundRecordRef } from "../shared/Model";
 import { GAME_IDS, type GameId } from "../shared/Protocol";
 import type { TestRoomPolicy } from "./TestRooms";
 
@@ -56,10 +57,10 @@ export interface GameRoomEnd {
 
 export interface GameRecorder {
   /**
-   * 交一个回合，返回它所属那一局的记录编号，供结算画面引出回放；没有收下（测试房、未接数据库、
-   * 重复或迟到的回合）返回 null。落库是异步的，拿到编号不代表已经读得到；编号也不是查看凭证。
+   * 交一个回合，返回它记在哪份记录的第几回合，供结算画面引出回放；没有收下（测试房、未接数据库、
+   * 重复或迟到的回合）返回 null。落库是异步的，拿到引用不代表已经读得到。
    */
-  record(round: GameRoundRecord): string | null;
+  record(round: GameRoundRecord): RoundRecordRef | null;
   finishRoom(room: GameRoomEnd): void;
 }
 

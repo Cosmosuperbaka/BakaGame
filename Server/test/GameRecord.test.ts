@@ -82,7 +82,10 @@ const capture = () => {
   const records: GameRoundRecord[] = [];
   const finishes: GameRoomEnd[] = [];
   const recorder: GameRecorder = {
-    record: (round) => `record-${records.push(structuredClone(round))}`,
+    record: (round) => ({
+      id: `record-${records.push(structuredClone(round))}`,
+      round: round.roundNumber,
+    }),
     finishRoom: (room) => finishes.push(structuredClone(room)),
   };
   return { records, finishes, recorder };
@@ -193,8 +196,8 @@ describe("GameRecordService", () => {
       repository,
       logger: new EventLogger((message) => logs.push(message)),
     });
-    const recordId = service.record(round());
-    expect(recordId).toBeString();
+    const ref = service.record(round());
+    expect(ref).toEqual({ id: expect.any(String), round: 1 });
     expect(service.record(round())).toBeNull();
     service.finishRoom({
       game: "faker",
@@ -205,7 +208,7 @@ describe("GameRecordService", () => {
     await service.close();
     expect(service.record(round({ roundNumber: 2, endedAt: 4_000 }))).toBeNull();
     await service.close();
-    expect(repository.rows.has(recordId!)).toBe(true);
+    expect(repository.rows.has(ref!.id)).toBe(true);
 
     expect(repository.rows.size).toBe(1);
     expect(only(repository).rounds).toHaveLength(1);
@@ -291,7 +294,7 @@ describe("各游戏结算写入对局记录", () => {
     );
     expect(record!.summary.questionerId).toBe(questionerId);
     const settled = getLastEventPayload<WhoIsFakerRoomSnapshot>(players[0]!, "room.snapshot");
-    expect(settled?.summary?.recordId).toBe("record-1");
+    expect(settled?.summary?.record).toEqual({ id: "record-1", round: 1 });
 
     await service.adminCloseRoom(roomId);
     expect(finishes).toHaveLength(1);
@@ -330,7 +333,7 @@ describe("各游戏结算写入对局记录", () => {
     expect(record!.players.find((player) => player.name === "玩家")?.userId).toBe("user-guest");
     expect(record!.timeline.map((event) => event.type)).toEqual(["guess", "guess"]);
     expect(record!.timeline.at(-1)).toMatchObject({ name: "房主", characterId: 1, correct: true });
-    expect(h.snapshot(host).roundSummary?.recordId).toBe("record-1");
+    expect(h.snapshot(host).roundSummary?.record).toEqual({ id: "record-1", round: 1 });
     expect(record!.summary.seats).toHaveLength(2);
   });
 

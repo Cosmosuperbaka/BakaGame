@@ -588,8 +588,7 @@ export function finishRound(ctx: SonGuessrContext, room: SonGuessrRoomRecord, sk
     ...(scoring.breakdown ? { breakdown: scoring.breakdown } : {}),
   };
   room.phase = "roundResult";
-  room.roundSummary.recordId =
-    recordRound(ctx, room, round, room.roundSummary, skipped) ?? undefined;
+  room.roundSummary.record = recordRound(ctx, room, round, room.roundSummary, skipped) ?? undefined;
   ctx.touch(room);
   ctx.log("song.game.round_finished", room.id, round.submitterPlayerId, {
     roundNumber: round.number,

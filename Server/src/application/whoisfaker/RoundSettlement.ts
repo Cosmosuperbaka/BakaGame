@@ -69,7 +69,7 @@ export const finishRound = async (
     })),
     history: structuredClone(round.history),
   };
-  round.summary.recordId = recordRound(ctx, room, round, round.summary) ?? undefined;
+  round.summary.record = recordRound(ctx, room, round, round.summary) ?? undefined;
 
   for (const player of Object.values(room.players)) {
     // 结算后统一重置为“未准备”，房主返回等待阶段后由全员重新确认。

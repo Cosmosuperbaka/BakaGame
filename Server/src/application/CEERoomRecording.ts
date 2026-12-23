@@ -55,7 +55,7 @@ export class CEERoomRecording {
     this.recordedSummaries.add(summary);
     const signals = this.guessSignals.get(room.id) ?? new Map<string, CEEGuessSignal>();
     const nameOf = (playerId: string) => room.players.get(playerId)?.name ?? playerId;
-    const recordId = this.gameRecorder.record({
+    const ref = this.gameRecorder.record({
       game: "cee",
       roomId: room.id,
       roomCreatedAt: room.createdAt,
@@ -125,7 +125,7 @@ export class CEERoomRecording {
         };
       }),
     });
-    if (recordId) summary.recordId = recordId;
+    if (ref) summary.record = ref;
     this.collectReviews(room, summary.guesses, signals);
     this.guessSignals.delete(room.id);
   }
