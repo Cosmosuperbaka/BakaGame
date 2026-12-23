@@ -44,6 +44,7 @@ import type { SubjectUpdaterLogger } from "./updater/UpdaterLogger";
 import { UpdaterReport } from "./updater/UpdaterReport";
 import {
   readDatasetStatus,
+  readMaintenanceRuns,
   type BangumiDatasetStatus,
   type MaintenanceRun,
 } from "./BangumiMirrorStatus";
@@ -570,6 +571,11 @@ export class SubjectUpdater {
         `维护结果留痕失败：${error instanceof Error ? error.message : String(error)}`
       );
     }
+  }
+
+  /** 某项维护任务上一次的结果；还没有记录时返回 `undefined`。 */
+  lastMaintenanceRun(task: MaintenanceRun["task"]): MaintenanceRun | undefined {
+    return readMaintenanceRuns(this.db).find((run) => run.task === task);
   }
 
   /** 循环自身的状态，给后台状态页。 */

@@ -56,7 +56,7 @@ const readFreshness = (db: Database) => {
   };
 };
 
-const readMaintenanceRuns = (db: Database): MaintenanceRun[] => {
+export const readMaintenanceRuns = (db: Database): MaintenanceRun[] => {
   if (!hasTable(db, "bangumi_maintenance_runs")) return [];
   return db
     .query<

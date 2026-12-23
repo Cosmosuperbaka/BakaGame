@@ -7,6 +7,7 @@ import { CEE_RANKED_AIGA_OPENING_ID } from "../domain/CEERankedBotProfile";
 import { assembleCEERankedOpenings } from "../domain/CEERankedOpeningBook";
 import { LocalBangumiProvider } from "./LocalBangumiProvider";
 import { readDatasetStatus } from "./BangumiMirrorStatus";
+import { DailyTaskRetry } from "./DailyTaskRetry";
 import { nextDailyRunAt, scheduleDatasetBackup } from "./DatasetBackup";
 import { scheduleTagDiffSync, syncTagDiff } from "./TagDiffSync";
 import { BangumiImageStore, type ImageStore } from "./BangumiImageStore";
@@ -122,6 +123,8 @@ let songError: AppError | undefined;
 let ceeError: AppError | undefined;
 /** 备份定时器的停止函数；两条链路读的是同一个库，只起一份备份。 */
 let stopBackup: (() => void) | undefined;
+/** 新条目发现的当日补跑。 */
+let discovery: DailyTaskRetry | undefined;
 /** 标签增量定时的停止函数。 */
 let stopTagDiff: (() => void) | undefined;
 let tagDiff: TagDiffOptions | undefined;
@@ -261,10 +264,15 @@ const createUpdater = (request: InitRequest): void => {
   }
 };
 
-/** 每日维护：补上两份 dump 之间新出的作品与角色。没有这一步，搜索永远搜不到新番。 */
-const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => {
+const DISCOVERY_SOURCE = "maintenance.discoverNewSubjects";
+
+/**
+ * 每日维护：补上两份 dump 之间新出的作品与角色。没有这一步，搜索永远搜不到新番。
+ * 返回这一轮有没有全部成功，没成功的由补跑接着来；失败在这里记日志并留痕，不往外抛。
+ */
+const discoverNewSubjectsOnce = async (request: InitRequest): Promise<boolean> => {
   const base = (request.dataset.apiBase ?? "").trim();
-  if (!base) return; // 未配置上游地址时静默跳过（本地开发常见）。
+  if (!base) return true; // 未配置上游地址时静默跳过（本地开发常见）。
   try {
     const result = await requireCee().discoverNewSubjects(base, {
       // 刚入库的作品是这一刻从上游拿全的：登记为已刷新，免得刷新轮次又整条回源一遍。
@@ -290,7 +298,7 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
     ].join("；");
     postLog(
       result.failed || result.indexError ? "warn" : "info",
-      "maintenance.discoverNewSubjects",
+      DISCOVERY_SOURCE,
       `新条目发现：${detail}${sample ? `（${sample}）` : ""}`
     );
     updater?.recordMaintenanceRun({
@@ -300,15 +308,33 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
       summary: `新收录 ${result.added} 部作品${result.failed ? `，${result.failed} 部没成功` : ""}`,
       error: sample || null,
     });
+    return result.failed === 0;
   } catch (error) {
+    postLog("warn", DISCOVERY_SOURCE, "新条目发现失败", error);
     updater?.recordMaintenanceRun({
       task: "discovery",
       ok: false,
       summary: "收录失败",
       error: error instanceof Error ? error.message : String(error),
     });
-    throw error;
+    return false;
   }
+};
+
+/** 重启会丢掉排好的补跑：上次的结果留在数据集里，没成功就接着补，不必等到明天。 */
+const scheduleDiscovery = (request: InitRequest): DailyTaskRetry => {
+  const retry = new DailyTaskRetry({
+    run: () => discoverNewSubjectsOnce(request),
+    onScheduled: (delayMs) =>
+      postLog(
+        "info",
+        DISCOVERY_SOURCE,
+        `新条目发现上次没有全部成功，${Math.ceil(delayMs / 60_000)} 分钟后补跑`
+      ),
+  });
+  const last = updater?.lastMaintenanceRun("discovery");
+  if (last && !last.ok) retry.resume(last.finishedAt);
+  return retry;
 };
 
 /**
@@ -320,6 +346,8 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
  */
 const scheduleRuntimeMaintenance = (request: InitRequest): void => {
   if (request.dataset.readonly) return;
+  const daily = scheduleDiscovery(request);
+  discovery = daily;
   stopBackup = scheduleDatasetBackup({
     dbPath: request.dataset.dbPath,
     backupPath: `${request.dataset.dbPath}.backup`,
@@ -333,7 +361,7 @@ const scheduleRuntimeMaintenance = (request: InitRequest): void => {
       }),
     // 备份期间停更新器：VACUUM INTO 出一致快照，别让写入拖长它。
     onBackup: { pause: () => updater?.pause(), resume: () => updater?.resume() },
-    onDailyTask: () => discoverNewSubjectsDaily(request),
+    onDailyTask: () => daily.runDaily(),
   });
   // 角色标签增量（CCB-TagsCI 产出）：定时拉取，不依赖任何外部触发。
   stopTagDiff = tagDiff
@@ -431,6 +459,8 @@ const closeRuntime = async (): Promise<true> => {
   stopTagDiff = undefined;
   stopBackup?.();
   stopBackup = undefined;
+  discovery?.stop();
+  discovery = undefined;
   await Promise.allSettled([cee, song].map((database) => Promise.resolve(database?.close())));
   enrichment?.close();
   enrichment = undefined;
