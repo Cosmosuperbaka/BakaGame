@@ -51,12 +51,6 @@ export function useAdminList<F extends object, T>({
     total,
     /** 标题旁的总数，还没读到时为 null。 */
     count: query.data ? total : null,
-    /** 标题行的计数、刷新与读取中状态，直接展开给 `AdminToolbar`。 */
-    toolbar: {
-      count: query.data ? total : null,
-      onReload: query.reload,
-      loading: query.refreshing,
-    },
     /** 分页器的全部属性，直接展开给 `Pager`。 */
     pager: {
       offset,

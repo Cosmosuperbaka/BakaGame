@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -30,11 +30,9 @@ import {
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Hint } from "@/components/ui/Tooltip";
 import { FormAlert } from "@/components/account/FormAlert";
-import { PlayerAvatar } from "@/components/common/PlayerAvatar";
 import { SettingsFields } from "@/components/common/room/settings/Layout";
 import type { AdminQuery } from "@/hooks/UseAdminQuery";
 import { useFocusReturn } from "@/hooks/UseFocusReturn";
-import { useScrollFade } from "@/hooks/UseScrollFade";
 import { formatClock, formatNumber } from "@/lib/AdminFormat";
 import { cn } from "@/lib/Utils";
 
@@ -189,66 +187,8 @@ export function AdminSearchField({
   );
 }
 
-/** 面板的标题行：标题与计数在左，筛选与刷新在右，窄屏换行。 */
-export function AdminToolbar({
-  title,
-  count,
-  children,
-  onReload,
-  loading,
-  compact = false,
-}: {
-  title: string;
-  count?: number | null;
-  children?: ReactNode;
-  onReload?: () => void;
-  loading?: boolean;
-  /**
-   * 筛选控件是 sm 高度（如概览的分段控件）时传入。缺省时刷新按钮与面板筛选用的
-   * SettingSelect / SettingTextField（h-9）同高，底边对齐的一排控件才不会一高一矮。
-   */
-  compact?: boolean;
-}) {
-  return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <h2 className="flex items-center gap-2 text-lg font-semibold">
-        {title}
-        {count === null || count === undefined ? null : (
-          // 计数不用等宽字体：等宽体的 0 带斜杠，空列表的「0」读成字母 Ø。
-          <span className="font-sans text-sm font-normal tabular-nums text-muted-foreground">
-            {formatNumber(count)}
-          </span>
-        )}
-      </h2>
-      <div className="flex flex-wrap items-end gap-3">
-        {children}
-        {onReload ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={compact ? undefined : "h-9"}
-            loading={loading}
-            onClick={onReload}
-          >
-            {/* 读取中由按钮自己的转圈表示，刷新图标让位：两枚旋转图标并排读不出哪个在转。 */}
-            {loading ? null : <RotateCw />}
-            刷新
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
 /** 后台刷新失败时的一行小字：手上的旧数据照常看，只说清它是几点的。没失败时不渲染。 */
-export function RefreshFailed({
-  query,
-  className,
-}: {
-  query: AdminQuery<unknown>;
-  className?: string;
-}) {
+function RefreshFailed({ query, className }: { query: AdminQuery<unknown>; className?: string }) {
   if (!query.error || query.data === null) return null;
   return (
     <p
@@ -281,7 +221,7 @@ export function AdminLedgerSkeleton({ rows = 6, tall = false }: { rows?: number;
 }
 
 /** 整个列表为空：说清是本来就没有，还是筛完没有；后者给一步清掉筛选的出口。 */
-export function AdminEmpty({
+function AdminEmpty({
   icon: Icon = Inbox,
   onClearFilters,
   children,
@@ -531,72 +471,6 @@ export function ShareBar({
   );
 }
 
-/** 表格外框：窄屏横向滚动，表头弱化、行间细线。 */
-export function AdminTable({
-  label,
-  children,
-  className,
-}: {
-  label: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  const [, scrollerRef] = useScrollFade<HTMLDivElement>("x");
-  return (
-    // 外框管描边与底色，内层负责横滑：边缘淡出的遮罩只裁表格内容，不裁外框（窄屏看得出右侧还有列）。
-    <div className={cn("overflow-hidden rounded-md border bg-card", className)}>
-      {/* relative：表格里的 sr-only 等绝对定位元素以滚动容器为包含块，才会被一起裁进横向滚动区；
-        否则它们按静态位置落在表格最右侧，把整页撑出横向滚动条。 */}
-      <div ref={scrollerRef} className="scrollbar-hidden scroll-fade-x relative">
-        <table
-          aria-label={label}
-          // 单元格默认样式放在 :where() 里：特异性降到最低，列上自己写的 text-right、font-normal 直接生效，
-          // 调用处不必再用 `!` 去压表格的后代选择器。
-          className="w-full min-w-160 text-sm [:where(&)_td]:px-3 [:where(&)_td]:py-2 [:where(&)_th]:px-3 [:where(&)_th]:py-2 [:where(&)_th]:text-left [:where(&)_th]:font-medium [:where(&)_th]:text-muted-foreground [&_thead]:border-b [&_tbody_tr+tr]:border-t"
-        >
-          {children}
-        </table>
-      </div>
-    </div>
-  );
-}
-
-/** 面板顶部的数字卡片。 */
-export function Stat({
-  label,
-  value,
-  detail,
-}: {
-  label: string;
-  value: number;
-  /** 多段分项传数组：每段整体换行，窄卡片里不会把「已解决 142」拆成两行。 */
-  detail?: string | string[];
-}) {
-  const parts = typeof detail === "string" ? [detail] : (detail ?? []);
-  return (
-    <div className="rounded-md border bg-card p-3">
-      <div className="text-xs font-serif text-muted-foreground">{label}</div>
-      <div className="mt-1 font-serif text-2xl font-semibold tabular-nums">
-        {formatNumber(value)}
-      </div>
-      {parts.length ? (
-        <div className="mt-0.5 text-xs text-muted-foreground">
-          {/* 间隔号粘在前一段末尾：换行只发生在间隔号之后，下一行不会以「·」开头。 */}
-          {parts.map((part, index) => (
-            <Fragment key={`${index}:${part}`}>
-              {index ? " " : null}
-              <span className="whitespace-nowrap">
-                {part}
-                {index < parts.length - 1 ? " ·" : null}
-              </span>
-            </Fragment>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 /**
  * 行里打开详情的入口。点击区用伪元素铺满整行，聚焦环也画在整行上；
  * 同一行里排在它后面的按钮与链接要写 `relative`，才会浮在点击区上面。
@@ -665,27 +539,6 @@ export function Pager({
         <ChevronRight />
       </Button>
     </div>
-  );
-}
-
-/** 账号的头像、昵称与 QQ 号；账号已注销时写「已注销」。 */
-export function UserCell({
-  user,
-  fallback = "已注销",
-}: {
-  user: { name: string; qqNumber: string; image: string | null } | null;
-  fallback?: string;
-}) {
-  if (!user) return <span className="text-muted-foreground">{fallback}</span>;
-  return (
-    // 限宽：表格按内容分配列宽，一个超长昵称会把账号列撑到半张表宽、手机上只剩这一列可见。
-    <span className="flex min-w-0 max-w-64 items-center gap-2">
-      <PlayerAvatar name={user.name} image={user.image} className="h-6 w-6 text-xs" />
-      <span className="min-w-0">
-        <span className="block truncate">{user.name}</span>
-        <span className="block font-mono text-xs text-muted-foreground">{user.qqNumber}</span>
-      </span>
-    </span>
   );
 }
 

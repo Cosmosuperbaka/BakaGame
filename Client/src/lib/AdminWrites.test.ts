@@ -26,7 +26,7 @@ const READS = {
   复核详情: adminQueries.antiCheatHistory("rev-1"),
   对局列表: adminQueries.games(page),
   对局详情: adminQueries.game("rec-1"),
-  状态事件: adminQueries.statusEvents(page),
+  状态公告: adminQueries.statusEvents(page),
   功能开关: adminQueries.settings(),
   番剧数据: adminQueries.bangumiMirror(),
   操作记录: adminQueries.audit(page),
@@ -110,13 +110,13 @@ describe("写操作之后哪些读取变旧", () => {
       ["概览", "复核列表", "复核详情", "操作记录"],
     ],
     [
-      "发布状态事件",
+      "发布状态公告",
       () => adminWrites.createStatusEvent({ ...EVENT, kind: "incident", plannedEndAt: null }),
       statusEvents.create,
-      ["状态事件", "操作记录"],
+      ["状态公告", "操作记录"],
     ],
     [
-      "修改状态事件",
+      "修改状态公告",
       () =>
         adminWrites.updateStatusEvent({
           ...EVENT,
@@ -125,13 +125,13 @@ describe("写操作之后哪些读取变旧", () => {
           plannedEndAt: null,
         }),
       statusEvents.update,
-      ["状态事件", "操作记录"],
+      ["状态公告", "操作记录"],
     ],
     [
-      "删除状态事件",
+      "删除状态公告",
       () => adminWrites.removeStatusEvent({ id: 7 }),
       statusEvents.remove,
-      ["状态事件", "操作记录"],
+      ["状态公告", "操作记录"],
     ],
     [
       "改功能开关",

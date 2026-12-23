@@ -15,7 +15,6 @@ import {
   QueryState,
   RowButton,
   SwitchingContent,
-  UserCell,
 } from "./AdminParts";
 
 /** 一次读取的状态；故事按需覆盖其中几项。 */
@@ -52,17 +51,17 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const USERS = [
-  { name: "小布丁", qqNumber: "123456789", image: null, admin: true, created: "9 月 1 日" },
-  { name: LONG_NAME, qqNumber: "2345678901", image: null, admin: false, created: "10 月 12 日" },
-  { name: "路人甲", qqNumber: "345678", image: null, admin: false, created: "昨天" },
+  { name: "小布丁", admin: true, created: "9 月 1 日" },
+  { name: LONG_NAME, admin: false, created: "10 月 12 日" },
+  { name: "路人甲", admin: false, created: "昨天" },
 ];
 
 const ROWS = (
   <AdminLedger label="用户" columns="md:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
     {USERS.map((user) => (
-      <AdminLedgerRow key={user.qqNumber}>
-        <RowButton onClick={() => {}}>
-          <UserCell user={user} />
+      <AdminLedgerRow key={user.name}>
+        <RowButton onClick={() => {}} className="truncate">
+          {user.name}
         </RowButton>
         <span>{user.admin ? <Badge size="xs">管理员</Badge> : null}</span>
         <span className="text-xs text-muted-foreground">{user.created}</span>

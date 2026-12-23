@@ -1,7 +1,12 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AdminToolbar, Pager, QueryState, SwitchingContent } from "@/components/admin/AdminParts";
+import {
+  AdminPanelHeader,
+  Pager,
+  QueryState,
+  SwitchingContent,
+} from "@/components/admin/AdminParts";
 import { deferred } from "@/test/Deferred";
 import { invalidateQueries } from "@/lib/QueryCache";
 import { useAdminList } from "./UseAdminList";
@@ -24,7 +29,7 @@ function Fruits({ kind }: { kind?: string }) {
   });
   return (
     <>
-      <AdminToolbar title="水果" {...list.toolbar} />
+      <AdminPanelHeader title="水果" count={list.count} query={list.query} />
       <SwitchingContent query={list.query}>
         <QueryState query={list.query} empty={!list.items.length} emptyText="没有水果" />
         <ul>
@@ -130,7 +135,7 @@ describe("后台分页列表", () => {
       total: 4,
     }));
     act(() => invalidateQueries(["fruits"]));
-    expect(await screen.findByText("3–4 / 4")).toBeInTheDocument();
+    expect(await screen.findByText("第 3–4 条，共 4 条")).toBeInTheDocument();
     expect(await screen.findByText("第 2 条")).toBeInTheDocument();
     expect(screen.queryByText("没有水果")).toBeNull();
   });

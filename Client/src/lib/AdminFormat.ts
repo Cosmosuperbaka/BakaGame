@@ -2,7 +2,7 @@ import type { RecordedGameKind } from "@bakagame/shared";
 import { formatRelativeTime } from "@/lib/Time";
 import { serverNow } from "@/stores/UseServerClock";
 
-/** 管理后台共用的文案与格式：游戏名、审计动作、北京时间。 */
+/** 管理后台共用的文案与格式：游戏名、北京时间、时长与数字。 */
 
 export const GAME_LABELS: Record<RecordedGameKind, string> = {
   faker: "谁是卧底",
@@ -22,40 +22,10 @@ export const GAME_FILTER: Array<{ value: RecordedGameKind | ""; label: string }>
   ...GAME_OPTIONS,
 ];
 
-/** 审计动作名与服务端 `AdminService` 的写操作一一对应；未知动作原样显示。 */
-export const AUDIT_ACTION_LABELS: Record<string, string> = {
-  "user.ban": "封禁用户",
-  "user.unban": "解封用户",
-  "user.setRole": "修改角色",
-  "user.revokeSessions": "强制下线",
-  "user.grantBadge": "授予徽章",
-  "user.revokeBadge": "撤销徽章",
-  "feedback.reply": "回复反馈",
-  "feedback.setStatus": "修改反馈状态",
-  "room.close": "关闭房间",
-  "room.kick": "移出玩家",
-  "runtimeSetting.update": "修改运行期设置",
-  "statusEvent.create": "发布状态事件",
-  "statusEvent.update": "修改状态事件",
-  "statusEvent.delete": "删除状态事件",
-};
-
-export const auditActionLabel = (action: string) => AUDIT_ACTION_LABELS[action] ?? action;
-
-export const ROLE_LABELS = { user: "用户", admin: "管理员" } as const;
-
 // 后台给运营看，时刻一律按北京时间写，不随浏览器所在时区漂移。h23：午夜写 00:00，不写 24:00。
 const dateTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
   year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-const shortDateTime = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
   month: "2-digit",
   day: "2-digit",
   hour: "2-digit",
@@ -91,12 +61,6 @@ const parse = (value: string | number) => {
 export const formatDateTime = (value: string | number) => {
   const date = parse(value);
   return date ? dateTime.format(date) : String(value);
-};
-
-/** `10/13 08:05`，表格里省掉年份。 */
-export const formatShortDateTime = (value: string | number) => {
-  const date = parse(value);
-  return date ? shortDateTime.format(date) : String(value);
 };
 
 /** `08:05` */

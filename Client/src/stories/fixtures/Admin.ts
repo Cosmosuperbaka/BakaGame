@@ -23,7 +23,7 @@ import { ADMIN_GAME_RECORDS } from "./AdminGameRecords";
 const at = (iso: string) => `${iso}+08:00`;
 const ms = (iso: string) => Date.parse(at(iso));
 
-export const ADMIN_PROFILE: AccountProfile = {
+const ADMIN_PROFILE: AccountProfile = {
   id: "u-admin",
   name: "站长小布丁",
   qqNumber: "100001",
@@ -550,7 +550,7 @@ export const ADMIN_REVIEWS: AdminAntiCheatReview[] = Array.from({ length: 27 }, 
   createdAt: new Date(ms("2027-01-01T11:00:00") - index * 7 * 3_600_000).toISOString(),
 }));
 
-export const ADMIN_REVIEW_HISTORY = {
+const ADMIN_REVIEW_HISTORY = {
   windowDays: 30,
   rounds: 14,
   avgGuesses: 3.21,
@@ -696,7 +696,7 @@ export const runtimeSetting = (
 });
 
 /** 各种状态都有：没动过、改成了别的、改过又改回来、存的值读不懂；改动的人名字顶满 24 个字。 */
-export const ADMIN_SETTINGS: AdminRuntimeSetting[] = [
+const ADMIN_SETTINGS: AdminRuntimeSetting[] = [
   runtimeSetting("clientMinDesktopVersion", {
     kind: "version",
     defaultValue: "0.1.0",
@@ -734,7 +734,7 @@ export const ADMIN_SETTINGS: AdminRuntimeSetting[] = [
 // ---------- 接口桩 ----------
 
 /** 有数据时的全部后台接口；故事按需覆盖其中几项（如改成 "pending"、"error" 或空列表）。 */
-export const ADMIN_ROUTES: Record<string, StubReply> = {
+const ADMIN_ROUTES: Record<string, StubReply> = {
   "admin/stats/overview": overviewFor,
   "admin/stats/sentry": ADMIN_SENTRY,
   "admin/antiCheat/list": (input: unknown) => {
