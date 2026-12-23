@@ -27,6 +27,7 @@ import {
   CEE_TONE_CLASS,
   CEE_UNKNOWN_NUMBER,
 } from "./CEEComparison";
+import "./CEEFeedbackTable.css";
 
 type NumericField = Exclude<
   keyof CEEFeedback,
@@ -59,7 +60,7 @@ function ValueChip({
       <motion.span
         variants={flip ? clueFlipChip : undefined}
         className={cn(
-          "inline-flex h-7 min-w-14 items-center justify-center gap-0.5 rounded-md border px-1.5 tabular-nums",
+          "cee-feedback-chip inline-flex h-7 min-w-14 items-center justify-center gap-0.5 rounded-md border px-1.5 tabular-nums",
           CEE_TONE_CLASS[tone]
         )}
       >
@@ -103,8 +104,8 @@ function SharedAppearances({ subjects }: { subjects: CEEFeedback["sharedAppearan
   );
 }
 
-// 角色列横向滚动时贴住左缘；底色须不透明，滚过的数值列才不会透出来。右缘一道细线把它与滚动区分开。
-// 容器窄于 30rem 时收起头像、收窄角色列：再窄就放不下带头像的整行，横滚前先让出这块宽度。
+// 内容偏宽要横滑时角色列贴住左缘；底色须不透明，滚过的数值列才不会透出来。右缘一道细线把它与滚动区分开。
+// 容器窄于 30rem 时整行放不下，换成 CEEFeedbackTable.css 里的两行排法，头像也收起。
 const pinned = "sticky left-0 shadow-[inset_-1px_0_0_var(--color-border)]";
 
 /** 角色名下的结果标记。新到的猜中行：格子翻完后「猜中」才盖上去，作为这一轮开奖的落锤。 */
@@ -155,21 +156,15 @@ function GuessRow({
         scope="row"
         className={cn(
           pinned,
-          "z-panel w-[6rem] min-w-[6rem] bg-panel py-2 pr-2 pl-3 text-left font-normal @[30rem]:w-[9rem] @[30rem]:min-w-[9rem]",
-          guess.correct &&
-            (fresh
-              ? "shadow-[inset_-1px_0_0_var(--color-border)]"
-              : "shadow-[inset_3px_0_0_var(--color-success),inset_-1px_0_0_var(--color-border)]")
+          "z-panel bg-panel py-2 pr-2 pl-3 text-left font-normal @[30rem]:w-[9rem] @[30rem]:min-w-[9rem]"
         )}
       >
-        {/* 新到的猜中行：左侧成功竖条与「猜中」一起在格子翻完后落下，作为开奖的落锤；落定后与静态竖条同一位置同一宽度。 */}
-        {guess.correct && fresh ? (
+        {/* 猜中的行左侧一道竖条；新到的那行，竖条与「猜中」一起在格子翻完后落下，作为开奖的落锤。 */}
+        {guess.correct ? (
           <motion.span
             aria-hidden="true"
             className="absolute inset-y-0 left-0 w-[3px] origin-top bg-success"
-            initial={clueHammerBar.initial}
-            animate={clueHammerBar.animate}
-            transition={clueHammerBar.transition}
+            {...(fresh ? clueHammerBar : {})}
           />
         ) : null}
         <motion.span
@@ -202,12 +197,10 @@ function GuessRow({
         flip={fresh}
       />
       <td className="py-2 pr-3 pl-2">
-        {/* 共同作品并入标签列首行：1440 宽房间页的游戏区不足 600px，单独成列会把整表顶出横滚。
-            容器窄于 26rem 时整表无论如何都要横滚，标签列取「容器宽 − 角色列 6rem − 本格内边距 1.25rem」：
-            滚到最右时恰好填满角色列右侧的可视区，不被贴边的角色列遮住开头，行也更矮。 */}
+        {/* 共同作品并入标签列首行：1440 宽房间页的游戏区不足 600px，单独成列会把整表顶出横滚。 */}
         <motion.div
           variants={fresh ? clueFlipFade : undefined}
-          className="min-w-[calc(100cqw-7.25rem)] space-y-1.5 @[26rem]:min-w-[7rem]"
+          className="min-w-[7rem] space-y-1.5"
         >
           {feedback.sharedAppearances.length ? (
             <SharedAppearances subjects={feedback.sharedAppearances} />
@@ -265,7 +258,7 @@ const HEADERS: Array<{ key: string; lines: string[]; name?: string }> = [
 
 /**
  * 猜测反馈：一次猜测一行，最新的在最上面，紧挨搜索框。
- * 角色列贴住左缘，窄屏横向滚动时只移动数值与标签。
+ * 窄屏上一次猜测排成两行：角色与数值在上，标签在下。
  */
 export function CEEFeedbackTable({
   guesses,
@@ -327,7 +320,7 @@ function FeedbackRows({
         role="region"
         aria-label="猜测反馈"
       >
-        <table className="w-full text-sm">
+        <table className="cee-feedback-table w-full text-sm">
           <thead className="bg-muted text-xs text-muted-foreground">
             <tr>
               <th
@@ -341,6 +334,7 @@ function FeedbackRows({
                   key={header.key}
                   scope="col"
                   aria-label={header.name}
+                  data-tags={header.key === "tags" ? "" : undefined}
                   className={cn(
                     "px-1 py-2 font-medium whitespace-nowrap last:pr-3",
                     header.key === "tags" ? "px-2 text-left" : "text-center"

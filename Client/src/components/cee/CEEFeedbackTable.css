@@ -1,0 +1,58 @@
+/* 猜测表的窄屏排法：整行放不下时，角色与三组数值一行看全，标签整宽落到下面一行，不用横滑。
+   随猜测表按需加载，不进渲染阻塞的主样式表，所以不写成 Tailwind 工具类。 */
+@container (width < 30rem) {
+  .cee-feedback-table {
+    display: grid;
+    grid-template-columns: minmax(4.5rem, 1fr) repeat(3, auto);
+  }
+
+  .cee-feedback-table :is(thead, tbody, tr) {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+
+  .cee-feedback-table tr {
+    position: relative;
+  }
+
+  .cee-feedback-table tr > :nth-child(n + 2) {
+    padding-inline: 0.125rem;
+  }
+
+  .cee-feedback-table tr > :nth-child(4) {
+    padding-inline-end: 0.5rem;
+  }
+
+  /* 整行都看得见，角色列不必钉住；猜中的竖条改为贯穿两行。 */
+  .cee-feedback-table tr > :first-child {
+    position: static;
+    box-shadow: none;
+  }
+
+  .cee-feedback-table tr > td:last-child {
+    grid-column: 1 / -1;
+    padding: 0 0.5rem 0.75rem 0.75rem;
+  }
+
+  /* 标签在自己那一行里一眼认得出，表头只留给上面几列；读屏仍读得到。 */
+  .cee-feedback-table th[data-tags] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .cee-feedback-chip {
+    min-width: 0;
+    padding-inline: 0.25rem;
+    font-size: 0.75rem;
+  }
+
+  .cee-feedback-chip > svg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+}
