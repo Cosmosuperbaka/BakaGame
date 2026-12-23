@@ -4,6 +4,7 @@ import { LobbyPage } from "@/components/common/lobby/LobbyPage";
 import { initSnowfall } from "@/lib/Snowfall";
 import LandingPage from "@/pages/LandingPage";
 import WhoIsFakerRoomPage from "@/pages/WhoIsFakerRoomPage";
+import { stubSiteFeatures } from "@/stories/fixtures/SiteFeatures";
 import {
   presetWifRoom,
   WIF_ROOM_ROUTER,
@@ -30,6 +31,7 @@ type Story = StoryObj<typeof meta>;
 /** 首页：海报、顶栏分隔线与页脚都积雪，几片近雪从海报前飘过；点一下海报会抖落一小块。 */
 export const Home: Story = {
   name: "首页",
+  beforeEach: () => stubSiteFeatures(),
   render: () => (
     <>
       <SnowBackdrop />
