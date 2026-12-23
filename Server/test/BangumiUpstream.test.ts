@@ -136,19 +136,25 @@ describe("共享上游部件", () => {
   });
 
   test("并发调用共用同一个限速时隙：按速率逐个排开", async () => {
-    const sentAt: number[] = [];
-    const fetcher = fakeFetch(async () => {
-      sentAt.push(performance.now());
-      return Response.json({});
+    const { calls, fetcher } = fakeUpstream();
+    // 时钟停在三个调用同时到达的那一刻，直接看各自要等多久。不能拿真实发出时刻算间隔：
+    // 定时器会晚触发，前一个晚了，后一段间隔就偏短。
+    const waits: number[] = [];
+    const upstream = new BangumiUpstream({
+      fetcher,
+      rate: () => 20,
+      now: () => 0,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
     });
-    // 20 req/s：相邻请求至少隔 50ms。用真实时钟，只断言下界（定时器不会提前触发）。
-    const upstream = new BangumiUpstream({ fetcher, rate: () => 20 });
-    const run = (name: string) =>
-      upstream.fetch(`https://api.invalid/${name}`, { timeoutMs: 1000, priority: "background" });
-    await Promise.all([run("a"), run("b"), run("c")]);
-    expect(sentAt).toHaveLength(3);
-    expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(45);
-    expect(sentAt[2]! - sentAt[1]!).toBeGreaterThanOrEqual(45);
+    await Promise.all(
+      ["a", "b", "c"].map((name) =>
+        upstream.fetch(`https://api.invalid/${name}`, { timeoutMs: 1000, priority: "background" })
+      )
+    );
+    expect(calls).toHaveLength(3);
+    expect(waits).toEqual([50, 100]);
   });
 
   test("没有给速率时不排时隙", async () => {
