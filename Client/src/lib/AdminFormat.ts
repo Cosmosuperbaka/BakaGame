@@ -47,8 +47,9 @@ const calendar = new Intl.DateTimeFormat("zh-CN", {
 
 /** 北京时间的年、月、日。 */
 const calendarOf = (date: Date) => {
+  const parts = calendar.formatToParts(date);
   const read = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(calendar.formatToParts(date).find((part) => part.type === type)?.value);
+    Number(parts.find((part) => part.type === type)?.value);
   return { year: read("year"), month: read("month"), day: read("day") };
 };
 
