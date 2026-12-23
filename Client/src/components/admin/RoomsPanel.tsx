@@ -48,8 +48,7 @@ const headcountOf = (room: AdminRoom) => {
 
 const describePending = (pending: Pending) => {
   const { room } = pending;
-  if (pending.kind === "kick")
-    return `「${pending.player.name}」会马上离开「${room.name}」，之后还能再进来。`;
+  if (pending.kind === "kick") return `「${pending.player.name}」会马上离开「${room.name}」。`;
   const seated = seatedIn(room).length;
   return `关掉${GAME_LABELS[room.game]}房间「${room.name}」（${room.roomId}）。${
     seated ? `房里的 ${seated} 人会马上退出，并收到房间已关闭的提示。` : "房里现在没有人。"

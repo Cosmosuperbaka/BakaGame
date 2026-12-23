@@ -20,7 +20,7 @@ const GROUPS: Array<{ id: Group; title: string; note?: string }> = [
   {
     id: "entry",
     title: "玩法入口",
-    note: "关掉后首页入口变灰，不能再开新的；正在玩的不受影响。",
+    note: "关掉后首页入口变灰，正在玩的不受影响。",
   },
   { id: "music", title: "音乐来源" },
   {
