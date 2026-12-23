@@ -10,7 +10,7 @@ import {
 } from "@/stories/fixtures/Admin";
 import { FeedbackPanel } from "./FeedbackPanel";
 
-/** 反馈：状态与类型筛选、列表、详情弹窗（正文、回复记录、改状态、回复表单）。 */
+/** 反馈：默认只看待处理的；点开是一段对话，可以回复、改状态。 */
 const meta = {
   title: "Admin/FeedbackPanel",
   component: FeedbackPanel,
@@ -23,7 +23,7 @@ type Story = StoryObj<typeof meta>;
 
 const ready = () => screen.findByText(ADMIN_FEEDBACK[0].title);
 
-/** 默认筛选「待处理」，第一条标题极长。 */
+/** 默认只看待处理的，第一条标题极长。 */
 export const WithData: Story = {
   name: "有数据",
   beforeEach: () => installAdmin(),
@@ -32,15 +32,14 @@ export const WithData: Story = {
   },
 };
 
-/** 切到「全部状态」：33 条，出现分页。 */
+/** 看全部：33 条，每行标出状态，出现翻页。 */
 export const AllStatuses: Story = {
-  name: "全部状态 · 分页",
+  name: "看全部",
   beforeEach: () => installAdmin(),
   play: async ({ userEvent }) => {
     await ready();
-    await userEvent.click(screen.getByRole("combobox", { name: "状态" }));
-    await userEvent.click(await screen.findByRole("option", { name: "全部状态" }));
-    await screen.findByText("1–20 / 33");
+    await userEvent.click(screen.getByRole("radio", { name: "全部" }));
+    await screen.findByText("第 1–20 条，共 33 条");
     dropFocus();
   },
 };
@@ -49,7 +48,7 @@ export const Empty: Story = {
   name: "没有反馈",
   beforeEach: () => installAdmin({ "admin/feedback/list": { items: [], total: 0 } }),
   play: async () => {
-    await screen.findByText("没有符合条件的反馈");
+    await screen.findByText("没有待处理的反馈");
   },
 };
 
@@ -62,11 +61,11 @@ export const Failed: Story = {
   name: "读取失败",
   beforeEach: () => installAdmin({ "admin/feedback/list": "error" }),
   play: async () => {
-    await screen.findByText("反馈列表加载失败");
+    await screen.findByText("反馈没有读出来");
   },
 };
 
-/** 登录用户的反馈：正文、页面与浏览器、两条回复、回复框。 */
+/** 登录用户提的：正文、在哪一局、什么设备，两条回复与回复框。 */
 export const Detail: Story = {
   name: "详情",
   beforeEach: () => installAdmin(),
@@ -77,7 +76,7 @@ export const Detail: Story = {
   },
 };
 
-/** 匿名反馈：没有回复框，虚线说明。 */
+/** 匿名提的：没有回复框，写明为什么。 */
 export const DetailAnonymous: Story = {
   name: "详情 · 匿名",
   beforeEach: () => installAdmin({ "admin/feedback/get": ADMIN_FEEDBACK_ANON }),

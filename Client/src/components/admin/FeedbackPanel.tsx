@@ -1,41 +1,42 @@
-import { useId, useState, type FormEvent } from "react";
-import { FEEDBACK_REPLY_MAX_LENGTH } from "@bakagame/shared/values";
-import type { AdminFeedbackDetail, FeedbackKind, FeedbackStatus } from "@bakagame/shared";
-import { FormAlert } from "@/components/account/FormAlert";
+import { Bug, Lightbulb, MessageSquareText, X, type LucideIcon } from "lucide-react";
+import type { AdminFeedback, FeedbackKind, FeedbackStatus } from "@bakagame/shared";
+import { PlayerAvatar } from "@/components/common/PlayerAvatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Textarea } from "@/components/ui/Textarea";
-import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
 import {
-  AdminDetailDialog,
   AdminFilterSelect,
-  AdminTable,
-  AdminToolbar,
+  AdminLedger,
+  AdminLedgerRow,
+  AdminLedgerSkeleton,
+  AdminPanelHeader,
+  AdminSegmentedFilter,
   Pager,
   QueryState,
   RowButton,
   SwitchingContent,
-  UserCell,
 } from "@/components/admin/AdminParts";
-import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
+import { FeedbackDialog } from "@/components/admin/FeedbackDialog";
 import { useAdminList } from "@/hooks/UseAdminList";
 import { usePanelDialog } from "@/hooks/UsePanelDialog";
-import { formatDateTime, formatShortDateTime } from "@/lib/AdminFormat";
+import { useTabFilters } from "@/hooks/UseTabJump";
+import { formatMoment } from "@/lib/AdminFormat";
 import { ADMIN_PAGE_SIZE, QUEUE_STATUS, adminQueries } from "@/lib/AdminQueries";
-import { adminWrites } from "@/lib/AdminWrites";
 import {
   FEEDBACK_KIND_LABELS,
   FEEDBACK_STATUS_BADGE,
   FEEDBACK_STATUS_LABELS,
 } from "@/lib/FeedbackLabels";
+import { siteSectionOf } from "@/lib/SiteSections";
 
-const STATUSES = Object.keys(FEEDBACK_STATUS_LABELS) as FeedbackStatus[];
-const STATUS_OPTIONS = STATUSES.map((status) => ({
-  value: status,
-  label: FEEDBACK_STATUS_LABELS[status],
-}));
-const STATUS_FILTER = [{ value: "", label: "全部状态" }, ...STATUS_OPTIONS];
-const KIND_FILTER = [
+const STATUSES: Array<{ value: FeedbackStatus | "all"; label: string }> = [
+  ...(Object.keys(FEEDBACK_STATUS_LABELS) as FeedbackStatus[]).map((status) => ({
+    value: status,
+    label: FEEDBACK_STATUS_LABELS[status],
+  })),
+  { value: "all", label: "全部" },
+];
+
+const KINDS: Array<{ value: FeedbackKind | ""; label: string }> = [
   { value: "", label: "全部类型" },
   ...(Object.keys(FEEDBACK_KIND_LABELS) as FeedbackKind[]).map((kind) => ({
     value: kind,
@@ -43,223 +44,150 @@ const KIND_FILTER = [
   })),
 ];
 
-function FeedbackThread({ detail }: { detail: AdminFeedbackDetail }) {
-  const [reply, setReply] = useState("");
-  const replyId = useId();
-  const action = useAdminAction();
-  const anonymous = detail.user === null;
+const KIND_ICONS: Record<FeedbackKind, LucideIcon> = { bug: Bug, suggestion: Lightbulb };
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const content = reply.trim();
-    if (!content) return;
-    const ok = await action.run(
-      "reply",
-      () => adminWrites.replyFeedback({ id: detail.id, content }),
-      "回复失败，请稍后重试"
-    );
-    if (ok) setReply("");
-  };
-  const changeStatus = (status: string) => {
-    void action.run("status", () =>
-      adminWrites.setFeedbackStatus({ id: detail.id, status: status as FeedbackStatus })
-    );
-  };
-
+function FeedbackRow({
+  item,
+  showStatus,
+  onOpen,
+}: {
+  item: AdminFeedback;
+  showStatus: boolean;
+  onOpen: () => void;
+}) {
+  const Icon = KIND_ICONS[item.kind];
+  const place = item.page ? siteSectionOf(item.page) : null;
   return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge variant="outline" size="xs">
-          {FEEDBACK_KIND_LABELS[detail.kind]}
-        </Badge>
-        <UserCell user={detail.user} fallback="匿名" />
-        <span className="text-muted-foreground">提交于 {formatDateTime(detail.createdAt)}</span>
+    <AdminLedgerRow>
+      <div className="flex min-w-0 items-start gap-2.5 max-md:col-span-full">
+        <span
+          role="img"
+          aria-label={FEEDBACK_KIND_LABELS[item.kind]}
+          className="mt-0.5 shrink-0 text-muted-foreground"
+        >
+          <Icon aria-hidden="true" className="size-4" />
+        </span>
+        <RowButton onClick={onOpen} className="leading-snug">
+          <span className="line-clamp-2 break-words">{item.title}</span>
+        </RowButton>
       </div>
-      <p className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-card p-3 text-sm">
-        {detail.content}
-      </p>
-      {/* 三项都没有时不渲染空 dl / 空 section：网格的 gap 会把空元素也算一格，正文与状态之间空出双倍间距。 */}
-      {detail.page || detail.userAgent || detail.sentryEventId ? (
-        <dl className="grid gap-1 text-xs text-muted-foreground">
-          {detail.page ? (
-            <div>
-              <dt className="inline">页面：</dt>
-              <dd className="inline font-mono">{detail.page}</dd>
-            </div>
+      {/* 宽屏：附属信息排在标题下面，时间单独占右边一列；窄屏：几样连着时间排成一行，放不下再折。 */}
+      <div className="col-span-full flex flex-wrap items-center gap-x-4 gap-y-1 pl-[1.625rem] text-xs text-muted-foreground md:contents">
+        <div className="contents md:col-start-1 md:row-start-2 md:flex md:min-w-0 md:flex-wrap md:items-center md:gap-x-4 md:gap-y-1 md:pl-[1.625rem]">
+          {showStatus ? (
+            <Badge variant={FEEDBACK_STATUS_BADGE[item.status]} size="xs">
+              {FEEDBACK_STATUS_LABELS[item.status]}
+            </Badge>
           ) : null}
-          {detail.userAgent ? (
-            <div>
-              <dt className="inline">浏览器：</dt>
-              <dd className="inline break-all font-mono">{detail.userAgent}</dd>
-            </div>
+          {item.user ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <PlayerAvatar
+                name={item.user.name}
+                image={item.user.image}
+                className="size-4 text-[0.5rem]"
+              />
+              <span className="min-w-0 max-w-40 truncate">{item.user.name}</span>
+            </span>
+          ) : (
+            <span>匿名</span>
+          )}
+          {place ? <span>{place}</span> : null}
+          {item.lastReplyAt ? (
+            <span className="whitespace-nowrap tabular-nums">
+              最近回复 {formatMoment(item.lastReplyAt)}
+            </span>
           ) : null}
-          {detail.sentryEventId ? (
-            <div>
-              <dt className="inline">Sentry：</dt>
-              <dd className="inline font-mono">{detail.sentryEventId}</dd>
-            </div>
-          ) : null}
-        </dl>
-      ) : null}
-      <div className="w-40">
-        <SettingSelect
-          label="状态"
-          value={detail.status}
-          options={STATUS_OPTIONS}
-          onChange={changeStatus}
-          disabled={action.busy !== null}
-        />
+        </div>
+        <span className="whitespace-nowrap tabular-nums md:col-start-2 md:row-span-2 md:row-start-1 md:ml-auto md:self-start md:pt-0.5">
+          {formatMoment(item.createdAt)}
+        </span>
       </div>
-      {detail.replies.length ? (
-        <section aria-label="回复记录" className="grid gap-2">
-          {detail.replies.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm"
-            >
-              <p className="whitespace-pre-wrap break-words">{item.content}</p>
-              <div className="mt-1 text-xs text-muted-foreground">
-                {item.author?.name ?? "管理员"} · {formatShortDateTime(item.createdAt)}
-              </div>
-            </div>
-          ))}
-        </section>
-      ) : null}
-      {anonymous ? (
-        <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-          匿名反馈没有可联系的对象，无法通过站内回复送达。
-        </p>
-      ) : (
-        <form onSubmit={(event) => void submit(event)} className="grid gap-1.5">
-          {/* 与上方「状态」字段同一种标签（衬线常规）：同一弹窗里不并存两种字段标签写法。 */}
-          <label htmlFor={replyId} className="font-serif text-sm leading-snug">
-            回复
-          </label>
-          <Textarea
-            id={replyId}
-            value={reply}
-            maxLength={FEEDBACK_REPLY_MAX_LENGTH}
-            onChange={(event) => setReply(event.target.value)}
-            placeholder="用户会在「我的反馈」里看到这条回复"
-          />
-          <div className="flex items-center justify-between gap-3">
-            {action.error ? (
-              <FormAlert>{action.error}</FormAlert>
-            ) : (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {reply.length}/{FEEDBACK_REPLY_MAX_LENGTH}
-              </span>
-            )}
-            <Button
-              type="submit"
-              disabled={!reply.trim() || action.busy === "status"}
-              loading={action.busy === "reply"}
-            >
-              发送回复
-            </Button>
-          </div>
-        </form>
-      )}
-    </div>
+    </AdminLedgerRow>
   );
 }
 
-function FeedbackLoader({ id }: { id: string }) {
-  const query = useAdminQuery(adminQueries.feedback(id), "反馈加载失败");
-  return (
-    <>
-      <QueryState query={query} />
-      {query.data ? <FeedbackThread detail={query.data} /> : null}
-    </>
-  );
-}
-
+/** 反馈：默认只摆还没处理的，点开回复、改状态。 */
 export function FeedbackPanel() {
-  const [status, setStatus] = useState<string>(QUEUE_STATUS);
-  const [kind, setKind] = useState("");
-  const dialog = usePanelDialog<{ id: string; title: string }>();
-  const open = dialog.value;
+  const [filters, setFilters] = useTabFilters("feedback", {
+    status: QUEUE_STATUS as string,
+    kind: "",
+    user: "",
+  });
+  const status = STATUSES.find((option) => option.value === filters.status)?.value ?? QUEUE_STATUS;
+  const kind = KINDS.find((option) => option.value === filters.kind)?.value ?? "";
+  const { user } = filters;
+  const dialog = usePanelDialog<AdminFeedback>();
   const list = useAdminList({
     query: adminQueries.feedbackList,
     filters: {
-      ...(status ? { status: status as FeedbackStatus } : {}),
-      ...(kind ? { kind: kind as FeedbackKind } : {}),
+      ...(status === "all" ? {} : { status }),
+      ...(kind ? { kind } : {}),
+      ...(user ? { userId: user } : {}),
     },
     limit: ADMIN_PAGE_SIZE,
-    fallback: "反馈列表加载失败",
+    fallback: "反馈没有读出来",
   });
   const { items } = list;
+  const noun = kind ? FEEDBACK_KIND_LABELS[kind] : "反馈";
+  // 名字从结果里认；一条也没有时没处可认，只说是「这位用户」。
+  const onlyUser = `只看${items.find((item) => item.user?.id === user)?.user?.name ?? "这位用户"}`;
 
   return (
     <div>
-      <AdminToolbar title="反馈" {...list.toolbar}>
-        <AdminFilterSelect
+      <AdminPanelHeader title="反馈" count={list.count} query={list.query}>
+        <AdminSegmentedFilter
           label="状态"
           value={status}
-          options={STATUS_FILTER}
-          onChange={setStatus}
+          options={STATUSES}
+          onChange={(value) => setFilters({ status: value })}
         />
         <AdminFilterSelect
+          className="w-28"
           label="类型"
           value={kind}
-          options={KIND_FILTER}
-          onChange={setKind}
+          options={KINDS}
+          onChange={(value) => setFilters({ kind: value })}
         />
-      </AdminToolbar>
+        {user ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="max-w-48"
+            aria-label={`取消${onlyUser}`}
+            onClick={() => setFilters({ user: "" })}
+          >
+            <span className="min-w-0 truncate">{onlyUser}</span>
+            <X />
+          </Button>
+        ) : null}
+      </AdminPanelHeader>
       <SwitchingContent query={list.query}>
-        <QueryState query={list.query} empty={!items.length} emptyText="没有符合条件的反馈" />
+        <QueryState
+          query={list.query}
+          empty={!items.length}
+          emptyIcon={MessageSquareText}
+          emptyText={
+            status === "all" ? `还没有${noun}` : `没有${FEEDBACK_STATUS_LABELS[status]}的${noun}`
+          }
+          onClearFilters={kind || user ? () => setFilters({ kind: "", user: "" }) : undefined}
+          skeleton={<AdminLedgerSkeleton rows={8} tall />}
+        />
         {items.length ? (
-          <AdminTable label="反馈列表">
-            <thead>
-              <tr>
-                <th scope="col">标题</th>
-                <th scope="col">类型</th>
-                <th scope="col">状态</th>
-                <th scope="col">提交人</th>
-                <th scope="col">提交时间</th>
-                <th scope="col">最近回复</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td className="max-w-64">
-                    <RowButton onClick={() => dialog.show({ id: item.id, title: item.title })}>
-                      <span className="block truncate">{item.title}</span>
-                    </RowButton>
-                  </td>
-                  <td>{FEEDBACK_KIND_LABELS[item.kind]}</td>
-                  <td>
-                    <Badge variant={FEEDBACK_STATUS_BADGE[item.status]} size="xs">
-                      {FEEDBACK_STATUS_LABELS[item.status]}
-                    </Badge>
-                  </td>
-                  <td>
-                    <UserCell user={item.user} fallback="匿名" />
-                  </td>
-                  <td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                    {formatShortDateTime(item.createdAt)}
-                  </td>
-                  <td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                    {item.lastReplyAt ? formatShortDateTime(item.lastReplyAt) : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </AdminTable>
+          <AdminLedger label="反馈">
+            {items.map((item) => (
+              <FeedbackRow
+                key={item.id}
+                item={item}
+                showStatus={status === "all"}
+                onOpen={() => dialog.show(item)}
+              />
+            ))}
+          </AdminLedger>
         ) : null}
       </SwitchingContent>
       <Pager {...list.pager} />
-      <AdminDetailDialog
-        key={dialog.key}
-        open={open !== null}
-        onClose={dialog.close}
-        title={open?.title}
-        titleClassName="break-words leading-snug"
-        description="回复会出现在登录用户的「我的反馈」里；匿名反馈无法收到回复。"
-      >
-        {open ? <FeedbackLoader key={open.id} id={open.id} /> : null}
-      </AdminDetailDialog>
+      <FeedbackDialog key={dialog.key} feedback={dialog.value} onClose={dialog.close} />
     </div>
   );
 }
