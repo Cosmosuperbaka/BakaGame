@@ -194,22 +194,13 @@ test("增强房双浏览器连续两局、重连、聊天与三档布局", async
       await expectViewportFits(guest);
       const feedback = guest.getByRole("region", { name: "猜测反馈" });
       await feedback.scrollIntoViewIfNeeded();
-      // 一次猜测一行（Design 数据表格一节）：去头像后最小内容宽度约 531px。1024 及更宽（1280 聊天栏刚常驻的一小段除外）
-      // 不横滚；900 及以下横向滚动是这段宽度的既定形态：角色列贴住左缘，数值与标签横移。
-      if (viewport.width <= 900) {
-        await expect
-          .poll(() => feedback.evaluate((element) => element.scrollWidth - element.clientWidth))
-          .toBeGreaterThan(0);
-        await feedback.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
-        await expect
-          .poll(() => feedback.evaluate((element) => element.scrollLeft))
-          .toBeGreaterThan(0);
-        await expect(feedback.getByText("伊地知虹夏")).toBeInViewport({ ratio: 1 });
-      } else {
-        await expect
-          .poll(() => feedback.evaluate((element) => element.scrollWidth - element.clientWidth))
-          .toBe(0);
-      }
+      // 一次出手的反馈不用横滑就看得全：整行放不下时标签落到角色与数值下面。
+      await expect
+        .poll(() => feedback.evaluate((element) => element.scrollWidth - element.clientWidth))
+        .toBe(0);
+      const row = feedback.getByRole("row").filter({ hasText: "伊地知虹夏" });
+      for (const cell of await row.getByRole("cell").all())
+        await expect(cell).toBeInViewport({ ratio: 1 });
       // 聊天栏 xl 起常驻；其下与玩家栏同时常驻会挤窄游戏区，改由顶栏按钮打开覆盖面板。
       if (viewport.width < 1280) {
         await guest.getByRole("button", { name: "聊天", exact: true }).click();
