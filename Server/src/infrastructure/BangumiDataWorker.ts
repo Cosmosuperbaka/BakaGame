@@ -63,6 +63,8 @@ export type BangumiDataRequest =
   | { id: number; method: "cee.getSubjects"; subjectIds: number[] }
   | { id: number; method: "cee.getRawCharacter"; characterId: number }
   | { id: number; method: "cee.getCharacter"; characterId: number; settings: CEESettings }
+  /** 一批角色只占一个排队名额；题库里没有的略过。 */
+  | { id: number; method: "cee.getCharacters"; characterIds: number[]; settings: CEESettings }
   | { id: number; method: "cee.chooseRandomCharacter"; settings: CEESettings; rolls: number[] }
   /** 排位题库：整档答案池 + 开局谱评估出的开局 + 题库外开局视图，一次性算好在 worker 里。 */
   | { id: number; method: "cee.rankedPool"; settings: CEESettings }
@@ -491,8 +493,8 @@ const dispatchSongRequest = async (
 };
 
 /**
- * 开局谱角色的视图：数据集里没有她时返回 undefined（开局谱来自全库分析，本档题库可能没她），
- * 库损坏或未就绪之类的故障必须照原样抛出，否则题库会被静默降级成人机没有开局谱。
+ * 允许缺席的角色视图：开局谱来自全库分析，回放里的角色可能已经下架，数据集里没有时返回 undefined。
+ * 库损坏或未就绪之类的故障必须照原样抛出，否则会被静默降级成人机没有开局谱、回放没有资料。
  */
 const viewOfCharacter = async (
   repository: CEECharacterRepository,
@@ -524,6 +526,14 @@ const dispatchCeeRequest = async (
       return repository.getRawCharacter(request.characterId);
     case "cee.getCharacter":
       return repository.getCharacter(request.characterId, request.settings);
+    case "cee.getCharacters": {
+      const views: CEECharacterView[] = [];
+      for (const id of request.characterIds) {
+        const view = await viewOfCharacter(repository, id, request.settings);
+        if (view) views.push(view);
+      }
+      return views;
+    }
     case "cee.chooseRandomCharacter": {
       let cursor = 0;
       return repository.chooseRandomCharacter(request.settings, () => {

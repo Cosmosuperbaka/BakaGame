@@ -1,6 +1,5 @@
 import { buildCEEFeedback } from "../domain/CEERules";
 import { AppError } from "../domain/Errors";
-import type { CEEDataProvider } from "../infrastructure/CEEData";
 import type {
   GameReplayListItem,
   GameReplayRepository,
@@ -29,11 +28,12 @@ import {
   projectFakerRound,
   projectSongRound,
 } from "./GameReplay";
+import { ReplayCharacters, type ReplayCharacterSource } from "./ReplayCharacters";
 
 export interface GameReplayServiceOptions {
   records: GameReplayRepository;
   ranked: Pick<CEERankedStore, "getSeriesAudit">;
-  characters: Pick<CEEDataProvider, "getCharacter" | "resolveCharacterImage">;
+  characters: ReplayCharacterSource;
 }
 
 /** 无权查看与不存在用同一句话：不能靠报错分辨一局是否真的有过。 */
@@ -79,7 +79,11 @@ function standingsOf(
 
 /** 玩家回看自己打过的对局：逐回合核对身份，猜角色的反馈由题库现算。 */
 export class GameReplayService {
-  constructor(private readonly options: GameReplayServiceOptions) {}
+  private readonly characters: ReplayCharacters;
+
+  constructor(private readonly options: GameReplayServiceOptions) {
+    this.characters = new ReplayCharacters(options.characters);
+  }
 
   async list(
     userId: string,
@@ -139,7 +143,7 @@ export class GameReplayService {
     const names = new Map<number, string>();
     for (const game of audit.games) names.set(game.answerCharacterId, game.answerName);
     for (const guess of audit.guesses) names.set(guess.characterId, guess.characterName);
-    const cast = await this.cast([...names.keys()], settings);
+    const cast = await this.characters.cast([...names.keys()], settings);
     const characterOf = (id: number) => cast.get(id) ?? unknownCharacter(id, names.get(id) ?? "");
     return {
       seriesId,
@@ -192,32 +196,17 @@ export class GameReplayService {
     };
   }
 
-  async characterImage(characterId: number, size: CEEImageSize): Promise<string | null> {
-    return (await this.options.characters.resolveCharacterImage(characterId, size)) ?? null;
+  characterImage(characterId: number, size: CEEImageSize): Promise<string | null> {
+    return this.characters.image(characterId, size);
   }
 
   private async ceeRound(round: StoredGameRecordRound): Promise<GameReplayRound> {
     const rules = ceeReplayRules(round);
     const settings: CEESettings = { ...createDefaultCEESettings(), ...rules };
-    const cast = await this.cast(ceeReplayCharacterIds(round), settings);
+    const cast = await this.characters.cast(ceeReplayCharacterIds(round), settings);
     return projectCEERound(round, {
       character: (id) => cast.get(id),
       feedback: rules && ((guess, answer) => buildCEEFeedback(guess, answer, settings)),
     });
-  }
-
-  /** 题库每日更新，个别角色可能已经下架：缺一个只少一份资料，不让整回合打不开。 */
-  private async cast(ids: number[], settings: CEESettings): Promise<Map<number, CEECharacterView>> {
-    const cast = new Map<number, CEECharacterView>();
-    await Promise.all(
-      ids.map(async (id) => {
-        try {
-          cast.set(id, await this.options.characters.getCharacter(id, settings));
-        } catch (error) {
-          if (!(error instanceof AppError) || error.code !== "CEE_CHARACTER_NOT_FOUND") throw error;
-        }
-      })
-    );
-    return cast;
   }
 }

@@ -9,7 +9,6 @@ import {
   type GameReplayServiceOptions,
 } from "../src/application/GameReplayService";
 import { SiteStatsService } from "../src/application/SiteStatsService";
-import { AppError } from "../src/domain/Errors";
 import type { SentryApiClient } from "../src/infrastructure/SentryApi";
 import type {
   PageDelta,
@@ -533,9 +532,7 @@ export const createAccountTestApp = (
     },
     ranked: { getSeriesAudit: async () => null },
     characters: {
-      getCharacter: async () => {
-        throw new AppError("CEE_CHARACTER_NOT_FOUND", "本地角色资料不存在");
-      },
+      getCharacters: async () => [],
       resolveCharacterImage: async () => undefined,
     },
     ...options.replays,

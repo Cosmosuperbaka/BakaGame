@@ -13,6 +13,7 @@ import {
 } from "../shared/CEERankedValues";
 import { beijingDay } from "../domain/BeijingDay";
 import type { CEERankedPool, CEERankedPoolProvider } from "../application/CEERankedPool";
+import type { ReplayCharacterSource } from "../application/ReplayCharacters";
 import type { CEEDataProvider, CEERawCharacter } from "./CEEData";
 import type { BangumiDataCall } from "./BangumiDataWorkerClient";
 
@@ -33,7 +34,9 @@ export interface CeeWorkerRequester {
 }
 
 /** CEE 侧的数据门面：与猜歌共用同一个 Worker 进程（合流理由见 `BangumiDataWorker`）。 */
-export class CEECharacterWorkerProvider implements CEEDataProvider, CEERankedPoolProvider {
+export class CEECharacterWorkerProvider
+  implements CEEDataProvider, CEERankedPoolProvider, ReplayCharacterSource
+{
   private readonly rankedPools = new Map<string, Promise<CEERankedPool>>();
 
   constructor(
@@ -84,6 +87,14 @@ export class CEECharacterWorkerProvider implements CEEDataProvider, CEERankedPoo
       characterId,
       settings,
     }) as Promise<CEECharacterView>;
+  }
+  async getCharacters(characterIds: number[], settings: CEESettings): Promise<CEECharacterView[]> {
+    await this.ready;
+    return this.client.request({
+      method: "cee.getCharacters",
+      characterIds,
+      settings,
+    }) as Promise<CEECharacterView[]>;
   }
   async chooseRandomCharacter(
     settings: CEESettings,

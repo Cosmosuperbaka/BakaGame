@@ -33,6 +33,7 @@ import { QQAvatarService } from "../infrastructure/auth/QQAvatar";
 import { AccountService } from "./AccountService";
 import type { GameRecordService } from "./GameRecordService";
 import { GameReplayService } from "./GameReplayService";
+import type { ReplayCharacterSource } from "./ReplayCharacters";
 import { UserDataService } from "./UserDataService";
 import { AdminService } from "./AdminService";
 import type { AppSettings } from "./AppSettings";
@@ -45,7 +46,6 @@ import { DatabaseRegistrationRepository } from "../infrastructure/db/Registratio
 import { DatabaseGameRecordRepository } from "../infrastructure/db/GameRecordRepository";
 import { DatabaseStatusEventRepository } from "../infrastructure/db/StatusEventRepository";
 import { AntiCheatReviewRepository } from "../infrastructure/db/AntiCheatReviewRepository";
-import type { CEEDataProvider } from "../infrastructure/CEEData";
 import { CEERankedRepository } from "../infrastructure/db/CEERankedRepository";
 import { InMemoryAntiCheatReviewQueue, type CEEAntiCheatReviewBoard } from "./CEEAntiCheatSignals";
 import { createAndroidAttestationChecker } from "../infrastructure/AndroidAttestation";
@@ -312,7 +312,7 @@ interface AccountWiring {
   reviews: CEEAntiCheatReviewBoard;
   settings: AppSettings;
   /** 猜角色的回放靠题库重算反馈。 */
-  characters: CEEDataProvider;
+  characters: ReplayCharacterSource;
   statusEvents: DatabaseStatusEventRepository | undefined;
   statusEnvironment: string;
   bangumiMirror: BangumiMirrorMonitor;

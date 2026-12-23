@@ -278,7 +278,7 @@ describe("GameRecordService", () => {
         records: repository,
         ranked: { getSeriesAudit: async () => null },
         characters: {
-          getCharacter: () => Promise.reject(new Error("用不到")),
+          getCharacters: () => Promise.reject(new Error("用不到")),
           resolveCharacterImage: async () => undefined,
         },
       });
