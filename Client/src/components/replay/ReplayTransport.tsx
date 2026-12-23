@@ -84,9 +84,15 @@ function BarButton({
 
 /** 播放、逐步与换章。只有一章时不出换章的两枚键。 */
 function TransportKeys({ player, unit }: { player: ReplayPlayer; unit: string }) {
-  const { playing, ended, index, chapters } = player;
+  const { playing, ended, chapterDone, index, chapters } = player;
   const several = chapters.length > 1;
-  const playLabel = playing ? "暂停" : ended ? `重看这一${unit}` : "播放";
+  const playLabel = playing
+    ? "暂停"
+    : ended
+      ? `重看这一${unit}`
+      : chapterDone
+        ? `接着看下一${unit}`
+        : "播放";
   return (
     <div role="group" aria-label="播放控制" className="flex min-w-0 items-center sm:gap-1">
       {several ? (
@@ -169,7 +175,15 @@ function Readout({ player }: { player: ReplayPlayer }) {
   );
 }
 
-function ChapterSelect({ player, unit }: { player: ReplayPlayer; unit: string }) {
+function ChapterSelect({
+  player,
+  unit,
+  onMenuClose,
+}: {
+  player: ReplayPlayer;
+  unit: string;
+  onMenuClose: (event: Event) => void;
+}) {
   const { chapters, index } = player;
   if (chapters.length < 2) return null;
   return (
@@ -177,7 +191,7 @@ function ChapterSelect({ player, unit }: { player: ReplayPlayer; unit: string })
       <SelectTrigger aria-label={`选择${unit}`} className="h-8 w-auto shrink-0 px-2.5 text-xs">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent side="top" align="end">
+      <SelectContent side="top" align="end" onCloseAutoFocus={onMenuClose}>
         {chapters.map((chapter, position) => (
           <SelectItem key={chapter.id} value={String(position)} hint={chapter.note}>
             {chapter.label}
@@ -229,7 +243,15 @@ export interface ReplaySpoilerControl {
   label: string;
 }
 
-function Options({ player, spoiler }: { player: ReplayPlayer; spoiler?: ReplaySpoilerControl }) {
+function Options({
+  player,
+  spoiler,
+  onMenuClose,
+}: {
+  player: ReplayPlayer;
+  spoiler?: ReplaySpoilerControl;
+  onMenuClose: (event: Event) => void;
+}) {
   return (
     <div className="flex shrink-0 items-center gap-0.5 sm:gap-1 md:order-1">
       {spoiler ? (
@@ -260,7 +282,7 @@ function Options({ player, spoiler }: { player: ReplayPlayer; spoiler?: ReplaySp
         <SelectTrigger aria-label="播放速度" className="h-8 w-auto px-2 text-xs tabular-nums">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent side="top" align="end" className="min-w-24">
+        <SelectContent side="top" align="end" onCloseAutoFocus={onMenuClose} className="min-w-24">
           {REPLAY_SPEEDS.map((speed) => (
             <SelectItem key={speed} value={String(speed)}>
               {speed}×
@@ -279,20 +301,23 @@ export function ReplayTransport({
   player,
   unit,
   spoiler,
+  onMenuClose,
 }: {
   player: ReplayPlayer;
   unit: string;
   spoiler?: ReplaySpoilerControl;
+  /** 下拉菜单合上时焦点落到哪里，由外壳定。 */
+  onMenuClose: (event: Event) => void;
 }) {
   return (
     <div className="flex flex-col-reverse gap-1 md:flex-row md:items-center md:gap-3">
       <div className="flex items-center justify-between gap-1 md:contents">
         <TransportKeys player={player} unit={unit} />
-        <Options player={player} spoiler={spoiler} />
+        <Options player={player} spoiler={spoiler} onMenuClose={onMenuClose} />
       </div>
       <div className="flex min-h-8 min-w-0 items-center gap-2 md:contents">
         <Readout player={player} />
-        <ChapterSelect player={player} unit={unit} />
+        <ChapterSelect player={player} unit={unit} onMenuClose={onMenuClose} />
       </div>
     </div>
   );

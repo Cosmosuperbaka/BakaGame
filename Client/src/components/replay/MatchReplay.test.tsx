@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameId } from "@bakagame/shared";
 import { matchReplay } from "@/stories/fixtures/Replay";
@@ -73,6 +73,48 @@ describe("放映条", () => {
     expect(readout).toBeDefined();
     press("ArrowRight", { shiftKey: true });
     expect(screen.getByRole("combobox", { name: "选择轮" })).toHaveTextContent("第 2 轮");
+  });
+
+  it("鼠标点过开关后按空格是播放，用键盘走到开关上按空格才归开关", async () => {
+    await open("faker");
+    const roles = screen.getByRole("button", { name: "看身份" });
+    fireEvent.pointerDown(roles);
+    act(() => roles.focus());
+    fireEvent.click(roles);
+    expect(roles).toHaveAttribute("aria-pressed", "true");
+    expect(roles).not.toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: " " });
+    expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
+    expect(roles).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+    act(() => roles.focus());
+    fireEvent.keyDown(roles, { key: " " });
+    expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
+    fireEvent.click(roles);
+    expect(roles).toHaveFocus();
+  });
+
+  it("停在一回合末尾时给出「接着看」", async () => {
+    await open("song", { ...paused, step: await lengthOf("song", 0) });
+    const next = await screen.findByRole("button", { name: "接着看第 2 轮" });
+    expect(screen.queryByRole("button", { name: "留在这里" })).toBeNull();
+    fireEvent.click(next);
+    expect(screen.getByRole("combobox", { name: "选择轮" })).toHaveTextContent("第 2 轮");
+    expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
+  });
+
+  it("没到揭晓时翻看不打断播放；揭晓时滚一下就留在这一回合", async () => {
+    await open("song", { step: 1, playing: true });
+    fireEvent.wheel(document.querySelector("main")!);
+    expect(screen.getByRole("button", { name: "暂停" })).toBeInTheDocument();
+    cleanup();
+
+    await open("song", { step: await lengthOf("song", 0), playing: true });
+    await waitFor(() => expect(screen.queryByText("正在读取记录")).toBeNull());
+    fireEvent.wheel(document.querySelector("main")!);
+    expect(await screen.findByRole("button", { name: "接着看第 2 轮" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "暂停" })).toBeNull();
   });
 
   it("在下拉框里按键归下拉框，不会顺手翻动放映", async () => {

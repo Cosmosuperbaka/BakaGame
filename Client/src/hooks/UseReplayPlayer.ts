@@ -15,6 +15,12 @@ export type ReplaySpeed = (typeof REPLAY_SPEEDS)[number];
 /** 切走标签页再回来时，浏览器会把攒下的时间一次给出：一帧最多推进这么多，画面不会跳过去一大段。 */
 const LONGEST_FRAME_MS = 100;
 
+/**
+ * 一章放完到自动进下一章之间等多久（毫秒）。揭晓那一页往往要翻着看，这段时间留给人决定走不走，
+ * 按钟表走，不随倍速变快。
+ */
+export const NEXT_CHAPTER_WAIT_MS = 8_000;
+
 /** 从哪里开始放。结算画面直接从刚打完的那一回合进来。 */
 export interface ReplayStart {
   chapter?: number;
@@ -33,6 +39,10 @@ export interface ReplayPlayer {
   playing: boolean;
   /** 停在整场的末尾：再按播放就从这一回合开头重看。 */
   ended: boolean;
+  /** 停在一章的末尾、后面还有：`playing` 时正在倒数，倒完自动进下一章；停着时按播放就进。 */
+  chapterDone: boolean;
+  /** 倒数已经等了多久（毫秒），逐帧变化。 */
+  waited: MotionValue<number>;
   speed: ReplaySpeed;
   condensed: boolean;
   setSpeed: (speed: ReplaySpeed) => void;
@@ -73,6 +83,10 @@ export function useReplayPlayer(
   const loaded = chapter.steps !== null;
   const hasNext = index + 1 < chapters.length;
   const [ended, setEnded] = useState(false);
+  const waited = useMotionValue(0);
+  const [waiting, setWaiting] = useState(false);
+
+  const chapterDone = loaded && hasNext && step === lastStep && (waiting || !playing);
 
   // 从中途开始放、而这一章的内容后到时，进度要跟着步骤落到它该在的位置上。
   const landing = useRef(0);
@@ -92,11 +106,24 @@ export function useReplayPlayer(
       const next = position.get() + elapsed * speed;
       if (next >= track.duration) {
         if (hasNext) {
+          const wait = waited.get() + elapsed;
+          if (wait < NEXT_CHAPTER_WAIT_MS) {
+            waited.set(wait);
+            position.set(track.duration);
+            setCursor((current) =>
+              current.step === lastStep ? current : { index, step: lastStep }
+            );
+            setWaiting(true);
+            frame = requestAnimationFrame(advance);
+            return;
+          }
+          waited.set(0);
+          setWaiting(false);
           position.set(0);
           setCursor({ index: index + 1, step: 0 });
         } else {
           position.set(track.duration);
-          setCursor({ index, step: track.starts.length - 1 });
+          setCursor({ index, step: lastStep });
           setPlaying(false);
           setEnded(true);
         }
@@ -108,10 +135,12 @@ export function useReplayPlayer(
       frame = requestAnimationFrame(advance);
     });
     return () => cancelAnimationFrame(frame);
-  }, [playing, loaded, speed, track, index, hasNext, position]);
+  }, [playing, loaded, speed, track, index, lastStep, hasNext, position, waited]);
 
   const place = (chapterIndex: number, stepIndex: number, at: number) => {
     position.set(at);
+    waited.set(0);
+    setWaiting(false);
     setEnded(false);
     setCursor({ index: chapterIndex, step: stepIndex });
   };
@@ -136,6 +165,8 @@ export function useReplayPlayer(
     position,
     playing,
     ended,
+    chapterDone,
+    waited,
     speed,
     condensed,
     setSpeed,
@@ -145,6 +176,8 @@ export function useReplayPlayer(
     },
     toggle: () => {
       if (ended) goToStep(0);
+      // 停在一章末尾再按播放，意思就是这一章看够了。
+      if (chapterDone && !playing) goToChapter(index + 1);
       setPlaying((value) => !value);
     },
     pause: () => setPlaying(false),
