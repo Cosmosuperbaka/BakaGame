@@ -293,6 +293,22 @@ describe("那个游戏", () => {
       "correct",
     ]);
   });
+
+  it("放弃与超时没有对应的猜测，按席位编号念名字，组队时念全队", () => {
+    const { rounds: played } = readGameRecord(
+      recordOf("cee", {
+        round: { summary: { answer: { nameCn: "雪" } } },
+        timeline: [
+          { type: "timeout", playerIds: ["a"], used: 1 },
+          { type: "surrender", playerIds: ["a", "b"], used: 0 },
+        ],
+      })
+    );
+    expect(entriesOf(played[0]).map(contentOf)).toEqual([
+      { kind: "guess", name: "A", answer: null, outcome: "timeout" },
+      { kind: "guess", name: "A、B", answer: null, outcome: "gaveUp" },
+    ]);
+  });
 });
 
 describe("读不懂的旧记录", () => {

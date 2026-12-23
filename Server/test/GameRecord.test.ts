@@ -9,7 +9,11 @@ import {
 } from "../src/domain/GameRecord";
 import { SonGuessrService } from "../src/application/SonGuessrService";
 import { createTestRoomPolicy } from "../src/domain/TestRooms";
-import { ROOM_ID_TEST_MODE, type SonGuessrPrivateState } from "../src/shared/Index";
+import {
+  ROOM_ID_TEST_MODE,
+  type SonGuessrPrivateState,
+  type WhoIsFakerRoomSnapshot,
+} from "../src/shared/Index";
 import { EventLogger } from "../src/infrastructure/EventLogger";
 import type {
   GameDailyCount,
@@ -21,7 +25,7 @@ import type {
   StoredGameRecordRound,
 } from "../src/infrastructure/db/GameRecordRepository";
 import { ceeTestHarness } from "./CEENativeFixtures";
-import { createConnection, createTestContext, execute } from "./Helpers";
+import { createConnection, createTestContext, execute, getLastEventPayload } from "./Helpers";
 import { TEST_ROOMS_ON } from "./TestRoomPolicy";
 import {
   connection as songConnection,
@@ -78,7 +82,7 @@ const capture = () => {
   const records: GameRoundRecord[] = [];
   const finishes: GameRoomEnd[] = [];
   const recorder: GameRecorder = {
-    record: (round) => records.push(structuredClone(round)),
+    record: (round) => `record-${records.push(structuredClone(round))}`,
     finishRoom: (room) => finishes.push(structuredClone(room)),
   };
   return { records, finishes, recorder };
@@ -189,8 +193,9 @@ describe("GameRecordService", () => {
       repository,
       logger: new EventLogger((message) => logs.push(message)),
     });
-    service.record(round());
-    service.record(round());
+    const recordId = service.record(round());
+    expect(recordId).toBeString();
+    expect(service.record(round())).toBeNull();
     service.finishRoom({
       game: "faker",
       roomId: "1234",
@@ -198,8 +203,9 @@ describe("GameRecordService", () => {
       endedAt: 3_000,
     });
     await service.close();
-    service.record(round({ roundNumber: 2, endedAt: 4_000 }));
+    expect(service.record(round({ roundNumber: 2, endedAt: 4_000 }))).toBeNull();
     await service.close();
+    expect(repository.rows.has(recordId!)).toBe(true);
 
     expect(repository.rows.size).toBe(1);
     expect(only(repository).rounds).toHaveLength(1);
@@ -265,6 +271,7 @@ describe("各游戏结算写入对局记录", () => {
       payload: { words: ["苹果", "香蕉"] },
     });
     advanceTime(5_000);
+    const questionerId = host.record.playerId;
     await execute(service, host, { id: "leave", type: "room.leave", payload: {} });
 
     expect(records).toHaveLength(1);
@@ -278,8 +285,13 @@ describe("各游戏结算写入对局记录", () => {
     expect(record!.players.length).toBeGreaterThanOrEqual(4);
     expect(record!.players.every((player) => player.userId === null)).toBe(true);
     expect(record!.endedAt).toBeGreaterThanOrEqual(record!.startedAt);
-    const roles = record!.summary.roles as Array<{ name: string; role: string }>;
-    expect(roles.length).toBe(record!.players.length);
+    const roles = record!.summary.roles as Array<{ playerId: string; role: string }>;
+    expect(roles.map((item) => item.playerId).sort()).toEqual(
+      record!.players.map((player) => player.playerId).sort()
+    );
+    expect(record!.summary.questionerId).toBe(questionerId);
+    const settled = getLastEventPayload<WhoIsFakerRoomSnapshot>(players[0]!, "room.snapshot");
+    expect(settled?.summary?.recordId).toBe("record-1");
 
     await service.adminCloseRoom(roomId);
     expect(finishes).toHaveLength(1);
@@ -317,7 +329,34 @@ describe("各游戏结算写入对局记录", () => {
     expect(record!.roomCreatedAt).toBeLessThanOrEqual(record!.startedAt);
     expect(record!.players.find((player) => player.name === "玩家")?.userId).toBe("user-guest");
     expect(record!.timeline.map((event) => event.type)).toEqual(["guess", "guess"]);
-    expect(record!.timeline.at(-1)).toMatchObject({ name: "房主", correct: true });
+    expect(record!.timeline.at(-1)).toMatchObject({ name: "房主", characterId: 1, correct: true });
+    expect(h.snapshot(host).roundSummary?.recordId).toBe("record-1");
+    expect(record!.summary.seats).toHaveLength(2);
+  });
+
+  test("那个游戏增强房：放弃与超时没有对应的猜测，单独记进时间线", async () => {
+    const { records, recorder } = capture();
+    const h = ceeTestHarness({}, undefined, { gameRecorder: recorder });
+    const host = await h.create();
+    const guest = await h.join("玩家");
+    await h.configure(host, { timeLimit: 30, maxAttempts: 5 });
+    await h.ready(guest);
+    await h.send(host, "cee.game.start", {});
+    h.advance(31_000);
+    await h.send(guest, "cee.game.surrender", {});
+    await h.guess(host, 1);
+    expect(h.snapshot(host).phase).toBe("settled");
+
+    const [record] = records;
+    const { timeline } = record!;
+    expect(timeline.map((event) => event.type)).toEqual([
+      "timeout",
+      "timeout",
+      "surrender",
+      "guess",
+    ]);
+    expect(timeline[2]).toMatchObject({ playerIds: [guest.record.playerId], used: 0 });
+    expect(timeline[0]!.used).toBeGreaterThan(0);
   });
 });
 

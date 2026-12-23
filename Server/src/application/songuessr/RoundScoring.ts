@@ -116,6 +116,15 @@ export function appendRoundMarks(room: SonGuessrRoomRecord, round: SonGuessrRoun
   }
 }
 
+/** 猜的那首歌的可比信息：反馈的方向由它与答案比出来，不另存一份。 */
+const guessFacts = (feedback: SongGuessFeedback | undefined) =>
+  feedback && {
+    releaseYear: feedback.releaseYear,
+    popularity: feedback.popularity,
+    languageMatch: feedback.languageMatch,
+    sharedTags: feedback.sharedTags,
+  };
+
 /** 结算快照转成对局记录：摘要放答案与出题人，时间线为逐次猜测。 */
 export function recordRound(
   ctx: SonGuessrContext,
@@ -123,9 +132,10 @@ export function recordRound(
   round: SonGuessrRoundRecord,
   summary: SonGuessrRoundSummary,
   skipped: boolean
-) {
+): string | null {
   const nameOf = (playerId: string) => room.players[playerId]?.name ?? playerId;
-  (ctx.options.gameRecorder ?? NOOP_GAME_RECORDER).record({
+  const { song, anime } = summary;
+  return (ctx.options.gameRecorder ?? NOOP_GAME_RECORDER).record({
     game: "song",
     roomId: room.id,
     roomCreatedAt: room.createdAt,
@@ -140,19 +150,58 @@ export function recordRound(
     })),
     summary: {
       questionType: round.settings.questionType,
-      song: { id: round.song.id, title: round.song.title, artist: round.song.artist },
-      ...(round.anime
-        ? { anime: { id: round.anime.id, name: round.anime.name, nameCn: round.anime.nameCn } }
+      automatic: round.settings.questionMode === "automatic",
+      maxGuesses: round.settings.maxGuessesPerRound,
+      song: {
+        id: song.id,
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        pictureUrl: song.pictureUrl,
+        releaseYear: song.releaseYear,
+        popularity: song.popularity,
+        language: song.language,
+        tags: song.encyclopedia.tags,
+      },
+      ...(anime
+        ? {
+            anime: {
+              id: anime.id,
+              name: anime.name,
+              nameCn: anime.nameCn,
+              imageUrl: anime.imageUrl,
+              year: anime.year,
+              rating: anime.rating,
+              tags: anime.tags,
+            },
+          }
         : {}),
       submitter: nameOf(round.submitterPlayerId),
+      submitterId: round.submitterPlayerId,
       correct: round.correctPlayerIds.map(nameOf),
       skipped,
       solo: room.solo,
+      seats: summary.scores.map((score) => ({
+        playerId: score.playerId,
+        team: room.players[score.playerId]?.team ?? null,
+        observing: round.observerIds.includes(score.playerId),
+        total: score.score,
+        correctGuesses: score.correctGuesses,
+        totalGuesses: score.totalGuesses,
+      })),
+      difficulty: summary.breakdown?.difficulty,
+      factors: summary.breakdown?.players.map(({ playerId, speed, precision }) => ({
+        playerId,
+        speed,
+        precision,
+      })),
     },
     timeline: round.attempts.map((attempt) => ({
       at: attempt.createdAt,
       type: "guess",
+      playerId: attempt.playerId,
       name: attempt.playerName,
+      guessNumber: attempt.guessNumber,
       result: attempt.result,
       ...(attempt.guessedSong
         ? { song: `${attempt.guessedSong.title} - ${attempt.guessedSong.artist}` }
@@ -160,6 +209,7 @@ export function recordRound(
       ...(attempt.guessedAnime
         ? { anime: attempt.guessedAnime.nameCn || attempt.guessedAnime.name }
         : {}),
+      facts: guessFacts(attempt.feedback),
     })),
   });
 }

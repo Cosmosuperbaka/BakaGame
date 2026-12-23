@@ -217,6 +217,8 @@ export interface CEERoundSummary {
   scores: CEEScoreDetail[];
   guesses: CEEGuess[];
   winners: Array<{ playerId: string; rank: number; score: number }>;
+  /** 对局记录编号，用来打开回放；没有落库的局（含原版房）为空。 */
+  recordId?: string;
 }
 export interface CEESpectateRequest {
   playerId: string;

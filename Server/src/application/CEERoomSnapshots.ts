@@ -71,6 +71,8 @@ export const expandRoom = (
         ),
         tagOwners: recordToSets(saved.round.tagOwners),
         pendingTagOwners: recordToSets(saved.round.pendingTagOwners),
+        // 上一个版本停机时落盘的回合没有这一项。
+        forfeits: saved.round.forfeits ?? [],
       }
     : null;
 

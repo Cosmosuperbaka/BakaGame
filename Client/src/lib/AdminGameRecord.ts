@@ -370,6 +370,20 @@ function characterGuessOf(event: Loose, { names, solo }: EventContext): EntryCon
   };
 }
 
+/** 放弃与超时按单位记，组队时一次牵涉全队。 */
+const forfeitOf =
+  (outcome: "gaveUp" | "timeout"): EventReader =>
+  (event, { names, solo }) => ({
+    kind: "guess",
+    name: solo
+      ? null
+      : listOf(event.playerIds)
+          .map((id) => names.seat(id))
+          .join("、") || GONE,
+    answer: null,
+    outcome,
+  });
+
 type EventReader = (event: Loose, context: EventContext) => EntryContent | null;
 
 const EVENT_READERS: Record<RecordedGameKind, Record<string, EventReader>> = {
@@ -381,7 +395,11 @@ const EVENT_READERS: Record<RecordedGameKind, Record<string, EventReader>> = {
     removal: removalOf,
   },
   song: { guess: songGuessOf },
-  cee: { guess: characterGuessOf },
+  cee: {
+    guess: characterGuessOf,
+    surrender: forfeitOf("gaveUp"),
+    timeout: forfeitOf("timeout"),
+  },
 };
 
 /** 发言不记是第几天，跟着前后的投票与夜晚走：天亮之后的第一句话属于第二天。 */

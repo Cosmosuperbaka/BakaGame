@@ -116,7 +116,7 @@ const setupGame = async (options: GameOptions = {}) => {
     bangumiProvider,
     random: { nextInt: () => 0 },
     now: () => now,
-    gameRecorder: { record: (round) => recorded.push(round), finishRoom: () => {} },
+    gameRecorder: { record: (round) => `record-${recorded.push(round)}`, finishRoom: () => {} },
     eventLogger: {
       write: (event: { type: string; payload?: unknown }) => logged.push(event),
       warn: () => {},

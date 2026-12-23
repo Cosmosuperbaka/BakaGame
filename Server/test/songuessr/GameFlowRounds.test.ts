@@ -244,7 +244,7 @@ describe("SonGuessrService", () => {
       musicProvider: provider,
       random: { nextInt: () => 0 },
       gameRecorder: {
-        record: (round) => records.push(structuredClone(round)),
+        record: (round) => `record-${records.push(structuredClone(round))}`,
         finishRoom: () => {},
       },
     });
@@ -287,6 +287,15 @@ describe("SonGuessrService", () => {
     const guestRecord = record!.players.find((player) => player.name === "记录玩家");
     expect(guestRecord).toMatchObject({ userId: "user-guest" });
     expect(guestRecord!.score).toBeGreaterThan(0);
+    expect(record!.timeline[0]).toMatchObject({
+      playerId: guestRecord!.playerId,
+      guessNumber: 1,
+      facts: { sharedTags: expect.any(Array) },
+    });
+    expect(record!.summary.submitterId).toBe(hostState.playerId);
+    expect(
+      lastEvent<SonGuessrRoomSnapshot>(guest, "song.room.snapshot").roundSummary?.recordId
+    ).toBe("record-1");
   });
 
   test("结算后补发旧 audioReady 会被幂等忽略", async () => {

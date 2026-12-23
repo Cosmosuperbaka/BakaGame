@@ -140,6 +140,7 @@ export function beginCEERound(
     units,
     participants: participants.map((player) => player.id),
     guesses: [],
+    forfeits: [],
     characters: new Map([[answer.id, structuredClone(answer)]]),
     winners: [],
     syncRound: 1,
@@ -332,6 +333,12 @@ export function surrenderCEE(room: CEERoom, player: CEEPlayerRecord, now: number
   const unit = getCEEUnit(room, player);
   if (!unit || unit.ended) throw new AppError("CANNOT_SURRENDER", "你本局已结束或正在观战");
   finishUnit(room, unit, "surrendered", "🏳️");
+  room.round.forfeits.push({
+    at: now,
+    kind: "surrender",
+    playerIds: [...unit.memberIds],
+    used: 0,
+  });
   advanceCEERound(room, now);
 }
 /** 超时到点：按在线队员数计次并推进回合，返回是否改动了房间可见状态。 */
@@ -353,6 +360,7 @@ export function tickCEERound(room: CEERoom, now: number): boolean {
     const used = Math.min(online, round.settings.maxAttempts - unit.attempts);
     unit.attempts += used;
     unit.marks += "⏱️".repeat(used);
+    round.forfeits.push({ at: now, kind: "timeout", playerIds: [...unit.memberIds], used });
     unit.completed = true;
     unit.deadlineAt = round.settings.syncMode ? null : now + round.settings.timeLimit * 1000;
     if (unit.attempts >= round.settings.maxAttempts) finishUnit(room, unit, "exhausted", "💀");

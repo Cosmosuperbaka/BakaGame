@@ -82,14 +82,14 @@ export class GameRecordService implements GameRecorder {
 
   constructor(private readonly options: GameRecordServiceOptions) {}
 
-  record(round: GameRoundRecord): void {
+  record(round: GameRoundRecord): string | null {
     const key = sessionKey(round);
     if (this.closedKeys.has(key)) {
       this.options.logger.warn("房间已结束，忽略迟到的回合记录", {
         game: round.game,
         roomId: round.roomId,
       });
-      return;
+      return null;
     }
     const session = this.sessions.get(key) ?? this.createSession(round);
     if (session.closed) {
@@ -97,7 +97,7 @@ export class GameRecordService implements GameRecorder {
         game: round.game,
         roomId: round.roomId,
       });
-      return;
+      return null;
     }
     // 回合序号永远递增；重放或重复结算不应把同一回合记两次。
     if (round.roundNumber <= session.lastRoundNumber) {
@@ -106,7 +106,7 @@ export class GameRecordService implements GameRecorder {
         roomId: round.roomId,
         roundNumber: round.roundNumber,
       });
-      return;
+      return null;
     }
     if (this.queuedRounds() >= MAX_QUEUED_ROUNDS) {
       this.options.logger.warn("对局记录积压过多，已丢弃", {
@@ -114,7 +114,7 @@ export class GameRecordService implements GameRecorder {
         roomId: round.roomId,
         roundNumber: round.roundNumber,
       });
-      return;
+      return null;
     }
     session.lastRoundNumber = round.roundNumber;
     session.roundCount = round.roundNumber;
@@ -129,6 +129,7 @@ export class GameRecordService implements GameRecorder {
       timeline: capTimeline(round.timeline),
     });
     this.flush(key, session);
+    return session.id;
   }
 
   /** 房间销毁：补一次聚合行，把结束时刻推进到销毁时刻。 */
