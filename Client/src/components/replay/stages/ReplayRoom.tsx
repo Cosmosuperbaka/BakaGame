@@ -34,10 +34,12 @@ function PlayerListPlaceholder() {
 function StageTop() {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    // 新版浏览器的 scrollIntoView 会返回 Promise，不能直接当副作用的返回值。
-    void ref.current?.scrollIntoView({ block: "start" });
+    // 新内容进场时带着缩放，scrollIntoView 按缩放后的位置算会差一截，直接把滚动区归零。
+    const stage = ref.current?.closest("main");
+    for (let node = ref.current?.parentElement; node && node !== stage; node = node.parentElement)
+      node.scrollTop = 0;
   }, []);
-  return <div ref={ref} aria-hidden="true" className="scroll-mt-10" />;
+  return <div ref={ref} aria-hidden="true" />;
 }
 
 /**
