@@ -51,17 +51,24 @@ function setEdge(node: HTMLElement, name: string, more: boolean) {
 
 /**
  * 横滑标签栏：当前标签变了就把它横向挪进可见范围，留一点余量露出相邻标签；放得下时不动。
- * 直链或跨标签跳转进来时，靠后的当前标签不会停在视口外。
+ * 直链或跨标签跳转进来时，靠后的当前标签不会停在视口外；标签上的数字后到、把它又挤出去时再挪一次。
  */
 export function useActiveTabIntoView(scrollerRef: RefObject<HTMLElement | null>, active: string) {
   useEffect(() => {
     const scroller = scrollerRef.current;
     const tab = scroller?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
-    if (!scroller || !tab) return;
-    const bounds = scroller.getBoundingClientRect();
-    const target = tab.getBoundingClientRect();
-    const margin = 32;
-    if (target.right > bounds.right) scroller.scrollLeft += target.right - bounds.right + margin;
-    else if (target.left < bounds.left) scroller.scrollLeft -= bounds.left - target.left + margin;
+    const list = tab?.closest('[role="tablist"]');
+    if (!scroller || !tab || !list) return;
+    const reveal = () => {
+      const bounds = scroller.getBoundingClientRect();
+      const target = tab.getBoundingClientRect();
+      const margin = 32;
+      if (target.right > bounds.right) scroller.scrollLeft += target.right - bounds.right + margin;
+      else if (target.left < bounds.left) scroller.scrollLeft -= bounds.left - target.left + margin;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [scrollerRef, active]);
 }

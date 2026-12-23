@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { useRef } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { useScrollFade } from "./UseScrollFade";
+import { useActiveTabIntoView, useScrollFade } from "./UseScrollFade";
 
 function Scroller({ axis }: { axis: "x" | "y" }) {
   const [, ref] = useScrollFade<HTMLDivElement>(axis);
@@ -58,5 +59,63 @@ describe("useScrollFade", () => {
     node.scrollLeft = 200;
     fireEvent.scroll(node);
     expect([start(node), end(node)]).toEqual(["", "0px"]);
+  });
+});
+
+function TabStrip() {
+  const ref = useRef<HTMLDivElement>(null);
+  useActiveTabIntoView(ref, "b");
+  return (
+    <div ref={ref} data-testid="strip">
+      <div role="tablist">
+        <button role="tab" data-state="inactive">
+          甲
+        </button>
+        <button role="tab" data-state="active">
+          乙
+        </button>
+      </div>
+    </div>
+  );
+}
+
+describe("useActiveTabIntoView", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("标签后来变宽、把当前标签挤出去时再挪一次；没挤出去就不动", () => {
+    let resized = () => {};
+    const observed: Element[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe(node: Element) {
+          observed.push(node);
+        }
+        disconnect() {}
+      }
+    );
+    let right = 330;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return (
+        this.dataset.testid === "strip" ? { left: 0, right: 340 } : { left: right - 60, right }
+      ) as DOMRect;
+    });
+    render(<TabStrip />);
+    const strip = screen.getByTestId("strip");
+    expect(strip.scrollLeft).toBe(0);
+    expect(observed).toContain(screen.getByRole("tablist"));
+
+    right = 375;
+    resized();
+    // 375 - 340 再加 32 的余量。
+    expect(strip.scrollLeft).toBe(67);
   });
 });
