@@ -431,8 +431,13 @@ function courseOf(
   const clock = new DayClock();
   let omitted: number | null = null;
   let truncated = false;
+  let cutShort = false;
   let unreadable = 0;
   events.forEach((event, index) => {
+    if (isWholeGameCut(event)) {
+      cutShort = true;
+      return;
+    }
     if (event.type === "truncated") {
       truncated = true;
       omitted = numberOf(event.omitted);
@@ -466,9 +471,17 @@ function courseOf(
     const count = omitted ? `还有 ${omitted} 条` : "还有一些";
     gaps.push(`${chapters.length ? "后面" : "这一回合"}${count}，太长了没有存下来`);
   }
+  if (cutShort) gaps.push(`这一局太长，${chapters.length ? "后面" : "这一回合"}的经过没有显示`);
   if (unreadable) gaps.push(`有 ${unreadable} 条记录读不出来`);
   return { chapters, gaps, solvers };
 }
+
+/**
+ * 截断标记有两种：带回合号的是那一回合太长、存的时候就截了；
+ * 不带的是整局太长、详情接口一次给不完，它后面的回合一件事都没给。
+ */
+const isWholeGameCut = (event: LooseEvent) =>
+  event.type === "truncated" && typeof event.round !== "number";
 
 /** 截断标记与损坏的事件会写成 0；一局之内的事不可能早于开房。 */
 const isPlausible = (at: number, floor: number | null) => at > 0 && (floor === null || at >= floor);
@@ -625,7 +638,14 @@ function roundOf(
 function groupEvents(record: GameRecordDetail) {
   const groups = new Map<number, LooseEvent[]>(record.rounds.map(({ number }) => [number, []]));
   let strays = 0;
+  let latest = -Infinity;
   for (const event of record.timeline) {
+    if (isWholeGameCut(event)) {
+      // 从断开的那一回合起都说一声，不然后面的回合点开空空的，读作什么都没发生。
+      // 标记上的时刻是断开处的，不属于后面的回合：抹掉，免得把它们的开始时刻往前拽。
+      for (const [number, events] of groups) if (number >= latest) events.push({ ...event, at: 0 });
+      continue;
+    }
     const number =
       typeof event.round === "number" && groups.has(event.round)
         ? event.round
@@ -635,7 +655,10 @@ function groupEvents(record: GameRecordDetail) {
               event.at <= (timeOf(endedAt) ?? -Infinity)
           )?.number;
     if (number === undefined) strays += 1;
-    else groups.get(number)?.push(event);
+    else {
+      latest = number;
+      groups.get(number)?.push(event);
+    }
   }
   return { groups, strays };
 }

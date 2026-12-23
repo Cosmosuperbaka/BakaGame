@@ -394,6 +394,45 @@ describe("读不懂的旧记录", () => {
   });
 });
 
+describe("整局太长", () => {
+  it("从断开的那一回合起，每一回合都说明经过没有显示", () => {
+    const seconds = (number: number) => number * 60;
+    const guess = (round: number) => ({
+      type: "guess",
+      name: "A",
+      result: "wrong",
+      round,
+      at: START + seconds(round) * 1000 + 5000,
+    });
+    const view = readGameRecord(
+      recordOf("song", {
+        roundCount: 3,
+        endedAt: iso(300),
+        rounds: [1, 2, 3].map((number) => ({
+          number,
+          startedAt: iso(seconds(number)),
+          endedAt: iso(seconds(number) + 50),
+          players: [],
+          summary: { song: { title: `歌 ${number}` } },
+        })),
+        // 详情接口一次给不完时补在最后的标记，不属于任何一回合。
+        timeline: [
+          guess(1),
+          guess(2),
+          { type: "truncated", round: undefined, at: START + 125_000, omitted: 900 },
+        ],
+      })
+    );
+    expect(view.rounds.map((round) => round.gaps)).toEqual([
+      [],
+      ["这一局太长，后面的经过没有显示"],
+      ["这一局太长，这一回合的经过没有显示"],
+    ]);
+    expect(view.rounds[2]).toMatchObject({ expandable: true, duration: 50_000 });
+    expect(view.gaps).toEqual([]);
+  });
+});
+
 describe("时刻", () => {
   const offsets = (record: GameRecordDetail) =>
     entriesOf(readGameRecord(record).rounds[0]).map((entry) => entry.offset);
