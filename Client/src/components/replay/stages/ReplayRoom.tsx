@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Users } from "lucide-react";
 import { PhaseStage } from "@/components/common/room/PhaseStage";
 import { PlayerColumn, RoomShell, type RoomDrawerSpec } from "@/components/common/room/RoomShell";
@@ -28,6 +28,16 @@ function PlayerListPlaceholder() {
       ))}
     </div>
   );
+}
+
+/** 换到新的阶段从头看起：放映会自己把最新一条滚进视野，不把那时滚到的位置带到下一屏。 */
+function StageTop() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // 新版浏览器的 scrollIntoView 会返回 Promise，不能直接当副作用的返回值。
+    void ref.current?.scrollIntoView({ block: "start" });
+  }, []);
+  return <div ref={ref} aria-hidden="true" className="scroll-mt-10" />;
 }
 
 /**
@@ -109,6 +119,7 @@ export function ReplayRoom({
       game={
         <div className="contents" inert={inert}>
           <PhaseStage phaseKey={`${view.chapter.id}:${opening ? "opening" : stageKey}`}>
+            <StageTop />
             {opening ? (
               <ReplayOpening chapter={view.chapter} load={load}>
                 {omitted > 0 ? (

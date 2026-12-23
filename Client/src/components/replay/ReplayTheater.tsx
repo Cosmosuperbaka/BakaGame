@@ -72,7 +72,9 @@ export function ReplayTheater({
     notify.current = onChapterChange;
     latest.current = player;
   });
-  useEffect(() => notify.current?.(index), [index]);
+  useEffect(() => {
+    notify.current?.(index);
+  }, [index]);
 
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
