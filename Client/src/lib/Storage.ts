@@ -13,6 +13,8 @@ export const USERNAME_KEY = "bakagame:username";
 export const SONG_VOLUME_KEY = "songuessr_volume";
 /** 猜歌播放音质偏好（`auto` 或共享档位名）。 */
 export const SONG_AUDIO_QUALITY_KEY = "songuessr_audio_quality";
+/** 圣诞落雪开关（`0` 为关，其余与缺省都是开）。 */
+export const SNOWFALL_KEY = "bakagame:snowfall";
 const SESSION_PREFIX = "whoisfaker_session_";
 const SONG_SESSION_PREFIX = "songuessr_session_";
 export const CEE_SESSION_PREFIX = "cee_session:";

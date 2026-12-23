@@ -4,6 +4,7 @@ import { Bot, Eye, EyeOff, Lock, Users } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Spinner } from "@/components/ui/Spinner";
+import { SnowCap } from "@/components/common/snow/SnowSlots";
 import { useSharedElementName } from "@/hooks/UsePageTransition";
 import { listItem, listItemExit } from "@/lib/motion/Choreography";
 import { selectable } from "@/lib/motion/Feedback";
@@ -100,7 +101,7 @@ export function RoomListCard({
       // exit 写成对象而不是标签：任一变体标签都会让卡片自成一级、不再继承父级的 initial/animate 与错峰。
       exit={listItemExit}
       layout="position"
-      className="rounded-md bg-card"
+      className="relative rounded-md bg-card"
       // 禁用时不挂手势：不可点的卡片不该随指针缩放。
       {...(disabled ? undefined : selectable)}
       // 卡片自身才是聚焦点。外层只承载按压与进出场动画，若不给 tabIndex，
@@ -193,6 +194,7 @@ export function RoomListCard({
           />
         </button>
       </Card>
+      <SnowCap />
     </motion.div>
   );
 }

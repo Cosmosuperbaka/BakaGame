@@ -20,6 +20,7 @@ import { BrandIcon } from "@/components/common/BrandIcon";
 import type { BrandIconName } from "@/data/BrandIconPaths";
 import { Button } from "@/components/ui/Button";
 import { Seo } from "@/components/common/Seo";
+import { SnowCap } from "@/components/common/snow/SnowSlots";
 import { SiteAgentPresence } from "@/components/common/SiteAgentPresence";
 import { AccountButton, AccountDialogs, FeedbackButton } from "@/components/account/AccountEntry";
 import { ClientUpdateNotice } from "@/components/ClientUpdateNotice";
@@ -428,7 +429,7 @@ function GamePoster({
       variants={listItem}
       aria-disabled={isWholeGameDisabled ? "true" : undefined}
       // 外层是卡面：衬边为零的主题里被封面盖满，有衬边的主题在封面四周露出一圈。
-      className="group flex aspect-[3/4] flex-col place-self-stretch rounded-xl bg-card p-poster-mat shadow-md md:aspect-[5/4]"
+      className="group relative flex aspect-[3/4] flex-col place-self-stretch rounded-xl bg-card p-poster-mat shadow-md md:aspect-[5/4]"
     >
       <div
         className="relative isolate flex flex-1 flex-col justify-end overflow-clip rounded-[calc(var(--radius)+2*var(--radius-step)-var(--poster-mat))] text-poster-paper"
@@ -498,6 +499,7 @@ function GamePoster({
           )}
         </div>
       </div>
+      <SnowCap />
     </motion.li>
   );
 }
@@ -579,7 +581,8 @@ const VERSION_PAGE_PATH = aboutsTabHref("changelog");
 function LandingFooter({ versionLabel }: { versionLabel: string }) {
   const linkClick = usePageLinkClick();
   return (
-    <footer className="border-t border-border">
+    <footer className="relative border-t border-border">
+      <SnowCap kind="ground" />
       {/* 左栏取剩余宽度、右栏按内容收紧：等分两栏时友情链接的长名字会被截断。 */}
       <div
         className={cn(
@@ -651,7 +654,7 @@ export default function LandingPage() {
       <div className="flex min-h-full flex-col">
         {/* 顶栏与大厅同一种排法：站名靠左，设置、账号与反馈靠右，底边一条分隔线铺满整页。
             窄屏三个入口同为图标钮，和站名排在同一行。 */}
-        <header className="border-b border-border">
+        <header className="relative border-b border-border">
           <div
             className={cn(
               pageColumnClass,
@@ -683,6 +686,7 @@ export default function LandingPage() {
               <FeedbackButton compact="narrow" />
             </div>
           </div>
+          <SnowCap kind="line" />
         </header>
 
         <main className={cn(pageColumnClass, "flex flex-1 flex-col gap-4 pt-5 pb-10 sm:pt-8")}>

@@ -2,6 +2,7 @@ import { Suspense, useEffect } from "react";
 import { Outlet } from "react-router";
 import { PageControlHost } from "@/components/common/PageControlHost";
 import { PageLoadingFallback } from "@/components/common/PageLoadingFallback";
+import { SnowBackdrop } from "@/components/common/snow/SnowSlots";
 import { useAccountBootstrap } from "@/hooks/UseAccountBootstrap";
 import { usePageTransitionDirection } from "@/hooks/UsePageTransition";
 import { connectSiteSocket } from "@/lib/SiteWs";
@@ -16,6 +17,7 @@ export function RootLayout() {
     <>
       {/* 标签页接管的执行端与接管层：只在人类把配对码交给 Agent 之后才有动作。 */}
       <PageControlHost />
+      <SnowBackdrop />
       <Suspense fallback={<PageLoadingFallback />}>
         <Outlet />
       </Suspense>

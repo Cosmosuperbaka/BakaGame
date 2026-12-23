@@ -8,6 +8,7 @@ import { BACK_TO_HOME_CLASS } from "@/components/common/BackToHomeButton";
 import { CollapsibleRegion } from "@/components/ui/Collapsible";
 import { Input } from "@/components/ui/Input";
 import { Seo } from "@/components/common/Seo";
+import { SnowCap } from "@/components/common/snow/SnowSlots";
 import { SettingsEntry } from "@/components/settings/SettingsEntry";
 import { RoomCardSkeleton } from "@/components/common/lobby/RoomCardSkeleton";
 import {
@@ -100,7 +101,7 @@ export function LobbyPage({
     >
       <Seo path={path} />
       {/* 顶栏与正文同一种写法：外层只限宽居中，留边写在同一层，返回按钮与列表标题左缘对齐。 */}
-      <header className="border-b border-border">
+      <header className="relative border-b border-border">
         <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 pb-4 pt-6 md:px-10 md:pt-8">
           <Button asChild variant="ghost" size="sm" className={BACK_TO_HOME_CLASS}>
             <motion.a href="/" onClick={linkClick("/")} {...pressable}>
@@ -129,6 +130,7 @@ export function LobbyPage({
             <SettingsEntry />
           </div>
         </div>
+        <SnowCap kind="line" />
       </header>
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-6 pb-10 pt-6 md:px-10">
