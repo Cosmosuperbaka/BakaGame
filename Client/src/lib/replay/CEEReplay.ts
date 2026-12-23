@@ -7,7 +7,7 @@ import type {
   CEEReplayRound,
   CEERoomSnapshot,
 } from "@bakagame/shared";
-import { readingTime, type ReplayStep } from "./Timeline";
+import { omittedSteps, readingTime, type ReplayStep } from "./Timeline";
 
 export interface CEEReplay {
   round: CEEReplayRound;
@@ -53,6 +53,7 @@ export function buildCEEReplay(round: CEEReplayRound): CEEReplay {
     moments: [
       { at: round.startedAt, label: "开始猜角色", hold: readingTime(8) },
       ...round.events.map((event) => stepOf(event, names)),
+      ...omittedSteps(round.omitted, round.events.at(-1)?.at ?? round.startedAt),
       { at: round.endedAt, label: "揭晓角色", mark: "reveal" },
     ],
   };

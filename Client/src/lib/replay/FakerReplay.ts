@@ -12,7 +12,7 @@ import type {
   WhoIsFakerRole,
   WhoIsFakerRoomSnapshot,
 } from "@bakagame/shared";
-import { readingTime, type ReplayStep } from "./Timeline";
+import { omittedSteps, readingTime, type ReplayStep } from "./Timeline";
 
 type EventOf<Type extends FakerReplayEvent["type"]> = Extract<FakerReplayEvent, { type: Type }>;
 type Speech = EventOf<"description">;
@@ -264,6 +264,11 @@ export function buildFakerReplay(round: FakerReplayRound): FakerReplay {
       moments.push({ ...step, settled: done ? index + 1 : index });
     openedAt = event.at;
   });
+  // 房间停在记下来的最后一刻，由舞台补一句缺了多少。
+  const last = moments.at(-1);
+  if (last)
+    for (const step of omittedSteps(round.omitted, openedAt))
+      moments.push({ ...step, scene: last.scene, settled: round.events.length });
   moments.push({
     at: round.endedAt,
     scene: { phase: "gameOver" },

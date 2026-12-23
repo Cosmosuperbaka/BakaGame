@@ -175,5 +175,5 @@ export const Failed: Story = {
 };
 export const Truncated: Story = {
   name: "记录不完整",
-  args: { rounds: [ceeReplayRound({ omitted: 12 })], step: 0 },
+  args: { rounds: [ceeReplayRound({ omitted: 12 })], step: -2 },
 };

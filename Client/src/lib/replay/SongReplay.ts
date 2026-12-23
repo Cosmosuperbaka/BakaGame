@@ -6,7 +6,7 @@ import type {
   SongReplayEvent,
   SongReplayRound,
 } from "@bakagame/shared";
-import { readingTime, type ReplayStep } from "./Timeline";
+import { omittedSteps, readingTime, type ReplayStep } from "./Timeline";
 
 export interface SongReplay {
   round: SongReplayRound;
@@ -40,6 +40,7 @@ export function buildSongReplay(round: SongReplayRound): SongReplay {
         const { verb, ...step } = OUTCOME[result];
         return { at, label: `${names.get(playerId) ?? "已离场玩家"} ${verb}`, ...step };
       }),
+      ...omittedSteps(round.omitted, round.events.at(-1)?.at ?? round.startedAt),
       { at: round.endedAt, label: "揭晓答案", mark: "reveal" },
     ],
   };

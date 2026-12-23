@@ -7,8 +7,8 @@ import { clamp } from "@bakagame/shared/values";
  * 第 0 步是开场（什么都还没发生）。画面只由「第几章、第几步」决定，拖到哪里都与一步步播过去一样。
  */
 
-/** 进度条上的刻度：猜中、出局、投票结果、揭晓。没有刻度的步骤照样能停、能看，只是不单独标出来。 */
-export type ReplayMark = "hit" | "out" | "vote" | "reveal";
+/** 进度条上的刻度：猜中、出局、投票结果、揭晓，以及后面有一段没记下来。没有刻度的步骤照样能停、能看，只是不单独标出来。 */
+export type ReplayMark = "hit" | "out" | "vote" | "reveal" | "gap";
 
 export interface ReplayStep {
   /** 这件事发生的真实时刻。 */
@@ -53,6 +53,12 @@ export const replayPace = {
 /** 一段要读的内容至少停多久：按字数给，太短的也留一口气，太长的不至于把放映拖住。 */
 export const readingTime = (characters: number): number =>
   clamp(1_400 + characters * 80, replayPace.shortest, 4_000);
+
+/** 记录太长时末尾没有存全：在揭晓之前停一步说清楚，不让最后几次出手凭空跳到结果。 */
+export const omittedSteps = (count: number, at: number): ReplayStep[] =>
+  count > 0
+    ? [{ at, label: `后面 ${count} 条没有记下来`, mark: "gap", hold: readingTime(16) }]
+    : [];
 
 export interface ReplayTrack {
   /** `starts[n]` 是第 n 步开始的位置；`starts[0]` 恒为 0。 */

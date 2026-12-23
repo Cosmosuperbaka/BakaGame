@@ -73,6 +73,25 @@ describe.each(cases)("$name的逐步画面", ({ moments, frame, answers }) => {
   });
 });
 
+describe("末尾没有存全的记录", () => {
+  const faker = buildFakerReplay(fakerReplayRound({ omitted: 7 }));
+  const song = buildSongReplay(songReplayRound({ omitted: 7 }));
+  const cee = buildCEEReplay(ceeReplayRound({ omitted: 7 }));
+  it.each([
+    [
+      "谁是卧底",
+      faker.moments,
+      (step: number) => fakerReplayFrame(faker, step, { roomId: "", revealed: false }),
+    ],
+    ["猜歌", song.moments, (step: number) => songReplayFrame(song, step, false)],
+    ["猜角色", cee.moments, (step: number) => ceeReplayFrame(cee, step, "")],
+  ])("%s：揭晓前停一步说缺了几条，画面留在记下来的最后一刻", (_, moments, frame) => {
+    expect(moments.at(-2)).toMatchObject({ label: "后面 7 条没有记下来", mark: "gap" });
+    expect(moments.at(-1)?.mark).toBe("reveal");
+    expect(frame(moments.length - 1)).toEqual(frame(moments.length - 2));
+  });
+});
+
 describe("谁是卧底的推导", () => {
   const replay = buildFakerReplay(fakerReplayRound());
   const frameAt = (label: string, revealed = false) =>

@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Users } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { CircleDashed, Users } from "lucide-react";
 import { PhaseStage } from "@/components/common/room/PhaseStage";
 import { PlayerColumn, RoomShell, type RoomDrawerSpec } from "@/components/common/room/RoomShell";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { receiptCard } from "@/lib/motion/NamedMoves";
 import type { ReplayView } from "@/lib/replay/Timeline";
 import { ReplayOpening, type ReplayLoad } from "../ReplayOpening";
 
@@ -40,6 +42,25 @@ function StageTop() {
       node.scrollTop = 0;
   }, []);
   return <div ref={ref} aria-hidden="true" />;
+}
+
+/** 记录在这里断了：接在画面末尾说清楚缺多少，再往后就是揭晓。 */
+function OmittedNote({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const reduceMotion = useReducedMotion();
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+  }, [reduceMotion]);
+  return (
+    <motion.p
+      ref={ref}
+      {...receiptCard}
+      className="mx-auto mt-6 flex w-fit scroll-mb-4 items-center gap-2 rounded-md border border-dashed px-4 py-3 text-sm text-muted-foreground"
+    >
+      <CircleDashed className="size-4 shrink-0 text-warning" aria-hidden="true" />
+      {text}，接下来直接揭晓
+    </motion.p>
+  );
 }
 
 /**
@@ -91,6 +112,7 @@ export function ReplayRoom({
   const [ownDrawer, setOwnDrawer] = useState<string | null>(null);
   const list = players ?? (load?.kind === "error" ? null : <PlayerListPlaceholder />);
   const opening = view.step === 0 || !children;
+  const moment = view.chapter.steps?.[view.step - 1];
   return (
     <RoomShell
       replay
@@ -131,7 +153,10 @@ export function ReplayRoom({
                 ) : null}
               </ReplayOpening>
             ) : (
-              children
+              <>
+                {children}
+                {moment?.mark === "gap" ? <OmittedNote text={moment.label} /> : null}
+              </>
             )}
           </PhaseStage>
         </div>
