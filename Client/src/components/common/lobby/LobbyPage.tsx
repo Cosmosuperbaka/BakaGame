@@ -181,7 +181,7 @@ export function LobbyPage({
         {children}
 
         {/* 骨架与列表叠在同一格：数据到达时骨架原地淡出，房间卡片在骨架卡片的位置上推出来（两者共用 RoomCardLayout，高度一致），
-            不是先清空再出现。列表后渲染、叠在骨架之上，淡出期间的点击都落在真实卡片上。
+            不是先清空再出现。骨架一开始退场就不接指针，淡出期间的点击都落在真实卡片上。
             列宽固定为 minmax(0,1fr)：隐式的 auto 列会被卡片的最小内容宽撑开，窄屏上整列比容器还宽。 */}
         <div className="grid grid-cols-1">
           <AnimatePresence initial={false}>
