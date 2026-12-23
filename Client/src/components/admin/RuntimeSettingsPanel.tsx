@@ -20,7 +20,7 @@ const GROUPS: Array<{ id: Group; title: string; note?: string }> = [
   {
     id: "entry",
     title: "玩法入口",
-    note: "关掉后首页入口变灰，正在玩的不受影响。",
+    note: "关掉后首页入口变灰，也不能再开新的；正在玩的不受影响。",
   },
   { id: "music", title: "音乐来源" },
   {
@@ -43,6 +43,9 @@ const GROUP_OF: Record<AdminRuntimeSetting["key"], Group> = {
   clientMinMobileVersion: "client",
   enableTestRooms: "test",
 };
+
+/** 后果与同组的不一样，组名下那句管不到它：排位赛只关首页入口，不拦已经在排位页面里的人。 */
+const HAS_OWN_NOTE: ReadonlySet<AdminRuntimeSetting["key"]> = new Set(["enableCeeRankedEntry"]);
 
 const isOn = (item: AdminRuntimeSetting) => item.effectiveValue === "true";
 
@@ -208,7 +211,7 @@ export function RuntimeSettingsPanel() {
                   <SettingItem
                     key={item.key}
                     item={item}
-                    withNote={!group.note}
+                    withNote={!group.note || HAS_OWN_NOTE.has(item.key)}
                     disabled={query.outdated}
                     onChange={() => dialog.show(item)}
                   />

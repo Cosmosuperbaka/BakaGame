@@ -62,6 +62,22 @@ describe("功能开关", () => {
     expect(document.body).not.toHaveTextContent(/true|false|CLIENT_MIN|ENABLE_/);
   });
 
+  it("玩法入口的后果在组名下说一次；排位赛只关入口，说明跟在自己名字下面", async () => {
+    admin.settings.list.mockResolvedValue({
+      items: [
+        ...settings,
+        runtimeSetting("enableCeeRankedEntry", { envVar: "ENABLE_CEE_RANKED_ENTRY" }),
+      ],
+    });
+    renderPanel(<RuntimeSettingsPanel />);
+    const entry = within(await screen.findByRole("region", { name: "玩法入口" }));
+    expect(
+      entry.getByText("关掉后首页入口变灰，也不能再开新的；正在玩的不受影响。")
+    ).toBeInTheDocument();
+    expect(rowOf("谁是卧底").queryByText(/首页入口变灰/)).toBeNull();
+    expect(rowOf("那个游戏排位赛").getByText(/只关入口/)).toBeInTheDocument();
+  });
+
   it("改动的人名字顶满时也写全，修改按钮照常可用", async () => {
     const events = renderPanel(<RuntimeSettingsPanel />);
     await screen.findByText("手机客户端");
