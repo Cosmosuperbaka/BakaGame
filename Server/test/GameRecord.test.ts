@@ -446,6 +446,43 @@ describe("各游戏结算写入对局记录", () => {
     expect(record!.summary.seats).toHaveLength(2);
   });
 
+  test("那个游戏增强房：停在结算页时重启几次都不再记一遍，下一回合照常记", async () => {
+    const { records, recorder } = capture();
+    let h = ceeTestHarness({}, undefined, { gameRecorder: recorder });
+    const host = await h.create();
+    const guest = await h.join("玩家");
+    await h.ready(guest);
+    await h.send(host, "cee.game.start", {});
+    await h.guess(host, 1);
+    expect(records).toHaveLength(1);
+
+    const comeBack = async ({ token }: typeof host) => {
+      const client = h.connect("回来的人");
+      await h.send(client, "cee.room.reconnect", { roomId: "1234", sessionToken: token! });
+      return client;
+    };
+    let back = host;
+    for (let restart = 1; restart <= 3; restart += 1) {
+      const rooms = structuredClone(h.service.exportSnapshots());
+      const savedAt = h.now();
+      h.service.close();
+      h = ceeTestHarness({}, undefined, { gameRecorder: recorder });
+      expect(h.service.restoreSnapshots(rooms, savedAt)).toBe(1);
+      back = await comeBack(host);
+      expect(h.snapshot(back).phase).toBe("settled");
+      expect(records).toHaveLength(1);
+      expect(h.snapshot(back).roundSummary?.record).toEqual({ id: "record-1", round: 1 });
+    }
+
+    const other = await comeBack(guest);
+    await h.send(back, "cee.game.next", {});
+    await h.ready(other);
+    await h.send(back, "cee.game.start", {});
+    await h.guess(back, 1);
+    expect(records.map(({ roundNumber }) => roundNumber)).toEqual([1, 2]);
+    h.service.close();
+  });
+
   test("那个游戏增强房：放弃与超时没有对应的猜测，单独记进时间线", async () => {
     const { records, recorder } = capture();
     const h = ceeTestHarness({}, undefined, { gameRecorder: recorder });

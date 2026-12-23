@@ -49,6 +49,10 @@ export class CEERoomRecording {
     }
     held.set(signal.guessId, signal);
   }
+  /** 快照恢复的房间停在结算阶段时，这一回合停机前已经交过：摘要是新对象，要重新登记才认得出来。 */
+  adoptRestored(room: CEERoom): void {
+    if (room.phase === "settled" && room.summary) this.recordedSummaries.add(room.summary);
+  }
   recordSettled(room: CEERoom): void {
     const { round, summary } = room;
     if (!round || !summary || this.recordedSummaries.has(summary)) return;
