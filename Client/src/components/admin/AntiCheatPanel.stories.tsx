@@ -4,7 +4,7 @@ import { dropFocus, findDialog } from "@/stories/PlayHelpers";
 import { ADMIN_REVIEWS, adminPanelFrame, installAdmin } from "@/stories/fixtures/Admin";
 import { AntiCheatPanel } from "./AntiCheatPanel";
 
-/** 反作弊复核队列：列表、详情（命中依据、特征、同身份近窗记录）与处置按钮。 */
+/** 反作弊：等人看的可疑记录；点开看依据、每次隔了几秒和这个人最近的记录，再决定放行还是处置。 */
 const meta = {
   title: "Admin/AntiCheatPanel",
   component: AntiCheatPanel,
@@ -30,7 +30,7 @@ export const Empty: Story = {
   name: "没有待复核",
   beforeEach: () => installAdmin({ "admin/antiCheat/list": { items: [], total: 0 } }),
   play: async () => {
-    await screen.findByText("没有待复核的条目");
+    await screen.findByText("没有待复核的记录");
   },
 };
 
@@ -43,7 +43,7 @@ export const Failed: Story = {
   name: "读取失败",
   beforeEach: () => installAdmin({ "admin/antiCheat/list": "error" }),
   play: async () => {
-    await screen.findByText("复核队列加载失败");
+    await screen.findByText("可疑记录没有读出来");
   },
 };
 
@@ -57,18 +57,18 @@ export const Detail: Story = {
   beforeEach: () => installAdmin(),
   play: async ({ userEvent }) => {
     const dialog = await openFirst(userEvent);
-    await dialog.findByText("窗口内最高分：");
+    await dialog.findByText(/^最近 30 天有/);
     dropFocus();
   },
 };
 
-/** 近窗记录读不到：只影响这一小块，处置按钮照常可用。 */
+/** 近期记录读不出来：只空这一小块，照样能做决定。 */
 export const DetailHistoryFailed: Story = {
-  name: "详情 · 近窗记录失败",
+  name: "详情 · 近期记录失败",
   beforeEach: () => installAdmin({ "admin/antiCheat/history": "error" }),
   play: async ({ userEvent }) => {
     const dialog = await openFirst(userEvent);
-    await dialog.findByText("跨局条目读取失败");
+    await dialog.findByText("近期记录没有读出来");
     dropFocus();
   },
 };
@@ -78,7 +78,7 @@ export const ActionFailed: Story = {
   beforeEach: () => installAdmin({ "admin/antiCheat/setStatus": "error" }),
   play: async ({ userEvent }) => {
     const dialog = await openFirst(userEvent);
-    await userEvent.click(await dialog.findByRole("button", { name: "标记放行" }));
+    await userEvent.click(await dialog.findByRole("button", { name: "放行" }));
     await dialog.findByRole("alert");
     dropFocus();
   },

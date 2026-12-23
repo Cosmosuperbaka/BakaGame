@@ -5,7 +5,6 @@
  * 桌面下载地址同样收在这里，将来换域名只改一行。
  */
 
-import type { BadgeProps } from "@/components/ui/Badge";
 import type { BakaClientType } from "@/lib/BakaChannel";
 import type { AdminAntiCheatReview, AntiCheatReviewStatus } from "@bakagame/shared";
 
@@ -88,20 +87,11 @@ export const ANTI_CHEAT_REVIEW_LABELS: Record<AntiCheatReviewStatus, string> = {
   actioned: "已处置",
 };
 
-export const ANTI_CHEAT_REVIEW_BADGE: Record<
-  AntiCheatReviewStatus,
-  NonNullable<BadgeProps["variant"]>
-> = {
-  open: "subtle",
-  cleared: "matched",
-  actioned: "restricted",
-};
-
 /** 处置按钮文字：与状态标签分开写，点下去落的是「这一条的结论」。 */
 export const ANTI_CHEAT_REVIEW_ACTION_LABELS: Record<AntiCheatReviewStatus, string> = {
   open: "退回待复核",
-  cleared: "标记放行",
-  actioned: "标记已处置",
+  cleared: "放行",
+  actioned: "标为已处置",
 };
 
 /** 条目来自哪一类客户端；增强房只接受桌面端与移动端，网页出现即为异常。 */
@@ -148,17 +138,3 @@ export const CLIENT_UPDATE_PREPARING_LABEL = "正在准备更新";
 export const CLIENT_UPDATE_RESTART_LABEL = "重启更新";
 /** 关闭只压到下一次抬档，不是「永不再提醒」，按钮文字据实写「暂不」。 */
 export const CLIENT_UPDATE_DISMISS_LABEL = "暂不提醒";
-
-// ==================== 复核条目的跨局视角 ====================
-
-/** 标题里的窗口天数由服务端回读，前端不另写一份常量，免得两侧口径分叉。 */
-export const antiCheatHistoryTitle = (windowDays: number): string =>
-  `同身份近 ${windowDays} 天的记录`;
-
-/** 这段数字的定位写在标题下：它是上下文，不是第二条判定。 */
-export const ANTI_CHEAT_HISTORY_NOTE =
-  "均值只把同一个人被记录的回合放在一起看，不参与打分，也不产生任何处置。";
-export const ANTI_CHEAT_HISTORY_EMPTY = "窗口内没有其它可比条目。";
-export const ANTI_CHEAT_HISTORY_FAILED = "跨局条目读取失败";
-/** 一条 CV 都算不出时的取值文字，与本回合特征里的「样本不足」同一口径。 */
-export const ANTI_CHEAT_HISTORY_NO_CV = "样本不足";
