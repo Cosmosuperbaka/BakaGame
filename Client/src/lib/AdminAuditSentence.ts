@@ -1,5 +1,5 @@
 import { RUNTIME_SETTING_COPY, badgeLabelOf } from "@bakagame/shared/values";
-import { GAME_LABELS } from "@/lib/AdminFormat";
+import { GAME_LABELS } from "@/lib/GameLabels";
 import { ANTI_CHEAT_REVIEW_LABELS } from "@/lib/AntiCheatCopy";
 import { FEEDBACK_STATUS_LABELS } from "@/lib/FeedbackLabels";
 import { STATUS_EVENT_STATUS_LABELS } from "@/lib/SystemStatus";

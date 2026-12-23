@@ -1,23 +1,12 @@
-import type { RecordedGameKind } from "@bakagame/shared";
+import type { GameId } from "@bakagame/shared";
+import { GAME_OPTIONS } from "@/lib/GameLabels";
 import { formatRelativeTime } from "@/lib/Time";
 import { serverNow } from "@/stores/UseServerClock";
 
-/** 管理后台共用的文案与格式：游戏名、北京时间、时长与数字。 */
-
-export const GAME_LABELS: Record<RecordedGameKind, string> = {
-  faker: "谁是卧底",
-  song: "猜歌",
-  cee: "那个游戏",
-};
-
-export const GAME_OPTIONS: Array<{ value: RecordedGameKind; label: string }> = [
-  { value: "faker", label: GAME_LABELS.faker },
-  { value: "song", label: GAME_LABELS.song },
-  { value: "cee", label: GAME_LABELS.cee },
-];
+/** 管理后台共用的文案与格式：北京时间、时长与数字。 */
 
 /** 按游戏筛选的选项；空字符串是不限。 */
-export const GAME_FILTER: Array<{ value: RecordedGameKind | ""; label: string }> = [
+export const GAME_FILTER: Array<{ value: GameId | ""; label: string }> = [
   { value: "", label: "全部" },
   ...GAME_OPTIONS,
 ];

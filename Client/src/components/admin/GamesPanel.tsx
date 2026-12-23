@@ -17,7 +17,8 @@ import { GameRecordDialog } from "@/components/admin/GameRecordDialog";
 import { useAdminList, useDebouncedValue } from "@/hooks/UseAdminList";
 import { usePanelDialog } from "@/hooks/UsePanelDialog";
 import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
-import { GAME_FILTER, GAME_LABELS, formatDuration, formatMoment } from "@/lib/AdminFormat";
+import { GAME_FILTER, formatDuration, formatMoment } from "@/lib/AdminFormat";
+import { GAME_LABELS } from "@/lib/GameLabels";
 import { ADMIN_PAGE_SIZE, adminQueries } from "@/lib/AdminQueries";
 
 /** 一行里点名的人数，其余只报总数。 */

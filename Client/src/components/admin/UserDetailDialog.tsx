@@ -30,7 +30,8 @@ import { useAdminAction, useAdminQuery, type AdminAction } from "@/hooks/UseAdmi
 import { useLastValue } from "@/hooks/UseLastValue";
 import { useTabJump } from "@/hooks/UseTabJump";
 import { apiErrorMessage } from "@/lib/Api";
-import { GAME_LABELS, formatDay } from "@/lib/AdminFormat";
+import { formatDay } from "@/lib/AdminFormat";
+import { GAME_LABELS } from "@/lib/GameLabels";
 import { adminQueries } from "@/lib/AdminQueries";
 import { adminWrites } from "@/lib/AdminWrites";
 import { useAccountStore } from "@/stores/UseAccountStore";

@@ -1,5 +1,6 @@
 import type { AdminOverview } from "@bakagame/shared";
-import { GAME_OPTIONS, formatNumber } from "@/lib/AdminFormat";
+import { formatNumber } from "@/lib/AdminFormat";
+import { GAME_OPTIONS } from "@/lib/GameLabels";
 
 export type Day = AdminOverview["daily"][number];
 
