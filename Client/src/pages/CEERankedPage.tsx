@@ -19,6 +19,8 @@ import { useCEESecureScreen } from "@/components/cee/UseCEESecureScreen";
 import { CEERankedResultCard } from "@/components/cee/ranked/CEERankedResultCard";
 import { CEERankedScoreboard } from "@/components/cee/ranked/CEERankedScoreboard";
 import { CEEDataSourceContext, rankedCEEDataSource } from "@/components/cee/CEEDataSource";
+import { RankedReplayButton } from "@/components/replay/RankedReplayButton";
+import { rankedReplayOf } from "@/lib/replay/RankedReplay";
 import { isBakaClient } from "@/lib/BakaChannel";
 import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
 import { dropIn, fadeSwap, seriesStart } from "@/lib/motion/NamedMoves";
@@ -71,7 +73,16 @@ function RankedSeriesStage() {
                     leaving={Boolean(pending.leave)}
                     onRequeue={() => void store.queue()}
                     onLeave={() => void store.leave()}
-                  />
+                  >
+                    {series.games.length ? (
+                      <RankedReplayButton
+                        read={() => Promise.resolve(rankedReplayOf(series))}
+                        variant="outline"
+                      >
+                        看整场回放
+                      </RankedReplayButton>
+                    ) : null}
+                  </CEERankedResultCard>
                   {[...series.games].reverse().map((game) => (
                     <CEERankedGameRecap key={game.number} game={game} />
                   ))}

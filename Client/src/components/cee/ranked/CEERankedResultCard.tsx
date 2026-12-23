@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import { Bot, Handshake, LogOut, WifiOff } from "lucide-react";
 import type { CEERankedSeriesView } from "@bakagame/shared";
@@ -190,6 +191,7 @@ export function CEERankedResultCard({
   leaving = false,
   onRequeue,
   onLeave,
+  children,
 }: {
   series: CEERankedSeriesView;
   placementTotal: number;
@@ -197,6 +199,8 @@ export function CEERankedResultCard({
   leaving?: boolean;
   onRequeue: () => void;
   onLeave: () => void;
+  /** 底部按钮之间的补充入口，例如「看整场回放」。 */
+  children?: ReactNode;
 }) {
   const result = series.result;
   if (!result) return null;
@@ -234,6 +238,7 @@ export function CEERankedResultCard({
         >
           再来一场
         </Button>
+        {children}
         <Button variant="outline" onClick={onLeave} loading={leaving} disabled={requeueing}>
           返回
         </Button>

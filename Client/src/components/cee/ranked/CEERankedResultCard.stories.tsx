@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
+import { RankedReplayButton } from "@/components/replay/RankedReplayButton";
+import { stubApi } from "@/stories/fixtures/Account";
 import { rankedSeries } from "@/stories/fixtures/CEERanked";
+import { rankedReplay } from "@/stories/fixtures/Replay";
 import { CEERankedResultCard } from "./CEERankedResultCard";
 
 const meta = {
@@ -25,6 +28,18 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Won: Story = { name: "胜利 · 分数上涨" };
+/** 有打完的局就能从头看一遍。 */
+export const WithReplay: Story = {
+  name: "可以看整场回放",
+  args: {
+    children: (
+      <RankedReplayButton variant="outline" read={async () => rankedReplay()}>
+        看整场回放
+      </RankedReplayButton>
+    ),
+  },
+  beforeEach: () => stubApi({ "replays/characterImage": { imageUrl: null } }),
+};
 export const Lost: Story = { name: "惜败 · 分数下降", args: { series: rankedSeries("lost") } };
 export const Drawn: Story = { name: "平局", args: { series: rankedSeries("drawn") } };
 export const Pending: Story = { name: "结算中", args: { series: rankedSeries("pending") } };

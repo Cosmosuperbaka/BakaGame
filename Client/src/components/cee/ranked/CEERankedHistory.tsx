@@ -1,10 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { CEERankedHistoryEntry } from "@bakagame/shared";
 import { ceeRankedTier } from "@bakagame/shared/values";
+import { RankedReplayButton } from "@/components/replay/RankedReplayButton";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
+import { HTTP_JSON_TIMEOUT_MS } from "@/config/Constants";
+import { useLoadMoreSentinel } from "@/hooks/UseLoadMoreSentinel";
+import { api } from "@/lib/Api";
 import { listContainer, listItem, skeletonFade } from "@/lib/motion/Choreography";
 import { formatRelativeTime } from "@/lib/Time";
 import { formatRankedPoints } from "./CEERankedFormat";
@@ -45,6 +49,19 @@ function HistoryRow({ entry }: { entry: CEERankedHistoryEntry }) {
       <span className="flex w-14 shrink-0 justify-end">
         <RankedRatingDelta delta={entry.ratingDelta} placement={entry.placement} />
       </span>
+      <RankedReplayButton
+        read={(signal) =>
+          api.replays.ranked(
+            { seriesId: entry.seriesId },
+            { signal: AbortSignal.any([signal, AbortSignal.timeout(HTTP_JSON_TIMEOUT_MS)]) }
+          )
+        }
+        variant="ghost"
+        size="icon-sm"
+        hint="看回放"
+        aria-label={`看对 ${entry.opponentName} 这场的回放`}
+        className="-mr-1 shrink-0 text-muted-foreground"
+      />
     </motion.li>
   );
 }
@@ -65,27 +82,11 @@ export function CEERankedHistory({
   onLoadMore: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const loadMore = useRef(onLoadMore);
-  useEffect(() => {
-    loadMore.current = onLoadMore;
+  const sentinelRef = useLoadMoreSentinel(scrollRef, {
+    count: entries?.length ?? null,
+    hasMore,
+    onLoadMore,
   });
-  // 每拼上一页就重新观察：哨兵翻完一页仍在可视区（列表还没撑满面板）时，观察器的首次回调会接着翻。
-  const count = entries?.length ?? null;
-  useEffect(() => {
-    const root = scrollRef.current;
-    const sentinel = sentinelRef.current;
-    if (count === null || !hasMore || !root || !sentinel) return;
-    if (typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (records) => {
-        if (records.some((record) => record.isIntersecting)) loadMore.current();
-      },
-      { root, rootMargin: "0px 0px 120px 0px" }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [count, hasMore]);
 
   return (
     <div ref={scrollRef} className="scroll-fade-y max-h-104 py-3" aria-label="全部战绩">
