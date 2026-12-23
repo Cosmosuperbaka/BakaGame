@@ -3,6 +3,7 @@ import { deferred, type Deferred } from "@/test/Deferred";
 import {
   QUERY_CACHE_LIMIT,
   clearQueries,
+  dropQuery,
   ensureQuery,
   invalidateQueries,
   readQuery,
@@ -321,6 +322,34 @@ describe("用回执改写缓存", () => {
     writeQuery("没读过", next);
     expect(next).not.toHaveBeenCalled();
     expect(readQuery("没读过").data).toBeNull();
+  });
+});
+
+describe("丢掉一份", () => {
+  it("下次用到当没读过，还在路上的那次也不算数", async () => {
+    const { query, fetch, requests } = manualQuery();
+    void ensureQuery(query);
+    requests[0]!.resolve("甲");
+    await settle();
+    dropQuery(query.key);
+    expect(readQuery(query.key).data).toBeNull();
+
+    void ensureQuery(query);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    dropQuery(query.key);
+    requests[1]!.resolve("迟到");
+    await settle();
+    expect(readQuery(query.key).data).toBeNull();
+  });
+
+  it("正有人看着的不动", async () => {
+    const { query, requests } = manualQuery();
+    watch(query.key);
+    void ensureQuery(query);
+    requests[0]!.resolve("甲");
+    await settle();
+    dropQuery(query.key);
+    expect(readQuery(query.key).data).toBe("甲");
   });
 });
 

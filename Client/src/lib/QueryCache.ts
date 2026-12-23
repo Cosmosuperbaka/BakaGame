@@ -163,6 +163,12 @@ export function writeQuery<T>(key: string, next: (data: T) => T): void {
   });
 }
 
+/** 丢掉一份再也用不上的结果，下次用到当没读过；正有人看着的不动。 */
+export function dropQuery(key: string): void {
+  const entry = entries.get(key);
+  if (entry && !entry.listeners.size) discard(key, entry);
+}
+
 /** 全部清空，在途结果一并作废。还有人订阅的键回到「没读过」，由订阅方决定要不要再取。 */
 export function clearQueries(): void {
   for (const [key, entry] of [...entries]) {

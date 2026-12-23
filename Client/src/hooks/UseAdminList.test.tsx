@@ -139,4 +139,24 @@ describe("后台分页列表", () => {
     expect(await screen.findByText("第 2 条")).toBeInTheDocument();
     expect(screen.queryByText("没有水果")).toBeNull();
   });
+
+  it("退出来的空页不留着：列表又长回来时，那一页翻得过去", async () => {
+    const events = userEvent.setup();
+    let total = 3;
+    fetch.mockImplementation(async ({ offset }) => ({
+      items: offset < total ? [`第 ${offset} 条`] : [],
+      total,
+    }));
+    render(<Fruits />);
+    await events.click(await screen.findByRole("button", { name: "下一页" }));
+    expect(await screen.findByText("第 2 条")).toBeInTheDocument();
+    total = 2;
+    act(() => invalidateQueries(["fruits"]));
+    expect(await screen.findByText("第 0 条")).toBeInTheDocument();
+
+    total = 3;
+    act(() => invalidateQueries(["fruits"]));
+    await events.click(await screen.findByRole("button", { name: "下一页" }));
+    expect(await screen.findByText("第 2 条")).toBeInTheDocument();
+  });
 });

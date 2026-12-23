@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAdminQuery } from "@/hooks/UseAdminQuery";
 import { IDLE_SEARCH_MS } from "@/hooks/UseIdleSearch";
-import type { Query } from "@/lib/QueryCache";
+import { dropQuery, type Query } from "@/lib/QueryCache";
 
 /** 值稳定 `delay` 毫秒后才跟上：输入框连续敲字时，下游的查询不逐字触发。初值立即生效。 */
 export function useDebouncedValue<T>(value: T, delay = IDLE_SEARCH_MS): T {
@@ -37,14 +37,27 @@ export function useAdminList<F extends object, T>({
   fallback: string;
 }) {
   const filterKey = JSON.stringify(filters);
-  const [paged, setPaged] = useState({ filterKey, offset: 0 });
+  const [paged, setPaged] = useState<{ filterKey: string; offset: number; emptied?: string }>({
+    filterKey,
+    offset: 0,
+  });
   const offset = paged.filterKey === filterKey ? paged.offset : 0;
-  const query = useAdminQuery(queryOf({ ...filters, limit, offset }), fallback);
+  const page = queryOf({ ...filters, limit, offset });
+  const query = useAdminQuery(page, fallback);
   const items = query.data?.items ?? [];
   const total = query.data?.total ?? 0;
   // 处理完最后一页的最后一条，这一页就没了：退到现在的最后一页，不停在空页上。
   if (query.data && !query.switching && offset > 0 && offset >= total)
-    setPaged({ filterKey, offset: Math.max(0, Math.ceil(total / limit) - 1) * limit });
+    setPaged({
+      filterKey,
+      offset: Math.max(0, Math.ceil(total / limit) - 1) * limit,
+      emptied: page.key,
+    });
+  // 空页不留在缓存里：列表再长回来时，翻到那一页要重新去取，而不是照着旧的空页又退一次。
+  const { emptied } = paged;
+  useEffect(() => {
+    if (emptied) dropQuery(emptied);
+  }, [emptied]);
   return {
     query,
     items,
