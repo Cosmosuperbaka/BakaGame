@@ -373,28 +373,42 @@ function OverviewSkeleton() {
 /** 概览：有没有事等着处理、现在多少人在玩、最近是涨是跌、站点有没有坏。 */
 export function OverviewPanel() {
   const [days, setDays] = useState(String(OVERVIEW_DAYS));
-  const overview = useAdminQuery(adminQueries.overview(Number(days)), "概览没有读出来");
-  const { data } = overview;
+  // 待处理与在线固定读默认天数那一份：导航上的待处理数读的也是它，同一屏才不会写着两个数。换天数只换走势与浏览。
+  const now = useAdminQuery(adminQueries.overview(), "概览没有读出来");
+  const range = useAdminQuery(adminQueries.overview(Number(days)), "这段时间的走势没有读出来");
+  // 换的那个天数没读出来时接着看默认的，天数选择还在，不会困在一条报错上。
+  const trend = range.data ?? now.data;
   return (
     <div>
-      <AdminPanelHeader title="概览" query={overview} />
-      <QueryState query={overview} skeleton={<OverviewSkeleton />} />
+      <AdminPanelHeader
+        title="概览"
+        query={{
+          updatedAt: now.updatedAt,
+          refreshing: now.refreshing || range.refreshing,
+          reload: () => {
+            now.reload();
+            range.reload();
+          },
+        }}
+      />
+      <QueryState query={now} skeleton={<OverviewSkeleton />} />
       <div className="grid gap-6">
-        {data ? (
-          <>
-            <div className={TOP_ROW}>
-              <Waiting data={data} />
-              <LiveNow live={data.live} />
-            </div>
-            <SwitchingContent query={overview}>
-              <Trend data={data} days={days} onDaysChange={setDays} />
-            </SwitchingContent>
-          </>
+        {now.data ? (
+          <div className={TOP_ROW}>
+            <Waiting data={now.data} />
+            <LiveNow live={now.data.live} />
+          </div>
+        ) : null}
+        {Number(days) !== OVERVIEW_DAYS && range.error ? <QueryState query={range} /> : null}
+        {trend ? (
+          <SwitchingContent query={range}>
+            <Trend data={trend} days={days} onDaysChange={setDays} />
+          </SwitchingContent>
         ) : null}
         <div className="grid items-start gap-6 lg:grid-cols-2">
-          {data ? (
-            <SwitchingContent query={overview}>
-              <PageViews data={data} />
+          {trend ? (
+            <SwitchingContent query={range}>
+              <PageViews data={trend} />
             </SwitchingContent>
           ) : null}
           <Health />

@@ -84,6 +84,20 @@ describe("走势", () => {
     expect(screen.getByRole("img", { name: /近 3 天的访客/ })).toBeInTheDocument();
   });
 
+  it("换的天数没读出来：说清楚，原来那段照看，还能换回去", async () => {
+    admin.stats.overview.mockImplementation(async ({ days }: { days: number }) => {
+      if (days === 30) throw new Error("断网");
+      return THREE_DAYS;
+    });
+    const events = renderPanel(<OverviewPanel />);
+    await screen.findByRole("img", { name: /近 3 天的访客/ });
+    await events.click(screen.getByRole("radio", { name: "30 天" }));
+    expect(await screen.findByText("这段时间的走势没有读出来")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /近 3 天的访客/ })).toBeInTheDocument();
+    await events.click(screen.getByRole("radio", { name: "14 天" }));
+    expect(screen.queryByText("这段时间的走势没有读出来")).toBeNull();
+  });
+
   it("方向键逐日看数并播报；读屏另有整张表", async () => {
     admin.stats.overview.mockResolvedValue(THREE_DAYS);
     const events = renderPanel(<OverviewPanel />);

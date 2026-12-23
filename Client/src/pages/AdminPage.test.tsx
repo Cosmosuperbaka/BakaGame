@@ -207,6 +207,18 @@ describe("标签之间来回切", () => {
     await waitFor(() => expect(tabOf("anticheat")).toHaveAccessibleName("反作弊"));
   });
 
+  it("概览换了天数再刷新：导航与概览上的待处理数仍是同一个数", async () => {
+    const events = renderAdmin();
+    await headingOf("overview");
+    await events.click(screen.getByRole("radio", { name: "30 天" }));
+    await waitFor(() => expect(admin.stats.overview).toHaveBeenLastCalledWith({ days: 30 }));
+    await settled();
+    admin.stats.overview.mockResolvedValue({ ...overview, antiCheatOpen: 9 });
+    await events.click(screen.getByRole("button", { name: "刷新" }));
+    expect(await screen.findByRole("button", { name: /9\s*条可疑记录/ })).toBeInTheDocument();
+    expect(tabOf("anticheat")).toHaveAccessibleName(/9\s*条待处理/);
+  });
+
   it("开着弹窗时离开标签：弹窗跟着走，回来停在列表上", async () => {
     const events = renderAdmin();
     await headingOf("overview");
