@@ -52,6 +52,7 @@ function setEdge(node: HTMLElement, name: string, more: boolean) {
 /**
  * 横滑标签栏：当前标签变了就把它横向挪进可见范围，留一点余量露出相邻标签；放得下时不动。
  * 直链或跨标签跳转进来时，靠后的当前标签不会停在视口外；标签上的数字后到、把它又挤出去时再挪一次。
+ * 用户自己把它滑出去之后就不再挪：标签条变宽不能打断他正在看的地方。
  */
 export function useActiveTabIntoView(scrollerRef: RefObject<HTMLElement | null>, active: string) {
   useEffect(() => {
@@ -59,16 +60,33 @@ export function useActiveTabIntoView(scrollerRef: RefObject<HTMLElement | null>,
     const tab = scroller?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
     const list = tab?.closest('[role="tablist"]');
     if (!scroller || !tab || !list) return;
-    const reveal = () => {
+    /** 当前标签伸出可见范围多少：右边为正、左边为负，整个露着时为 0。 */
+    const overflow = () => {
       const bounds = scroller.getBoundingClientRect();
       const target = tab.getBoundingClientRect();
-      const margin = 32;
-      if (target.right > bounds.right) scroller.scrollLeft += target.right - bounds.right + margin;
-      else if (target.left < bounds.left) scroller.scrollLeft -= bounds.left - target.left + margin;
+      const right = target.right - bounds.right;
+      const left = target.left - bounds.left;
+      // 与淡出同一档容差：亚像素缩放下滚到底也可能差零点几像素。
+      if (right > 1) return right;
+      return left < -1 ? left : 0;
+    };
+    const reveal = () => {
+      const out = overflow();
+      if (out) scroller.scrollLeft += out + Math.sign(out) * 32;
     };
     reveal();
-    const observer = new ResizeObserver(reveal);
+    let scrolledAway = false;
+    const onScroll = () => {
+      scrolledAway = overflow() !== 0;
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    const observer = new ResizeObserver(() => {
+      if (!scrolledAway) reveal();
+    });
     observer.observe(list);
-    return () => observer.disconnect();
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      observer.disconnect();
+    };
   }, [scrollerRef, active]);
 }

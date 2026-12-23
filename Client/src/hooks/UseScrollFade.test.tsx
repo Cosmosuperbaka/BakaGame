@@ -113,9 +113,26 @@ describe("useActiveTabIntoView", () => {
     expect(strip.scrollLeft).toBe(0);
     expect(observed).toContain(screen.getByRole("tablist"));
 
+    right = 335;
+    resized();
+    expect(strip.scrollLeft).toBe(0);
+
     right = 375;
     resized();
     // 375 - 340 再加 32 的余量。
     expect(strip.scrollLeft).toBe(67);
+
+    // 自己滑到别处去看，标签条再变宽也不把人拽回来。
+    fireEvent.scroll(strip);
+    right = 380;
+    resized();
+    expect(strip.scrollLeft).toBe(67);
+
+    // 滑回来看得见当前标签了，再被挤出去就照旧挪。
+    right = 300;
+    fireEvent.scroll(strip);
+    right = 350;
+    resized();
+    expect(strip.scrollLeft).toBe(109);
   });
 });
