@@ -72,6 +72,34 @@ describe("房间", () => {
     expect(admin.rooms.list).toHaveBeenCalledTimes(2);
   });
 
+  it("移出过的人留着名字，但不能再移一次，也不算在人数里", async () => {
+    const [bob] = room.players;
+    admin.rooms.list.mockResolvedValue([
+      {
+        ...room,
+        players: [bob, { ...bob, id: "p-2", name: "Carol", host: false, membership: "kicked" }],
+      },
+    ]);
+    renderPanel(<RoomsPanel />);
+    expect(await screen.findByText("Carol")).toBeInTheDocument();
+    expect(screen.getByText("1 人")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "移出 Bob" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "移出 Carol" })).toBeNull();
+  });
+
+  it("从别处带着游戏跳过来只看那一款；没有时可以一步看回全部", async () => {
+    admin.rooms.list.mockImplementation(async ({ game }: { game?: string }) =>
+      game ? [] : [room]
+    );
+    const events = renderPanel(<RoomsPanel />, "/admin?tab=rooms&game=song");
+    expect(await screen.findByText("现在没有猜歌的房间")).toBeInTheDocument();
+    expect(admin.rooms.list).toHaveBeenLastCalledWith({ game: "song" });
+
+    await events.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(await screen.findByText("周末局")).toBeInTheDocument();
+    expect(admin.rooms.list).toHaveBeenLastCalledWith({});
+  });
+
   it("房间卡的阶段显示中文名，不露出英文枚举", async () => {
     renderPanel(<RoomsPanel />);
     expect(await screen.findByText(/等待中/)).toBeInTheDocument();

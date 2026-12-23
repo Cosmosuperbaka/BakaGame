@@ -36,7 +36,7 @@ describe("房间阶段中文名", () => {
     expect(roomPhaseLabel("song", "playing")).toBe("猜歌阶段");
   });
 
-  it("服务端新增了尚未登记的阶段时原样显示，不空白", () => {
-    expect(roomPhaseLabel("song", "brandNewPhase")).toBe("brandNewPhase");
+  it("服务端新增了尚未登记的阶段时写「进行中」，不露出英文，也不空白", () => {
+    expect(roomPhaseLabel("song", "brandNewPhase")).toBe("进行中");
   });
 });

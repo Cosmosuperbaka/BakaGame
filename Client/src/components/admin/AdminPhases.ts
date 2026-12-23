@@ -29,6 +29,6 @@ const LABELS: Record<RecordedGameKind, Record<string, string>> = {
   cee: CEE_PHASE_LABELS,
 };
 
-/** 房间阶段的中文名；接口把阶段当字符串下发，没登记的阶段原样显示。 */
+/** 房间阶段的中文名；接口把阶段当字符串下发，没登记的阶段只说「进行中」，不把英文枚举摆给人看。 */
 export const roomPhaseLabel = (game: RecordedGameKind, phase: string): string =>
-  LABELS[game][phase] ?? phase;
+  LABELS[game][phase] ?? "进行中";
