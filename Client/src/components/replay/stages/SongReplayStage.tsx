@@ -37,7 +37,7 @@ function SealedQuestion({ round }: { round: SongReplayRound }) {
   return (
     <SealedCard
       icon={anime ? Film : Music2}
-      frameClassName={anime ? "h-28 w-20" : "size-28"}
+      frameClassName={anime ? "h-28 w-20" : "h-28 w-28"}
       corner={
         <AudioLines className="absolute right-2 bottom-2 size-4 text-primary" aria-hidden="true" />
       }

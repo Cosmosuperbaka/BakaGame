@@ -21,8 +21,8 @@ export function ReplayOpening({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 text-center">
-      <h2 className="overflow-hidden text-4xl font-semibold md:text-5xl">
+    <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center">
+      <h2 className="overflow-hidden text-5xl font-semibold">
         <motion.span key={chapter.id} className="block py-1" {...phaseTitleRise}>
           {chapter.label}
         </motion.span>

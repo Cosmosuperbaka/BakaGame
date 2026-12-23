@@ -51,7 +51,7 @@ function Bubble({ player, pointed }: { player: ReplayPlayer; pointed: Pointed })
   const percent = `${pointed.across * 100}%`;
   return (
     <div
-      className="pointer-events-none absolute bottom-full z-popover mb-1 w-max max-w-[min(18rem,80%)]"
+      className="pointer-events-none absolute bottom-full z-popover mb-1 w-max max-w-60 sm:max-w-xs"
       style={{ left: percent, transform: `translateX(-${percent})` }}
     >
       <motion.div
@@ -112,11 +112,14 @@ function CurrentSegment({ player, lifted }: { player: ReplayPlayer; lifted: bool
         <motion.span className="block h-full origin-left bg-primary" style={{ scaleX: played }} />
       </span>
       <Marks player={player} />
-      <motion.span className="pointer-events-none absolute inset-0" style={{ x: head }}>
+      <motion.span
+        className="pointer-events-none absolute inset-0 flex items-center"
+        style={{ x: head }}
+      >
         <motion.span
           animate={{ scale: lifted ? 1.25 : 1 }}
           transition={spring.snap}
-          className="absolute left-0 top-1/2 -ml-1.5 -mt-1.5 size-3 rounded-full bg-primary shadow-sm ring-2 ring-background"
+          className="absolute left-0 -ml-1.5 size-3 rounded-full bg-primary shadow-sm ring-2 ring-background"
         />
       </motion.span>
     </>
@@ -166,7 +169,8 @@ export function ReplaySeekBar({ player }: { player: ReplayPlayer }) {
           <div
             key={chapter.id}
             data-segment={segment}
-            className="relative min-w-0 cursor-pointer rounded-sm"
+            // 线条都是绝对定位，竖直方向靠这里的 items-center 居中：布局动画会改写 transform，不能用位移居中
+            className="relative flex min-w-0 cursor-pointer items-center rounded-sm"
             style={{ flex: `${current ? weight : 1} 1 0` }}
             {...(current
               ? {
@@ -204,8 +208,8 @@ export function ReplaySeekBar({ player }: { player: ReplayPlayer }) {
               transition={spring.settle}
               style={{ borderRadius: 999 }}
               className={cn(
-                "absolute inset-x-0 top-1/2 -mt-0.5 h-1",
-                segment < index ? "bg-primary/50" : "bg-foreground/15"
+                "absolute inset-x-0 h-1",
+                segment < index ? "bg-primary opacity-50" : "bg-foreground/12"
               )}
             />
             <AnimatePresence>
@@ -216,7 +220,7 @@ export function ReplaySeekBar({ player }: { player: ReplayPlayer }) {
                   initial="initial"
                   animate="animate"
                   exit="exit"
-                  className="absolute inset-x-0 top-1/2 -mt-1 h-2 rounded-full bg-primary/60"
+                  className="absolute inset-x-0 h-2 rounded-full bg-primary/70"
                 />
               ) : null}
             </AnimatePresence>

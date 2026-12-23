@@ -60,7 +60,7 @@ function HistoryRow({ entry }: { entry: CEERankedHistoryEntry }) {
         size="icon-sm"
         hint="看回放"
         aria-label={`看对 ${entry.opponentName} 这场的回放`}
-        className="-mr-1 shrink-0 text-muted-foreground"
+        className="-mr-2 shrink-0 text-muted-foreground"
       />
     </motion.li>
   );

@@ -57,10 +57,7 @@ function MatchRow({ item }: { item: GameReplayItem }) {
           <span className="flex min-w-0 items-baseline text-xs text-muted-foreground">
             <span className="min-w-0 truncate">
               {shown.map((player, index) => (
-                <span
-                  key={index}
-                  className={cn("mr-2.5", player.self && "font-medium text-primary")}
-                >
+                <span key={index} className={cn("mr-3", player.self && "font-medium text-primary")}>
                   <span className="mr-1">{player.self ? "我" : player.name}</span>
                   <span className="font-mono tabular-nums">{player.score}</span>
                 </span>
@@ -197,7 +194,7 @@ function MatchList({ game }: { game: GameId | null }) {
       ref={scrollRef}
       aria-label="对局列表"
       aria-busy={matches.kind === "loading"}
-      className="scroll-fade-y relative -mx-1 h-104 max-h-[55vh] px-1"
+      className="scroll-fade-y relative -mx-1 h-96 px-1"
     >
       <AnimatePresence initial={false} mode="popLayout">
         {matches.kind === "loading" ? (

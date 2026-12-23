@@ -108,7 +108,7 @@ function TransportKeys({ player, unit }: { player: ReplayPlayer; unit: string })
           size="icon"
           aria-label={playLabel}
           onClick={player.toggle}
-          className="mx-0.5 size-10 shrink-0 rounded-full [&_svg]:size-5"
+          className="size-10 shrink-0 rounded-full [&_svg]:size-5"
         >
           {playing ? (
             <SwapIcon name="pause" icon={Pause} filled />
@@ -211,8 +211,8 @@ function BarToggle({
         aria-label={text}
         onClick={() => onPressedChange(!pressed)}
         className={cn(
-          "px-2 max-lg:w-9 max-sm:w-8",
-          pressed && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+          "px-2",
+          pressed && "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary"
         )}
       >
         {icon}
@@ -260,7 +260,7 @@ function Options({ player, spoiler }: { player: ReplayPlayer; spoiler?: ReplaySp
         <SelectTrigger aria-label="播放速度" className="h-8 w-auto px-2 text-xs tabular-nums">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent side="top" align="end" className="min-w-20">
+        <SelectContent side="top" align="end" className="min-w-24">
           {REPLAY_SPEEDS.map((speed) => (
             <SelectItem key={speed} value={String(speed)}>
               {speed}×
@@ -285,7 +285,7 @@ export function ReplayTransport({
   spoiler?: ReplaySpoilerControl;
 }) {
   return (
-    <div className="flex flex-col-reverse gap-1 md:flex-row md:items-center md:gap-4">
+    <div className="flex flex-col-reverse gap-1 md:flex-row md:items-center md:gap-3">
       <div className="flex items-center justify-between gap-1 md:contents">
         <TransportKeys player={player} unit={unit} />
         <Options player={player} spoiler={spoiler} />

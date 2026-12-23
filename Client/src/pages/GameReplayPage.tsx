@@ -179,7 +179,7 @@ function Lobby({ children, ref }: { children: ReactNode; ref?: React.Ref<HTMLDiv
       exit="exit"
       className="flex h-full min-h-0 flex-col"
     >
-      <header className="flex items-center gap-3 border-b px-4 py-3 md:px-6">
+      <header className="flex items-center gap-3 border-b px-4 py-3 sm:px-6">
         <BackToHomeButton onClick={() => void navigate("/")} />
         <h1 className="font-semibold">对局回放</h1>
       </header>

@@ -68,7 +68,7 @@ function CEEGuessing({
       <div
         className={cn(
           "mx-auto grid max-w-2xl gap-6",
-          frame.boards.length > 1 && "@5xl:max-w-none @5xl:grid-cols-2"
+          frame.boards.length > 1 && "@4xl:max-w-none @4xl:grid-cols-2"
         )}
       >
         {frame.boards.map((board) => (
