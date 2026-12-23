@@ -114,7 +114,7 @@ function RecentGames({
   if (!games.length) return <p className="text-sm text-muted-foreground">还没有打完的对局</p>;
   const hidden = all ? 0 : games.length - GAMES_SHOWN;
   return (
-    <AdminLedger label="最近对局" columns="md:grid-cols-[minmax(0,1fr)_auto_auto]">
+    <AdminLedger label="最近对局" columns="minmax(0,1fr) auto auto">
       {(hidden > 0 ? games.slice(0, GAMES_SHOWN) : games).map((game) => (
         <AdminLedgerRow key={game.id} className="min-h-10 px-3 py-2">
           <RowButton onClick={() => onOpen(game.id)} className="flex items-baseline gap-2">

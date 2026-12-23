@@ -32,8 +32,6 @@ const byDay = (items: Entry[]) => {
   return days;
 };
 
-const ROW = "grid-cols-[auto_minmax(0,1fr)]";
-
 function EntryRow({ entry }: { entry: Entry }) {
   return (
     <AdminLedgerRow className="min-h-0 items-baseline">
@@ -114,7 +112,7 @@ export function AuditPanel() {
           {byDay(items).map(({ day, entries }) => (
             <section key={day}>
               <h3 className="text-sm font-semibold">{day}</h3>
-              <AdminLedger label={day} className={cn("mt-2", ROW)}>
+              <AdminLedger label={day} narrow="auto minmax(0,1fr)" className="mt-2">
                 {entries.map((entry) => (
                   <EntryRow key={entry.id} entry={entry} />
                 ))}

@@ -130,11 +130,7 @@ function Tasks({ status }: { status: Status }) {
           </p>
         )}
       </div>
-      <AdminLedger
-        label="例行任务"
-        columns="md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6"
-        className="mt-2"
-      >
+      <AdminLedger label="例行任务" columns="auto minmax(0,1fr) auto" className="mt-2 md:gap-x-6">
         {TASKS.map(({ task, label }) => {
           const run = runs.find((item) => item.task === task);
           return (

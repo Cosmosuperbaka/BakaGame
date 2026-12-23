@@ -59,7 +59,7 @@ function ReviewRow({ item, onOpen }: { item: AdminAntiCheatReview; onOpen: () =>
           可疑度 <span className="font-semibold text-foreground">{item.score}</span>
         </span>
       </div>
-      <span className="min-w-0 text-muted-foreground max-md:col-span-full max-md:pl-9.5 max-md:text-xs md:order-1">
+      <span className="min-w-0 text-xs text-muted-foreground max-md:col-span-full max-md:pl-9.5 md:order-1 md:text-sm">
         {reviewReasons(item)
           .map((reason) => reason.brief)
           .join("，")}
@@ -102,7 +102,8 @@ export function AntiCheatPanel() {
         {items.length ? (
           <AdminLedger
             label="可疑记录"
-            columns="md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto_auto] md:gap-x-6"
+            columns="minmax(0,15rem) minmax(0,1fr) auto auto"
+            className="md:gap-x-6"
           >
             {items.map((item) => (
               <ReviewRow key={item.id} item={item} onOpen={() => dialog.show(item)} />

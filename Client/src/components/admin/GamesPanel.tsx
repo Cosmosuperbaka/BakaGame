@@ -27,7 +27,7 @@ const NAMED = 3;
 function Attendance({ players }: { players: GameRecordItem["players"] }) {
   const named = [...players].sort((a, b) => b.score - a.score).slice(0, NAMED);
   return (
-    <span className="flex min-w-0 text-muted-foreground max-md:text-xs">
+    <span className="flex min-w-0 text-xs text-muted-foreground md:text-sm">
       <span className="truncate">{named.map((player) => player.name).join("、")}</span>
       {players.length > NAMED ? (
         <span className="shrink-0 whitespace-pre"> 等 {players.length} 人</span>
@@ -112,7 +112,8 @@ export function GamesPanel() {
         {items.length ? (
           <AdminLedger
             label="对局"
-            columns="md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_auto_auto] md:gap-x-6"
+            columns="minmax(0,1fr) minmax(0,1.4fr) auto auto auto"
+            className="md:gap-x-6"
           >
             {items.map((item) => (
               <GameRow key={item.id} item={item} onOpen={() => dialog.show(item.id)} />

@@ -27,10 +27,10 @@ export function DailyChart({ daily, metric }: { daily: Day[]; metric: Metric }) 
   const amount = (day: Day) => `${formatNumber(metric.read(day))} ${metric.unit}`;
 
   return (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
+    <div className="flex gap-x-2">
       <div
         aria-hidden="true"
-        className="flex h-44 flex-col-reverse justify-between text-right text-2xs tabular-nums text-muted-foreground"
+        className="flex h-44 shrink-0 flex-col-reverse justify-between text-right text-2xs tabular-nums text-muted-foreground"
       >
         {ticks.map((tick) => (
           <span key={tick} className="flex h-0 items-center justify-end">
@@ -38,7 +38,11 @@ export function DailyChart({ daily, metric }: { daily: Day[]; metric: Metric }) 
           </span>
         ))}
       </div>
-      <div ref={rootRef} className="relative" onPointerLeave={readout.onRootPointerLeave}>
+      <div
+        ref={rootRef}
+        className="relative min-w-0 flex-1"
+        onPointerLeave={readout.onRootPointerLeave}
+      >
         <motion.div
           style={{ x: readout.tipX }}
           className="pointer-events-none absolute bottom-full left-0 z-popover mb-2"
@@ -68,7 +72,7 @@ export function DailyChart({ daily, metric }: { daily: Day[]; metric: Metric }) 
             <span
               key={tick}
               aria-hidden="true"
-              className={cn("absolute inset-x-0 h-px", tick ? "bg-border/60" : "bg-border")}
+              className={cn("absolute inset-x-0 h-px bg-border", tick && "opacity-60")}
               style={{ bottom: `${(tick / top) * 100}%` }}
             />
           ))}
@@ -114,10 +118,7 @@ export function DailyChart({ daily, metric }: { daily: Day[]; metric: Metric }) 
                     }}
                   >
                     <span
-                      className={cn(
-                        "block h-full",
-                        index === last ? "bg-primary/45" : "bg-primary"
-                      )}
+                      className={cn("block h-full bg-primary", index === last && "opacity-45")}
                     />
                   </span>
                 </span>

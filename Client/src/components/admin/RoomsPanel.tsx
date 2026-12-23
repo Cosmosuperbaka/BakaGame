@@ -91,11 +91,11 @@ function Seat({ player, onKick }: { player: RoomPlayer; onKick: () => void }) {
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive md:size-7"
+          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive md:size-7 [&_svg]:size-3"
           aria-label={`移出 ${player.name}`}
           onClick={onKick}
         >
-          <UserMinus className="size-3.5!" />
+          <UserMinus />
         </Button>
       )}
     </li>

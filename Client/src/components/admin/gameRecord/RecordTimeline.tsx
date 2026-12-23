@@ -12,6 +12,7 @@ import {
   Vote,
   type LucideIcon,
 } from "lucide-react";
+import { gridColumns } from "@/components/admin/GridColumns";
 import type {
   ChapterView,
   EntryContent,
@@ -20,10 +21,9 @@ import type {
   StrikeView,
 } from "@/lib/AdminGameRecord";
 import { cn } from "@/lib/Utils";
+import { GUTTER, GUTTER_COLUMNS } from "./RecordGutter";
 
-/** 左侧一列放回合号、栏目名与时间，右侧全部内容从同一条竖线起头。 */
-export const GUTTER =
-  "grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[4.25rem_minmax(0,1fr)]";
+const BALLOT_COLUMNS = gridColumns("minmax(0,1fr) auto", "fit-content(14rem) auto minmax(0,1fr)");
 
 /** `0:12`、`12:40`、`1:02:03` */
 const clockOf = (offset: number) => {
@@ -156,7 +156,10 @@ function Ballots({ entry }: { entry: Extract<EntryContent, { kind: "vote" }> }) 
     <div className="grid gap-1.5">
       <p className="font-medium">{entry.title}</p>
       {entry.ballots.length || entry.abstained.length ? (
-        <ul className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 sm:grid-cols-[fit-content(14rem)_auto_minmax(0,1fr)]">
+        <ul
+          className="grid grid-cols-(--narrow) gap-x-3 gap-y-1 sm:grid-cols-(--columns)"
+          style={BALLOT_COLUMNS}
+        >
           {entry.ballots.map((ballot, index) => (
             <BallotRow
               key={index}
@@ -242,30 +245,35 @@ function EntryBody({ entry }: { entry: EntryContent }) {
   }
 }
 
-function Entry({ entry }: { entry: EntryView }) {
+function Entry({ entry, first, last }: { entry: EntryView; first: boolean; last: boolean }) {
   const { icon: Icon, tone } = entry.kind === "guess" ? GUESS[entry.outcome] : MARKS[entry.kind];
   return (
-    <li className={cn(GUTTER, "group/entry text-sm")}>
+    <li className={cn(GUTTER, "text-sm")} style={GUTTER_COLUMNS}>
       <span className="py-1 font-mono text-xs leading-5 tabular-nums text-muted-foreground">
         {entry.offset === null ? null : clockOf(entry.offset)}
       </span>
-      <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-3">
-        {/* 细线穿过每一行的正中，图标用卡片底色把它断开；头尾两行只画到自己的图标为止。 */}
-        <span
-          aria-hidden="true"
-          className="relative flex h-full justify-center before:absolute before:inset-y-0 before:w-px before:bg-border group-first/entry:before:top-3.5 group-last/entry:before:bottom-auto group-last/entry:before:h-3.5"
-        >
+      <div className="flex gap-x-3">
+        <span aria-hidden="true" className="relative flex w-4 shrink-0 justify-center">
+          {/* 细线穿过每一行的正中，图标用卡片底色把它断开；头尾两行只画到自己的图标为止，只有一行就不画。 */}
+          {first && last ? null : (
+            <span
+              className={cn(
+                "absolute w-px bg-border",
+                first ? "top-3.5 bottom-0" : last ? "top-0 h-3.5" : "inset-y-0"
+              )}
+            />
+          )}
           <span
             className={cn("relative mt-1 grid h-5 place-items-center self-start bg-card", tone)}
           >
             {Icon ? (
               <Icon className="size-3.5" />
             ) : (
-              <span className="size-1.5 rounded-full bg-muted-foreground/50" />
+              <span className="size-1.5 rounded-full bg-muted-foreground/55" />
             )}
           </span>
         </span>
-        <div className="min-w-0 py-1">
+        <div className="min-w-0 flex-1 py-1">
           <EntryBody entry={entry} />
         </div>
       </div>
@@ -283,8 +291,13 @@ export function RecordTimeline({ chapters }: { chapters: ChapterView[] }) {
             <h5 className="mb-1 text-xs font-semibold text-muted-foreground">{chapter.title}</h5>
           ) : null}
           <ol>
-            {chapter.entries.map((entry) => (
-              <Entry key={entry.key} entry={entry} />
+            {chapter.entries.map((entry, index) => (
+              <Entry
+                key={entry.key}
+                entry={entry}
+                first={index === 0}
+                last={index === chapter.entries.length - 1}
+              />
             ))}
           </ol>
         </section>

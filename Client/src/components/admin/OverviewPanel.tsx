@@ -14,6 +14,7 @@ import {
   ShareBar,
   SwitchingContent,
 } from "@/components/admin/AdminParts";
+import { gridColumns } from "@/components/admin/GridColumns";
 import { DailyChart } from "@/components/admin/overview/DailyChart";
 import { METRICS, summarize, type MetricKey } from "@/components/admin/overview/DailyMetrics";
 import { useAdminQuery } from "@/hooks/UseAdminQuery";
@@ -126,7 +127,7 @@ function LiveNow({ live }: { live: AdminOverview["live"] }) {
       <AdminLedger
         label="各游戏在线"
         className="flex-1 auto-rows-fr"
-        columns="grid-cols-[auto_minmax(0,1fr)_auto_auto]"
+        narrow="auto minmax(0,1fr) auto auto"
       >
         {rows.map((row) => (
           <AdminLedgerRow key={row.value} className="min-h-11 py-2">
@@ -351,13 +352,14 @@ function Health() {
   );
 }
 
-const TOP_ROW = "grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]";
+const TOP_ROW = "grid grid-cols-(--narrow) gap-6 md:grid-cols-(--columns)";
+const TOP_COLUMNS = gridColumns("minmax(0,1fr)", "minmax(0,2fr) minmax(0,3fr)");
 
 /** 首屏骨架与真实内容同布局同高度，数据到了原地换上。 */
 function OverviewSkeleton() {
   return (
     <div className="mb-6 grid gap-6">
-      <div className={TOP_ROW}>
+      <div className={TOP_ROW} style={TOP_COLUMNS}>
         {["waiting", "live"].map((key) => (
           <div key={key}>
             <Skeleton className="mb-3 h-4 w-32" />
@@ -394,7 +396,7 @@ export function OverviewPanel() {
       <QueryState query={now} skeleton={<OverviewSkeleton />} />
       <div className="grid gap-6">
         {now.data ? (
-          <div className={TOP_ROW}>
+          <div className={TOP_ROW} style={TOP_COLUMNS}>
             <Waiting data={now.data} />
             <LiveNow live={now.data.live} />
           </div>

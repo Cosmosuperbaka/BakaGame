@@ -4,12 +4,14 @@ import { Check } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
 import { EmptyNote } from "@/components/admin/AdminParts";
+import { gridColumns } from "@/components/admin/GridColumns";
 import { ROLE_COLORS, WINNER_TONE } from "@/config/WhoIsFakerPresentation";
 import { formatSpan } from "@/lib/AdminFormat";
 import type { GainView, RoundView } from "@/lib/AdminGameRecord";
 import { headerTappable } from "@/lib/motion/Feedback";
 import { cn } from "@/lib/Utils";
-import { GUTTER, RecordTimeline } from "./RecordTimeline";
+import { GUTTER, GUTTER_COLUMNS } from "./RecordGutter";
+import { RecordTimeline } from "./RecordTimeline";
 
 /** 减号用数学负号，和加号一样宽。 */
 const signed = (score: number) => (score > 0 ? `+${score}` : `−${Math.abs(score)}`);
@@ -34,14 +36,16 @@ function Gains({ gains }: { gains: GainView[] }) {
   );
 }
 
+const TERM = "text-xs leading-5";
+
 /** 回合的底细：谁是什么身份、拿的什么词，以及这一回合的得分。 */
 function RoundFacts({ round }: { round: RoundView }) {
   if (!round.identities.length && !round.questioner && !round.gains.length) return null;
   return (
-    <dl className={cn(GUTTER, "gap-y-1.5 text-sm [&_dt]:text-xs [&_dt]:leading-5")}>
+    <dl className={cn(GUTTER, "gap-y-1.5 text-sm")} style={GUTTER_COLUMNS}>
       {round.identities.map((identity) => (
         <div key={identity.role} className="contents">
-          <dt className={ROLE_COLORS[identity.role]}>{identity.label}</dt>
+          <dt className={cn(TERM, ROLE_COLORS[identity.role])}>{identity.label}</dt>
           <dd className="break-words">
             {identity.word ? <span className="mr-3 font-medium">「{identity.word}」</span> : null}
             {identity.names.join("、")}
@@ -50,13 +54,13 @@ function RoundFacts({ round }: { round: RoundView }) {
       ))}
       {round.questioner ? (
         <div className="contents">
-          <dt className="text-muted-foreground">出题</dt>
+          <dt className={cn(TERM, "text-muted-foreground")}>出题</dt>
           <dd className="break-words">{round.questioner}</dd>
         </div>
       ) : null}
       {round.gains.length ? (
         <div className="contents">
-          <dt className="text-muted-foreground">得分</dt>
+          <dt className={cn(TERM, "text-muted-foreground")}>得分</dt>
           <dd className="min-w-0">
             <Gains gains={round.gains} />
           </dd>
@@ -66,6 +70,8 @@ function RoundFacts({ round }: { round: RoundView }) {
   );
 }
 
+const HEADLINE_COLUMNS = gridColumns("minmax(0,1fr) auto", "4.25rem minmax(0,1fr) auto auto");
+
 /**
  * 战报：第几回合、答案或胜方、谁先猜中、打了多久。收起时只看这几行也知道结果。
  * 窄屏自上而下四行；宽屏把结果与用时挪到右边，各行的右缘对齐。
@@ -73,7 +79,10 @@ function RoundFacts({ round }: { round: RoundView }) {
 function RoundHeadline({ round, open }: { round: RoundView; open: boolean }) {
   const { result } = round;
   return (
-    <span className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-left text-xs leading-5 text-muted-foreground sm:grid-cols-[4.25rem_minmax(0,1fr)_auto_auto]">
+    <span
+      className="grid grid-cols-(--narrow) gap-x-3 text-left text-xs leading-5 text-muted-foreground sm:grid-cols-(--columns)"
+      style={HEADLINE_COLUMNS}
+    >
       <span className="col-start-1 row-start-1 whitespace-nowrap">第 {round.number} 回合</span>
       <span
         className={cn(

@@ -270,8 +270,8 @@ export function StatusEventsPanel() {
               </h3>
               <AdminLedger
                 label="已结束的公告"
-                columns="md:grid-cols-[minmax(0,1fr)_auto_auto] md:gap-x-6"
-                className="mt-2"
+                columns="minmax(0,1fr) auto auto"
+                className="mt-2 md:gap-x-6"
               >
                 {past.map((event) => (
                   <PastRow key={event.id} event={event} onOpen={() => dialog.show({ event })} />

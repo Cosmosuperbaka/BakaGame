@@ -128,7 +128,7 @@ function FeedbackThread({ detail, action }: { detail: AdminFeedbackDetail; actio
       </ol>
       <form
         onSubmit={(event) => void submit(event)}
-        className="grid grid-cols-[minmax(0,1fr)] gap-3 border-t pt-4"
+        className="grid grid-cols-1 gap-3 border-t pt-4"
       >
         {user ? (
           <div className="grid gap-1.5">

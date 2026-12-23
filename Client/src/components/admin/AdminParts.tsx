@@ -30,6 +30,7 @@ import {
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Hint } from "@/components/ui/Tooltip";
 import { FormAlert } from "@/components/account/FormAlert";
+import { gridColumns } from "@/components/admin/GridColumns";
 import { SettingsFields } from "@/components/common/room/settings/Layout";
 import type { AdminAction, AdminQuery } from "@/hooks/UseAdminQuery";
 import { useFocusReturn } from "@/hooks/UseFocusReturn";
@@ -404,16 +405,19 @@ export function EmptyNote({ children, className }: { children: ReactNode; classN
 
 /**
  * 后台的列表：一组对齐的行，没有表头——每个数字自己带单位，读得懂就不必再标列名。
- * 列模板写在 `columns` 里（只管 md 以上），各行用 subgrid 共享同一组列，`auto` 列在行与行之间也对齐。
- * 窄屏固定两列：主要文字占满、右侧留给时间一类的短内容，其余单元格由调用处折到第二行，任何宽度都不横滑。
+ * 列宽写在 `columns` 里（只管 md 以上），各行用 subgrid 共享同一组列，`auto` 列在行与行之间也对齐。
+ * 窄屏缺省两列：主要文字占满、右侧留给时间一类的短内容，其余单元格由调用处折到第二行，任何宽度都不横滑；
+ * 要另定窄屏的列就写 `narrow`，不写 `columns` 时宽屏也照它排。
  */
 export function AdminLedger({
   label,
+  narrow = "minmax(0,1fr) auto",
   columns,
   className,
   children,
 }: {
   label: string;
+  narrow?: string;
   columns?: string;
   className?: string;
   children: ReactNode;
@@ -421,9 +425,9 @@ export function AdminLedger({
   return (
     <ul
       aria-label={label}
+      style={gridColumns(narrow, columns)}
       className={cn(
-        "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 divide-y divide-border rounded-md border bg-card text-sm shadow-2xs",
-        columns,
+        "grid grid-cols-(--narrow) gap-x-4 divide-y divide-border overflow-hidden rounded-md border bg-card text-sm shadow-2xs md:grid-cols-(--columns)",
         className
       )}
     >
@@ -432,7 +436,7 @@ export function AdminLedger({
   );
 }
 
-/** 列表的一行。行里有 `RowButton` 时整行可点，悬停时铺一层底色。 */
+/** 列表的一行。行里有 `RowButton` 时整行可点：悬停时铺一层底色，键盘聚焦时环画在整行上。 */
 export function AdminLedgerRow({
   className,
   children,
@@ -443,7 +447,7 @@ export function AdminLedgerRow({
   return (
     <li
       className={cn(
-        "relative col-span-full grid min-h-12 grid-cols-subgrid items-center gap-y-1 px-4 py-2.5 transition-colors first:rounded-t-md last:rounded-b-md has-data-opens:hover:bg-accent/40",
+        "relative col-span-full grid min-h-12 grid-cols-subgrid items-center gap-y-1 px-4 py-2.5 -outline-offset-2 transition-colors has-data-opens:hover:bg-accent/40 has-focus-visible:rounded-md has-focus-visible:outline-2 has-focus-visible:outline-ring",
         className
       )}
     >
@@ -469,7 +473,7 @@ export function ShareBar({
       className={cn("block h-1.5 overflow-hidden rounded-full bg-foreground/8", className)}
     >
       <span
-        className={cn("block h-full rounded-full", quiet ? "bg-primary/45" : "bg-primary")}
+        className={cn("block h-full rounded-full bg-primary", quiet && "opacity-45")}
         style={{ width: `${share * 100}%` }}
       />
     </span>
@@ -477,7 +481,7 @@ export function ShareBar({
 }
 
 /**
- * 行里打开详情的入口。点击区用伪元素铺满整行，聚焦环也画在整行上；
+ * 行里打开详情的入口。点击区用伪元素铺满整行，聚焦环交给行去画；
  * 同一行里排在它后面的按钮与链接要写 `relative`，才会浮在点击区上面。
  */
 export function RowButton({
@@ -496,7 +500,7 @@ export function RowButton({
       onClick={onClick}
       // 块级且不超过单元格：里面的 truncate 才有可截断的宽度，长标题不会压到右边几列上。
       className={cn(
-        "block min-w-0 max-w-full cursor-pointer text-left font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
+        "block min-w-0 max-w-full cursor-pointer text-left font-medium outline-none before:absolute before:inset-0",
         className
       )}
     >

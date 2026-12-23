@@ -119,7 +119,8 @@ export function UsersPanel() {
         {items.length ? (
           <AdminLedger
             label="用户"
-            columns="md:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] md:gap-x-6"
+            columns="minmax(0,1fr) auto auto auto auto"
+            className="md:gap-x-6"
           >
             {items.map((user) => (
               <UserRow key={user.id} user={user} onOpen={() => detail.show(user)} />

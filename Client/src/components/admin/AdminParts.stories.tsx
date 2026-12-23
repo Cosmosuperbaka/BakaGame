@@ -57,7 +57,7 @@ const USERS = [
 ];
 
 const ROWS = (
-  <AdminLedger label="用户" columns="md:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+  <AdminLedger label="用户" columns="minmax(0,1fr) auto auto auto">
     {USERS.map((user) => (
       <AdminLedgerRow key={user.name}>
         <RowButton onClick={() => {}} className="truncate">

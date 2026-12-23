@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
 import { Hint } from "@/components/ui/Tooltip";
 import { ShareBar } from "@/components/admin/AdminParts";
+import { gridColumns } from "@/components/admin/GridColumns";
 import type { StandingView, StandingsView } from "@/lib/AdminGameRecord";
 import { formatNumber } from "@/lib/AdminFormat";
 import { cn } from "@/lib/Utils";
@@ -42,8 +43,11 @@ function StandingRow({ row }: { row: StandingView }) {
   );
 }
 
-const GRID =
-  "grid grid-cols-[1rem_minmax(0,1.25fr)_minmax(0,1fr)_auto] gap-x-3 sm:grid-cols-[1rem_minmax(0,14rem)_minmax(0,1fr)_auto]";
+const GRID = "grid grid-cols-(--narrow) gap-x-3 sm:grid-cols-(--columns)";
+const GRID_COLUMNS = gridColumns(
+  "1rem minmax(0,1.25fr) minmax(0,1fr) auto",
+  "1rem minmax(0,14rem) minmax(0,1fr) auto"
+);
 
 function RankedStandings({ rows }: { rows: StandingView[] }) {
   const [open, setOpen] = useState(false);
@@ -51,7 +55,7 @@ function RankedStandings({ rows }: { rows: StandingView[] }) {
   const rest = rows.slice(LEADING);
   return (
     <>
-      <ol aria-label="名次" className={GRID}>
+      <ol aria-label="名次" className={GRID} style={GRID_COLUMNS}>
         {rows.slice(0, LEADING).map((row) => (
           <StandingRow key={row.key} row={row} />
         ))}
@@ -59,7 +63,7 @@ function RankedStandings({ rows }: { rows: StandingView[] }) {
       {rest.length ? (
         <>
           <CollapsibleRegion open={open} id={restId}>
-            <ol aria-label="其余名次" className={GRID}>
+            <ol aria-label="其余名次" className={GRID} style={GRID_COLUMNS}>
               {rest.map((row) => (
                 <StandingRow key={row.key} row={row} />
               ))}

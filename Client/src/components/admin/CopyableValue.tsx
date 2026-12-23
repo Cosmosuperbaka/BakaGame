@@ -29,11 +29,11 @@ export function CopyableValue({
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="size-6 text-muted-foreground"
+            className="size-6 text-muted-foreground [&_svg]:size-3"
             aria-label={`复制${name}`}
             onClick={() => void copy(value)}
           >
-            {copied ? <Check className="size-3.5!" /> : <Copy className="size-3.5!" />}
+            {copied ? <Check /> : <Copy />}
           </Button>
         </Hint>
       ) : null}

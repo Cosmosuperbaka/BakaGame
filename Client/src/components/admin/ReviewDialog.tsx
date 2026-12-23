@@ -31,7 +31,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="grid grid-cols-[minmax(0,1fr)] gap-2">
+    <section aria-label={title} className="grid grid-cols-1 gap-2">
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-sm font-semibold">{title}</h3>
         {note}
@@ -99,7 +99,7 @@ function ReviewDetail({
         </span>
       }
     >
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+      <div className="grid grid-cols-1 gap-5">
         <Section
           title="哪里可疑"
           note={
