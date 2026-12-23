@@ -100,6 +100,19 @@ describe("谁是卧底的推导", () => {
       revealed,
     });
 
+  it("每条发言都认得出刚说完的是谁；一轮刚开始和别的阶段没有这个人", () => {
+    const speakers = replay.moments.map((moment, index) => {
+      const { speakingId } = fakerReplayFrame(replay, index + 1, { roomId: "", revealed: false });
+      const name = replay.round.seats.find(({ id }) => id === speakingId)?.name;
+      return { label: moment.label, name };
+    });
+    const spoken = speakers.filter(({ label }) => /^.+ (发言|平票发言|补充发言)$/.test(label));
+    expect(spoken.length).toBeGreaterThan(8);
+    for (const { label, name } of spoken) expect(label.startsWith(`${name} `)).toBe(true);
+    for (const { name } of speakers.filter((item) => !spoken.includes(item)))
+      expect(name).toBeUndefined();
+  });
+
   it("投票先看票型，再看结果；出局的人从那一刻起才出局", () => {
     const out = replay.moments.find(({ mark }) => mark === "out")!;
     const before = frameAt("大家投完了");

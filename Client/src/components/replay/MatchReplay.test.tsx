@@ -102,9 +102,7 @@ describe("放映条", () => {
     fireEvent.click(screen.getByRole("button", { name: "跳过空白" }));
     expect(screen.getByText("按当时的快慢播放")).toBeInTheDocument();
     press("ArrowRight");
-    await waitFor(() =>
-      expect(screen.queryByText("按当时的快慢播放")).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.queryByText("按当时的快慢播放")).not.toBeInTheDocument());
   });
 
   it("停在一回合末尾时给出「接着看」", async () => {

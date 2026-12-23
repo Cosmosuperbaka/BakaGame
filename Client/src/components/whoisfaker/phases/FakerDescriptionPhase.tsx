@@ -1,7 +1,7 @@
-import { useCallback, useId, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { fadeSwap, speechReveal } from "@/lib/motion/NamedMoves";
-import { listContainer, listItem } from "@/lib/motion/Choreography";
+import { indicatorSlide, listContainer, listItem } from "@/lib/motion/Choreography";
 import { FastForward, MessageSquarePlus, MessageSquareText, Scale, Send } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -74,7 +74,8 @@ function QuestionerAdvancePanel({
   );
 }
 
-export function FakerDescriptionPhase() {
+/** `speakingId` 是刚刚说完的人，回放逐条放发言时给；对局里没有。 */
+export function FakerDescriptionPhase({ speakingId }: { speakingId?: string } = {}) {
   const snapshot = useWhoIsFakerStore((state) => state.snapshot)!;
   const privateState = useWhoIsFakerStore((state) => state.privateState);
   const [text, setText] = useState("");
@@ -193,7 +194,7 @@ export function FakerDescriptionPhase() {
         </div>
       ) : null}
 
-      <SpeechTable rows={speechRows} />
+      <SpeechTable rows={speechRows} speakingId={speakingId} />
 
       {canSpeak ? (
         <div className="flex gap-2">
@@ -248,12 +249,33 @@ export function FakerDescriptionPhase() {
   );
 }
 
+/** 刚说完的那一行左侧的标记，随发言的人往下滑；人多时把那一行带进视野。 */
+function SpeakingMark({ markId }: { markId: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const reduceMotion = useReducedMotion();
+  useEffect(() => {
+    ref.current
+      ?.closest("tr")
+      ?.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+  }, [reduceMotion]);
+  return (
+    <motion.span
+      ref={ref}
+      layoutId={markId}
+      transition={indicatorSlide}
+      aria-hidden="true"
+      className="absolute inset-y-2 left-0 w-1 rounded-full bg-primary"
+    />
+  );
+}
+
 /**
  * 本轮发言表：一列玩家名、一列发言内容。
  * 所有应发言玩家默认全部列出，未公开的内容以省略号占位，
  * 行高固定，内容揭示时不引起相邻行位移。
  */
-function SpeechTable({ rows }: { rows: SpeechRow[] }) {
+function SpeechTable({ rows, speakingId }: { rows: SpeechRow[]; speakingId?: string }) {
+  const markId = useId();
   if (rows.length === 0) return null;
 
   return (
@@ -282,15 +304,21 @@ function SpeechTable({ rows }: { rows: SpeechRow[] }) {
           <motion.tr
             key={player.id}
             variants={listItem}
-            className={cn("origin-left border-b border-border align-top", isMe && "bg-primary/5")}
+            className={cn(
+              "origin-left scroll-my-6 border-b border-border align-top",
+              isMe && "bg-primary/5"
+            )}
           >
             <Hint label={player.name}>
               <th
                 scope="row"
                 // 本人那一行靠主色浅底认出，名字与别人同一字重：玩家名是数据，留在正文层，与玩家栏同一款字
-                className="truncate px-3 py-2.5 text-left text-sm font-medium"
+                className="relative px-3 py-2.5 text-left text-sm font-medium"
               >
-                {player.name}
+                {player.id === speakingId ? <SpeakingMark markId={markId} /> : null}
+                <span className={cn("block truncate", player.id === speakingId && "text-primary")}>
+                  {player.name}
+                </span>
               </th>
             </Hint>
             <td className="px-3 py-2.5 text-sm leading-relaxed">

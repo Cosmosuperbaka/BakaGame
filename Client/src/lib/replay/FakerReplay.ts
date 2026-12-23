@@ -288,6 +288,16 @@ export interface FakerReplayFrame {
   privateState: WhoIsFakerPrivateState;
   /** 旧记录没存总分的人。 */
   unknownScores: ReadonlySet<string>;
+  /** 刚刚说完话的人。 */
+  speakingId?: string;
+}
+
+/** 这一步落定的正是这一轮发言里的一条，才算有人刚说完；一轮刚开始、有人离场时都没有。 */
+function speakerAt(scene: Scene | null, last: FakerReplayEvent | undefined) {
+  if (scene?.phase !== "description" || last?.type !== "description") return undefined;
+  const { kind, cycle, tieBreakIndex, supplementIndex } = scene.speech;
+  const same = sameSpeech(last, { ...last, kind, cycle, tieBreakIndex, supplementIndex });
+  return same ? last.playerId : undefined;
 }
 
 const phaseKeyOf = (scene: Scene | null) => {
@@ -609,6 +619,7 @@ export function fakerReplayFrame(
   return {
     scene,
     phaseKey: phaseKeyOf(scene),
+    speakingId: speakerAt(scene, past.at(-1)),
     snapshot: {
       roomId,
       name: `第 ${round.number} 回合`,
