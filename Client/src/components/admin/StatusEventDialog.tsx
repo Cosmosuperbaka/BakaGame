@@ -11,12 +11,14 @@ import { Input } from "@/components/ui/Input";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Textarea } from "@/components/ui/Textarea";
 import { ToggleChip } from "@/components/ui/ToggleChip";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SettingValue, StackedField } from "@/components/common/room/settings/Layout";
 import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
 import { SettingTextField } from "@/components/common/room/settings/TextFields";
 import { AdminFormDialog } from "@/components/admin/AdminParts";
 import { useAdminAction } from "@/hooks/UseAdminQuery";
 import { adminWrites } from "@/lib/AdminWrites";
+import { apiErrorMessage } from "@/lib/Api";
 import {
   STATUS_COMPONENT_LABELS,
   STATUS_EVENT_KIND_LABELS,
@@ -150,16 +152,58 @@ const changesOf = (before: Draft, draft: Draft) => ({
     : { plannedEndAt: fromInputValue(draft.plannedEndAt) }),
 });
 
-/** 发布与修改共用一张表单：修改时类型定了不能换，多一个进度。 */
+/** 删之前再问一遍。叠在修改的表单上面：只是点错了的话，退回去内容还在。 */
+function RemoveEvent({
+  event,
+  disabled,
+  onRemoved,
+}: {
+  event: PublicStatusEvent;
+  disabled: boolean;
+  onRemoved: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const remove = async () => {
+    try {
+      await adminWrites.removeStatusEvent({ id: event.id });
+    } catch (cause) {
+      return apiErrorMessage(cause, "没有删除成功，请稍后重试");
+    }
+    onRemoved();
+    return null;
+  };
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-ml-3 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        disabled={disabled}
+        onClick={() => setAsking(true)}
+      >
+        <Trash2 />
+        删除这条公告
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="删除这条公告？"
+        description={`「${event.title}」会从服务状态页上消失，删掉就找不回来了。`}
+        confirmLabel="删除"
+        onConfirm={remove}
+      />
+    </>
+  );
+}
+
+/** 发布与修改共用一张表单：修改时类型定了不能换，多一个进度和删除。`event` 为空就是新发一条。 */
 export function EventDialog({
   event,
   onClose,
-  onRemove,
 }: {
   event: PublicStatusEvent | null;
   onClose: () => void;
-  /** 修改时底部多一个删除；要不要真删由调用方再问一遍。 */
-  onRemove?: () => void;
 }) {
   const [before] = useState(() => draftOf(event));
   const [draft, setDraft] = useState(before);
@@ -271,18 +315,8 @@ export function EventDialog({
           error={endsTooEarly ? "要晚于开始时间" : null}
         />
       ) : null}
-      {onRemove ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="-ml-3 text-destructive hover:bg-destructive/10 hover:text-destructive"
-          disabled={Boolean(action.busy)}
-          onClick={onRemove}
-        >
-          <Trash2 />
-          删除这条公告
-        </Button>
+      {event ? (
+        <RemoveEvent event={event} disabled={Boolean(action.busy)} onRemoved={onClose} />
       ) : null}
     </AdminFormDialog>
   );

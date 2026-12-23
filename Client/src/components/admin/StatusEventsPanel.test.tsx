@@ -277,16 +277,22 @@ describe("修改与删除", () => {
 
   it("删除先问一遍并点名标题：取消不删，确认后按编号删一次并重读", async () => {
     const { events, dialog } = await openEdit(incident.title);
+    await events.type(dialog.getByLabelText("公告标题"), "，已恢复一半");
     await events.click(dialog.getByRole("button", { name: "删除这条公告" }));
     let confirm = await screen.findByRole("dialog", { name: "删除这条公告？" });
     expect(confirm).toHaveTextContent(incident.title);
     await events.click(within(confirm).getByRole("button", { name: "取消" }));
-    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "删除这条公告？" })).toBeNull()
+    );
     expect(statusEvents.remove).not.toHaveBeenCalled();
+    // 只是不删了：改到一半的内容还在，焦点回到刚才那颗按钮上。
+    expect(dialog.getByLabelText("公告标题")).toHaveValue(`${incident.title}，已恢复一半`);
+    const remove = dialog.getByRole("button", { name: "删除这条公告" });
+    await vi.waitFor(() => expect(remove).toHaveFocus());
 
     const before = statusEvents.list.mock.calls.length;
-    await events.click(screen.getByRole("button", { name: `修改「${incident.title}」` }));
-    await events.click(await screen.findByRole("button", { name: "删除这条公告" }));
+    await events.click(remove);
     confirm = await screen.findByRole("dialog", { name: "删除这条公告？" });
     await events.click(within(confirm).getByRole("button", { name: "删除" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

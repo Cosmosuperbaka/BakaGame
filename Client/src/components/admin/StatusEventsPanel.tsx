@@ -4,7 +4,6 @@ import { Megaphone, Plus, TriangleAlert } from "lucide-react";
 import type { PublicStatusEvent, PublicStatusIncidentKind } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
 import { ClampedText } from "@/components/ui/ClampedText";
-import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { FormAlert } from "@/components/account/FormAlert";
 import {
   AdminLedger,
@@ -23,7 +22,6 @@ import { useAdminList } from "@/hooks/UseAdminList";
 import { useAdminAction, useAdminQuery } from "@/hooks/UseAdminQuery";
 import { usePanelDialog } from "@/hooks/UsePanelDialog";
 import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
-import { apiErrorMessage } from "@/lib/Api";
 import { formatClock, formatDay, formatMoment } from "@/lib/AdminFormat";
 import { ADMIN_PAGE_SIZE, adminQueries } from "@/lib/AdminQueries";
 import { adminWrites } from "@/lib/AdminWrites";
@@ -186,15 +184,13 @@ function PastRow({ event, onOpen }: { event: PublicStatusEvent; onOpen: () => vo
   );
 }
 
-type Pending = { kind: "create" } | { kind: "edit" | "remove"; event: PublicStatusEvent };
-
 /** 状态公告：发一条，或把正在处理的往前推一步；玩家在「服务状态」页看到的就是这些。 */
 export function StatusEventsPanel() {
   const [filters, setFilters] = useTabFilters("statusEvents", { kind: "" });
   const kind = knownOption(KIND_FILTER, filters.kind, "");
   const headingId = useId();
-  const dialog = usePanelDialog<Pending>();
-  const pending = dialog.value;
+  // `event` 为空就是新发一条。
+  const dialog = usePanelDialog<{ event: PublicStatusEvent | null }>();
   const only = kind ? { kind } : {};
   const list = useAdminList({
     query: adminQueries.statusEvents,
@@ -225,7 +221,7 @@ export function StatusEventsPanel() {
         count={list.count}
         query={query}
         action={
-          <Button type="button" size="sm" onClick={() => dialog.show({ kind: "create" })}>
+          <Button type="button" size="sm" onClick={() => dialog.show({ event: null })}>
             <Plus />
             发布公告
           </Button>
@@ -260,7 +256,7 @@ export function StatusEventsPanel() {
                       key={event.id}
                       event={event}
                       disabled={outdated}
-                      onEdit={() => dialog.show({ kind: "edit", event })}
+                      onEdit={() => dialog.show({ event })}
                     />
                   ))}
                 </AnimatePresence>
@@ -278,11 +274,7 @@ export function StatusEventsPanel() {
                 className="mt-2"
               >
                 {past.map((event) => (
-                  <PastRow
-                    key={event.id}
-                    event={event}
-                    onOpen={() => dialog.show({ kind: "edit", event })}
-                  />
+                  <PastRow key={event.id} event={event} onOpen={() => dialog.show({ event })} />
                 ))}
               </AdminLedger>
             </section>
@@ -291,36 +283,8 @@ export function StatusEventsPanel() {
       </SwitchingContent>
       <Pager {...list.pager} />
 
-      {pending?.kind === "create" ? (
-        <EventDialog key={dialog.key} event={null} onClose={dialog.close} />
-      ) : null}
-      {pending?.kind === "edit" ? (
-        <EventDialog
-          key={dialog.key}
-          event={pending.event}
-          onClose={dialog.close}
-          onRemove={() => dialog.show({ kind: "remove", event: pending.event })}
-        />
-      ) : null}
-      {pending?.kind === "remove" ? (
-        <ConfirmDialog
-          key={dialog.key}
-          open
-          onOpenChange={(open) => {
-            if (!open) dialog.close();
-          }}
-          title="删除这条公告？"
-          description={`「${pending.event.title}」会从服务状态页上消失，删掉就找不回来了。`}
-          confirmLabel="删除"
-          onConfirm={async () => {
-            try {
-              await adminWrites.removeStatusEvent({ id: pending.event.id });
-              return null;
-            } catch (cause) {
-              return apiErrorMessage(cause, "没有删除成功，请稍后重试");
-            }
-          }}
-        />
+      {dialog.value ? (
+        <EventDialog key={dialog.key} event={dialog.value.event} onClose={dialog.close} />
       ) : null}
     </div>
   );
