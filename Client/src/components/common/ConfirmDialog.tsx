@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import {
   Dialog,
@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { FormAlert } from "@/components/account/FormAlert";
+import { useFocusReturn } from "@/hooks/UseFocusReturn";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import { apiErrorMessage } from "@/lib/Api";
 
@@ -50,9 +51,7 @@ export function ConfirmDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = busy || pending;
-  // 确认框由按钮的点击状态打开，没有 Radix 的 Trigger 可回：打开时记下焦点所在的按钮，关闭时还给它，
-  // 键盘用户（尤其是嵌在详情弹窗里时）关掉确认框后不会掉到页面顶层。
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const focusReturn = useFocusReturn();
   const confirm = async () => {
     const request = onConfirm();
     if (!request) return;
@@ -81,18 +80,7 @@ export function ConfirmDialog({
       }}
       origin={origin}
     >
-      <DialogContent
-        onOpenAutoFocus={() => {
-          const active = document.activeElement;
-          restoreFocusRef.current = active instanceof HTMLElement ? active : null;
-        }}
-        onCloseAutoFocus={(event) => {
-          const target = restoreFocusRef.current;
-          if (!target?.isConnected) return;
-          event.preventDefault();
-          target.focus();
-        }}
-      >
+      <DialogContent {...focusReturn}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

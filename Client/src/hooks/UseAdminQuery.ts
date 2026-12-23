@@ -59,6 +59,12 @@ export function useAdminQuery<T>(
   };
 }
 
+/** 缓存里有就给，没有也不为它发请求：导航上的待处理数跟着概览那一份走。 */
+export function useCachedQuery<T>({ key }: Query<T>): T | null {
+  const subscribe = useCallback((listener: () => void) => subscribeQuery(key, listener), [key]);
+  return useSyncExternalStore(subscribe, () => readQuery<T>(key)).data;
+}
+
 /** 把写操作包成「进行中 / 失败文案」。 */
 export function useAdminAction() {
   const [busy, setBusy] = useState<string | null>(null);

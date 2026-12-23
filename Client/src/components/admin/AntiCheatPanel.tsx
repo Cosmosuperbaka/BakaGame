@@ -203,7 +203,6 @@ export function AntiCheatPanel() {
     <div>
       <AdminToolbar title="反作弊复核" {...list.toolbar}>
         <AdminFilterSelect
-          width="w-32"
           label="状态"
           value={status}
           options={STATUS_FILTER}

@@ -194,14 +194,12 @@ export function FeedbackPanel() {
     <div>
       <AdminToolbar title="反馈" {...list.toolbar}>
         <AdminFilterSelect
-          width="w-32"
           label="状态"
           value={status}
           options={STATUS_FILTER}
           onChange={setStatus}
         />
         <AdminFilterSelect
-          width="w-32"
           label="类型"
           value={kind}
           options={KIND_FILTER}

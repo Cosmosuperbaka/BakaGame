@@ -10,6 +10,7 @@ import type {
   AdminUser,
 } from "@bakagame/shared";
 import { resetAccountStoreForTest, useAccountStore } from "@/stores/UseAccountStore";
+import { AddressBar } from "@/test/AddressBar";
 
 /**
  * 管理后台各测试文件共用的支架：接口桩、已登录的管理员与空闲回调的开关。
@@ -111,22 +112,27 @@ export const review: AdminAntiCheatReview = {
   player: { id: "u-1", name: "Alice", qqNumber: "10001", image: null },
   clientType: "mobile",
   score: 4,
-  reasons: ["节奏恒定（间隔变异系数 0.012）", "未检索直接猜（4/4 次）"],
+  reasons: ["节奏恒定（间隔变异系数 0.010）", "未检索直接猜（4/4 次）"],
   features: {
-    intervals: [800, 790, 810, 795],
-    cv: 0.012,
+    intervals: [800, 790, 810],
+    cv: 0.01,
     noSearchGuesses: 4,
     unmatchedSearches: 0,
     guesses: 4,
-    firstGuessCorrect: true,
+    firstGuessCorrect: false,
   },
   status: "open",
   createdAt: "2026-10-18T10:05:00.000Z",
 };
 
-/** 单独渲染一个面板，返回操作它的用户。 */
-export const renderPanel = (panel: ReactElement) => {
-  render(<MemoryRouter initialEntries={["/admin"]}>{panel}</MemoryRouter>);
+/** 单独渲染一个面板，返回操作它的用户；`url` 用来模拟从别处带着筛选跳过来。 */
+export const renderPanel = (panel: ReactElement, url = "/admin") => {
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      {panel}
+      <AddressBar />
+    </MemoryRouter>
+  );
   return userEvent.setup();
 };
 

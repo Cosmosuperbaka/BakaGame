@@ -42,7 +42,6 @@ export function AuditPanel() {
     <div>
       <AdminToolbar title="审计日志" {...list.toolbar}>
         <AdminFilterSelect
-          width="w-40"
           label="操作"
           value={action}
           options={ACTION_FILTER}

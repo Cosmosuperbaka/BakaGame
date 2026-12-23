@@ -2,7 +2,7 @@ import * as React from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { AnimatePresence, motion } from "framer-motion";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
-import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
+import { SlidingIndicator, type SlidingIndicatorShape } from "@/components/ui/SlidingIndicator";
 import { useIndicatorRect } from "@/hooks/UseIndicatorRect";
 import { tabPushSwap } from "@/lib/motion/Throw";
 import { tappable } from "@/lib/motion/Feedback";
@@ -66,11 +66,14 @@ Tabs.displayName = TabsPrimitive.Root.displayName;
  * 细线是栏里唯一的一个元素，按量到的选中标签位置滑动（`useIndicatorRect`），
  * 不靠 layoutId 交接：弹窗缩放开合、重新打开时都停在原位，不会从别处飞进来。
  * 与下方内容的间距由调用处给标签栏加下外边距（`mb-4` 等），`TabsContent` 不写外边距（见 `TabsContent`）。
+ * 竖排成侧边导航时传 `indicator="tint"`：不要底线，选中项改铺一层淡底；根节点的 `orientation` 也要跟着改，方向键才对。
  */
 const TabsList = React.forwardRef<
   React.ComponentRef<typeof TabsPrimitive.List>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, children, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List> & {
+    indicator?: Extract<SlidingIndicatorShape, "underline" | "tint">;
+  }
+>(({ className, children, indicator = "underline", ...props }, ref) => {
   const { value } = React.useContext(TabsMotionContext);
   const listRef = React.useRef<HTMLDivElement>(null);
   React.useImperativeHandle(ref, () => listRef.current as HTMLDivElement);
@@ -79,12 +82,13 @@ const TabsList = React.forwardRef<
     <TabsPrimitive.List
       ref={listRef}
       className={cn(
-        "relative inline-flex h-10 items-stretch justify-start gap-1 border-b border-border text-muted-foreground",
+        "relative inline-flex items-stretch justify-start gap-1 text-muted-foreground",
+        indicator === "underline" && "h-10 border-b border-border",
         className
       )}
       {...props}
     >
-      <SlidingIndicator rect={rect} shape="underline" />
+      <SlidingIndicator rect={rect} shape={indicator} />
       {children}
     </TabsPrimitive.List>
   );

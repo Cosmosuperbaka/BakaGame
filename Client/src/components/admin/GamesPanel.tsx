@@ -172,7 +172,6 @@ export function GamesPanel() {
     <div>
       <AdminToolbar title="对局记录" {...list.toolbar}>
         <AdminFilterSelect
-          width="w-36"
           label="游戏"
           value={game}
           options={GAME_FILTER}

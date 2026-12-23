@@ -1,5 +1,14 @@
-import { Fragment, type ComponentProps, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, RotateCw } from "lucide-react";
+import { Fragment, type ReactNode } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  Inbox,
+  RotateCw,
+  Search,
+  type LucideIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import {
   Dialog,
@@ -9,15 +18,176 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/Dialog";
-import { Spinner } from "@/components/ui/Spinner";
+import { Input } from "@/components/ui/Input";
+import { SegmentedControl, type SegmentedOption } from "@/components/ui/SegmentedControl";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/Select";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Hint } from "@/components/ui/Tooltip";
 import { FormAlert } from "@/components/account/FormAlert";
 import { PlayerAvatar } from "@/components/common/PlayerAvatar";
-import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
 import { SettingsFields } from "@/components/common/room/settings/Layout";
 import type { AdminQuery } from "@/hooks/UseAdminQuery";
+import { useFocusReturn } from "@/hooks/UseFocusReturn";
 import { useScrollFade } from "@/hooks/UseScrollFade";
 import { formatClock, formatNumber } from "@/lib/AdminFormat";
 import { cn } from "@/lib/Utils";
+
+/**
+ * 面板的标题行：标题与总数在左，主操作与刷新在右；筛选夹在中间，窄屏换到下一行。
+ * 筛选控件自带可读名，上方不再摆小标题。
+ */
+export function AdminPanelHeader({
+  title,
+  count,
+  query,
+  action,
+  children,
+}: {
+  title: string;
+  /** 总数；还没读到时给 null，没有总数的面板不传。 */
+  count?: number | null;
+  /** 刷新按钮刷新的那一份；一页有几份数据时给主要的。 */
+  query: Pick<AdminQuery<unknown>, "refreshing" | "updatedAt" | "reload">;
+  action?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <h2 className="mr-auto flex min-h-8 items-center gap-2 text-xl font-semibold">
+        {title}
+        {count === null || count === undefined ? null : (
+          // 计数不用等宽字体：等宽体的 0 带斜杠，空列表的「0」读成字母 Ø。
+          <span className="font-sans text-sm font-normal tabular-nums text-muted-foreground">
+            {formatNumber(count)}
+          </span>
+        )}
+      </h2>
+      {children ? (
+        <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-2 md:order-none md:w-auto">
+          {children}
+        </div>
+      ) : null}
+      <div className="flex items-center gap-1">
+        {action}
+        <Hint label={query.updatedAt ? `刷新，上次是 ${formatClock(query.updatedAt)}` : "刷新"}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label="刷新"
+            loading={query.refreshing}
+            onClick={query.reload}
+          >
+            {/* 读取中由按钮自己的转圈表示，刷新图标让位：两枚旋转图标并排读不出哪个在转。 */}
+            {query.refreshing ? null : <RotateCw />}
+          </Button>
+        </Hint>
+      </div>
+    </div>
+  );
+}
+
+/** 标题行里的分段筛选：选项一眼看全，一次点到；窄屏放不下时横滑。 */
+export function AdminSegmentedFilter<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: SegmentedOption<T>[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="scrollbar-hidden max-w-full overflow-x-auto">
+      <SegmentedControl
+        aria-label={label}
+        size="sm"
+        value={value}
+        options={options}
+        onValueChange={onChange}
+      />
+    </div>
+  );
+}
+
+/** Radix Select 不接受空字符串作为选项值，「不限」用占位值往返。 */
+const ANY = "__any";
+
+/** 标题行里的下拉筛选：选项多到分段放不下时才用。空字符串表示不限。 */
+export function AdminFilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+  className = "w-36",
+}: {
+  label: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+  className?: string;
+}) {
+  return (
+    <Select value={value || ANY} onValueChange={(next) => onChange(next === ANY ? "" : next)}>
+      <SelectTrigger aria-label={label} className={cn("h-8 text-xs", className)}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option.value || ANY} value={option.value || ANY}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** 标题行里的搜索框。可读名写清楚能搜什么，占位文字照着写。 */
+export function AdminSearchField({
+  label,
+  value,
+  onChange,
+  placeholder = label,
+  maxLength = 64,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  maxLength?: number;
+}) {
+  return (
+    <div className="relative min-w-40 flex-1 md:w-48 md:flex-none">
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+      />
+      <Input
+        // 用 text 而不是 search：WebKit 的 search 输入框自带一枚样式不可控的清除钮。
+        type="text"
+        role="searchbox"
+        aria-label={label}
+        placeholder={placeholder}
+        value={value}
+        maxLength={maxLength}
+        autoComplete="off"
+        spellCheck={false}
+        className="h-8 pl-8 text-xs"
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  );
+}
 
 /** 面板的标题行：标题与计数在左，筛选与刷新在右，窄屏换行。 */
 export function AdminToolbar({
@@ -93,21 +263,73 @@ export function RefreshFailed({
   );
 }
 
+/** 列表的占位：行高与真实的一行相当，数据到了不跳。`tall` 给每行有两行字的列表。 */
+export function AdminLedgerSkeleton({ rows = 6, tall = false }: { rows?: number; tall?: boolean }) {
+  return (
+    <div className="divide-y divide-border rounded-md border bg-card shadow-2xs">
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className={cn("flex items-center gap-4 px-4", tall ? "h-16" : "h-12")}>
+          <div className="grid flex-1 gap-2.5">
+            <Skeleton className={cn("h-3.5", ["w-2/5", "w-1/3", "w-1/2"][index % 3])} />
+            {tall ? <Skeleton className="h-3 w-1/4" /> : null}
+          </div>
+          <Skeleton className="h-3 w-20" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 整个列表为空：说清是本来就没有，还是筛完没有；后者给一步清掉筛选的出口。 */
+export function AdminEmpty({
+  icon: Icon = Inbox,
+  onClearFilters,
+  children,
+}: {
+  icon?: LucideIcon;
+  onClearFilters?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid justify-items-center gap-2 rounded-md border border-dashed px-4 py-12 text-center text-sm text-muted-foreground">
+      <Icon aria-hidden="true" className="size-5" />
+      <p>{children}</p>
+      {onClearFilters ? (
+        <Button type="button" variant="link" size="sm" onClick={onClearFilters}>
+          清除筛选
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** 读取的占位：首次加载、失败与空结果。手上有数据时不遮挡，刷新失败只留一行小字。 */
 export function QueryState({
   query,
   empty = false,
   emptyText,
+  emptyIcon,
+  onClearFilters,
+  skeleton = <AdminLedgerSkeleton />,
 }: {
   query: AdminQuery<unknown>;
   empty?: boolean;
-  emptyText?: string;
+  emptyText?: ReactNode;
+  emptyIcon?: LucideIcon;
+  /** 空结果是筛出来的时候传入。 */
+  onClearFilters?: () => void;
+  /** 首次加载的占位，与真实内容同布局；缺省是列表。 */
+  skeleton?: ReactNode;
 }) {
   if (query.data !== null)
     return (
       <>
         <RefreshFailed query={query} className="mb-3" />
-        {empty ? <EmptyNote className="py-10">{emptyText}</EmptyNote> : null}
+        {empty ? (
+          <AdminEmpty icon={emptyIcon} onClearFilters={onClearFilters}>
+            {emptyText}
+          </AdminEmpty>
+        ) : null}
       </>
     );
   if (query.error) {
@@ -125,9 +347,9 @@ export function QueryState({
     );
   }
   return (
-    <div role="status" className="flex justify-center py-12">
-      <Spinner className="size-5 text-muted-foreground" />
+    <div role="status">
       <span className="sr-only">加载中</span>
+      {skeleton}
     </div>
   );
 }
@@ -161,6 +383,7 @@ export function AdminNotice({
   tone?: "info" | "error";
   children: ReactNode;
 }) {
+  const Icon = tone === "error" ? CircleAlert : CircleCheck;
   return (
     <p
       role={tone === "error" ? "alert" : "status"}
@@ -169,28 +392,17 @@ export function AdminNotice({
         tone === "error" ? "text-destructive" : "text-success"
       )}
     >
-      <CircleCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
       <span className="min-w-0">{children}</span>
     </p>
   );
 }
 
-/** 标题行里的下拉筛选：定宽包一层，选项与行为同 `SettingSelect`。 */
-export function AdminFilterSelect({
-  width,
-  ...props
-}: { width: string } & ComponentProps<typeof SettingSelect>) {
-  return (
-    <div className={width}>
-      <SettingSelect {...props} />
-    </div>
-  );
-}
-
-/** 列表行点开的详情弹窗：关闭时只通知调用方清掉选中项。 */
+/** 列表行点开的详情弹窗：关闭时只通知调用方清掉选中项，焦点回到点开它的那一行。 */
 export function AdminDetailDialog({
   open,
   onClose,
+  leading,
   title,
   titleClassName,
   description,
@@ -199,12 +411,15 @@ export function AdminDetailDialog({
 }: {
   open: boolean;
   onClose: () => void;
+  /** 标题左边跨两行的东西，如头像。 */
+  leading?: ReactNode;
   title: ReactNode;
   titleClassName?: string;
-  description: string;
+  description: ReactNode;
   contentClassName?: string;
   children: ReactNode;
 }) {
+  const focusReturn = useFocusReturn({ toWindow: true });
   return (
     <Dialog
       open={open}
@@ -212,11 +427,16 @@ export function AdminDetailDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent className={contentClassName}>
-        <DialogHeader>
-          <DialogTitle className={titleClassName}>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
+      <DialogContent className={contentClassName} {...focusReturn}>
+        <div className="flex items-start gap-3">
+          {leading}
+          <DialogHeader className="min-w-0 flex-1">
+            <DialogTitle className={titleClassName}>{title}</DialogTitle>
+            <DialogDescription asChild={typeof description !== "string"}>
+              {typeof description === "string" ? description : <div>{description}</div>}
+            </DialogDescription>
+          </DialogHeader>
+        </div>
         {children}
       </DialogContent>
     </Dialog>
@@ -234,6 +454,80 @@ export function EmptyNote({ children, className }: { children: ReactNode; classN
     >
       {children}
     </p>
+  );
+}
+
+/**
+ * 后台的列表：一组对齐的行，没有表头——每个数字自己带单位，读得懂就不必再标列名。
+ * 列模板写在 `columns` 里（只管 md 以上），各行用 subgrid 共享同一组列，`auto` 列在行与行之间也对齐。
+ * 窄屏固定两列：主要文字占满、右侧留给时间一类的短内容，其余单元格由调用处折到第二行，任何宽度都不横滑。
+ */
+export function AdminLedger({
+  label,
+  columns,
+  className,
+  children,
+}: {
+  label: string;
+  columns?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <ul
+      aria-label={label}
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 divide-y divide-border rounded-md border bg-card text-sm shadow-2xs",
+        columns,
+        className
+      )}
+    >
+      {children}
+    </ul>
+  );
+}
+
+/** 列表的一行。行里有 `RowButton` 时整行可点，悬停时铺一层底色。 */
+export function AdminLedgerRow({
+  className,
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <li
+      className={cn(
+        "relative col-span-full grid min-h-12 grid-cols-subgrid items-center gap-y-1 px-4 py-2.5 transition-colors first:rounded-t-md last:rounded-b-md has-data-opens:hover:bg-accent/40",
+        className
+      )}
+    >
+      {children}
+    </li>
+  );
+}
+
+/** 行里的横条，长短是占最大值的比例；数字由旁边的文字说，读屏不念它。`quiet` 退一档，用来衬出重点那一条。 */
+export function ShareBar({
+  share,
+  quiet = false,
+  className,
+}: {
+  share: number;
+  quiet?: boolean;
+  className?: string;
+}) {
+  return (
+    // 轨道取前景色淡档：bg-muted 在暗色卡片上与底色几乎相同，短条会变成孤立的小点。
+    <span
+      aria-hidden="true"
+      className={cn("block h-1.5 overflow-hidden rounded-full bg-foreground/8", className)}
+    >
+      <span
+        className={cn("block h-full rounded-full", quiet ? "bg-primary/45" : "bg-primary")}
+        style={{ width: `${share * 100}%` }}
+      />
+    </span>
   );
 }
 
@@ -303,14 +597,29 @@ export function Stat({
   );
 }
 
-/** 表格行里打开详情的入口：整格是一个按钮，键盘可达。 */
-export function RowButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+/**
+ * 行里打开详情的入口。点击区用伪元素铺满整行，聚焦环也画在整行上；
+ * 同一行里排在它后面的按钮与链接要写 `relative`，才会浮在点击区上面。
+ */
+export function RowButton({
+  children,
+  onClick,
+  className,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  className?: string;
+}) {
   return (
     <button
       type="button"
+      data-opens=""
       onClick={onClick}
-      // 块级且不超过单元格：里面的 truncate 才有可截断的宽度；行内按钮会让长标题溢出单元格、压到右边几列上。
-      className="block min-w-0 max-w-full cursor-pointer text-left font-medium underline-offset-4 hover:underline focus-visible:underline"
+      // 块级且不超过单元格：里面的 truncate 才有可截断的宽度，长标题不会压到右边几列上。
+      className={cn(
+        "block min-w-0 max-w-full cursor-pointer text-left font-medium after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
+        className
+      )}
     >
       {children}
     </button>
@@ -331,9 +640,9 @@ export function Pager({
   if (total <= limit) return null;
   const end = Math.min(total, offset + limit);
   return (
-    <div className="mt-3 flex items-center justify-end gap-2 text-sm text-muted-foreground">
+    <div className="mt-3 flex items-center justify-end gap-2 text-xs text-muted-foreground">
       <span className="tabular-nums">
-        {offset + 1}–{end} / {formatNumber(total)}
+        第 {offset + 1}–{end} 条，共 {formatNumber(total)} 条
       </span>
       <Button
         type="button"
@@ -382,29 +691,36 @@ export function UserCell({
 
 /** 「标题 + 字段 + 失败说明 + 取消/确认」的表单弹窗外壳；请求在途时不能关闭。 */
 export function AdminFormDialog({
+  open = true,
   title,
   description,
   busy,
   error,
   submitLabel,
   submitDisabled = false,
+  destructive = false,
   onClose,
   onSubmit,
   children,
 }: {
+  /** 调用方留着它播退场动画时传；关上就拆掉的不必传。 */
+  open?: boolean;
   title: string;
   description: ReactNode;
   busy: boolean;
   error: string | null;
   submitLabel: string;
   submitDisabled?: boolean;
+  /** 提交钮用危险色。 */
+  destructive?: boolean;
   onClose: () => void;
   onSubmit: () => void;
   children: ReactNode;
 }) {
+  const focusReturn = useFocusReturn();
   return (
-    <Dialog open onOpenChange={(next) => !busy && !next && onClose()}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(next) => !busy && !next && onClose()}>
+      <DialogContent {...focusReturn}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -415,7 +731,13 @@ export function AdminFormDialog({
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             取消
           </Button>
-          <Button type="button" loading={busy} disabled={submitDisabled} onClick={onSubmit}>
+          <Button
+            type="button"
+            variant={destructive ? "destructive" : "default"}
+            loading={busy}
+            disabled={submitDisabled}
+            onClick={onSubmit}
+          >
             {submitLabel}
           </Button>
         </DialogFooter>

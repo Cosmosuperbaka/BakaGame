@@ -21,6 +21,8 @@ type AdminFeedback = Omit<AdminFeedbackDetail, "content" | "userAgent" | "replie
 const at = (iso: string) => `${iso}+08:00`;
 const ms = (iso: string) => Date.parse(at(iso));
 
+export const LONG_NAME = "这个昵称真的起得非常非常非常长长到列表里放不下啦";
+
 export const ADMIN_PROFILE: AccountProfile = {
   id: "u-admin",
   name: "站长小布丁",

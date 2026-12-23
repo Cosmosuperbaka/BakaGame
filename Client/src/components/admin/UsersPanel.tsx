@@ -76,14 +76,12 @@ export function UsersPanel() {
           />
         </div>
         <AdminFilterSelect
-          width="w-32"
           label="角色"
           value={role}
           options={ROLE_FILTER}
           onChange={setRole}
         />
         <AdminFilterSelect
-          width="w-32"
           label="状态"
           value={ban}
           options={BAN_FILTER}

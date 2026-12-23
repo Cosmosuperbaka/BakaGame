@@ -26,7 +26,6 @@ import { OVERVIEW_DAYS, adminQueries } from "@/lib/AdminQueries";
 import {
   GAME_LABELS,
   GAME_OPTIONS,
-  formatDayKey,
   formatMs,
   formatNumber,
   formatShortDateTime,
@@ -114,7 +113,7 @@ function DailyTable({ data }: { data: AdminOverview }) {
         {rows.map((day) => (
           <tr key={day.day}>
             <th scope="row" className="font-mono font-normal text-foreground">
-              {formatDayKey(day.day)}
+              {day.day.slice(5)}
             </th>
             <td className="text-right">{formatNumber(day.visitors)}</td>
             <td className="text-right">{formatNumber(day.signedInVisitors)}</td>
@@ -283,8 +282,8 @@ function SentryCard({ query }: { query: AdminQuery<SentryOverview> }) {
                   <tr key={`${item.project}:${item.name}`}>
                     <td className="max-w-80 truncate font-mono text-xs">{item.name}</td>
                     <td className="text-right">{formatNumber(item.count)}</td>
-                    <td className="text-right">{formatMs(item.p75)}</td>
-                    <td className="text-right">{formatMs(item.p95)}</td>
+                    <td className="text-right">{item.p75 === null ? "—" : formatMs(item.p75)}</td>
+                    <td className="text-right">{item.p95 === null ? "—" : formatMs(item.p95)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -7,16 +7,18 @@ import { cn } from "@/lib/Utils";
 const UNDERLINE = 2;
 
 /**
- * 三种形状对应三类容器：
+ * 四种形状对应四类容器：
  * - `block`：方格底块，CEE 队伍面板的九宫格；
+ * - `tint`：很淡的主色底，直接铺在页面底色上的竖排导航；
  * - `pill`：胶囊底块，分段控件，与步进器、年份范围同一种全圆角凹槽；
  * - `underline`：标签页底部的一道主色细线，标签本身不铺底。
  */
-export type SlidingIndicatorShape = "block" | "pill" | "underline";
+export type SlidingIndicatorShape = "block" | "tint" | "pill" | "underline";
 
 const SHAPES: Record<SlidingIndicatorShape, string> = {
   // 暗色下 background 比 muted 轨道只亮一点，选中块几乎看不出；改用更亮的 secondary。
   block: "rounded-md bg-background shadow-sm dark:bg-secondary",
+  tint: "rounded-md bg-primary/10",
   // 胶囊底块带一圈很淡的主色描边：读作「按下去的那一颗」，而不只是更亮的一格。
   pill: "rounded-full bg-background shadow-xs ring-1 ring-primary/25 dark:bg-secondary",
   underline: "rounded-full bg-primary",
