@@ -15,6 +15,9 @@ export interface SongReplay {
 
 type Seat = SongReplayRound["seats"][number];
 
+/** 开始放歌到第一次作答至少隔多久（毫秒）：先听见歌，再看大家怎么猜。 */
+const LISTENING_MS = 5_000;
+
 const OUTCOME: Record<
   SongReplayEvent["result"],
   { verb: string; mark?: ReplayStep["mark"]; hold: number }
@@ -34,7 +37,7 @@ export function buildSongReplay(round: SongReplayRound): SongReplay {
       {
         at: round.startedAt,
         label: round.questionType === "anime" ? "开始听歌猜番" : "开始听歌猜曲",
-        hold: readingTime(10),
+        hold: round.song ? LISTENING_MS : readingTime(10),
       },
       ...round.events.map(({ at, playerId, result }): ReplayStep => {
         const { verb, ...step } = OUTCOME[result];

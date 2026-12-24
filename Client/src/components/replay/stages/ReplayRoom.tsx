@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CircleDashed, Users } from "lucide-react";
+import type { GameReplay } from "@bakagame/shared";
 import { PhaseStage } from "@/components/common/room/PhaseStage";
 import { PlayerColumn, RoomShell, type RoomDrawerSpec } from "@/components/common/room/RoomShell";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -11,10 +12,11 @@ import { ReplayOpening, type ReplayLoad } from "../ReplayOpening";
 /** 三款游戏的舞台共用的输入。 */
 export interface ReplayStageProps<Replay> {
   view: ReplayView;
+  /** 这间房的概览，按回合另取东西时认它。 */
+  match: GameReplay;
   /** 这一回合排好的步骤；还没取到时为 `null`，舞台先摆出空房间。 */
   replay: Replay | null;
   load?: ReplayLoad;
-  roomId?: string;
   onLeave: () => void;
 }
 
@@ -75,6 +77,7 @@ export function ReplayRoom({
   roomId,
   onLeave,
   center,
+  actions,
   solo = false,
   players,
   column,
@@ -93,6 +96,8 @@ export function ReplayRoom({
   roomId?: string;
   onLeave: () => void;
   center?: ReactNode;
+  /** 顶栏右侧常驻的操作，例如音量。 */
+  actions?: ReactNode;
   /** 单人玩的局没有玩家栏。 */
   solo?: boolean;
   /** 玩家栏里的名单；没取到时不给，由占位顶上。 */
@@ -121,6 +126,7 @@ export function ReplayRoom({
       roomId={roomId}
       roomTag="回放"
       center={center}
+      actions={actions}
       player={solo ? null : (column ?? <PlayerColumn>{list}</PlayerColumn>)}
       openDrawer={onDrawerChange ? openDrawer : ownDrawer}
       onDrawerChange={onDrawerChange ?? setOwnDrawer}

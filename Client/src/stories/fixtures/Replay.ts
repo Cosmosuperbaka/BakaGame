@@ -9,12 +9,13 @@ import type {
   PublicProfile,
   RankedReplay,
   RoundRecordRef,
+  SongReplayAudio,
   SongReplayRound,
 } from "@bakagame/shared";
 import { stubApi } from "./Account";
 import { CEE_CHARACTERS, ceeFeedback, ceeSettings, type CEECharacterKey } from "./CEE";
 import { rankedSeries } from "./CEERanked";
-import { STORY_EPOCH, STORY_PLAYERS } from "./Common";
+import { SILENT_AUDIO, STORY_EPOCH, STORY_PLAYERS } from "./Common";
 import {
   ANIME_ANSWER,
   ANIME_SEARCH_RESULTS,
@@ -243,6 +244,14 @@ export function songReplayRound(patch: Partial<SongReplayRound> = {}): SongRepla
   };
 }
 
+/** 一轮里放的歌：当时那一段与副歌。 */
+export const songReplayAudio = (patch: Partial<SongReplayAudio> = {}): SongReplayAudio => ({
+  url: SILENT_AUDIO,
+  clip: { startTime: 69_000, endTime: 84_000 },
+  chorus: { startTime: 60_000, endTime: 90_000 },
+  ...patch,
+});
+
 /** 自动出题的猜番。 */
 export const animeReplayRound = (): SongReplayRound =>
   songReplayRound({
@@ -455,6 +464,7 @@ export function stubReplay(game: GameId): () => void {
   return stubApi({
     "replays/get": replay,
     "replays/round": (input: unknown) => rounds[(input as { number: number }).number - 1],
+    "replays/songAudio": songReplayAudio(),
     "replays/characterImage": { imageUrl: null },
     "account/publicProfile": SEAT_PROFILE,
   });

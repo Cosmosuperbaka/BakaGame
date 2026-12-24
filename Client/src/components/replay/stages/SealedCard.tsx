@@ -11,7 +11,6 @@ import { cn } from "@/lib/Utils";
 export function SealedCard({
   icon: Icon,
   frameClassName,
-  corner,
   title,
   note,
   badges,
@@ -19,7 +18,6 @@ export function SealedCard({
   icon: LucideIcon;
   /** 图框的宽高，取对应答案卡的那一档。 */
   frameClassName: string;
-  corner?: ReactNode;
   title: string;
   note?: string;
   badges?: ReactNode;
@@ -28,12 +26,11 @@ export function SealedCard({
     <div className="flex flex-col items-center gap-4 rounded-md bg-muted p-4 text-center sm:flex-row sm:text-left">
       <div
         className={cn(
-          "relative flex shrink-0 items-center justify-center rounded-md border border-dashed bg-background",
+          "flex shrink-0 items-center justify-center rounded-md border border-dashed bg-background",
           frameClassName
         )}
       >
         <Icon className="size-9 text-muted-foreground/60" aria-hidden="true" />
-        {corner}
       </div>
       <div className="min-w-0 flex-1">
         <h3 className="text-xl font-semibold">{title}</h3>

@@ -1,17 +1,19 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameId } from "@bakagame/shared";
-import { matchReplay } from "@/stories/fixtures/Replay";
+import { matchReplay, songReplayAudio } from "@/stories/fixtures/Replay";
 import { stubMatchMedia } from "@/test/MatchMedia";
+import { stubMediaPlayback } from "@/test/Media";
 import type { ReplayStart } from "@/hooks/UseReplayPlayer";
 import { MatchReplay } from "./MatchReplay";
 import { loadReplayKit } from "./ReplayKits";
 
 const read = vi.hoisted(() => vi.fn());
+const songAudio = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/Api", async (actual) => ({
   ...(await actual<typeof import("@/lib/Api")>()),
   api: {
-    replays: { round: read, characterImage: vi.fn(async () => ({ imageUrl: null })) },
+    replays: { round: read, songAudio, characterImage: vi.fn(async () => ({ imageUrl: null })) },
   },
 }));
 
@@ -27,7 +29,10 @@ async function open(game: GameId, start: ReplayStart = paused) {
   const onLeave = vi.fn();
   render(<MatchReplay replay={replay} kit={kit} start={start} onLeave={onLeave} />);
   await waitFor(() =>
-    expect(screen.getByRole("slider")).not.toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByRole("slider", { name: "回放进度" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
   );
   return { onLeave };
 }
@@ -35,11 +40,17 @@ async function open(game: GameId, start: ReplayStart = paused) {
 const stage = () => document.querySelector("main")!.textContent;
 const press = (key: string, options = {}) => fireEvent.keyDown(document.body, { key, ...options });
 
+let media: ReturnType<typeof stubMediaPlayback>;
 beforeEach(() => {
   stubMatchMedia(true);
+  media = stubMediaPlayback();
   read.mockReset();
+  songAudio.mockReset().mockResolvedValue(songReplayAudio());
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("放映条", () => {
   it.each([
@@ -132,6 +143,62 @@ describe("放映条", () => {
     const speed = screen.getByRole("combobox", { name: "播放速度" });
     fireEvent.keyDown(speed, { key: "End" });
     expect(screen.getByRole("button", { name: "上一步" })).toBeDisabled();
+  });
+});
+
+describe("猜歌的声音", () => {
+  const audio = () => document.querySelector("audio")!;
+
+  it("题目卡顶上写着放的是哪一段，揭晓后换成副歌", async () => {
+    await open("song", { ...paused, step: 1 });
+    expect(await screen.findByRole("heading", { name: "音乐片段" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "接着放" })).toBeInTheDocument();
+    expect(audio().currentTime).toBe(69);
+    press("End");
+    expect(await screen.findByRole("heading", { name: "副歌" })).toBeInTheDocument();
+    expect(audio().currentTime).toBe(60);
+    expect(media.play).not.toHaveBeenCalled();
+  });
+
+  it("早先的记录没有片段，说明放的是副歌", async () => {
+    songAudio.mockResolvedValue(songReplayAudio({ clip: null }));
+    await open("song", { ...paused, step: 1 });
+    expect(
+      await screen.findByRole("heading", { name: "副歌 · 当时的片段没有记录" })
+    ).toBeInTheDocument();
+  });
+
+  it("跟着放映走停；放映停着也能单独听", async () => {
+    await open("song", { step: 1, playing: true });
+    await waitFor(() => expect(media.play).toHaveBeenCalledTimes(1));
+    fireEvent.playing(audio());
+    press(" ");
+    fireEvent.click(await screen.findByRole("button", { name: "接着放" }));
+    expect(media.play).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "播放" })).toBeInTheDocument();
+  });
+
+  it("在揭晓页翻看停下的是倒数，歌接着放", async () => {
+    await open("song", { step: await lengthOf("song", 0), playing: true });
+    await waitFor(() => expect(media.play).toHaveBeenCalledTimes(1));
+    media.pause.mockClear();
+    fireEvent.wheel(document.querySelector("main")!);
+    expect(await screen.findByRole("button", { name: "接着看第 2 轮" })).toBeInTheDocument();
+    expect(media.pause).not.toHaveBeenCalled();
+  });
+
+  it("取不到歌时画面照走，题目卡上给重试", async () => {
+    songAudio.mockRejectedValue(new TypeError("Failed to fetch"));
+    await open("song", { ...paused, step: 1 });
+    const retry = await screen.findByRole("button", { name: "加载失败，重试" });
+    press("End");
+    expect(await screen.findByRole("heading", { name: "答案揭晓" })).toBeInTheDocument();
+    press("Home");
+    press("ArrowRight");
+    songAudio.mockResolvedValue(songReplayAudio());
+    fireEvent.click(await screen.findByRole("button", { name: "加载失败，重试" }));
+    expect(await screen.findByRole("button", { name: "接着放" })).toBeInTheDocument();
+    expect(retry).not.toBeInTheDocument();
   });
 });
 

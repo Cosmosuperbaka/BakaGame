@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useReducedMotion } from "framer-motion";
-import { AudioLines, Film, Headphones, Music2, VolumeX } from "lucide-react";
-import type { SongReplayRound } from "@bakagame/shared";
+import { Film, Headphones, Music2 } from "lucide-react";
+import type { SongReplayAudio, SongReplayRound } from "@bakagame/shared";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
 import { HeaderCounter } from "@/components/common/room/RoomHeader";
+import { SongVolumeControl } from "@/components/songuessr/layout/SongVolumeControl";
 import {
   AnimeAnswerCard,
   SongRoundAnswer,
@@ -12,8 +13,10 @@ import {
   SoloRoundOutcome,
 } from "@/components/songuessr/phases/SongRoundResultPhase";
 import { SongAttemptList } from "@/components/songuessr/SongAttemptList";
+import { SongAudioCue } from "@/components/songuessr/SongAudioCue";
 import { SongPlayerList } from "@/components/songuessr/SongPlayerList";
 import { Badge } from "@/components/ui/Badge";
+import { useReplaySong, type ReplaySong } from "@/hooks/UseReplaySong";
 import { GAME_LABELS } from "@/lib/GameLabels";
 import {
   songReplayFrame,
@@ -31,6 +34,26 @@ const answerSong = ({ song }: SongReplayRound) =>
 const answerAnime = ({ anime }: SongReplayRound) =>
   anime ? { id: "answer", metaTags: [], ...anime } : undefined;
 
+/** 放的是哪一段。早先的对局没有记下片段，猜的时候改放副歌。 */
+function passageOf(song: SongReplayAudio | null, revealed: boolean): string {
+  const whole = song?.chorus === null ? "整首" : "副歌";
+  if (revealed) return whole;
+  return song?.clip === null ? `${whole} · 当时的片段没有记录` : "音乐片段";
+}
+
+/** 卡片顶上的一行：放的是哪一段、放得怎么样。排法与对局作答时的歌词卡一致。 */
+function SoundRow({ sound, revealed = false }: { sound: ReplaySong; revealed?: boolean }) {
+  return (
+    <div className="space-y-1 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold">{passageOf(sound.song, revealed)}</h3>
+        <SongAudioCue cue={sound.cue} onPlay={sound.play} onRetry={sound.retry} />
+      </div>
+      {sound.trouble ? <p>{sound.trouble}</p> : null}
+    </div>
+  );
+}
+
 function SealedQuestion({ round }: { round: SongReplayRound }) {
   const anime = round.questionType === "anime";
   const submitter = round.seats.find(({ part }) => part === "submitter");
@@ -38,19 +61,10 @@ function SealedQuestion({ round }: { round: SongReplayRound }) {
     <SealedCard
       icon={anime ? Film : Music2}
       frameClassName={anime ? "h-28 w-20" : "h-28 w-28"}
-      corner={
-        <AudioLines className="absolute right-2 bottom-2 size-4 text-primary" aria-hidden="true" />
-      }
       title={anime ? "这段出自哪部番？" : "这是哪首歌？"}
       note={submitter ? `${submitter.name} 出的题` : round.automatic ? "自动出题" : undefined}
       badges={
-        <>
-          {round.maxGuesses ? <Badge variant="outline">每人 {round.maxGuesses} 次</Badge> : null}
-          <Badge variant="outline" className="gap-1">
-            <VolumeX className="size-3.5" aria-hidden="true" />
-            回放没有声音
-          </Badge>
-        </>
+        round.maxGuesses ? <Badge variant="outline">每人 {round.maxGuesses} 次</Badge> : undefined
       }
     />
   );
@@ -76,10 +90,12 @@ function SongPlaying({
   round,
   frame,
   revealed,
+  sound,
 }: {
   round: SongReplayRound;
   frame: SongReplayFrame;
   revealed: boolean;
+  sound: ReactNode;
 }) {
   const latest = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
@@ -96,11 +112,14 @@ function SongPlaying({
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <PhaseHeader icon={Headphones} title={anime ? "听歌猜番" : "听歌猜曲"} />
-      <SealedSwap
-        revealed={revealed}
-        sealed={<SealedQuestion round={round} />}
-        answer={<OpenQuestion round={round} />}
-      />
+      <div className="rounded-md bg-muted">
+        {sound ? <div className="px-4 pt-4">{sound}</div> : null}
+        <SealedSwap
+          revealed={revealed}
+          sealed={<SealedQuestion round={round} />}
+          answer={<OpenQuestion round={round} />}
+        />
+      </div>
       <SongAttemptList
         attempts={frame.attempts}
         title={round.solo ? "猜测记录" : "全房猜测"}
@@ -111,7 +130,15 @@ function SongPlaying({
   );
 }
 
-function SongResult({ round, frame }: { round: SongReplayRound; frame: SongReplayFrame }) {
+function SongResult({
+  round,
+  frame,
+  sound,
+}: {
+  round: SongReplayRound;
+  frame: SongReplayFrame;
+  sound: ReactNode;
+}) {
   const totalsKnown = frame.unknownScores.size === 0;
   const correct = round.events.filter(({ result }) => result === "correct");
   const soloist = frame.players.at(0);
@@ -121,6 +148,7 @@ function SongResult({ round, frame }: { round: SongReplayRound; frame: SongRepla
         questionType={round.questionType}
         song={answerSong(round)}
         anime={answerAnime(round)}
+        sound={sound}
       />
       {round.skipped ? (
         <p className="text-center text-sm text-muted-foreground">房主跳过了这一轮</p>
@@ -155,52 +183,70 @@ function SongResult({ round, frame }: { round: SongReplayRound; frame: SongRepla
   );
 }
 
-/** 猜歌的回放：题目卡在上，全房的作答按先后一条条接上来，最后揭晓。片段与歌词不在记录里，只看得到作答。 */
+/** 猜歌的回放：题目卡在上、放着当时那一段，全房的作答按先后一条条接上来，最后揭晓。 */
 export function SongReplayStage({
   view,
+  match,
   replay,
   load,
-  roomId,
   onLeave,
 }: ReplayStageProps<SongReplay>) {
-  const { step, revealed } = view;
+  const { index, step, revealed, running } = view;
   const frame = useMemo(
     () => (replay ? songReplayFrame(replay, step, revealed) : null),
     [replay, step, revealed]
   );
   const round = replay?.round;
+  const scene = frame?.scene ?? "opening";
+  const hasSong = Boolean(round?.song);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const sound = useReplaySong(audioRef, { match, index, hasSong, scene, running });
   return (
-    <ReplayRoom
-      view={view}
-      load={load}
-      omitted={round?.omitted}
-      title={GAME_LABELS.song}
-      roomId={round?.solo ? undefined : roomId}
-      onLeave={onLeave}
-      solo={round?.solo}
-      center={round ? <HeaderCounter>第 {round.number} 轮</HeaderCounter> : null}
-      players={
-        frame && round ? (
-          <SongPlayerList
-            players={frame.players}
-            isHost={false}
-            phase={frame.scene === "result" ? "roundResult" : "playing"}
-            allowSpectators={false}
-            questionType={round.questionType}
-            maxGuesses={round.maxGuesses ?? undefined}
-            unknownScores={frame.unknownScores}
-          />
-        ) : undefined
-      }
-      stageKey={frame?.scene ?? "opening"}
-    >
-      {frame && round ? (
-        frame.scene === "result" ? (
-          <SongResult round={round} frame={frame} />
-        ) : (
-          <SongPlaying round={round} frame={frame} revealed={revealed} />
-        )
-      ) : null}
-    </ReplayRoom>
+    <>
+      {/* 换回合不换这个元素：手机浏览器只认被人点过的那一个。严禁加 crossOrigin，理由见房间页。 */}
+      <audio ref={audioRef} className="hidden" preload="auto" playsInline />
+      <ReplayRoom
+        view={view}
+        load={load}
+        omitted={round?.omitted}
+        title={GAME_LABELS.song}
+        roomId={round?.solo ? undefined : match.roomId}
+        onLeave={onLeave}
+        solo={round?.solo}
+        center={round ? <HeaderCounter>第 {round.number} 轮</HeaderCounter> : null}
+        actions={<SongVolumeControl volume={sound.volume} onVolumeChange={sound.setVolume} />}
+        players={
+          frame && round ? (
+            <SongPlayerList
+              players={frame.players}
+              isHost={false}
+              phase={scene === "result" ? "roundResult" : "playing"}
+              allowSpectators={false}
+              questionType={round.questionType}
+              maxGuesses={round.maxGuesses ?? undefined}
+              unknownScores={frame.unknownScores}
+            />
+          ) : undefined
+        }
+        stageKey={scene}
+      >
+        {frame && round ? (
+          scene === "result" ? (
+            <SongResult
+              round={round}
+              frame={frame}
+              sound={hasSong ? <SoundRow sound={sound} revealed /> : null}
+            />
+          ) : (
+            <SongPlaying
+              round={round}
+              frame={frame}
+              revealed={revealed}
+              sound={hasSong ? <SoundRow sound={sound} /> : null}
+            />
+          )
+        ) : null}
+      </ReplayRoom>
+    </>
   );
 }

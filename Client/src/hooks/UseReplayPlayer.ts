@@ -37,6 +37,8 @@ export interface ReplayPlayer {
   /** 播放轴上的位置（毫秒），逐帧变化，只给进度条与时钟订阅。 */
   position: MotionValue<number>;
   playing: boolean;
+  /** 没有被按停：正在放，或自己停在了整场末尾，或有人在一章末尾翻看。 */
+  running: boolean;
   /** 停在整场的末尾：再按播放就从这一回合开头重看。 */
   ended: boolean;
   /** 停在一章的末尾、后面还有：`playing` 时正在倒数，倒完自动进下一章；停着时按播放就进。 */
@@ -50,6 +52,8 @@ export interface ReplayPlayer {
   toggle: () => void;
   pause: () => void;
   resume: () => void;
+  /** 一章的末尾有人在翻看，就不替他换章：停下倒数，由他自己点「接着看」。 */
+  linger: () => void;
   seek: (position: number) => void;
   /** 逐步看会停下来，看完再自己按播放；走出本章就到相邻的一章。 */
   stepBy: (delta: 1 | -1) => void;
@@ -70,6 +74,7 @@ export function useReplayPlayer(
   const [condensed, setCondensedState] = useState(true);
   const [speed, setSpeed] = useState<ReplaySpeed>(1);
   const [playing, setPlaying] = useState(start.playing ?? true);
+  const [lingering, setLingering] = useState(false);
   const [cursor, setCursor] = useState(() => ({
     index: clamp(start.chapter ?? 0, 0, Math.max(0, chapters.length - 1)),
     step: start.step ?? 0,
@@ -142,6 +147,7 @@ export function useReplayPlayer(
     waited.set(0);
     setWaiting(false);
     setEnded(false);
+    setLingering(false);
     setCursor({ index: chapterIndex, step: stepIndex });
   };
   const seek = (next: number) => {
@@ -164,6 +170,7 @@ export function useReplayPlayer(
     track,
     position,
     playing,
+    running: playing || ended || lingering,
     ended,
     chapterDone,
     waited,
@@ -180,8 +187,16 @@ export function useReplayPlayer(
       if (chapterDone && !playing) goToChapter(index + 1);
       setPlaying((value) => !value);
     },
-    pause: () => setPlaying(false),
+    pause: () => {
+      setPlaying(false);
+      setLingering(false);
+    },
     resume: () => setPlaying(true),
+    linger: () => {
+      if (!playing || !hasNext || step < lastStep) return;
+      setPlaying(false);
+      setLingering(true);
+    },
     seek,
     stepBy: (delta) => {
       setPlaying(false);

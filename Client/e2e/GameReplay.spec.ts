@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { REPLAY, REPLAY_ITEM, REPLAY_ROUNDS, REPLAY_SONG_TITLE } from "./fixtures/SongReplay";
+import {
+  REPLAY,
+  REPLAY_AUDIO,
+  REPLAY_ITEM,
+  REPLAY_ROUNDS,
+  REPLAY_SONG_TITLE,
+} from "./fixtures/SongReplay";
 
 const path = `/replay/${REPLAY.id}`;
 
@@ -26,6 +32,7 @@ async function signIn(page: Page) {
   await mockRpc(page, "replays/round", ({ number }: { number: number }) =>
     REPLAY_ROUNDS.find((round) => round.number === number)!
   );
+  await mockRpc(page, "replays/songAudio", REPLAY_AUDIO);
 }
 
 test("游客直达回放页时可以登录，首页没有回放入口", async ({ page }) => {
@@ -74,6 +81,29 @@ test("窄屏从我的对局进入回放，逐步看到揭晓，再换一轮并�
 
   await page.getByRole("button", { name: "退出回放" }).click();
   await expect(page).toHaveURL(/\/$/);
+});
+
+test("回放里放得出当时的歌：跟着放映走停，揭晓后换成副歌", async ({ page }) => {
+  await signIn(page);
+  await page.goto(path);
+  const bar = page.getByRole("region", { name: "放映控制" });
+  const song = page.locator("audio");
+  const second = () => song.evaluate((audio: HTMLAudioElement) => audio.currentTime);
+  // 直接打开地址时浏览器要等人先点一下才肯出声；点过放映条就算。
+  await bar.getByRole("button", { name: "暂停" }).click();
+  await bar.getByRole("slider").press("Home");
+  await bar.getByRole("button", { name: "播放", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "音乐片段" })).toBeVisible();
+  await expect.poll(second).toBeGreaterThan(5.2);
+  await bar.getByRole("button", { name: "暂停" }).click();
+  await expect(page.getByRole("button", { name: "接着放" })).toBeVisible();
+  const stopped = await second();
+  expect(stopped).toBeLessThan(10);
+  await bar.getByRole("button", { name: "播放", exact: true }).click();
+  await expect.poll(second).toBeGreaterThan(stopped);
+  await page.keyboard.press("End");
+  await expect(page.getByRole("heading", { name: "副歌" })).toBeVisible();
+  await expect.poll(second).toBeGreaterThan(12.2);
 });
 
 test("宽屏键盘控制放映，拖动进度条看得到那一刻", async ({ page }) => {

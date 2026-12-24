@@ -107,14 +107,8 @@ export function ReplayTheater({
   const player = useReplayPlayer(chapters, start);
   const [revealed, setRevealed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const { chapter, index, step } = player;
+  const { chapter, index, step, running, linger } = player;
   const { barProps, onMenuClose } = useBarFocus(rootRef);
-
-  // 一章的末尾有人在翻看，就不替他换章：停下来，由他自己点「接着看」。
-  const linger = () => {
-    if (player.playing && index + 1 < chapters.length && step === player.track.starts.length - 1)
-      player.pause();
-  };
 
   const notify = useRef(onChapterChange);
   const latest = useRef(player);
@@ -148,7 +142,7 @@ export function ReplayTheater({
           if (READING_KEYS.has(event.key)) linger();
         }}
       >
-        {children({ chapter, index, step, revealed })}
+        {children({ chapter, index, step, revealed, running })}
       </div>
       <section
         aria-label="放映控制"

@@ -106,9 +106,9 @@ function FakerScene({
  */
 export function FakerReplayStage({
   view,
+  match: { roomId },
   replay,
   load,
-  roomId = "",
   onLeave,
 }: ReplayStageProps<FakerReplay>) {
   const { step, revealed } = view;

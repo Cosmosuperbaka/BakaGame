@@ -3,10 +3,11 @@ import { ORPCError } from "@orpc/client";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { GameReplay } from "@bakagame/shared";
-import { matchReplay } from "@/stories/fixtures/Replay";
+import { matchReplay, songReplayAudio } from "@/stories/fixtures/Replay";
 import { useAccountStore, resetAccountStoreForTest } from "@/stores/UseAccountStore";
 import { deferred } from "@/test/Deferred";
 import { stubMatchMedia } from "@/test/MatchMedia";
+import { stubMediaPlayback } from "@/test/Media";
 import GameReplayPage from "./GameReplayPage";
 
 const { replay, rounds } = matchReplay("song");
@@ -14,7 +15,7 @@ const get = vi.hoisted(() => vi.fn());
 const round = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/Api", async (actual) => ({
   ...(await actual<typeof import("@/lib/Api")>()),
-  api: { replays: { get, round } },
+  api: { replays: { get, round, songAudio: vi.fn(async () => songReplayAudio()) } },
 }));
 
 function openPage(entries = ["/", "/replay/first"]) {
@@ -31,6 +32,7 @@ function openPage(entries = ["/", "/replay/first"]) {
 
 beforeEach(() => {
   stubMatchMedia(true);
+  stubMediaPlayback();
   get.mockReset();
   round.mockReset();
   round.mockImplementation(async ({ number }: { number: number }) => rounds[number - 1]);

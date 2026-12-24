@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ORPCError } from "@orpc/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { matchReplay } from "@/stories/fixtures/Replay";
+import { matchReplay, songReplayAudio } from "@/stories/fixtures/Replay";
 import { stubMatchMedia } from "@/test/MatchMedia";
+import { stubMediaPlayback } from "@/test/Media";
 import { SettledReplay } from "./SettledReplay";
 
 const { replay, rounds } = matchReplay("song");
@@ -13,6 +14,7 @@ vi.mock("@/lib/Api", async (actual) => ({
     replays: {
       get,
       round: vi.fn(async ({ number }: { number: number }) => rounds[number - 1]),
+      songAudio: vi.fn(async () => songReplayAudio()),
     },
   },
 }));
@@ -26,6 +28,7 @@ const button = () => screen.getByRole("button", { name: "看这轮回放" });
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   stubMatchMedia(true);
+  stubMediaPlayback();
   get.mockReset();
   notify.mockReset();
 });

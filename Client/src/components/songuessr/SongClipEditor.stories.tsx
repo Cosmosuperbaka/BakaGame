@@ -1,12 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { SongClipPreview } from "@bakagame/shared";
-import { placeholderImage } from "@/stories/fixtures/Common";
+import { SILENT_AUDIO, placeholderImage } from "@/stories/fixtures/Common";
 import { waitForLyrics } from "@/stories/fixtures/SonGuessr";
 import { SongClipEditor } from "./SongClipEditor";
-
-// 极短静音 WAV：故事不依赖外网，音频控件能进入就绪态又不打扰截图。
-const SILENT_AUDIO =
-  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
 const SONG: SongClipPreview = {
   id: "story-song",

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { GameReplayRound } from "@bakagame/shared";
-import { stubApi, type StubReply } from "@/stories/fixtures/Account";
+import { StubDenial, stubApi, type StubReply } from "@/stories/fixtures/Account";
 import {
   animeReplayRound,
   ceeReplayRound,
@@ -10,6 +10,7 @@ import {
   oldCEEReplayRound,
   oldFakerReplayRound,
   oldSongReplayRound,
+  songReplayAudio,
   songReplayRound,
 } from "@/stories/fixtures/Replay";
 import { dropFocus } from "@/stories/PlayHelpers";
@@ -25,6 +26,8 @@ interface StoryArgs {
   step: number;
   /** 回合详情接口的答复；默认给 `rounds` 里对应的那一回合。 */
   reply?: StubReply;
+  /** 取歌接口的答复；默认取得到。 */
+  sound?: StubReply;
 }
 
 /** 正片走真实的取数：概览直接给，回合详情由故事桩住接口。 */
@@ -73,6 +76,7 @@ const meta = {
           const { number } = input as { number: number };
           return { ...args.rounds[number - 1], number };
         }),
+      "replays/songAudio": args.sound ?? songReplayAudio(),
       "replays/characterImage": { imageUrl: null },
     }),
 } satisfies Meta<StoryArgs>;
@@ -120,6 +124,15 @@ export const SongAnswerShown: Story = {
   args: { rounds: song, step: 6 },
   play: showAnswer("看答案"),
 };
+/** 取不到歌只影响声音：画面照走，原因与重试摆在题目卡顶上。 */
+export const SongSilent: Story = {
+  name: "猜歌 · 歌放不出来",
+  args: {
+    rounds: song,
+    step: 6,
+    sound: new StubDenial("SONG_UNAVAILABLE", 503, "这首歌现在放不出来"),
+  },
+};
 export const SongReveal: Story = { name: "猜歌 · 揭晓", args: { rounds: song, step: -1 } };
 export const AnimeReveal: Story = {
   name: "猜番 · 揭晓",
@@ -140,6 +153,11 @@ export const SongSolo: Story = {
     ],
     step: 3,
   },
+};
+/** 早先的对局没有记下当时的片段，猜的时候放的是副歌。 */
+export const SongOldPlaying: Story = {
+  name: "猜歌 · 早先的记录 · 作答",
+  args: { rounds: [oldSongReplayRound()], step: 4, sound: songReplayAudio({ clip: null }) },
 };
 export const SongOld: Story = {
   name: "猜歌 · 早先的记录",

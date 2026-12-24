@@ -63,6 +63,20 @@ it("倒数时停下就一直留在这一章，再按播放接着看下一章", (
   expect(player.current).toMatchObject({ index: 1, step: 0, playing: true });
 });
 
+it("有人在一章末尾翻看时停下倒数，但不算按了暂停；没到末尾时翻看不影响", () => {
+  const player = mount(1, true);
+  act(() => player.current.linger());
+  expect(player.current).toMatchObject({ playing: true, running: true });
+  act(() => player.current.goToStep(2));
+  run(ENDING + 1_000);
+  act(() => player.current.linger());
+  expect(player.current).toMatchObject({ chapterDone: true, playing: false, running: true });
+  act(() => player.current.pause());
+  expect(player.current).toMatchObject({ playing: false, running: false });
+  act(() => player.current.toggle());
+  expect(player.current).toMatchObject({ index: 1, playing: true, running: true });
+});
+
 it("离开末尾后倒数从头算", () => {
   const player = mount(2, true);
   run(ENDING + NEXT_CHAPTER_WAIT_MS - 1_000);
@@ -75,7 +89,12 @@ it("离开末尾后倒数从头算", () => {
 it("最后一章放完就停住，不倒数；再按播放从这一章开头重看", () => {
   const player = renderHook(() => useReplayPlayer(chapters, { chapter: 1, step: 2 })).result;
   run(ENDING + 200);
-  expect(player.current).toMatchObject({ playing: false, ended: true, chapterDone: false });
+  expect(player.current).toMatchObject({
+    playing: false,
+    running: true,
+    ended: true,
+    chapterDone: false,
+  });
   act(() => player.current.toggle());
   expect(player.current).toMatchObject({ index: 1, step: 0, playing: true, ended: false });
 });

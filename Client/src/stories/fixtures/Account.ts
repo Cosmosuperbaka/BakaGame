@@ -13,9 +13,12 @@ export type StubReply = unknown | "pending" | "error" | ((input: unknown) => unk
 export class StubDenial {
   readonly code: string;
   readonly status: number;
-  constructor(code: string, status: number) {
+  /** 服务端给人看的那句话；不给就由页面自己兜底。 */
+  readonly message: string;
+  constructor(code: string, status: number, message = "") {
     this.code = code;
     this.status = status;
+    this.message = message;
   }
 }
 
@@ -59,8 +62,8 @@ export function stubApi(routes: Record<string, StubReply>): () => void {
         ? (reply as (body: unknown) => unknown)(await readInput(input, init))
         : reply;
     if (value instanceof StubDenial) {
-      const { code, status } = value;
-      return new Response(JSON.stringify({ json: { defined: false, code, status, message: "" } }), {
+      const { code, status, message } = value;
+      return new Response(JSON.stringify({ json: { defined: false, code, status, message } }), {
         status,
         headers: { "content-type": "application/json" },
       });

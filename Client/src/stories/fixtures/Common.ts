@@ -6,6 +6,10 @@ import type { ChatMessage } from "@bakagame/shared";
 /** 固定的叙事时间原点，让聊天、提交记录等时间戳在每次截图中保持一致。 */
 export const STORY_EPOCH = Date.UTC(2026, 8, 27, 12, 0, 0);
 
+/** 极短的静音 WAV：故事不连外网，播放控件能进入就绪态又不打扰截图。 */
+export const SILENT_AUDIO =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
 /** 以当前时刻为基准的截止时间。倒计时类组件读取真实时钟，截止时间必须在故事运行时计算。 */
 export const fromNow = (ms: number) => Date.now() + ms;
 

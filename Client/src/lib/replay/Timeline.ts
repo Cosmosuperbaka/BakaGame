@@ -40,6 +40,8 @@ export interface ReplayView {
   step: number;
   /** 看的人要求从头亮出答案；到了揭晓那一步，由舞台自己亮。 */
   revealed: boolean;
+  /** 没有被按停：停在一章末尾翻看、整场放完都算。舞台上有声音的按它出声、收声。 */
+  running: boolean;
 }
 
 /** 节奏（毫秒）：读得完一句话的下限、不至于干等的上限，以及开场与末尾的停留。 */

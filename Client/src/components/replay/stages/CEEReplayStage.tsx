@@ -114,9 +114,9 @@ function CEEResult({ round, frame }: { round: CEEReplayRound; frame: CEEReplayFr
 /** 猜角色的回放：每人一张猜测表，出手一次长出一行、反馈逐格翻开，最后揭晓角色。 */
 export function CEEReplayStage({
   view,
+  match: { roomId },
   replay,
   load,
-  roomId = "",
   onLeave,
 }: ReplayStageProps<CEEReplay>) {
   const { step, revealed } = view;

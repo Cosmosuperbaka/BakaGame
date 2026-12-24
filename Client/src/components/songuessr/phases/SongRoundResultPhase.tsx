@@ -301,12 +301,15 @@ export function SongRoundAnswer({
   song,
   anime,
   trackKind,
+  sound,
 }: {
   questionType: SongQuestionType;
   song: AnswerSong | null;
   anime?: SonGuessrRoundSummary["anime"];
   /** 猜番时关联歌曲的类型（主题曲、原声带……） */
   trackKind?: string;
+  /** 正在放的歌，摆在答案卡顶上。对局里不给：那时放什么由房间定，玩家不用管。 */
+  sound?: ReactNode;
 }) {
   return (
     <>
@@ -317,6 +320,7 @@ export function SongRoundAnswer({
         transition={revealCard.transition}
         className="reveal-lift space-y-4 rounded-md bg-muted p-4"
       >
+        {sound}
         {questionType === "anime" && anime ? (
           <AnimeAnswerCard anime={anime} song={song} trackKind={trackKind} />
         ) : song ? (

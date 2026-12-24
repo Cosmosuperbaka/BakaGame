@@ -1,4 +1,9 @@
-import type { GameReplay, GameReplayItem, SongReplayRound } from "@bakagame/shared";
+import type {
+  GameReplay,
+  GameReplayItem,
+  SongReplayAudio,
+  SongReplayRound,
+} from "@bakagame/shared";
 
 // 一场两轮的猜歌回放，形状与回放接口的响应一致。故事夹具会连带加载应用代码，用例进程里跑不起来，这里自带一份。
 
@@ -89,6 +94,37 @@ export const REPLAY: GameReplay = {
     endedAt,
     players: seats.length,
   })),
+};
+
+const SOUND_SECONDS = 20;
+const SAMPLE_RATE = 8_000;
+
+/** 二十秒的低音，数据直接写在地址里，不用连外网；单声道 8 位。 */
+const tone = () => {
+  const size = SOUND_SECONDS * SAMPLE_RATE;
+  const wav = Buffer.alloc(44 + size);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + size, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(SAMPLE_RATE, 24);
+  wav.writeUInt32LE(SAMPLE_RATE, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(size, 40);
+  for (let index = 0; index < size; index += 1)
+    wav[44 + index] = 128 + Math.round(20 * Math.sin((2 * Math.PI * 220 * index) / SAMPLE_RATE));
+  return `data:audio/wav;base64,${wav.toString("base64")}`;
+};
+
+/** 每一轮放的歌：猜的时候从第 5 秒放起，揭晓后从第 12 秒放起。 */
+export const REPLAY_AUDIO: SongReplayAudio = {
+  url: tone(),
+  clip: { startTime: 5_000, endTime: 10_000 },
+  chorus: { startTime: 12_000 },
 };
 
 /** 「我的对局」里这一场对应的那一行。 */
