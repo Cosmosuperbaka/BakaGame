@@ -147,13 +147,18 @@ function gameStarted(
 function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, value: unknown): void {
   if (!session.answer) return;
   const previous = new Map(session.guesses.map((guess) => [guess.id, guess]));
-  session.guesses = originalArray(value).flatMap((value) => {
+  const shared = isCurrentRound(ctx, session) ? roundData(ctx, session) : null;
+  const now = ctx.now();
+  /** 每条猜测是那个人的第几次。 */
+  const nth = new Map<CEEGuess, number>();
+  const guesses = originalArray(value).flatMap((value) => {
     const history = originalObject(value);
-    return originalArray(history.guesses).map((value, index): CEEGuess => {
+    const username = originalString(history.username);
+    const guessAt = (value: unknown, index: number): CEEGuess => {
       const raw = originalObject(value);
       const playerId =
         originalString(raw.playerId) ||
-        session.players.find((player) => player.name === history.username)?.id ||
+        session.players.find((player) => player.name === username)?.id ||
         "";
       const id = `${session.roundNumber}:${playerId}:${index}`;
       const existing = previous.get(id);
@@ -162,7 +167,7 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
       const guess: CEEGuess = {
         id,
         playerId,
-        playerName: originalString(raw.playerName) || originalString(history.username),
+        playerName: originalString(raw.playerName) || username,
         character: {
           id: character.id,
           name: character.name,
@@ -172,7 +177,7 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
         correct: raw.isCorrect === true,
         partial: raw.isPartialCorrect === true,
         syncRound: originalNumber(raw.round, session.syncRound),
-        createdAt: previous.get(id)?.createdAt || ctx.now(),
+        createdAt: shared?.guessedAt(username, index, now) ?? now,
         feedback: buildCEEFeedback(character, session.answer!, session.settings),
       };
       const key = session.roundKey;
@@ -196,6 +201,15 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
             ctx.options.logger?.warn("原版猜测附加标签读取失败", { roomId: session.roomId });
         });
       return guess;
+    };
+    return originalArray(history.guesses).map((value, index) => {
+      const guess = guessAt(value, index);
+      nth.set(guess, index);
+      return guess;
     });
   });
+  // 上游按人分组，全场要按先后看。中途进来时一次收到的那些没有时间可分，按轮次与各人第几次交错排。
+  session.guesses = guesses.sort(
+    (a, b) => a.createdAt - b.createdAt || a.syncRound - b.syncRound || nth.get(a)! - nth.get(b)!
+  );
 }

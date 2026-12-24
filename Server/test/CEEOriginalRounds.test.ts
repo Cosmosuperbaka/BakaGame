@@ -227,6 +227,56 @@ describe("原版房间对局代数", () => {
     expect(await accounts()).toEqual(expected);
   });
 
+  describe("全场猜测的先后", () => {
+    const character = { id: 900, name: "答案", appearances: [] };
+    const guess = (id: number) => ({
+      guessData: { id, name: `角色${id}`, appearances: [] },
+      isCorrect: false,
+    });
+    const guessedIds = async (h: Awaited<ReturnType<typeof setup>>, id?: string) =>
+      (await h.sync(id)).snapshot.roundSummary!.guesses.map((item) => item.character.id);
+
+    test("上游按人分组送来，展示按真实先后；局中加入的人看到同一个先后", async () => {
+      let now = 1_000;
+      const h = await setup({}, { now: () => now });
+      h.upstream.broadcast("gameStart", h.start(character));
+      const history = ["one", "two"].map((username) => ({
+        username,
+        guesses: [] as ReturnType<typeof guess>[],
+      }));
+      for (const [player, id] of [
+        [1, 11],
+        [0, 12],
+        [0, 13],
+        [1, 14],
+      ] as const) {
+        now += 1_000;
+        history[player]!.guesses.push(guess(id));
+        h.upstream.broadcast("guessHistoryUpdate", { guesses: history });
+      }
+      now += 1_000;
+      await h.join("late");
+      const late = h.upstream.sockets.at(-1)!;
+      late.receive("gameStart", h.start(character));
+      late.receive("guessHistoryUpdate", { guesses: history });
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses: history });
+      expect(await guessedIds(h)).toEqual([11, 12, 13, 14]);
+      expect(await guessedIds(h, "late")).toEqual([11, 12, 13, 14]);
+    });
+
+    test("一次收到一整段历史时分不出时刻，按轮次与各人第几次交错排，不按人成段", async () => {
+      const h = await setup();
+      h.upstream.broadcast("gameStart", h.start(character));
+      const round = (id: number, value: number) => ({ ...guess(id), round: value });
+      const guesses = [
+        { username: "one", guesses: [round(21, 1), round(23, 2), round(26, 3)] },
+        { username: "two", guesses: [round(22, 1), round(24, 2), round(25, 2)] },
+      ];
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses });
+      expect(await guessedIds(h)).toEqual([21, 22, 23, 24, 25, 26]);
+    });
+  });
+
   test("相同载荷新局开始后旧查询返回不能提交或占用新局资料缓存", async () => {
     const pending = deferred<CEECharacterView>(),
       started = deferred<void>();

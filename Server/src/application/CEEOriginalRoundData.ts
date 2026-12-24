@@ -8,7 +8,19 @@ import { AppError } from "../domain/Errors";
 export class CEEOriginalRoundData {
   private readonly characters = new Map<number, Promise<CEECharacterView>>();
   private readonly extras = new Map<number, Promise<CEERawCharacter | null>>();
+  private readonly guessTimes = new Map<string, number>();
   constructor(private readonly data: CEEDataProvider) {}
+
+  /**
+   * 某人第几次猜测是什么时候的：上游的历史按人分组、不带时间，只有第一次送到时知道先后。
+   * 同房共用一份，后来的人也看得到真实先后；按昵称记，重连换了玩家号仍认得。
+   */
+  guessedAt(playerName: string, index: number, now: number): number {
+    const key = `${index}:${playerName}`;
+    const seen = this.guessTimes.get(key) ?? now;
+    this.guessTimes.set(key, seen);
+    return seen;
+  }
 
   getCharacter(id: number, settings: CEESettings): Promise<CEECharacterView> {
     let pending = this.characters.get(id);
