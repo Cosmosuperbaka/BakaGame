@@ -1,30 +1,5 @@
+import { shellKey } from "./shell-key.mjs";
 import { shells } from "./shells.generated.mjs";
-
-const publicPages = new Set([
-  "/",
-  "/whoisfaker",
-  "/songuessr",
-  "/cee",
-  "/abouts",
-  "/abouts/changelog",
-  "/abouts/privacy",
-  "/abouts/terms",
-]);
-const runtimePages = new Set([
-  "/admin",
-  "/status",
-  "/songuessr/solo",
-  "/cee/ranked",
-  "/animecharguessr",
-]);
-
-export function shellKey(pathname) {
-  const normalized = pathname.replace(/\/+$/, "").toLowerCase() || "/";
-  if (publicPages.has(normalized)) return normalized;
-  if (runtimePages.has(normalized)) return "@runtime";
-  const room = /^\/(whoisfaker|songuessr|cee)\/room\/[^/]+$/.exec(normalized);
-  return room ? "@room/" + room[1] : null;
-}
 
 export default {
   fetch(request) {
