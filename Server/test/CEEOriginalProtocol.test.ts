@@ -6,11 +6,26 @@ import {
   originalPlayers,
   originalScores,
   originalSettings,
+  toOriginalMessage,
   toOriginalSettings,
   toOriginalCharacter,
 } from "../src/infrastructure/CEEOriginalProtocol";
 
 describe("原版协议转换", () => {
+  test("聊天写成原版留言：表情只写名字，换行并成空格，太长截断加省略号", () => {
+    const fifteen = "一二三四五六七八九十甲乙丙丁戊";
+    expect(toOriginalMessage(fifteen)).toBe(fifteen);
+    expect(toOriginalMessage(`${fifteen}己`)).toBe(`${fifteen}...`);
+    expect(toOriginalMessage("第一行\n第二行")).toBe("第一行 第二行");
+    // 按看到的字数算，不把一个组合表情从中间切开。
+    const family = "👨‍👩‍👧";
+    expect(toOriginalMessage(family.repeat(16))).toBe(`${family.repeat(15)}...`);
+    const sticker = "@@sticker@@/stickers/0123456789abcdef01234567.webp";
+    expect(toOriginalMessage(sticker, "示例表情包_开心")).toBe("[示例表情包_开心]");
+    expect(toOriginalMessage(sticker)).toBe("[表情]");
+    expect(toOriginalMessage(sticker, null)).toBe("[表情]");
+  });
+
   test("保留远端答案资料和标签顺序，并在服务端完成加解密", () => {
     const remote = {
       id: 12,

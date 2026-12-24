@@ -87,6 +87,19 @@ describe("聊天敏感词检测只做一次", () => {
     const who = await enter("host", "native", "1234");
     await expect(chat(who, "测 试 违 禁 词 A")).rejects.toMatchObject({ code: "TEXT_SENSITIVE" });
   });
+
+  test("原版房：随表情带来的名字会写进原版留言，同样要过检测", async () => {
+    const { enter, run } = setup();
+    const { id, ...session } = await enter("host", "original", "4321");
+    const send = (sticker: string) =>
+      run(id, {
+        type: "cee.chat.send",
+        ...session,
+        payload: { text: "@@sticker@@/stickers/a.webp", sticker },
+      });
+    await expect(send(BAD)).rejects.toMatchObject({ code: "TEXT_SENSITIVE" });
+    await send("示例表情包_开心");
+  });
 });
 
 /** 入口筛查要挑对字段、按对顺序：额度、聊天限流、敏感词、检索配额各管各的，路由之前一律先过。 */

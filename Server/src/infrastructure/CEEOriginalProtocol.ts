@@ -8,6 +8,7 @@ import {
   type CEEScoreDetail,
   type CEESettings,
 } from "../shared/CEE";
+import { STICKER_PREFIX } from "../shared/ModelValues";
 
 export const originalObject = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -146,6 +147,22 @@ export function toOriginalCharacter(character: CEECharacterView): Record<string,
 
 export const encodeOriginalCharacter = (character: CEECharacterView, secret: string): string =>
   aesEncrypt(JSON.stringify(toOriginalCharacter(character)), secret);
+
+/** 原版网页的留言框最多写这么多字，玩家列表也按这个长度排。 */
+const ORIGINAL_MESSAGE_LENGTH = 15;
+const graphemes = new Intl.Segmenter("zh", { granularity: "grapheme" });
+
+/** 聊天写成原版玩家名后面的那句留言：表情只写名字，换行并成空格，太长的截断加省略号。 */
+export function toOriginalMessage(text: string, sticker?: string | null): string {
+  if (text.startsWith(STICKER_PREFIX)) return `[${sticker || "表情"}]`;
+  const characters = Array.from(
+    graphemes.segment(text.replace(/\s+/g, " ")),
+    (item) => item.segment
+  );
+  return characters.length > ORIGINAL_MESSAGE_LENGTH
+    ? `${characters.slice(0, ORIGINAL_MESSAGE_LENGTH).join("")}...`
+    : characters.join("");
+}
 
 /**
  * 上游设置转为本地设置。出题方式只在本服务端记录（原版协议没有这一项），

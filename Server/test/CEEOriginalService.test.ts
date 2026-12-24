@@ -433,11 +433,14 @@ describe("原版房间适配", () => {
       "createRoom",
       "joinRoom",
     ]);
+    // 只写进发言人自己在原版的留言，不借别人的上游连接。
     expect(
-      upstream.sockets.every((socket) =>
-        socket.sent.every((item) => item.event !== "updatePlayerMessage")
+      upstream.sockets.map((socket) =>
+        socket.sent
+          .filter((item) => item.event === "updatePlayerMessage")
+          .map((item) => item.payload)
       )
-    ).toBe(true);
+    ).toEqual([[{ roomId: "1234", message: "你好" }], []]);
     await request(service, "first", { id: "leave", type: "cee.room.leave", payload: {} });
     await expect(
       request(service, "first", {

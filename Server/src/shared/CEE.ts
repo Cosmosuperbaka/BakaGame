@@ -359,7 +359,14 @@ export const CEEPayloadSchemas = {
   "cee.player.approveSpectate": t.Object({ playerId, approved: t.Boolean() }, strict),
   "cee.room.kick": t.Object({ playerId }, strict),
   "cee.room.transferHost": t.Object({ playerId }, strict),
-  "cee.chat.send": t.Object({ text: t.String({ minLength: 1, maxLength: 500 }) }, strict),
+  "cee.chat.send": t.Object(
+    {
+      text: t.String({ minLength: 1, maxLength: 500 }),
+      /** 表情的全名「包名_表情名」：原版网页看不到图，只能显示名字；只有原版房用得到。 */
+      sticker: t.Optional(t.Union([t.String({ minLength: 1, maxLength: 60 }), t.Null()])),
+    },
+    strict
+  ),
   "cee.character.search": t.Object({ keyword: t.String({ minLength: 1, maxLength: 80 }) }, strict),
   "cee.subject.search": t.Object({ keyword: t.String({ minLength: 1, maxLength: 80 }) }, strict),
   "cee.subject.characters": t.Object({ subjectId: id }, strict),

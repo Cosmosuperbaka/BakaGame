@@ -9,13 +9,14 @@ import { createCEEOriginalSocket } from "../infrastructure/CEEOriginalSocket";
 import {
   originalObject,
   originalString,
+  toOriginalMessage,
   toOriginalSettings,
 } from "../infrastructure/CEEOriginalProtocol";
 import {
   createDefaultCEESettings,
   type CEERoomClientMessage,
-  type CEEPayload,
   type CEERoomEnterResult,
+  type CEEPayload,
   type CEESettings,
 } from "../shared/CEE";
 import {} from "./CEEOriginalEvents";
@@ -296,7 +297,7 @@ export class CEEOriginalService {
       case "cee.game.imageHint":
         return requestImageHint(this.ctx, session);
       case "cee.chat.send":
-        return this.chat(session, message.payload.text);
+        return this.chat(session, message.payload);
       case "cee.player.team":
         return send("updatePlayerTeam", {
           team: message.payload.team === null ? null : String(message.payload.team),
@@ -557,7 +558,10 @@ export class CEEOriginalService {
     return "random";
   }
 
-  private chat(session: CEEOriginalSession, text: string): unknown {
+  private chat(
+    session: CEEOriginalSession,
+    { text, sticker }: CEEPayload<"cee.chat.send">
+  ): unknown {
     const me = selfOf(session);
     const room = this.chats.get(session.roomId)!;
     const message = {
@@ -570,6 +574,11 @@ export class CEEOriginalService {
     };
     if (!message.text) throw new AppError("CHAT_EMPTY", "消息不能为空");
     room.chat = [...room.chat, message].slice(-100);
+    // 原版没有聊天栏，只有玩家名后面的一句留言；与原版网页一样只管发，不等回执。
+    session.socket.emit("updatePlayerMessage", {
+      roomId: session.roomId,
+      message: toOriginalMessage(message.text, sticker),
+    });
     for (const peer of this.sessions.values())
       if (peer.confirmed && peer.roomId === session.roomId) publish(this.ctx, peer);
     return { message };

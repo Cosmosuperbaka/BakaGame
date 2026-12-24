@@ -46,6 +46,7 @@ export {
   isPermanentRoomError,
   protocolErrorCode,
   ROOM_ID_TEST_MODE,
+  STICKER_PREFIX,
 } from "./ModelValues";
 export { GAME_IDS, SERVER_SHUTDOWN_MESSAGE } from "./Protocol";
 export { RUNTIME_SETTING_COPY } from "./RuntimeSettingValues";

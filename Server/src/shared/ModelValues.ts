@@ -78,3 +78,6 @@ export const ANTI_CHEAT_REVIEW_STATUSES = ["open", "cleared", "actioned"] as con
 
 /** 音乐平台。 */
 export const MUSIC_PLATFORMS = ["netease", "qq"] as const;
+
+/** 表情消息的前缀：后面接站内表情图的路径，用来与普通文字区分。 */
+export const STICKER_PREFIX = "@@sticker@@";

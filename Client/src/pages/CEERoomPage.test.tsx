@@ -198,6 +198,18 @@ describe("CEE 房间页顶栏的设置面板", () => {
   });
 });
 
+vi.mock("virtual:sticker-manifest", () => ({
+  default: {
+    packs: [
+      {
+        name: "夜愿华章",
+        dir: "nightwish",
+        items: [{ key: "clap", label: "鼓掌", path: "/emojis/nightwish/audience_clap.gif" }],
+      },
+    ],
+  },
+}));
+
 describe("CEE 房间页的聊天与断线提示", () => {
   it("聊天栏发出的命令带上输入的原文，发出后输入框清空", async () => {
     const sendCommand = vi.fn().mockResolvedValue({});
@@ -214,6 +226,29 @@ describe("CEE 房间页的聊天与断线提示", () => {
       expect(sendCommand).toHaveBeenCalledWith("cee.chat.send", { text: "这波我猜到了" })
     );
     await waitFor(() => expect(input).toHaveValue(""));
+  });
+
+  it("原版房发表情时带上名字，好写进原版留言；增强房不带", async () => {
+    const sendCommand = vi.fn().mockResolvedValue({});
+    const sticker = "@@sticker@@/emojis/nightwish/audience_clap.gif";
+    enterRoom(false);
+    useCEEStore.setState({ sendCommand: sendCommand as unknown as GameSendCommand<CEECommandMap> });
+    mount();
+    const sendSticker = async () => {
+      const input = screen.getByRole("combobox", { name: "聊天消息" });
+      fireEvent.change(input, { target: { value: sticker } });
+      fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+      await waitFor(() => expect(input).toHaveValue(""));
+    };
+    await sendSticker();
+    act(() =>
+      useCEEStore.setState((state) => ({ snapshot: { ...state.snapshot!, source: "original" } }))
+    );
+    await sendSticker();
+    expect(sendCommand.mock.calls).toEqual([
+      ["cee.chat.send", { text: sticker }],
+      ["cee.chat.send", { text: sticker, sticker: "夜愿华章_鼓掌" }],
+    ]);
   });
 
   it("聊天发送失败以错误提示报出", async () => {

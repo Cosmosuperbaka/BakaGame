@@ -14,6 +14,7 @@ import { useMinWidth } from "@/hooks/UseMinWidth";
 import { useUnreadCount } from "@/hooks/UseUnreadCount";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
 import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
+import { stickerNameOf } from "@/lib/Stickers";
 import { CEE_SOURCE_LABELS, ceeDisplayRound, ceePerspective, ceeRoomPath } from "@/lib/CEESession";
 
 export default function CEERoomPage() {
@@ -24,7 +25,11 @@ export default function CEERoomPage() {
   const showError = (error: unknown) =>
     useCEEStore.getState().showToast(ceeErrorMessage(error), "error");
   const sendChat = async (text: string) => {
-    await useCEEStore.getState().sendCommand("cee.chat.send", { text });
+    // 原版网页看不到表情图，只能显示名字；名字在前端的表情清单里，随消息一起交给服务端转成原版留言。
+    const sticker = snapshot?.source === "original" ? await stickerNameOf(text) : undefined;
+    await useCEEStore
+      .getState()
+      .sendCommand("cee.chat.send", sticker ? { text, sticker } : { text });
   };
   const ready = snapshot && privateState && snapshot.roomId === lifecycle.roomId;
   // 反作弊房要挡录屏与投屏：只在确认进了该房间后开启；断线保留画面时照常挡着，换房、离开与让出房间都会恢复。
