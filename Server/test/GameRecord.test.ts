@@ -566,6 +566,7 @@ describe("测试房不写对局记录", () => {
   });
 
   test("猜歌：测试房结算与关房后记录器没有被调用，同一流程的普通房照常记录", async () => {
+    const clip = { startTime: 12_000, endTime: 24_000 };
     const play = async (roomId: string) => {
       const { records, finishes, recorder } = capture();
       const service = new SonGuessrService({
@@ -617,7 +618,7 @@ describe("测试房不写对局记录", () => {
         id: "submit",
         type: "song.game.submitSong",
         roomId,
-        payload: { songId: "answer" },
+        payload: { songId: "answer", clip },
       });
       await songExecute(service, guesser, {
         id: "audio",
@@ -637,7 +638,12 @@ describe("测试房不写对局记录", () => {
 
     const plain = await play("1234");
     expect(plain.records).toHaveLength(1);
-    expect(plain.records[0]).toMatchObject({ game: "song", roomId: "1234" });
+    // 出题人切的是哪一段也记下来，回放放的就是它。
+    expect(plain.records[0]).toMatchObject({
+      game: "song",
+      roomId: "1234",
+      summary: { song: { clip } },
+    });
     expect(plain.finishes).toHaveLength(1);
 
     const test = await play(ROOM_ID_TEST_MODE);
