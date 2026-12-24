@@ -140,6 +140,21 @@ describe("客户端通道判定", () => {
       false
     );
   });
+  test("带有效签名的外来模块只标可疑，不与软失败累加；没签名的照旧拒", () => {
+    const signed = "module_third_party_signed:ime-core.dll";
+    expect(judgeSelfCheck({ ...clean, softFail: [signed] })).toEqual({
+      trusted: true,
+      integrity: "suspect",
+    });
+    // 用输入法的玩家再碰上一条软失败仍在放行范围内，与没装输入法的玩家同一条线
+    expect(judgeSelfCheck({ ...clean, softFail: [signed, "parent_process"] }).trusted).toBe(true);
+    expect(
+      judgeSelfCheck({ ...clean, softFail: [signed, "parent_process", "devtools"] }).trusted
+    ).toBe(false);
+    expect(
+      judgeSelfCheck({ ...clean, hardFail: ["module_not_allowed:x.dll"], softFail: [signed] })
+    ).toEqual({ trusted: false, integrity: "clean", reason: "module_not_allowed:x.dll" });
+  });
   test("仅密钥保护降级不影响准入：DPAPI 不可用与 attestation degraded 都放行", () => {
     expect(judgeSelfCheck({ hardFail: [], softFail: [], keyProtection: "software" })).toEqual({
       trusted: true,

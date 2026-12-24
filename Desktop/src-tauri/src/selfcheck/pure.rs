@@ -35,6 +35,40 @@ pub fn path_allowed(raw_path: &str, prefixes: &[String]) -> bool {
     })
 }
 
+/// 白名单目录之外的模块的结论，带上用于本地诊断的那条路径
+#[derive(Debug, PartialEq, Eq)]
+pub enum OutsideModules<'a> {
+    /// 全部模块都在白名单目录里
+    None,
+    /// 有白名单之外的模块，但每一个都带有效签名
+    Signed(&'a str),
+    /// 至少有一个白名单之外的模块没有有效签名
+    Unsigned(&'a str),
+}
+
+/// 判定白名单目录之外的模块：结论按最坏的那个定，一个带签名的模块不能替旁边没签名的打掩护。
+///
+/// `is_signed` 由调用方给（真正的校验要读整个文件）：只对白名单之外的模块调用，遇到没签名的就停。
+pub fn judge_outside_modules<'a>(
+    paths: impl IntoIterator<Item = &'a str>,
+    prefixes: &[String],
+    mut is_signed: impl FnMut(&str) -> bool,
+) -> OutsideModules<'a> {
+    let mut verdict = OutsideModules::None;
+    for path in paths {
+        if path_allowed(path, prefixes) {
+            continue;
+        }
+        if !is_signed(path) {
+            return OutsideModules::Unsigned(path);
+        }
+        if verdict == OutsideModules::None {
+            verdict = OutsideModules::Signed(path);
+        }
+    }
+    verdict
+}
+
 /// 白名单前缀：系统目录、自身安装目录、WebView2 运行时目录，外加追加项
 pub fn build_prefixes(sources: &PrefixSources) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -242,6 +276,55 @@ mod tests {
             "盘符根目录追加项应覆盖整盘"
         );
         assert!(!path_allowed(r"D:\Tools\one.dll.evil", &prefixes));
+    }
+
+    const SYSTEM: &str = r"C:\Windows\System32\kernel32.dll";
+    const IME: &str = r"C:\Program Files\SomeIME\1.0\tsf-core.dll";
+    const OVERLAY: &str = r"D:\Tools\Overlay\hook64.dll";
+    const INJECTED: &str = r"C:\Users\me\Downloads\x.dll";
+
+    /// 白名单里的模块不验签：每次自检都要跑，几十个系统模块逐个读文件太慢，也没有意义
+    #[test]
+    fn allowed_modules_are_never_sent_to_signature_check() {
+        let prefixes = build_prefixes(&sources());
+        let verdict = judge_outside_modules([SYSTEM], &prefixes, |path| {
+            panic!("白名单内的模块不该验签：{path}")
+        });
+        assert_eq!(verdict, OutsideModules::None);
+        assert_eq!(
+            judge_outside_modules([], &prefixes, |_| false),
+            OutsideModules::None
+        );
+    }
+
+    #[test]
+    fn signed_modules_outside_are_distinguished_from_unsigned_ones() {
+        let prefixes = build_prefixes(&sources());
+        assert_eq!(
+            judge_outside_modules([SYSTEM, IME, OVERLAY], &prefixes, |_| true),
+            OutsideModules::Signed(IME)
+        );
+        assert_eq!(
+            judge_outside_modules([SYSTEM, INJECTED], &prefixes, |_| false),
+            OutsideModules::Unsigned(INJECTED)
+        );
+    }
+
+    /// 签名有效的模块排在前面或后面，都不能盖过没签名的那个；取不到路径的模块按没签名算
+    #[test]
+    fn one_unsigned_module_decides_regardless_of_order() {
+        let prefixes = build_prefixes(&sources());
+        let is_signed = |path: &str| path == IME;
+        for paths in [[IME, INJECTED], [INJECTED, IME]] {
+            assert_eq!(
+                judge_outside_modules(paths, &prefixes, is_signed),
+                OutsideModules::Unsigned(INJECTED)
+            );
+        }
+        assert_eq!(
+            judge_outside_modules([IME, ""], &prefixes, is_signed),
+            OutsideModules::Unsigned("")
+        );
     }
 
     /// 可重试错误码遇到时重试直到成功；其它错误码当场放弃；用尽次数后仍失败才返回 None

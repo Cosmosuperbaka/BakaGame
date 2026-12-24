@@ -112,7 +112,7 @@ export class InMemoryClientChannelStore implements ClientChannelStore {
 /**
  * 硬失败：完整性已被破坏，或有证据表明检测本身被动过手脚（检测跑不动 = 有人让它在跑不动）。
  * 软失败：可疑但不构成结论（父进程异常、devtools 打开、未知无障碍服务、分身工作资料）。
- * `mark`：既不是作弊证据也不能当成「检测跑过且干净」，放行但标 `suspect`。
+ * `mark`：既不是作弊证据也不能当成「检测跑过且干净」，放行但标 `suspect`；不与软失败累加。
  * `keyProtection = "software"`（DPAPI 不可用）不在这里，它是环境探测、不进清单。
  *
  * 词表必须两边都收：移动端报的 id 在服务端查不到就会撞上面那条失败关闭，
@@ -134,6 +134,9 @@ export const SELF_CHECK_WEIGHTS: Record<string, SelfCheckWeight> = {
   ldr_enumeration_failed: "hard",
   parent_process: "soft",
   devtools: "soft",
+  // 输入法、悬浮窗这类软件会把自己的 DLL 挂进每个窗口进程，签名有效就只标记；
+  // 若算软失败，用着这类软件的玩家再碰上一条别的软失败就会被拒。
+  module_third_party_signed: "mark",
   platform_unsupported: "mark",
   // —— 移动：Mobile/android/app/src/main/java/website/baka/game/channel/SelfCheck.kt ——
   accessibility_automation: "hard",

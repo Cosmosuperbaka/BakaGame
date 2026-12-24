@@ -10,12 +10,15 @@
 //! 它写在 `hardFail` 格里，但服务端按权重表判定、不看壳填进了哪一格：权重表把它归为
 //! `mark`（放行并标记 suspect），以服务端为准。壳侧 `verdict()` 只按格子数数，这一项在
 //! 日志里会显示成 Untrusted，与服务端结论不同，不要据此排查准入。
+//! `module_third_party_signed` 同样是 `mark`：它写在 `softFail` 格里，但不与别的软失败累加。
 
 use serde::Serialize;
 
 mod pure;
 #[cfg(target_os = "windows")]
-use pure::{first_difference, sorted_bases};
+mod signature;
+#[cfg(target_os = "windows")]
+use pure::{first_difference, sorted_bases, OutsideModules};
 
 /// 私钥保护档位：DPAPI 可用记 `hardware`，降级记 `software`（计划 P2.3 的环境探测，不计分）
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -71,6 +74,8 @@ pub const CHECK_DEBUG_OBJECT_HANDLE: &str = "debug_object_handle";
 /// 按失败关闭处理（正常 Windows 一定有这个导出，取不到本身就是被篡改的信号）。
 pub const CHECK_DEBUG_QUERY_FAILED: &str = "debug_query_unavailable";
 pub const CHECK_MODULE_NOT_ALLOWED: &str = "module_not_allowed";
+/// 白名单目录之外的模块全都带有效数字签名：输入法、悬浮窗这类软件的正常挂载，不是注入证据
+pub const CHECK_MODULE_SIGNED: &str = "module_third_party_signed";
 pub const CHECK_MODULE_ENUM_FAILED: &str = "module_enumeration_failed";
 pub const CHECK_LDR_MISMATCH: &str = "ldr_list_mismatch";
 pub const CHECK_LDR_ENUM_FAILED: &str = "ldr_enumeration_failed";
@@ -189,12 +194,20 @@ pub fn run(key_protection: KeyProtection) -> SelfCheckReport {
                     );
                     report.hard_fail.push(CHECK_LDR_MISMATCH.into());
                 }
-                if let Some(hit) = modules.iter().find(|m| !module_allowed(&m.path)) {
-                    diag::hard(
-                        CHECK_MODULE_NOT_ALLOWED,
-                        &format!("{} @ {}", hit.name, hit.path),
-                    );
-                    report.hard_fail.push(CHECK_MODULE_NOT_ALLOWED.into());
+                match pure::judge_outside_modules(
+                    modules.iter().map(|m| m.path.as_str()),
+                    &allowed_prefixes(),
+                    signature::is_signed,
+                ) {
+                    OutsideModules::None => {}
+                    OutsideModules::Signed(path) => {
+                        diag::soft(CHECK_MODULE_SIGNED, path);
+                        report.soft_fail.push(CHECK_MODULE_SIGNED.into());
+                    }
+                    OutsideModules::Unsigned(path) => {
+                        diag::hard(CHECK_MODULE_NOT_ALLOWED, path);
+                        report.hard_fail.push(CHECK_MODULE_NOT_ALLOWED.into());
+                    }
                 }
             }
             (None, _) => {
@@ -248,7 +261,6 @@ pub fn run(key_protection: KeyProtection) -> SelfCheckReport {
 
 #[cfg(target_os = "windows")]
 struct ModuleRecord {
-    name: String,
     path: String,
     base: usize,
 }
@@ -283,7 +295,6 @@ fn toolhelp_modules() -> Option<Vec<ModuleRecord>> {
     while more == w::TRUE && guard < 8192 {
         guard += 1;
         out.push(ModuleRecord {
-            name: w::from_wide_array(&entry.sz_module),
             path: w::from_wide_array(&entry.sz_exe_path),
             base: entry.mod_base_addr as usize,
         });
@@ -426,15 +437,7 @@ fn query_debug_object_handle() -> Option<bool> {
 }
 
 /// 模块路径白名单：系统目录、自身安装目录、WebView2 运行时目录，外加 `BAKA_MODULE_ALLOWLIST` 追加项。
-///
-/// 已知短板：签名校验（Authenticode）没实现，见 README「未验证与 TODO」。
-/// 目前只按路径判定，因此白名单外的模块一律硬失败；`BakaAntiCheat` 默认关闭，普通房不受影响。
-#[cfg(target_os = "windows")]
-fn module_allowed(raw_path: &str) -> bool {
-    pure::path_allowed(raw_path, &allowed_prefixes())
-}
-
-/// 从环境与进程信息里取白名单前缀的来源，判定与构造都在 `pure` 里
+/// 白名单之外的模块再看数字签名。这里只从环境与进程信息里取前缀的来源，判定与构造都在 `pure` 里
 #[cfg(target_os = "windows")]
 fn allowed_prefixes() -> Vec<String> {
     let system_root = std::env::var("SystemRoot")
@@ -588,6 +591,52 @@ mod tests {
             "两份模块列表基址不一致"
         );
     }
+
+    /// 把一个可执行文件当模块映射进测试进程：不跑它的入口、不解析依赖，但两份模块列表里都有它
+    fn map_module(path: &std::path::Path) {
+        const DONT_RESOLVE_DLL_REFERENCES: u32 = 0x1;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn LoadLibraryExW(
+                name: *const u16,
+                file: *mut std::ffi::c_void,
+                flags: u32,
+            ) -> *mut std::ffi::c_void;
+        }
+        let name = crate::winapi::wide(path.to_str().expect("测试路径应是合法 UTF-8"))
+            .expect("测试路径不含 0");
+        let module = unsafe {
+            LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), DONT_RESOLVE_DLL_REFERENCES)
+        };
+        assert!(!module.is_null(), "应能映射 {}", path.display());
+    }
+
+    /// 走完整的自检：外来模块带有效签名时只标记，不进硬失败；再来一个没签名的，照旧硬失败。
+    /// 两步放在同一条用例里：载入的模块不卸载，分开写会互相影响。
+    #[test]
+    fn signed_outside_module_is_marked_and_unsigned_one_still_fails_hard() {
+        // 映射中的模块删不掉，临时目录会留在系统临时区里，由系统清理
+        let dir = crate::test_support::TempDir::new("outside-modules");
+        let root = std::env::var("SystemRoot").expect("SystemRoot 必须存在");
+        let signed = dir.path().join("signed.dll");
+        std::fs::copy(std::path::Path::new(&root).join("explorer.exe"), &signed)
+            .expect("应能复制带签名的样本");
+        map_module(&signed);
+        let report = run(KeyProtection::Software);
+        assert!(report.soft_fail.iter().any(|id| id == CHECK_MODULE_SIGNED));
+        assert!(!report.hard_fail.iter().any(|id| id == CHECK_MODULE_NOT_ALLOWED));
+
+        let unsigned = dir.path().join("unsigned.dll");
+        std::fs::copy(
+            std::env::current_exe().expect("应能取到测试程序路径"),
+            &unsigned,
+        )
+        .expect("应能复制没签名的样本");
+        map_module(&unsigned);
+        let report = run(KeyProtection::Software);
+        assert!(report.hard_fail.iter().any(|id| id == CHECK_MODULE_NOT_ALLOWED));
+        assert!(!report.soft_fail.iter().any(|id| id == CHECK_MODULE_SIGNED));
+    }
 }
 
 /// 与平台无关的判定口径：壳侧日志用的同口径复核，以及上报词表的字面量
@@ -646,6 +695,7 @@ mod verdict_tests {
                 CHECK_DEBUG_OBJECT_HANDLE,
                 CHECK_DEBUG_QUERY_FAILED,
                 CHECK_MODULE_NOT_ALLOWED,
+                CHECK_MODULE_SIGNED,
                 CHECK_MODULE_ENUM_FAILED,
                 CHECK_LDR_MISMATCH,
                 CHECK_LDR_ENUM_FAILED,
@@ -659,6 +709,7 @@ mod verdict_tests {
                 "debug_object_handle",
                 "debug_query_unavailable",
                 "module_not_allowed",
+                "module_third_party_signed",
                 "module_enumeration_failed",
                 "ldr_list_mismatch",
                 "ldr_enumeration_failed",
