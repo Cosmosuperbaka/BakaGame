@@ -23,10 +23,10 @@ import { CEECharacterImage } from "./CEECharacterImage";
 import {
   CEE_COMPARISON,
   CEE_FIELD_LABEL,
-  CEE_GENDER_TEXT,
   CEE_TONE_CLASS,
   CEE_UNKNOWN_NUMBER,
 } from "./CEEComparison";
+import { CEEGenderMark } from "./CEEGenderMark";
 import "./CEEFeedbackTable.css";
 
 type NumericField = Exclude<
@@ -35,7 +35,7 @@ type NumericField = Exclude<
 >;
 
 /**
- * 一格数值：值与指向答案的箭头同处一个色块；成对的字段上下叠放，读屏先报字段名再报值。
+ * 一格数值：值与指向答案的箭头同处一个色块，性别画成符号；成对的字段上下叠放，读屏先报字段名再报值。
  * `flip` 只在新到的那一行上打开：色块挂 `clueFlipChip`，跟着行的错峰逐格翻开。
  */
 function ValueChip({
@@ -49,11 +49,6 @@ function ValueChip({
 }) {
   const { label, icon: Icon, tone } = CEE_COMPARISON[data.comparison];
   const missing = data.value === "" || data.value === "?" || data.value === CEE_UNKNOWN_NUMBER;
-  const text = missing
-    ? "未知"
-    : field === "gender"
-      ? (CEE_GENDER_TEXT[data.value as CEECharacterView["gender"]] ?? "未知")
-      : data.value;
   // 字段名只在读屏里出现，视觉上只剩数值与箭头；悬停补上「字段名：判定」，与读屏口径一致。
   return (
     <Hint label={`${CEE_FIELD_LABEL[field]}：${label}`}>
@@ -65,7 +60,13 @@ function ValueChip({
         )}
       >
         <span className="sr-only">{CEE_FIELD_LABEL[field]}</span>
-        <span>{text}</span>
+        {field === "gender" ? (
+          <span className="inline-flex">
+            <CEEGenderMark gender={missing ? "?" : (data.value as CEECharacterView["gender"])} />
+          </span>
+        ) : (
+          <span>{missing ? "未知" : data.value}</span>
+        )}
         <Icon className="size-3.5 shrink-0" role="img" aria-label={label} />
       </motion.span>
     </Hint>

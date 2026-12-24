@@ -78,7 +78,8 @@ describe("角色反馈", () => {
     render(<CEEFeedbackTable guesses={[guess]} />);
     const [profile, works, years] = screen.getAllByRole("cell");
     expect(within(profile).getByLabelText("匹配")).toBeInTheDocument();
-    expect(profile).toHaveTextContent("性别女");
+    expect(within(profile).getByRole("img", { name: "女" })).toBeInTheDocument();
+    expect(profile).not.toHaveTextContent("女");
     expect(within(profile).getByLabelText("答案更低")).toBeInTheDocument();
     expect(within(works).getByLabelText("答案低很多")).toBeInTheDocument();
     expect(works).toHaveTextContent("最高分未知");
