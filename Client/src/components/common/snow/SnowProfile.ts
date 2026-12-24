@@ -1,3 +1,4 @@
+import { ledgeGrowth, snowSweep } from "@/lib/motion/Snowfall";
 import type { SnowLedgeKind } from "@/lib/Snowfall";
 
 /** 积雪轮廓上的一个采样点：`x` 自左缘起，`height` 是高出边线多少像素。 */
@@ -6,19 +7,13 @@ export interface SnowSample {
   height: number;
 }
 
-/** 被抖落的一处缺口：以 `x` 为中心、`spread` 为半宽的一段雪少了大半。 */
-export interface SnowDent {
-  id: number;
-  x: number;
-  spread: number;
-}
+/** 与采样点一一对应的留存量：1 是完整的雪，0 是扫净，负值是扫净后还要空一会儿才重新积。 */
+export type SnowCover = readonly number[];
 
 /** 采样间距：再密看不出差别，再疏曲线会把小起伏抹平。 */
 const SAMPLE_STEP = 7;
 /** 两端另外加密的采样点（离端点多远）：雪边在这几像素里从零鼓起来，只按间距取会削成一个尖角。 */
 const TIP_SAMPLES = [0.6, 1.8, 3.8];
-/** 缺口中心还剩多少雪。 */
-const DENT_FLOOR = 0.12;
 /** 雪檐盖过边线往下搭多少：没有这一截，雪和卡片之间会露出一条缝。 */
 const LIP = { base: 0.7, drip: 3.4 } as const;
 
@@ -73,18 +68,38 @@ export function snowProfile(width: number, seed: number, kind: SnowLedgeKind): S
   });
 }
 
-/** 扣掉缺口之后的轮廓。 */
-export function dentProfile(
+/** 按留存量压低之后的轮廓。窗口拉宽后采样点变多，多出来的按完整的雪算。 */
+export function coveredProfile(samples: readonly SnowSample[], cover: SnowCover): SnowSample[] {
+  return samples.map(({ x, height }, index) => ({
+    x,
+    height: height * Math.max(0, cover[index] ?? 1),
+  }));
+}
+
+/** 扫过 `from` 到 `to` 这一段：中间扫净，两侧缓坡接回原来的厚度。`removed` 是扫掉的面积（平方像素）。 */
+export function sweepCover(
   samples: readonly SnowSample[],
-  dents: readonly SnowDent[]
-): SnowSample[] {
-  return samples.map(({ x, height }) => {
-    const left = dents.reduce((rest, dent) => {
-      const distance = (x - dent.x) / dent.spread;
-      return rest * (1 - (1 - DENT_FLOOR) * Math.exp(-distance * distance * 1.6));
-    }, 1);
-    return { x, height: height * left };
+  cover: SnowCover | null,
+  from: number,
+  to: number
+): { cover: SnowCover; removed: number } {
+  let removed = 0;
+  const next = samples.map(({ x, height }, index) => {
+    const before = cover?.[index] ?? 1;
+    const distance = Math.max(from - x, x - to, 0);
+    const slope = smooth(clamp01((distance - snowSweep.core) / snowSweep.edge));
+    const after = Math.min(before, distance <= snowSweep.core ? -snowSweep.rest : slope);
+    const span = ((samples[index + 1]?.x ?? x) - (samples[index - 1]?.x ?? x)) / 2;
+    removed += (Math.max(0, before) - Math.max(0, after)) * height * span;
+    return after;
   });
+  return { cover: next, removed };
+}
+
+/** 过了 `seconds` 秒之后的留存量；全部积满时返回 null。 */
+export function refillCover(cover: SnowCover, seconds: number): SnowCover | null {
+  const next = cover.map((left) => Math.min(1, left + seconds / ledgeGrowth.refill));
+  return next.every((left) => left === 1) ? null : next;
 }
 
 const fixed = (value: number) => Number(value.toFixed(2));
@@ -106,20 +121,27 @@ function curveThrough(points: ReadonlyArray<readonly [number, number]>): string 
 const lipOf = ({ x, height }: SnowSample, seed: number) =>
   LIP.base * clamp01(height / 2) + LIP.drip * clamp01(height / 8) * noise(x, 27, seed + 41) ** 2;
 
-/** 雪的上缘：只描这一条，用来画迎光的边。 */
-export function crestPath(samples: readonly SnowSample[]): string {
+const crestCurve = (samples: readonly SnowSample[]) => {
   const crest = samples.map(({ x, height }) => [x, -height] as const);
   return `M${fixed(crest[0]![0])} ${fixed(crest[0]![1])}${curveThrough(crest)}`;
+};
+
+/** 雪的上缘：只描这一条，用来画迎光的边。没有雪的地方断开，扫净的边线上不留一道细线。 */
+export function crestPath(samples: readonly SnowSample[]): string {
+  const runs: SnowSample[][] = [];
+  samples.forEach((sample, index) => {
+    // 有雪的一段连同两头落到边线上的那一点
+    const near = [samples[index - 1], sample, samples[index + 1]];
+    if (!near.some((item) => item && item.height > 0)) return;
+    if (index === 0 || runs.length === 0 || runs.at(-1)!.at(-1) !== samples[index - 1])
+      runs.push([]);
+    runs.at(-1)!.push(sample);
+  });
+  return runs.map(crestCurve).join("");
 }
 
 /** 整块雪的闭合轮廓：上缘自左向右，下缘自右向左。 */
 export function bodyPath(samples: readonly SnowSample[], seed: number): string {
   const lip = [...samples].reverse().map((sample) => [sample.x, lipOf(sample, seed)] as const);
-  return `${crestPath(samples)}L${fixed(lip[0]![0])} ${fixed(lip[0]![1])}${curveThrough(lip)}Z`;
-}
-
-/** 缺口所在的那一段完整轮廓：从边线重新长起来，把缺口填平。 */
-export function patchProfile(samples: readonly SnowSample[], dent: SnowDent): SnowSample[] {
-  const reach = dent.spread * 2;
-  return samples.filter(({ x }) => Math.abs(x - dent.x) <= reach);
+  return `${crestCurve(samples)}L${fixed(lip[0]![0])} ${fixed(lip[0]![1])}${curveThrough(lip)}Z`;
 }

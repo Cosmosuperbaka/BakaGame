@@ -9,18 +9,20 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
-import { ledgeGrowth } from "@/lib/motion/Snowfall";
+import { ledgeGrowth, snowSweep } from "@/lib/motion/Snowfall";
 import type { SnowDensity, SnowLedgeKind } from "@/lib/Snowfall";
-import { SnowEngine, type SnowBurst, type SnowPalette } from "./SnowEngine";
+import { SnowEngine, type SnowPalette } from "./SnowEngine";
 import { runSnowLoop } from "./SnowLoop";
 import {
   bodyPath,
+  coveredProfile,
   crestPath,
-  dentProfile,
-  patchProfile,
+  refillCover,
   snowProfile,
-  type SnowDent,
+  sweepCover,
+  type SnowCover,
 } from "./SnowProfile";
+import { onSameLayer, strokeWithin, trackSnowStrokes, type SnowStroke } from "./SnowSweep";
 import "./Snow.css";
 
 /** 画布的像素密度封顶：雪本来就虚，再高只是白白多填像素。 */
@@ -36,7 +38,7 @@ const subscribeReducedMotion = (notify: () => void) => {
 const useReducedMotion = () =>
   useSyncExternalStore(subscribeReducedMotion, () => matchMedia(REDUCED_MOTION).matches);
 
-/** 正在播放的落雪：积雪被抖落时把碎雪交给它画。没有落雪（减弱动效）时为空，积雪也就不抖。 */
+/** 正在播放的落雪：积雪被扫落时把碎雪交给它画。没有落雪（减弱动效）时为空，积雪也就扫不动。 */
 let activeEngine: SnowEngine | null = null;
 /** 本次打开页面从什么时候开始下的雪：换页后新挂载的积雪接着原来的厚度，不从零重积。 */
 let snowingSince: number | null = null;
@@ -106,27 +108,25 @@ export function SnowField({ density }: { density: SnowDensity }) {
   return useReducedMotion() ? null : <FallingSnow density={density} />;
 }
 
-/** 同一处积雪上最多同时有几个缺口：连点时不把整条雪点没。 */
-const MAX_DENTS = 3;
-/** 一次抖落的缺口半宽。 */
-const DENT_SPREAD = 24;
+/** 重新积雪时多久更新一次轮廓：积得很慢，这个间隔里涨的高度不到十分之一像素，看不出跳动。 */
+const REFILL_STEP_MS = 200;
 /** 受光面到背光面的落差（像素）：横线上的雪薄，按卡片的落差取色会整条发蓝。 */
 const LIGHT_SPAN = {
   card: { top: -7, foot: 5 },
   line: { top: -2, foot: 7 },
   ground: { top: -5, foot: 7 },
 } as const;
-/** 雪还没积起来时没有东西可抖。 */
-const SHED_AFTER_SECONDS = 8;
 
-/** 父元素一条边上的积雪：轮廓按实际宽度生成，随时间积厚；点到父元素时，指针附近抖落一小块，再慢慢填平。 */
+/** 父元素一条边上的积雪：轮廓按实际宽度生成，随时间积厚；指针划过就扫掉那一段，空一会儿再慢慢积回来。 */
 export function SnowLedge({ kind }: { kind: SnowLedgeKind }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const driftRef = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(0);
   const [seed] = useState(() => Math.random() * 1000);
   const [settledFor] = useState(snowingFor);
-  const [dents, setDents] = useState<SnowDent[]>([]);
-  const nextDent = useRef(0);
+  const [cover, setCover] = useState<SnowCover | null>(null);
+  // 一帧里可能连着扫几笔，下一笔要接着上一笔的结果算，等不到重新渲染
+  const latestCover = useRef<SnowCover | null>(null);
   const still = useReducedMotion();
   const lightId = useId();
   const light = LIGHT_SPAN[kind];
@@ -141,33 +141,59 @@ export function SnowLedge({ kind }: { kind: SnowLedgeKind }) {
     return () => observer.disconnect();
   }, []);
 
-  const onHostClick = useEffectEvent((event: MouseEvent) => {
+  const samples = useMemo(() => snowProfile(width, seed, kind), [width, seed, kind]);
+
+  const publish = (next: SnowCover | null) => {
+    latestCover.current = next;
+    setCover(next);
+  };
+  const onStroke = useEffectEvent((stroke: SnowStroke) => {
     const host = hostRef.current;
-    if (!host || !activeEngine || snowingFor() < SHED_AFTER_SECONDS) return;
-    if (dents.length >= MAX_DENTS) return;
+    const drift = driftRef.current;
+    if (!host || !drift || !activeEngine) return;
     const rect = host.getBoundingClientRect();
-    // 键盘触发的 click 没有坐标，从中间抖落
-    const offset = event.detail === 0 ? rect.width / 2 : event.clientX - rect.left;
-    const x = Math.min(width - DENT_SPREAD, Math.max(DENT_SPREAD, offset));
-    const burst: SnowBurst = { x: rect.left + x, y: rect.top, width: DENT_SPREAD * 1.7 };
-    activeEngine.shed(burst);
-    nextDent.current += 1;
-    setDents([...dents, { id: nextDent.current, x, spread: DENT_SPREAD }]);
+    const hit = strokeWithin(stroke, rect.top - snowSweep.above, rect.top + snowSweep.below);
+    if (!hit || hit.to < rect.left - snowSweep.core || hit.from > rect.right + snowSweep.core)
+      return;
+    if (!onSameLayer(host, stroke.target)) return;
+    const from = hit.from - rect.left;
+    const to = hit.to - rect.left;
+    const swept = sweepCover(samples, latestCover.current, from, to);
+    publish(swept.cover);
+    const start = Math.max(0, from - snowSweep.core);
+    activeEngine.shed({
+      x: rect.left + start,
+      y: rect.top,
+      width: Math.min(rect.width, to + snowSweep.core) - start,
+      // 画布高 1 像素，量出来的高度就是此刻积到了几成：刚开始下的薄雪扬不起多少
+      area: swept.removed * drift.getBoundingClientRect().height,
+      speed: stroke.speed,
+    });
+  });
+  useEffect(() => trackSnowStrokes((stroke) => onStroke(stroke)), []);
+
+  const refilling = cover !== null;
+  const onRefill = useEffectEvent((seconds: number) => {
+    if (latestCover.current) publish(refillCover(latestCover.current, seconds));
   });
   useEffect(() => {
-    const parent = hostRef.current?.parentElement;
-    if (!parent) return;
-    const listen = (event: MouseEvent) => onHostClick(event);
-    parent.addEventListener("click", listen);
-    return () => parent.removeEventListener("click", listen);
-  }, []);
+    if (!refilling) return;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const now = performance.now();
+      onRefill((now - last) / 1000);
+      last = now;
+    }, REFILL_STEP_MS);
+    return () => clearInterval(timer);
+  }, [refilling]);
 
-  const samples = useMemo(() => snowProfile(width, seed, kind), [width, seed, kind]);
-  const visible = useMemo(() => dentProfile(samples, dents), [samples, dents]);
+  const visible = useMemo(
+    () => (cover ? coveredProfile(samples, cover) : samples),
+    [samples, cover]
+  );
   const body = useMemo(() => bodyPath(visible, seed), [visible, seed]);
   const style = {
     "--snow-settle": `${ledgeGrowth.settle}s`,
-    "--snow-refill": `${ledgeGrowth.refill}s`,
     "--snow-settled": `${-settledFor}s`,
   } as CSSProperties;
 
@@ -181,7 +207,7 @@ export function SnowLedge({ kind }: { kind: SnowLedgeKind }) {
       style={style}
     >
       {width > 0 ? (
-        <svg className="snow-drift" width={width} height={1}>
+        <svg ref={driftRef} className="snow-drift" width={width} height={1}>
           <defs>
             {/* 上亮下冷：同一团雪的受光面与背光面，按像素定位，各处厚薄不同也是同一束光 */}
             <linearGradient
@@ -199,17 +225,6 @@ export function SnowLedge({ kind }: { kind: SnowLedgeKind }) {
           <path className="snow-shade snow-shade-far" d={body} />
           <path className="snow-shade" d={body} />
           <path fill={`url(#${lightId})`} d={body} />
-          {dents.map((dent) => (
-            <path
-              key={dent.id}
-              className="snow-patch"
-              fill={`url(#${lightId})`}
-              d={bodyPath(patchProfile(samples, dent), seed)}
-              onAnimationEnd={() =>
-                setDents((current) => current.filter(({ id }) => id !== dent.id))
-              }
-            />
-          ))}
           <path className="snow-crest" d={crestPath(visible)} />
         </svg>
       ) : null}

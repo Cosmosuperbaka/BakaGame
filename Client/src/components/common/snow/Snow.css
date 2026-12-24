@@ -99,11 +99,6 @@
   vector-effect: non-scaling-stroke;
 }
 
-.snow-patch {
-  transform-origin: 0 0;
-  animation: snow-refill var(--snow-refill) var(--motion-ease-in-out) both;
-}
-
 .snow-ledge[data-still] .snow-drift {
   transform: scaleY(0.85);
   animation: none;
@@ -116,11 +111,5 @@
   }
   10% {
     transform: scaleY(0.4);
-  }
-}
-
-@keyframes snow-refill {
-  from {
-    transform: scaleY(0);
   }
 }

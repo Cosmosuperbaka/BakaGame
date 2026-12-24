@@ -27,17 +27,24 @@ interface Bit {
   age: number;
 }
 
+/** 从一段边沿上扫落的雪。 */
 export interface SnowBurst {
+  /** 这一段的左端与边线的高度。 */
   x: number;
   y: number;
-  /** 碎雪沿边线散布的宽度。 */
   width: number;
+  /** 扫掉的面积（平方像素），决定扬起多少粒。 */
+  area: number;
+  /** 指针的横向速度（像素每秒）。 */
+  speed: number;
 }
 
 /** 每多少平方像素一片雪，以及无论屏幕多大的上限。 */
 const AREA_PER_FLAKE = 8_200;
 const MAX_FLAKES = 170;
 const MAX_CLOSE_FLAKES = 14;
+/** 同时在空中的碎雪上限：沿着顶栏来回猛扫时也不拖慢画面。 */
+const MAX_BITS = 220;
 /** 窄屏（手机）再少一些：屏幕小、离眼睛近，同样的密度看着更挤，电也更金贵。 */
 const NARROW_WIDTH = 768;
 const NARROW_SHARE = 0.8;
@@ -94,7 +101,7 @@ function paintSprite(palette: SnowPalette, crisp: number): HTMLCanvasElement {
 
 /**
  * 落雪的模拟与绘制。两张画布：`back` 垫在页面内容背后（卡片与面板是实底，天然挡住雪），
- * `front` 在内容之上、弹窗之下，只画首页的几片近雪与抖落的碎雪。
+ * `front` 在内容之上、弹窗之下，只画首页的几片近雪与扫落的碎雪。
  * 本类不碰时间与 DOM 事件：调度见 SnowLoop，挂载见 SnowScene。
  */
 export class SnowEngine {
@@ -142,6 +149,10 @@ export class SnowEngine {
     return this.flakes.length;
   }
 
+  get bitCount(): number {
+    return this.bits.length;
+  }
+
   resize(width: number, height: number, pixelRatio: number): void {
     // 拉宽窗口时把已有的雪按比例摊开，不让新露出的一侧空着
     const ratio = this.width ? width / this.width : 1;
@@ -170,14 +181,18 @@ export class SnowEngine {
     return true;
   }
 
-  /** 从一处边沿抖落一把碎雪。 */
-  shed({ x, y, width }: SnowBurst): void {
-    for (let index = 0; index < snowShed.bits; index += 1) {
-      const offset = this.random() - 0.5;
+  /** 扬起刚扫落的碎雪。 */
+  shed({ x, y, width, area, speed }: SnowBurst): void {
+    // 慢慢挪动时每一下只扫掉不到一粒的量：零头按概率进位，累计起来不多不少
+    const wanted = Math.floor(area / snowShed.areaPerBit + this.random());
+    const count = Math.min(wanted, MAX_BITS - this.bits.length);
+    const thickness = width > 0 ? area / width : 0;
+    const carry = Math.min(snowShed.maxCarry, Math.max(-snowShed.maxCarry, speed * snowShed.carry));
+    for (let index = 0; index < count; index += 1) {
       this.bits.push({
-        x: x + offset * width,
-        y: y - this.random() * 4,
-        vx: offset * 2 * snowShed.scatter,
+        x: x + this.random() * width,
+        y: y - this.random() * thickness,
+        vx: (this.random() * 2 - 1) * snowShed.scatter + carry * lerp(0.3, 1, this.random()),
         vy: -this.random() * snowShed.hop,
         radius: lerp(0.9, 2.9, this.random() ** 2),
         age: 0,

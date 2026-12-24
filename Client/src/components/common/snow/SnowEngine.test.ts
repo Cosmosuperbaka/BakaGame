@@ -84,10 +84,39 @@ describe("雪花数量", () => {
   });
 });
 
-it("抖落的碎雪画在前景，消散后把前景清干净就不再碰它", () => {
+it("碎雪的多少跟着扫掉的面积走，来回猛扫也有上限", () => {
+  const burst = { x: 100, y: 100, width: 40, speed: 0 };
+  engine.resize(800, 600, 1);
+  engine.shed({ ...burst, area: 0 });
+  expect(engine.bitCount).toBe(0);
+  engine.shed({ ...burst, area: 100 });
+  const few = engine.bitCount;
+  engine.shed({ ...burst, area: 600 });
+  expect(engine.bitCount - few).toBeGreaterThan(few);
+  for (let index = 0; index < 100; index += 1) engine.shed({ ...burst, area: 600 });
+  expect(engine.bitCount).toBeLessThanOrEqual(220);
+});
+
+it("碎雪顺着指针的方向飞", () => {
+  engine.resize(800, 600, 1);
+  // 贴图的第二个参数是横坐标：同样的一把雪，往右扫的整体落在更右边
+  const landing = (speed: number) => {
+    front.drawImage.mockClear();
+    engine.shed({ x: 400, y: 100, width: 40, area: 600, speed });
+    for (let index = 0; index < 8; index += 1) engine.step(0.05);
+    engine.draw();
+    const xs = front.drawImage.mock.calls.map((call) => call[1] as number);
+    for (let index = 0; index < 30; index += 1) engine.step(0.05);
+    return xs.reduce((sum, x) => sum + x, 0) / xs.length;
+  };
+  engine.setDensity("lobby");
+  expect(landing(1500) - landing(-1500)).toBeGreaterThan(60);
+});
+
+it("扫落的碎雪画在前景，消散后把前景清干净就不再碰它", () => {
   engine.resize(800, 600, 1);
   engine.setDensity("lobby");
-  engine.shed({ x: 100, y: 100, width: 40 });
+  engine.shed({ x: 100, y: 100, width: 40, area: 400, speed: 0 });
   engine.step(0.016);
   engine.draw();
   expect(front.drawImage).toHaveBeenCalled();

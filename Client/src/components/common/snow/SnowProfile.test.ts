@@ -1,5 +1,14 @@
 import { expect, it } from "vitest";
-import { bodyPath, dentProfile, patchProfile, snowProfile } from "./SnowProfile";
+import { ledgeGrowth, snowSweep } from "@/lib/motion/Snowfall";
+import {
+  bodyPath,
+  coveredProfile,
+  crestPath,
+  refillCover,
+  snowProfile,
+  sweepCover,
+  type SnowSample,
+} from "./SnowProfile";
 
 const SEEDS = Array.from({ length: 40 }, (_, index) => index * 13.7);
 const peak = (samples: readonly { height: number }[]) =>
@@ -24,18 +33,35 @@ it("卡片两端收到零，厚薄有起伏；同一颗种子每次都是同一�
   expect(snowProfile(360, 5, "card")).toEqual(samples);
 });
 
-it("缺口只少掉指针附近的雪，补丁覆盖整个缺口", () => {
+const heightAt = (samples: readonly SnowSample[], x: number) =>
+  samples.find((sample) => sample.x >= x)!.height;
+
+it("划过的一段扫净，远处原样不动；同一处再扫一次扫不出雪", () => {
   const samples = snowProfile(360, 5, "card");
-  const dent = { id: 1, x: 120, spread: 24 };
-  const dented = dentProfile(samples, [dent]);
-  const lossAt = (x: number) => {
-    const index = samples.findIndex((sample) => sample.x >= x);
-    return 1 - dented[index]!.height / samples[index]!.height;
-  };
-  expect(lossAt(120)).toBeGreaterThan(0.7);
-  expect(lossAt(260)).toBeLessThan(0.01);
-  const patch = patchProfile(samples, dent);
-  expect(patch[0]!.x).toBeLessThan(100);
-  expect(patch.at(-1)!.x).toBeGreaterThan(140);
-  expect(bodyPath(dented, 5)).toMatch(/^M[^NaN]*Z$/);
+  const first = sweepCover(samples, null, 100, 180);
+  const swept = coveredProfile(samples, first.cover);
+  for (const x of [100, 140, 175]) expect(heightAt(swept, x)).toBe(0);
+  expect(heightAt(swept, 260)).toBe(heightAt(samples, 260));
+  expect(first.removed).toBeGreaterThan(0);
+  expect(bodyPath(swept, 5)).toMatch(/^M[^NaN]*Z$/);
+  // 描边从扫净的一段断开，剩左右两截
+  expect(crestPath(samples).match(/M/g)).toHaveLength(1);
+  expect(crestPath(swept).match(/M/g)).toHaveLength(2);
+  expect(sweepCover(samples, first.cover, 100, 180).removed).toBe(0);
+  // 接着往旁边扫，只算新扫掉的那一截，之前扫净的不会长回来
+  const second = sweepCover(samples, first.cover, 180, 230);
+  expect(second.removed).toBeGreaterThan(0);
+  expect(heightAt(coveredProfile(samples, second.cover), 140)).toBe(0);
+});
+
+it("扫净后先空一会儿，再积回原来的厚度", () => {
+  const samples = snowProfile(360, 5, "card");
+  const { cover } = sweepCover(samples, null, 100, 180);
+  const resting = refillCover(cover, ledgeGrowth.refill * snowSweep.rest * 0.9)!;
+  expect(heightAt(coveredProfile(samples, resting), 140)).toBe(0);
+  const half = refillCover(cover, ledgeGrowth.refill * 0.6)!;
+  const height = heightAt(coveredProfile(samples, half), 140);
+  expect(height).toBeGreaterThan(0);
+  expect(height).toBeLessThan(heightAt(samples, 140));
+  expect(refillCover(cover, ledgeGrowth.refill * 1.2)).toBeNull();
 });

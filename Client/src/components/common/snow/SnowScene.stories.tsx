@@ -28,7 +28,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** 首页：海报、顶栏分隔线与页脚都积雪，几片近雪从海报前飘过；点一下海报会抖落一小块。 */
+/** 首页：海报、顶栏分隔线与页脚都积雪，几片近雪从海报前飘过；鼠标划过积雪就扫掉。 */
 export const Home: Story = {
   name: "首页",
   beforeEach: () => stubSiteFeatures(),

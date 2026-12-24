@@ -1,6 +1,7 @@
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubMatchMedia } from "@/test/MatchMedia";
+import { ledgeGrowth } from "@/lib/motion/Snowfall";
 import { SnowField, SnowLedge } from "./SnowScene";
 
 const frames = new Map<number, FrameRequestCallback>();
@@ -30,6 +31,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(320);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -68,31 +70,72 @@ describe("积雪", () => {
     </>
   );
 
-  it("减弱动效时积雪是静止的，点了也不抖", () => {
+  /** 卡片上沿在视口的 y = 100 处，雪已经积满。 */
+  const placeLedge = () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element
+    ) {
+      return this.matches(".snow-drift")
+        ? new DOMRect(40, 100, 320, 1)
+        : new DOMRect(40, 100, 320, 0);
+    });
+  };
+  const sweep = (container: HTMLElement, from: number, to: number, y: number) => {
+    for (let x = from; x <= to; x += 20)
+      fireEvent(
+        container,
+        new MouseEvent("pointermove", { bubbles: true, clientX: x, clientY: y })
+      );
+  };
+  const outline = (container: HTMLElement) =>
+    container.querySelector(".snow-crest")!.getAttribute("d");
+
+  it("减弱动效时积雪是静止的，划过也不掉", () => {
     stubMatchMedia(true);
-    const { container, getByTestId } = render(<Host snowing />);
+    placeLedge();
+    const { container } = render(<Host snowing />);
     const ledge = container.querySelector(".snow-ledge");
     expect(ledge).toHaveAttribute("aria-hidden", "true");
     expect(ledge).toHaveAttribute("data-still");
-    vi.spyOn(performance, "now").mockReturnValue(performance.now() + 600_000);
-    fireEvent.click(getByTestId("host"), { detail: 1, clientX: 100 });
-    expect(container.querySelector(".snow-patch")).toBeNull();
+    const before = outline(container);
+    sweep(container, 100, 300, 95);
+    expect(outline(container)).toBe(before);
   });
 
-  it("点到父元素时抖落一块并慢慢填平，连点有上限，点击本身照常送达", () => {
+  it("指针从雪上划过就扫掉，不用点；离得远的不受影响，之后自己积回来", () => {
+    vi.useFakeTimers();
     stubMatchMedia(false);
+    placeLedge();
+    const { container } = render(<Host snowing />);
+    const full = outline(container);
+    // 在卡片中间移动，离上沿还远
+    sweep(container, 100, 300, 200);
+    expect(outline(container)).toBe(full);
+    // 雪画在边线上方，指针在卡片外面也算
+    sweep(container, 100, 300, 88);
+    const swept = outline(container);
+    expect(swept).not.toBe(full);
+    act(() => {
+      vi.advanceTimersByTime(ledgeGrowth.refill * 600);
+    });
+    expect(outline(container)).not.toBe(swept);
+    act(() => {
+      vi.advanceTimersByTime(ledgeGrowth.refill * 1000);
+    });
+    expect(outline(container)).toBe(full);
+  });
+
+  it("手指抹过也能扫掉，扫雪不拦截下面的点击", () => {
+    stubMatchMedia(false);
+    placeLedge();
     const { container, getByTestId } = render(<Host snowing />);
-    vi.spyOn(performance, "now").mockReturnValue(performance.now() + 600_000);
+    const full = outline(container);
     const clicked = vi.fn();
-    const host = getByTestId("host");
-    host.addEventListener("click", clicked);
-    for (let index = 0; index < 6; index += 1)
-      fireEvent.click(host, { detail: 1, clientX: 60 + index * 30 });
-    expect(clicked).toHaveBeenCalledTimes(6);
-    const patches = container.querySelectorAll(".snow-patch");
-    expect(patches).toHaveLength(3);
-    // jsdom 只认带前缀的动画样式，React 因此挂的是带前缀的结束事件
-    fireEvent(patches[0]!, new Event("webkitAnimationEnd", { bubbles: true }));
-    expect(container.querySelectorAll(".snow-patch")).toHaveLength(2);
+    getByTestId("host").addEventListener("click", clicked);
+    const touches = [{ clientX: 180, clientY: 104 }];
+    expect(fireEvent.touchStart(getByTestId("host"), { touches })).toBe(true);
+    expect(outline(container)).not.toBe(full);
+    fireEvent.click(getByTestId("host"));
+    expect(clicked).toHaveBeenCalledOnce();
   });
 });
