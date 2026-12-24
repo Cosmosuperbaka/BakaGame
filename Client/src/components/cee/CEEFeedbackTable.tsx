@@ -117,36 +117,44 @@ function GuessOutcome({ guess, fresh }: { guess: CEEGuess; fresh: boolean }) {
   );
 }
 
+/** 有共同作品或游戏专属标签时，这次猜测下面另起一整行。 */
+const hasStrip = ({ feedback }: CEEGuess) =>
+  feedback.sharedAppearances.length > 0 || feedback.extraTags.length > 0;
+
 /**
  * 一次猜测占一个行组：上面是角色、数值与标签，有共同作品或游戏专属标签时下面再加一整行（`CEEClueStrip`），
  * 角色列跨两行。这两样单独成列会把整表顶出横滚，挤进标签列又只剩几个字宽。
  * `fresh` 是表格挂载之后才到的猜测：旧行照常 `layout="position"` 下推，
  * 这一组不整体推入，而是角色名滑入、数值块逐格翻开、标签与线索行最后显影（`clueFlip`）。
+ * `shape` 变了才推行：表格上方的提示出现或消失时，行要随表头一起移动，不能各走各的。
  */
 function GuessRow({
   guess,
   showRound,
   fresh,
+  shape,
 }: {
   guess: CEEGuess;
   showRound: boolean;
   fresh: boolean;
+  shape: string;
 }) {
   const { character, feedback } = guess;
   const subtitle = character.nameCn && character.nameCn !== character.name ? character.nameCn : "";
-  const hasStrip = feedback.sharedAppearances.length > 0 || feedback.extraTags.length > 0;
+  const strip = hasStrip(guess);
   return (
     <motion.tbody
       variants={fresh ? clueFlipRow : listItem}
       custom={guess.correct}
       layout="position"
+      layoutDependency={shape}
       transition={clueFlip.push}
       className="origin-left align-middle"
     >
       <tr>
         <th
           scope="row"
-          rowSpan={hasStrip ? 2 : undefined}
+          rowSpan={strip ? 2 : undefined}
           className={cn(
             pinned,
             "z-panel bg-panel py-2 pr-2 pl-3 text-left font-normal @[30rem]:w-[9rem] @[30rem]:min-w-[9rem]"
@@ -210,7 +218,7 @@ function GuessRow({
           </motion.div>
         </td>
       </tr>
-      {hasStrip ? (
+      {strip ? (
         <tr>
           <td colSpan={HEADERS.length} className="cee-clue-cell">
             {/* 专属标签可能晚一步才查到：线索行后到时也淡入，不突然冒出来。 */}
@@ -283,6 +291,7 @@ function FeedbackRows({
   isFresh: (guess: CEEGuess) => boolean;
 }) {
   const [, scrollerRef] = useScrollFade<HTMLDivElement>("x");
+  const shape = rows.map((guess) => (hasStrip(guess) ? 2 : 1)).join("");
   return (
     // 外框管描边与底色，内层横滑：右缘还有列时淡出；左侧是钉住的名字列，不淡出。
     <div
@@ -333,7 +342,13 @@ function FeedbackRows({
               </tr>
             </thead>
             {rows.map((guess) => (
-              <GuessRow key={guess.id} guess={guess} showRound={showRound} fresh={isFresh(guess)} />
+              <GuessRow
+                key={guess.id}
+                guess={guess}
+                showRound={showRound}
+                fresh={isFresh(guess)}
+                shape={shape}
+              />
             ))}
           </motion.table>
         </PresenceBoundary>
