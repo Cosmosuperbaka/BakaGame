@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import { useSonGuessrStore } from "@/stores/UseSonGuessrStore";
 import type { SonGuessrPrivateState, SonGuessrRoomSnapshot } from "@bakagame/shared";
 import SonGuessrRoomPage from "@/pages/SonGuessrRoomPage";
+import { stubMediaPlayback } from "./Media";
 
 export const initialStoreState = useSonGuessrStore.getState();
 export const mediaMethods = ["load", "play", "pause"] as const;
@@ -117,9 +118,7 @@ export function renderSoloPage() {
 
 export function registerRoomPageHooks() {
   beforeEach(() => {
-    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
-    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    stubMediaPlayback();
 
     useSonGuessrStore.setState({
       ...initialStoreState,
