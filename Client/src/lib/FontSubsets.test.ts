@@ -2,13 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import {
   FAMILIES,
-  isChineseFontCodepoint,
+  RARE_WEIGHT,
+  big5Codepoints,
   buildChunkPlan,
   buildFontCss,
   chunkCodepoints,
+  chunkVariationAxes,
   formatUnicodeRange,
   gb2312Codepoints,
   hashCodepoints,
+  isChineseFontCodepoint,
+  jisCodepoints,
+  splitCoverage,
 } from "../../scripts/font-subset-plan.mjs";
 
 describe("font-subset-plan", () => {
@@ -17,6 +22,21 @@ describe("font-subset-plan", () => {
     expect(codepoints.length).toBeGreaterThanOrEqual(6_000);
     expect(codepoints).toContain(0x4e00);
     expect(codepoints).toContain(0x7684);
+  });
+
+  it("日文与繁体常用字表能补上国标没有的字", () => {
+    const gb2312 = new Set(gb2312Codepoints());
+    // 国标只收简体与传承字：日文新字体「仮」「駅」和繁体「裡」「體」都不在里面。
+    for (const [table, samples] of [
+      [jisCodepoints(), "仮駅"],
+      [big5Codepoints(), "裡體"],
+    ] as const) {
+      for (const character of samples) {
+        const codepoint = character.codePointAt(0)!;
+        expect(gb2312.has(codepoint), character).toBe(false);
+        expect(table, character).toContain(codepoint);
+      }
+    }
   });
 
   it("unicode-range 合并连续码位并去重", () => {
@@ -73,6 +93,36 @@ describe("font-subset-plan", () => {
     expect(placed).toHaveLength(41);
   });
 
+  it("日文与繁体层排在冷僻字之前，自带的西文单独成一片", () => {
+    const chunks = buildChunkPlan({
+      latinCodepoints: [0x42, 0x41],
+      baseCodepoints: [0x3001],
+      extendedCodepoints: [0x4e00, 0x4e01, 0x4e02, 0x4e03],
+      frequencyOrder: [0x4e00],
+      jisOrder: [0x4e00, 0x4e03],
+      big5Order: [0x4e03, 0x4e02],
+    });
+    expect(chunks.map(({ kind, cps }) => [kind, cps])).toEqual([
+      ["latin", [0x41, 0x42]],
+      ["base", [0x3001]],
+      ["common", [0x4e00]],
+      ["jis", [0x4e03]],
+      ["big5", [0x4e02]],
+      ["rest", [0x4e01]],
+    ]);
+    expect(() =>
+      buildChunkPlan({ latinCodepoints: [0x41], baseCodepoints: [0x41, 0x3001] })
+    ).toThrow(/重复/);
+  });
+
+  it("可变字体保留声明的字重区间，只有冷僻字层固定成一档；静态字体不带轴", () => {
+    expect(chunkVariationAxes([400, 900], "common")).toEqual({
+      wght: { min: 400, max: 900, default: 400 },
+    });
+    expect(chunkVariationAxes([400, 900], "rest")).toEqual({ wght: RARE_WEIGHT });
+    expect(chunkVariationAxes(500, "rest")).toBeUndefined();
+  });
+
   it("分片不依赖项目源码：同一份字体输入永远得到同一份分片", () => {
     const options = {
       baseCodepoints: [0x20],
@@ -106,17 +156,17 @@ describe("font-subset-plan", () => {
     const css = buildFontCss({
       wenkai: [{ ...chunk, cps: [0x6977] }],
       "wenkai-mono": [chunk],
-      "neo-zhisong": [{ ...chunk, cps: [0x5b8b] }],
-      "neo-xihei": [{ ...chunk, cps: [0x9ed1] }],
+      "noto-serif": [{ ...chunk, cps: [0x5b8b] }],
+      "noto-sans": [{ ...chunk, cps: [0x9ed1] }],
     });
     for (const family of FAMILIES) {
       expect(css).toContain(`font-family: "${family.family}"`);
       for (const { weight } of family.weights) {
-        expect(css).toContain(`font-weight: ${weight}`);
+        expect(css).toContain(`font-weight: ${[weight].flat().join(" ")};`);
       }
     }
-    expect(css).toMatch(/LXGW Neo ZhiSong Plus.*lxgw-neo-zhisong-400-00\.woff2.*U\+5B8B/);
-    expect(css).toMatch(/LXGW Neo XiHei Plus.*lxgw-neo-xihei-400-00\.woff2.*U\+9ED1/);
+    expect(css).toMatch(/Noto Serif SC.*cjk-noto-serif-400-900-00\.woff2.*U\+5B8B/);
+    expect(css).toMatch(/Noto Sans SC.*cjk-noto-sans-400-900-00\.woff2.*U\+9ED1/);
     expect(css).toContain("font-display: swap");
     expect(css).toContain("unicode-range: U+20-21");
     expect(css).not.toMatch(/\.ttf|\.otf/);
@@ -133,12 +183,22 @@ describe("font-subset-plan", () => {
     expect(chinese.join("")).toBe("–“中文”……·，。Ａ");
   });
 
+  it("思源画成全宽的撇号与乘号让给西文字体，控制字符两边都不收", () => {
+    const codepoints = [..."\n Don’t ×3《歌》“引号”"].map((c) => c.codePointAt(0)!);
+    const text = (cps: number[]) => String.fromCodePoint(...cps);
+    for (const { family, latin, yields } of FAMILIES.filter((entry) => entry.yields)) {
+      const split = splitCoverage(codepoints, { latin, yields });
+      expect(text(split.chinese), family).toBe("《歌》“引号”");
+      expect(text(split.latin), family).toBe(latin ? " Dont 3" : "");
+    }
+  });
+
   it("每个字重都来自对应的固定版本并有独立的校验值", () => {
     const names = new Set<string>();
     for (const { release, weights } of FAMILIES) {
       expect(release.version).toMatch(/^\d+\.\d+$/);
       expect(release.baseUrls.length).toBeGreaterThan(0);
-      for (const url of release.baseUrls) expect(url).toContain(`/v${release.version}/`);
+      for (const url of release.baseUrls) expect(url).toContain(`${release.version}/`);
       for (const { file, sha256, bytes } of weights) {
         expect(names.has(file)).toBe(false);
         names.add(file);

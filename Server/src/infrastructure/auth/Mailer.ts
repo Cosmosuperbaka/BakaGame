@@ -18,7 +18,7 @@ const renderLoginCode = (code: string) => {
     subject: `${SITE_NAME} 登录验证码：${code}`,
     text: `你的 ${SITE_NAME} 登录验证码是 ${code}，${minutes} 分钟内有效。\n如果不是你本人操作，请忽略这封邮件。`,
     html: [
-      `<div style="font-family:'Libre Baskerville','LXGW Neo ZhiSong Plus',serif;background:#f7f1e3;padding:32px;color:#3b3226">`,
+      `<div style="font-family:'Noto Serif SC','Source Han Serif SC',serif;background:#f7f1e3;padding:32px;color:#3b3226">`,
       `<p style="margin:0 0 12px">你的 ${SITE_NAME} 登录验证码是</p>`,
       `<p style="margin:0 0 16px;font-size:32px;letter-spacing:8px;font-weight:700">${code}</p>`,
       `<p style="margin:0;color:#7a6c58">${minutes} 分钟内有效。如果不是你本人操作，请忽略这封邮件。</p>`,

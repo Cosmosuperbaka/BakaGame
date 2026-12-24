@@ -112,7 +112,7 @@ describe("edgeone.json 边缘缓存配置", () => {
     for (const asset of [
       "/assets/index-tr6SU87_.js",
       "/assets/index-2xJxDFL9.css",
-      "/assets/lxgw-wenkai-400-00.woff2",
+      "/assets/cjk-wenkai-400-00.woff2",
       "/assets/roundStart-B3kq_9Zx.mp3",
     ]) {
       expect(resolveCacheControl(asset), `${asset} 应长期 immutable`).toContain("immutable");
@@ -146,7 +146,7 @@ describe("edgeone.json 边缘缓存配置", () => {
     const probes: Array<[string, RegExp]> = [
       ["/assets/index-tr6SU87_.js", /immutable/],
       ["/assets/index-2xJxDFL9.css", /immutable/],
-      ["/assets/lxgw-wenkai-400-00.woff2", /immutable/],
+      ["/assets/cjk-wenkai-400-00.woff2", /immutable/],
       ["/stickers/07d4bad0cd15985ae12b6d6f.webp", /immutable/],
       ["/api/game/status", /^no-store$/],
     ];

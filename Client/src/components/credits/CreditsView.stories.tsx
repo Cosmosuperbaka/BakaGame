@@ -112,13 +112,13 @@ export const FontLicenses: Story = {
 };
 
 export const FontLicenseDrawer: Story = {
-  name: "字体许可 · 原版字体替换说明",
+  name: "字体许可 · 许可原文",
   tags: ["!page", "overlay"],
   play: async ({ canvas, userEvent }) => {
     scrollPanelTo(canvas.getByRole("heading", { name: "字体许可" }));
-    await userEvent.click(canvas.getByRole("button", { name: /原版字体替换说明/ }));
-    const dialog = await findDialog("IPA 字体许可 1.0");
-    await dialog.findByRole("heading", { name: "替换为原版字体" });
+    await userEvent.click(canvas.getByRole("button", { name: /思源宋体/ }));
+    const dialog = await findDialog("SIL 开放字体许可 1.1");
+    await dialog.findByRole("heading", { name: "PREAMBLE" });
     dropFocus();
   },
 };

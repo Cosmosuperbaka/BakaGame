@@ -294,7 +294,7 @@ describe("CreditsView", () => {
   });
 
   it.each([
-    [/原版字体替换说明/, "IPA 字体许可 1.0", "/assets/fonts/lxgw-neo/IPA.txt"],
+    [/思源宋体/, "SIL 开放字体许可 1.1", "/assets/fonts/noto-cjk/OFL.txt"],
     [/文楷/, "SIL 开放字体许可 1.1", "/assets/fonts/lxgw-wenkai/OFL.txt"],
   ] as const)(
     "在站内按需阅读 %s，加载失败能重试，完整显示 UTF-8 原文",

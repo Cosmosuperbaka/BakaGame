@@ -82,9 +82,9 @@ test("连续缩放后，宋体和黑体都使用对齐到物理像素的字号",
 test("各主题的英文、数字与中文各用对应的自托管字体", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Who is Faker" })).toBeVisible();
-  const serif = ["Libre Baskerville", "LXGW Neo ZhiSong Plus"];
-  const sans = ["Geist", "LXGW Neo XiHei Plus"];
-  const kai = ["Libre Baskerville", "LXGW WenKai"];
+  const serif = ["Noto Serif SC", "Noto Serif SC"];
+  const sans = ["Geist", "Noto Sans SC"];
+  const kai = ["Noto Serif SC", "LXGW WenKai"];
   const roles = {
     v0: { body: sans, title: sans, ui: sans, sans },
     v1: { body: kai, title: serif, ui: serif, sans },

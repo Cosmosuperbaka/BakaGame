@@ -119,7 +119,7 @@ const pageStyle = () => `
 const shell = (body) => `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
 <base href="${fileUrl(path.join(clientDir, "src"))}/" />
-<link rel="stylesheet" href="${fileUrl(require.resolve("@fontsource-variable/libre-baskerville/index.css"))}" />
+<link rel="stylesheet" href="${fileUrl(require.resolve("@fontsource-variable/source-serif-4/index.css"))}" />
 <link rel="stylesheet" href="${fileUrl(require.resolve("@fontsource-variable/jetbrains-mono/index.css"))}" />
 <style>${pageStyle()}</style></head>
 <body><div class="frame"></div>${body}</body></html>`;

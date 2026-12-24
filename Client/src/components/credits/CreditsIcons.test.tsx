@@ -314,7 +314,7 @@ describe("DependencyGlyph", () => {
       ["sharp", "sharp"],
       // `@fontsource` 前缀同时覆盖 @fontsource 与 @fontsource-variable 两组字体包。
       ["@fontsource-variable/geist", "fontsource"],
-      ["@fontsource/libre-baskerville", "fontsource"],
+      ["@fontsource/source-serif-4", "fontsource"],
     ];
     for (const [packageName, brand] of cases) {
       const { container, unmount } = render(<DependencyGlyph packageName={packageName} />);
@@ -378,7 +378,7 @@ describe("DependencyGlyph", () => {
       "jsdom",
       "sharp",
       "@fontsource-variable/geist",
-      "@fontsource/libre-baskerville",
+      "@fontsource/source-serif-4",
       "@orpc/client",
       "@orpc/contract",
       "@lobehub/icons-static-svg",

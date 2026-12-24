@@ -10,13 +10,13 @@ const { sourceDir } = workerData;
 let currentFile = null;
 let currentBuffer = null;
 
-parentPort.on("message", async ({ id, file, text }) => {
+parentPort.on("message", async ({ id, file, text, variationAxes }) => {
   try {
     if (file !== currentFile) {
       currentBuffer = await readFile(path.join(sourceDir, file));
       currentFile = file;
     }
-    const data = await subsetFont(currentBuffer, text, { targetFormat: "woff2" });
+    const data = await subsetFont(currentBuffer, text, { targetFormat: "woff2", variationAxes });
     parentPort.postMessage({ id, data: new Uint8Array(data) });
   } catch (error) {
     parentPort.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
