@@ -318,6 +318,12 @@ export function useAudioClipPlayer({
       startFadeLoop();
       setAudioPlaybackState("playing");
     };
+    // 没放完就停了：看回放让它让开，或来电话、拔了耳机。给回播放按钮，点了从停下的地方接着放。
+    const halted = () => {
+      stopFadeLoop();
+      if (audio.paused && !audio.ended)
+        setAudioPlaybackState((state) => (state === "playing" ? "idle" : state));
+    };
     const completed = () => {
       stopFadeLoop();
       audio.currentTime = startSeconds;
@@ -345,7 +351,7 @@ export function useAudioClipPlayer({
     audio.addEventListener("timeupdate", stopAtEnd);
     audio.addEventListener("play", keepPlaybackInClip);
     audio.addEventListener("play", playing);
-    audio.addEventListener("pause", stopFadeLoop);
+    audio.addEventListener("pause", halted);
     audio.addEventListener("ended", completed);
     audio.addEventListener("canplay", ready);
     audio.addEventListener("canplaythrough", ready);
@@ -395,7 +401,7 @@ export function useAudioClipPlayer({
       audio.removeEventListener("timeupdate", stopAtEnd);
       audio.removeEventListener("play", keepPlaybackInClip);
       audio.removeEventListener("play", playing);
-      audio.removeEventListener("pause", stopFadeLoop);
+      audio.removeEventListener("pause", halted);
       audio.removeEventListener("ended", completed);
       audio.removeEventListener("canplay", ready);
       audio.removeEventListener("canplaythrough", ready);
