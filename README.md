@@ -3,6 +3,15 @@
 </p>
 
 <p align="center">
+  <a href="https://game.baka.website"><b>开始玩</b></a> ·
+  <a href="https://game.baka.website/abouts/changelog">更新日志</a> ·
+  <a href="https://game.baka.website/status">服务状态</a> ·
+  <a href="https://github.com/Cosmosuperbaka/BakaGame/issues/new/choose">反馈问题</a> ·
+  <a href="CONTRIBUTING.md">参与贡献</a> ·
+  <a href="#english">English</a>
+</p>
+
+<p align="center">
   <a href="https://www.typescriptlang.org"><img src=".github/assets/stack/typescript.svg" alt="TypeScript"></a>
   <a href="https://react.dev"><img src=".github/assets/stack/react.svg" alt="React"></a>
   <a href="https://vite.dev"><img src=".github/assets/stack/vite.svg" alt="Vite"></a>
@@ -16,15 +25,6 @@
   <a href="https://orm.drizzle.team"><img src=".github/assets/stack/drizzle.svg" alt="Drizzle ORM"></a>
   <a href="https://www.mysql.com"><img src=".github/assets/stack/mysql.svg" alt="MySQL"></a>
   <a href="https://www.meilisearch.com"><img src=".github/assets/stack/meilisearch.svg" alt="Meilisearch"></a>
-</p>
-
-<p align="center">
-  <a href="https://game.baka.website"><b>开始玩</b></a> ·
-  <a href="https://game.baka.website/abouts/changelog">更新日志</a> ·
-  <a href="https://game.baka.website/status">服务状态</a> ·
-  <a href="https://github.com/Cosmosuperbaka/BakaGame/issues/new/choose">反馈问题</a> ·
-  <a href="CONTRIBUTING.md">参与贡献</a> ·
-  <a href="#english">English</a>
 </p>
 
 一间开给二次元朋友的游戏室，三款游戏都在浏览器里玩。进门只要一个昵称，手机和电脑能坐进同一间房；中途掉线，重连回来还是原来的座位。
@@ -57,31 +57,31 @@
 
 ## 还有这些
 
-- **不用注册。** 有昵称就能玩。登录之后能同步设置、看反馈的回复，也能打排位。
+- **不用注册。** 有昵称就能玩。登录之后能同步设置、看反馈的回复；在客户端里登录，还能打排位。
 - **三套外观。** 在设置里换，每套都有明暗两版。
 - **客户端。** Windows、macOS 与 Android 都有，首页可以下载。
 - **Agent 也能玩。** 房主放行之后，接了 MCP 的 Agent 能自己进房占个座位；想看它操作，也可以把自己的标签页临时交给它。
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/themes-dark.webp"><img src=".github/assets/themes-light.webp" alt="同一张结算页的三套外观" width="100%"></picture>
 
-遇到问题或者有想法，用站内右上角的反馈，或者[提一个 Issue](https://github.com/Cosmosuperbaka/BakaGame/issues/new/choose)，模板都是中文，照着填就行。
+遇到问题或者有想法，用站内右上角的反馈，或者[提一个 Issue](https://github.com/Cosmosuperbaka/BakaGame/issues/new/choose)，模板都是中文，照着填就行。想找人一起玩，[加入 QQ 群](https://qm.qq.com/q/yIoCHg85iK)。
 
 ## 本地跑起来
 
-需要 [Node.js](https://nodejs.org)、[pnpm](https://pnpm.io) 和 [Bun](https://bun.sh)，版本要求见根目录的 `package.json`。
+需要 [Node.js](https://nodejs.org) 22 以上和 [pnpm](https://pnpm.io)，[Bun](https://bun.sh) 会随依赖一起装好。
 
 ```bash
 git clone https://github.com/Cosmosuperbaka/BakaGame.git
 cd BakaGame
 pnpm install
-cp Server/.env.example Server/.env
-cp Client/.env.example Client/.env
 pnpm dev
 ```
 
-猜歌和那个游戏要用 Bangumi 数据集，它不在 Git 里，说明见 [Server/data/README.md](Server/data/README.md)。
+什么都不用配，打开 <http://localhost:5173> 就能玩 Who is Faker。第一次启动要下载字体，会多等一会儿。猜歌和那个游戏还要用 Bangumi 数据集，它没有随仓库公开。
 
-一个人想试玩法，在自己的 `Server/.env` 里把 `ENABLE_TEST_ROOMS` 设为 `true`，再进房间号 `Oblivionis`：这间测试房带调试控制台，可以跳阶段、加机器人。它默认关闭，生产环境不得打开。
+一个人想试玩法，在 `Server` 里新建 `.env`，写一行 `ENABLE_TEST_ROOMS=true`，重新启动后打开 <http://localhost:5173/whoisfaker/room/Oblivionis>。这间测试房可以跳阶段、换身份、加机器人。
+
+账号和对局记录要连数据库。用得到的设置，从 [Server/.env.example](Server/.env.example) 里挑几行写进自己的 `.env`；整份照抄会因为缺少密钥启动不了。
 
 提交代码之前请读 [CONTRIBUTING](CONTRIBUTING.md#开发者)。
 
