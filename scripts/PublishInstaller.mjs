@@ -13,6 +13,7 @@ const immutable = "public, max-age=31536000, immutable";
 const revalidate = "public, max-age=0, must-revalidate";
 const plain = "text/plain; charset=utf-8";
 const updater = "universal.app.tar.gz";
+const webBundle = /^BakaGame-web-(?!latest\.)[\w.-]+\.zip$/;
 
 function release(platform, version) {
   if (!Object.hasOwn(formats, platform) || !/^\d+(?:\.\d+){1,3}$/.test(version)) {
@@ -107,6 +108,46 @@ export function publishInstaller(store, platform, version, installer, updateFile
   }
 }
 
+/** 删掉同平台更旧的版本化安装包。下载与自动更新只走 latest 别名，旧版本没有引用方。 */
+export function pruneInstallers(store, platform, version) {
+  const { suffix } = release(platform, version);
+  const suffixes = [suffix, `${suffix}.sig`];
+  if (platform === "macos") suffixes.push(updater, `${updater}.sig`);
+  const stale = store.list("BakaGame-").filter(({ key }) => {
+    const [, found, rest] = /^BakaGame-(\d+(?:\.\d+){1,3})-(.+)$/.exec(key) ?? [];
+    return suffixes.includes(rest) && found.localeCompare(version, "en", { numeric: true }) < 0;
+  });
+  return removeAll(store, stale);
+}
+
+/**
+ * 删掉旧的热更新包，除当前包外再留最近的一个：
+ * 手机可能刚按旧清单开始下载，立刻删掉上一版会让它中途拿到 404。
+ */
+export function pruneWebBundles(store, current) {
+  const bundles = store.list("BakaGame-web-").filter(({ key }) => webBundle.test(key));
+  if (!bundles.some(({ key }) => key === current)) throw new Error(`桶里没有当前包 ${current}`);
+  const stale = bundles
+    .filter(({ key }) => key !== current)
+    .sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified))
+    .slice(1);
+  return removeAll(store, stale);
+}
+
+function removeAll(store, objects) {
+  for (const { key } of objects) store.remove(key);
+  return objects.map(({ key }) => key);
+}
+
+/** 新包此时已经发布完，清理失败只告警，下一次发布会接着清。标准输出留给发布结果。 */
+export function tidy(prune, log = console.error) {
+  try {
+    for (const key of prune()) log(`已删除旧文件 ${key}`);
+  } catch (error) {
+    log(`::warning::清理旧文件失败：${error.message}`);
+  }
+}
+
 function objectStore() {
   const endpoint = ["--endpoint-url", process.env.R2_S3_ENDPOINT];
   const uri = (key) => `s3://${process.env.R2_BUCKET}/${key}`;
@@ -121,6 +162,11 @@ function objectStore() {
       if (result.status === 0) return true;
       if (/\(404\)|\(NotFound\)|\(NoSuchKey\)/.test(result.stderr ?? "")) return false;
       throw result.error ?? new Error(result.stderr);
+    },
+    list(prefix) {
+      const args = ["--bucket", process.env.R2_BUCKET, "--prefix", prefix, "--output", "json"];
+      const { Contents = [] } = JSON.parse(aws("s3api", "list-objects-v2", ...args) || "{}");
+      return Contents.map((item) => ({ key: item.Key, modified: item.LastModified }));
     },
     text: (key) => aws("s3", "cp", uri(key), "-"),
     download: (key, dest) => aws("s3", "cp", uri(key), dest, "--only-show-errors"),
@@ -141,10 +187,13 @@ function objectStore() {
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
-  const [command, platform, version, installer, updateFile] = process.argv.slice(2);
+  const [command, target, version, installer, updateFile] = process.argv.slice(2);
   const store = objectStore();
-  if (command === "plan") console.log(needsPublish(store, platform, version));
-  else if (command === "publish")
-    console.log(publishInstaller(store, platform, version, installer, updateFile));
+  if (command === "plan") console.log(needsPublish(store, target, version));
+  else if (command === "publish") {
+    const result = publishInstaller(store, target, version, installer, updateFile);
+    if (result !== "complete") tidy(() => pruneInstallers(store, target, version));
+    console.log(result);
+  } else if (command === "prune-web") tidy(() => pruneWebBundles(store, target));
   else throw new Error("未知发布命令");
 }

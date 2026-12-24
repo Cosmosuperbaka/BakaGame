@@ -5,7 +5,13 @@ import { readRepoFile, stepsOf } from "./support/Workflow.mjs";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { needsPublish, publishInstaller } from "../../../scripts/PublishInstaller.mjs";
+import {
+  needsPublish,
+  pruneInstallers,
+  pruneWebBundles,
+  publishInstaller,
+  tidy,
+} from "../../../scripts/PublishInstaller.mjs";
 
 const runOf = (job, name) => {
   const found = stepsOf(job).find((entry) => entry.name === name);
@@ -45,6 +51,10 @@ function memoryStore(failAt) {
     objects,
     writes,
     has: (key) => objects.has(key),
+    list: (prefix) =>
+      [...objects]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, modified: value.toString() })),
     text: (key) => objects.get(key).toString(),
     download: (key, dest) => writeFileSync(dest, objects.get(key)),
     put(src, key) {
@@ -123,6 +133,92 @@ for (const [platform, suffix, signed] of platformCases) {
     assert.deepEqual(newer.writes, []);
   });
 }
+
+/** 每个对象的内容就是它的修改时间，供清理时排序。 */
+function storeOf(entries) {
+  const store = memoryStore();
+  for (const [key, modified] of entries) store.objects.set(key, Buffer.from(modified));
+  return store;
+}
+
+const versionedOf = {
+  windows: ["x64.exe", "x64.exe.sig"],
+  android: ["release.apk"],
+  macos: ["universal.dmg", "universal.app.tar.gz", "universal.app.tar.gz.sig"],
+};
+
+for (const [platform, suffixes] of Object.entries(versionedOf)) {
+  test(`${platform} 发布后只删本平台更旧的安装包`, () => {
+    const time = "2026-01-01T00:00:00Z";
+    const all = ["0.9.0", "0.10.0", "0.11.0"].flatMap((version) =>
+      Object.values(versionedOf).flatMap((list) =>
+        list.map((item) => `BakaGame-${version}-${item}`)
+      )
+    );
+    const others = [
+      ...suffixes.map((item) => `BakaGame-latest-${item}`),
+      `BakaGame-latest-${suffixes[0]}.version`,
+      `releases/${platform}/0.9.0/complete`,
+      "BakaGame-web-0.9.0.zip",
+      `BakaGame-0.9.0-notes-${suffixes[0]}`,
+    ];
+    const store = storeOf([...all, ...others].map((key) => [key, time]));
+    // 0.9.0 按字典序排在 0.10.0 之后，按版本号才是更旧的那个；0.11.0 比当前新，不能动
+    const stale = suffixes.map((item) => `BakaGame-0.9.0-${item}`);
+    assert.deepEqual(pruneInstallers(store, platform, "0.10.0").sort(), [...stale].sort());
+    assert.deepEqual(
+      [...store.objects.keys()].sort(),
+      [...all, ...others].filter((key) => !stale.includes(key)).sort()
+    );
+  });
+}
+
+test("热更新包只留当前与最近的上一版，别名和清单不动", () => {
+  const entries = [
+    ["BakaGame-web-aaaaaaa.zip", "2026-01-03T00:00:00Z"],
+    ["BakaGame-web-bbbbbbb.zip", "2026-01-01T00:00:00Z"],
+    ["BakaGame-web-ccccccc.zip", "2026-01-02T00:00:00Z"],
+    ["BakaGame-web-ddddddd.zip", "2026-01-04T00:00:00Z"],
+    ["BakaGame-web-latest.zip", "2026-01-01T00:00:00Z"],
+    ["BakaGame-web-latest.json", "2026-01-01T00:00:00Z"],
+    ["BakaGame-0.1.0-release.apk", "2026-01-01T00:00:00Z"],
+  ];
+  const store = storeOf(entries);
+  assert.deepEqual(pruneWebBundles(store, "BakaGame-web-ddddddd.zip"), [
+    "BakaGame-web-ccccccc.zip",
+    "BakaGame-web-bbbbbbb.zip",
+  ]);
+  assert.equal(store.objects.size, entries.length - 2);
+  // 重跑较早的一轮时，当前包未必是桶里最新的那个，仍以传入的为准
+  const rerun = storeOf(entries);
+  pruneWebBundles(rerun, "BakaGame-web-bbbbbbb.zip");
+  assert.ok(rerun.has("BakaGame-web-bbbbbbb.zip"));
+  assert.ok(rerun.has("BakaGame-web-ddddddd.zip"));
+});
+
+test("桶里找不到当前热更新包时一个都不删", () => {
+  const store = storeOf([["BakaGame-web-aaaaaaa.zip", "2026-01-03T00:00:00Z"]]);
+  assert.throws(() => pruneWebBundles(store, "BakaGame-web-ddddddd.zip"), /没有当前包/);
+  assert.deepEqual(store.writes, []);
+});
+
+test("清理失败只告警，不让已经完成的发布失败", () => {
+  const lines = [];
+  tidy(
+    () => {
+      throw new Error("没有列举权限");
+    },
+    (line) => lines.push(line)
+  );
+  assert.deepEqual(lines, ["::warning::清理旧文件失败：没有列举权限"]);
+});
+
+test("热更新清单切到新包之后才清理旧包", () => {
+  const run = runOf("client-publish", "Publish hot-update web bundle");
+  const manifest = run.lastIndexOf('BakaGame-web-latest.json" \\');
+  assert.ok(manifest > 0);
+  assert.ok(run.indexOf('PublishInstaller.mjs prune-web "$bundle_name"') > manifest);
+});
 
 test("macOS 构建计划与发布共用完整批次判据", () => {
   assert.match(
