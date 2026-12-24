@@ -45,7 +45,7 @@ describe("角色反馈", () => {
     expect(screen.getByText(/作品 120/)).toBeInTheDocument();
   });
 
-  it("游戏专属标签按分区展示匹配情况并将上游内容作为安全文本", () => {
+  it("游戏专属标签不用展开就看得到，按分区标出对上的取值，上游内容当普通文字", () => {
     const payload = '<img src="x" onerror="alert(1)">';
     const enriched: CEEGuess = {
       ...guess,
@@ -63,15 +63,12 @@ describe("角色反馈", () => {
       },
     };
     render(<CEEFeedbackTable guesses={[enriched]} />);
-    const toggle = screen.getByRole("button", { name: "游戏专属标签" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("角色能力")).not.toBeInTheDocument();
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("角色能力")).toBeInTheDocument();
-    expect(screen.getByText(payload)).toBeInTheDocument();
-    expect(screen.queryByRole("img", { name: payload })).not.toBeInTheDocument();
-    expect(screen.getByText("吉他").querySelector('[aria-label="匹配"]')).toBeInTheDocument();
+    const specs = within(screen.getByRole("list", { name: "游戏专属标签" }));
+    expect(specs.getByText("角色能力")).toBeInTheDocument();
+    expect(specs.getByText(payload)).toBeInTheDocument();
+    expect(document.querySelector("img[src='x']")).not.toBeInTheDocument();
+    expect(within(specs.getByText("吉他")).getByRole("img", { name: "匹配" })).toBeInTheDocument();
+    expect(within(specs.getByText(payload)).queryByRole("img")).not.toBeInTheDocument();
   });
 
   it("以答案方向解释猜测与答案的数值差，并隐藏未知评分哨兵", () => {
@@ -169,14 +166,14 @@ describe("角色反馈", () => {
     it("两行放得下时不出现展开箭头", () => {
       fakeLayout(4);
       render(<CEEFeedbackTable guesses={[shared(3)]} />);
-      expect(screen.getByText(/共同作品：作品1、作品2、作品3/)).toHaveClass("line-clamp-2");
+      expect(screen.getByText("作品3").parentElement).toHaveClass("line-clamp-2");
       expect(screen.queryByRole("button", { name: /共同作品/ })).not.toBeInTheDocument();
     });
 
     it("超过两行时默认截断，箭头展开全文后仍可收起", () => {
       fakeLayout(4);
       render(<CEEFeedbackTable guesses={[shared(9)]} />);
-      const text = screen.getByText(/共同作品：作品1/);
+      const text = screen.getByText("作品1").parentElement!;
       const toggle = screen.getByRole("button", { name: "展开共同作品" });
       expect(text).toHaveClass("line-clamp-2");
       expect(toggle).toHaveAttribute("aria-expanded", "false");

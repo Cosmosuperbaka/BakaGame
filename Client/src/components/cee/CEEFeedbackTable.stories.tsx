@@ -41,6 +41,58 @@ const EDGE_CASES: CEEGuess[] = [
   },
 ];
 
+/** 共同作品与游戏专属标签各种多少：只有一部、放不下两行、分区多、一个分区里取值多。 */
+const works = (...names: string[]) =>
+  names.map((nameCn, index) => ({ id: index + 1, name: nameCn, nameCn }));
+const spec = (section: string, ...tags: string[]) => ({
+  section,
+  tags: tags.map((tag) => ({ text: tag.replace("*", ""), matched: tag.startsWith("*") })),
+});
+const CLUES: CEEGuess[] = [
+  {
+    ...ROUND[0]!,
+    id: "clues-values",
+    feedback: {
+      ...ROUND[0]!.feedback,
+      sharedAppearances: [],
+      extraTags: [
+        spec("稀有度", "3星", "4星", "*5星"),
+        spec("属性", "中立", "*善", "地"),
+        spec("职阶", "*Rider", "Lancer"),
+        spec("宝具", "蓝卡", "*对军", "解除强化", "提升NP", "*眩晕"),
+      ],
+    },
+  },
+  {
+    ...ROUND[3]!,
+    id: "clues-many",
+    feedback: {
+      ...ROUND[3]!.feedback,
+      sharedAppearances: works(
+        "BanG Dream!",
+        "BanG Dream! 第二季",
+        "BanG Dream! 第三季",
+        "BanG Dream! 少女乐团派对！",
+        "剧场版 BanG Dream! FILM LIVE",
+        "剧场版 BanG Dream! FILM LIVE 2nd Stage",
+        "剧场版 BanG Dream! Episode of Roselia Ⅰ：约定",
+        "剧场版 BanG Dream! Episode of Roselia Ⅱ：Song I am.",
+        "剧场版 BanG Dream! Poppin'Dream!"
+      ),
+      extraTags: [
+        spec("乐队", "Poppin'Party"),
+        spec("担当", "*吉他手", "主唱"),
+        spec("学校", "*花咲川女子学园"),
+      ],
+    },
+  },
+  {
+    ...ROUND[2]!,
+    id: "clues-one",
+    feedback: { ...ROUND[2]!.feedback, sharedAppearances: works("孤独摇滚！"), extraTags: [] },
+  },
+];
+
 const meta = {
   title: "CEE/CEEFeedbackTable",
   component: CEEFeedbackTable,
@@ -89,6 +141,21 @@ export const SyncRounds: Story = {
     showRound: true,
     guesses: ROUND.slice(0, 3).map((guess, index) => ({ ...guess, syncRound: index + 1 })),
   },
+};
+
+export const Clues: Story = { name: "共同作品与专属标签", args: { guesses: CLUES } };
+
+/** 手机宽度：线索行落在标签下面，占满整宽。 */
+export const CluesNarrow: Story = {
+  name: "窄容器 · 共同作品与专属标签",
+  args: { guesses: CLUES },
+  decorators: [
+    (Story) => (
+      <div className="w-[19rem] max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
 };
 
 export const EdgeCases: Story = { name: "未知评分与隐藏标签", args: { guesses: EDGE_CASES } };
