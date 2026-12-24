@@ -13,22 +13,20 @@ import { CollapsibleRegion } from "@/components/ui/Collapsible";
 import { Input } from "@/components/ui/Input";
 import { Spinner } from "@/components/ui/Spinner";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
-import { SettlementActions } from "@/components/common/room/SettlementActions";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SearchOptionContent } from "@/components/common/search/SearchPanel";
 import { CountdownBadge } from "@/components/common/room/CountdownBadge";
 import { PhaseStage } from "@/components/common/room/PhaseStage";
-import { SettledReplay } from "@/components/replay/SettledReplay";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { useCEEAction } from "@/hooks/UseCEEAction";
 import { listItem, skeletonFade } from "@/lib/motion/Choreography";
 import { readoutSwap, receiptCard, receiptMarkFollow } from "@/lib/motion/NamedMoves";
-import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEESearch } from "./CEESearch";
 import { CEEAnswerCard } from "./CEEAnswerCard";
 import { CEECharacterImage } from "./CEECharacterImage";
 import { CEEFeedbackTable } from "./CEEFeedbackTable";
 import { CEEScoreTable } from "./CEEScoreTable";
+import { CEESettlementActions } from "./CEESettlementActions";
 import { CEEWaiting } from "./CEEWaiting";
 import { CEEChoosingSetter } from "./CEEChoosingSetter";
 
@@ -663,10 +661,7 @@ function CEEImageHint({ level }: { level: number }) {
   );
 }
 
-/**
- * 结算。增强房的「下一步」是回到等待阶段（可改设置、重新准备）或直接再来一轮；原版房按上游行为直接开下一局，
- * 手动出题时先进入指定出题人。非房主的说明按同一口径写。
- */
+/** 结算：答案、得分、下一步与全场猜测。 */
 function CEESettlement({
   snapshot,
   privateState,
@@ -675,14 +670,6 @@ function CEESettlement({
   privateState: CEEPrivateState;
 }) {
   const summary = snapshot.roundSummary!;
-  const isHost = snapshot.hostPlayerId === privateState.playerId;
-  const { run, pending } = useCEEAction();
-  const advancing = pending.has("cee.game.next");
-  const starting = pending.has("cee.game.start");
-  const native = snapshot.source === "native";
-  const manual = snapshot.settings.answerMode === "manual";
-  const me = snapshot.players.find(({ id }) => id === privateState.playerId);
-  const played = summary.scores.some(({ playerId }) => playerId === me?.id);
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
       <PhaseHeader icon={Trophy} title="答案揭晓" />
@@ -699,59 +686,7 @@ function CEESettlement({
           反作弊房：本局已记录，仅用于人工复核
         </p>
       )}
-      <SettlementActions
-        note={
-          isHost
-            ? undefined
-            : native
-              ? "等待房主开始下一轮"
-              : manual
-                ? "等待房主指定下一局出题人"
-                : "等待房主开始下一局"
-        }
-        replay={
-          summary.record && played && me?.account ? (
-            <SettledReplay
-              game="cee"
-              record={summary.record}
-              notify={useCEEStore.getState().showToast}
-            />
-          ) : null
-        }
-      >
-        {native ? (
-          <>
-            <Button
-              variant="outline"
-              size="lg"
-              disabled={advancing || starting}
-              loading={advancing}
-              onClick={() => void run("cee.game.next", {})}
-              data-agent-control="cee.next"
-            >
-              返回等待房间
-            </Button>
-            <Button
-              size="lg"
-              disabled={!privateState.canStart || advancing || starting}
-              loading={starting}
-              onClick={() => void run("cee.game.start", {})}
-              data-agent-control="cee.start"
-            >
-              再来一轮
-            </Button>
-          </>
-        ) : (
-          <Button
-            size="lg"
-            loading={advancing}
-            onClick={() => void run("cee.game.next", {})}
-            data-agent-control="cee.next"
-          >
-            {manual ? "指定下一局出题人" : "开始下一局"}
-          </Button>
-        )}
-      </SettlementActions>
+      <CEESettlementActions snapshot={snapshot} privateState={privateState} />
       <CEEFeedbackTable guesses={summary.guesses} showRound={snapshot.settings.syncMode} />
     </div>
   );

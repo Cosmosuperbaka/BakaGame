@@ -1,7 +1,7 @@
 import { TEST_ROOM_ID } from "@/config/Constants";
 import { sessionStore } from "@/lib/SafeStorage";
 import { CEE_SESSION_PREFIX } from "@/lib/Storage";
-import type { CEEPhase, CEERoomSnapshot, CEESource } from "@bakagame/shared";
+import type { CEEPhase, CEEPlayer, CEERoomSnapshot, CEESource } from "@bakagame/shared";
 
 /**
  * 统一房号目录保证同一时刻一个 4 位号只属于一个房间（增强房或原版房），
@@ -43,6 +43,20 @@ export function ceeDisplayRound(phase: CEEPhase, roundNumber: number): number {
   return phase === "choosingSetter" || phase === "preparing" || phase === "answering"
     ? roundNumber + 1
     : roundNumber;
+}
+
+/**
+ * 随机出题时开局要等谁准备。增强房只等房主以外的正式玩家；原版房的上游连旁观者和局中加入的人也要等，只放过掉线的人。
+ * 会挡住开局的人都得有准备按钮，所以两处按钮与进度都以这份名单为准。
+ */
+export function ceeStartWaitsFor(
+  snapshot: Pick<CEERoomSnapshot, "source" | "players" | "hostPlayerId">
+): CEEPlayer[] {
+  return snapshot.players.filter(
+    (player) =>
+      player.id !== snapshot.hostPlayerId &&
+      (snapshot.source === "original" ? player.online : player.membership === "active")
+  );
 }
 
 /**

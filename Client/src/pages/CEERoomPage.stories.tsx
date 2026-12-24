@@ -17,6 +17,7 @@ import {
   ceeChoosingSetterRoom,
   ceeGuessingRoom,
   ceeOriginalRoom,
+  ceeOriginalSettledRoom,
   ceePreparingRoom,
   ceeSettledRoom,
   ceeSyncWaitingRoom,
@@ -356,9 +357,27 @@ export const SettledReplay: Story = {
   play: ({ canvasElement }) => loadLazyImages(canvasElement),
 };
 
+const originalRoute = { router: { route: `/cee/room/${CEE_ORIGINAL_ROOM_ID}` } };
+
+/** 原版房随机出题要等所有人准备好：房主看得到差谁。 */
+export const OriginalSettledHost: Story = {
+  name: "原版房 · 结算 · 等人准备",
+  parameters: originalRoute,
+  beforeEach: () => inRoom(ceeOriginalSettledRoom("host")),
+  play: ({ canvasElement }) => loadLazyImages(canvasElement),
+};
+
+/** 局中加入的人结算时转成玩家，当场就能准备。 */
+export const OriginalSettledLate: Story = {
+  name: "原版房 · 结算 · 刚转成玩家",
+  parameters: originalRoute,
+  beforeEach: () => inRoom(ceeOriginalSettledRoom("late")),
+  play: ({ canvasElement }) => loadLazyImages(canvasElement),
+};
+
 export const OriginalReconnecting: Story = {
   name: "原版房 · 原版重连中",
-  parameters: { router: { route: `/cee/room/${CEE_ORIGINAL_ROOM_ID}` } },
+  parameters: originalRoute,
   beforeEach: () => inRoom(ceeOriginalRoom()),
 };
 

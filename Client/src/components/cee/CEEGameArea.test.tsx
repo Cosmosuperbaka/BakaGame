@@ -403,6 +403,27 @@ describe("CEE 操作区", () => {
     );
   });
 
+  it("等待页只给会挡住开局的人准备按钮：原版房的旁观者也算，增强房的不算", () => {
+    const [host] = room().players;
+    const watcher = { ...host, id: "guest", name: "路人", membership: "spectator" as const };
+    const waiting = (source: "native" | "original") =>
+      render(
+        <CEEGameArea
+          snapshot={room({ source, players: [host, watcher] })}
+          privateState={privateState({ playerId: "guest", canStart: false })}
+        />
+      );
+    const native = waiting("native");
+    expect(screen.queryByRole("button", { name: "准备" })).not.toBeInTheDocument();
+    native.unmount();
+    waiting("original");
+    expect(screen.getByRole("button", { name: "准备" })).toBeEnabled();
+    expect(screen.getByRole("progressbar", { name: "玩家准备进度" })).toHaveAttribute(
+      "aria-valuetext",
+      "0/1 名玩家已准备"
+    );
+  });
+
   it("同步等待时不提供重复猜测入口", () => {
     const snapshot = room({ phase: "guessing" });
     snapshot.settings.syncMode = true;

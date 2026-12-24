@@ -24,6 +24,35 @@ const roomWith = (membership: "pendingSpectator" | "spectator") =>
 
 const toastTexts = () => useCEEStore.getState().toasts.map((toast) => toast.text);
 
+describe("CEEPlayerList 的旁观者准备状态", () => {
+  const list = (source: "native" | "original", phase: "waiting" | "settled") =>
+    render(
+      <CEEPlayerList
+        snapshot={ceeSnapshot({
+          source,
+          phase,
+          hostPlayerId: "host",
+          players: [
+            ceePlayer({ id: "host", name: "房主" }, { ready: true, status: "solved" }),
+            ceePlayer({ id: "me", name: "我" }, { membership: "spectator", ready: false }),
+          ],
+        })}
+        privateState={ceePrivateState({ playerId: "me" })}
+      />
+    );
+
+  it("原版房等待阶段标出谁还没准备：旁观的人也会挡住开局", () => {
+    list("original", "waiting");
+    expect(screen.getByText("等待")).toBeInTheDocument();
+  });
+
+  it("增强房的旁观者不必准备，不标状态；原版房过了等待阶段也不标", () => {
+    list("native", "waiting");
+    list("original", "settled");
+    expect(screen.queryByText("等待")).not.toBeInTheDocument();
+  });
+});
+
 describe("CEEPlayerList 的旁观申请看门狗", () => {
   beforeEach(() => {
     vi.useFakeTimers();

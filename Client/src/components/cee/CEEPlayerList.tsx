@@ -47,7 +47,12 @@ const statuses: Record<CEEPlayer["status"], CEEStatus> = {
  * 开局后服务端把出题人记为观战，这里按 `setterPlayerId` 标成「出题」，其余取本局行动状态。
  */
 function resolveCEEStatus(player: CEEPlayer, snapshot: CEERoomSnapshot): CEEStatus | null {
-  if (player.membership === "spectator") return null;
+  // 原版房里旁观的人不准备也开不了局，等待阶段照样标出准备状态。
+  if (
+    player.membership === "spectator" &&
+    !(snapshot.source === "original" && snapshot.phase === "waiting")
+  )
+    return null;
   if (snapshot.phase === "waiting" || snapshot.phase === "choosingSetter")
     return player.ready ? { label: "准备", tone: "success" } : { label: "等待", tone: "default" };
   if (snapshot.setterPlayerId === player.id) return { label: "出题", tone: "questioner" };

@@ -227,6 +227,28 @@ describe("原版房间对局代数", () => {
     expect(await accounts()).toEqual(expected);
   });
 
+  test("局中加入的人结算后还没准备，房主开不了下一局；他能当场准备，旁观者同理", async () => {
+    const h = await setup();
+    h.upstream.broadcast("gameStart", h.start({ id: 900, name: "第一局", appearances: [] }));
+    await h.join("late");
+    const late = h.upstream.players.at(-1)!;
+    const settle = (team: string | null) => {
+      Object.assign(late, { ready: false, team });
+      h.upstream.broadcast("updatePlayers", { players: h.upstream.players, isPublic: true });
+    };
+    settle("0");
+    h.upstream.broadcast("gameEnded", h.end());
+    // 上游在一局结束时把他从观众转成玩家，但仍是未准备；一直旁观的人也同样挡住开局。
+    for (const team of [null, "0"]) {
+      settle(team);
+      expect((await h.sync()).privateState.canStart).toBe(false);
+      await h.send("late", "cee.player.ready", { ready: true });
+      const { snapshot, privateState } = await h.sync();
+      expect(snapshot.phase).toBe("settled");
+      expect(privateState.canStart).toBe(true);
+    }
+  });
+
   describe("全场猜测的先后", () => {
     const character = { id: 900, name: "答案", appearances: [] };
     const guess = (id: number) => ({
