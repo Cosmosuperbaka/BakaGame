@@ -1,4 +1,4 @@
-import type { ChatMessage } from "../shared/Model";
+import type { ChatMessage, PlayerAccount } from "../shared/Model";
 import type {
   CEECharacterView,
   CEEGuess,
@@ -60,6 +60,8 @@ export interface CEEOriginalSession {
   /** 统一房号目录分配的 4 位别名，客户端只见到这个号。 */
   alias: string;
   name: string;
+  /** 本站登录账号；上游不知道它，只用来给同房的本站玩家显示头像与徽章。 */
+  account?: PlayerAccount;
   socket: CEEOriginalSocket;
   confirmed: boolean;
   revoked: boolean;

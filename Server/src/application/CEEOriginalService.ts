@@ -22,7 +22,7 @@ import {} from "./CEEOriginalEvents";
 import { createEvent } from "../transport/Packets";
 import type { CEEOriginalChatRoom, CEEOriginalSession, CEEUpstreamRoom } from "./CEEOriginalModel";
 import type { CEEOriginalTarget } from "./CEERoomDirectory";
-import { originalPrivateState, originalSnapshot } from "./CEEOriginalView";
+import { originalPrivateState } from "./CEEOriginalView";
 import { runCEEDataCommand } from "./CEEDataCommands";
 import {
   cancelPreparation,
@@ -30,6 +30,7 @@ import {
   publish,
   requireHost,
   revoke,
+  snapshotFor,
   upstreamConfirmed,
   upstreamRequest,
   type CEEOriginalContext,
@@ -368,6 +369,7 @@ export class CEEOriginalService {
       roomId,
       alias: target.roomId,
       name,
+      account: connection.account,
       socket,
       // 出题方式只记在本服务端：同房已有会话的话沿用它的取值，后来者不会被默认值带回随机出题。
       confirmed: false,
@@ -516,6 +518,7 @@ export class CEEOriginalService {
     }
     cancelPreparation(session);
     session.connectionId = connection.id;
+    session.account = connection.account;
     session.detachedAt = undefined;
     this.byConnection.set(connection.id, session);
     connection.roomId = `original:${roomId}`;
@@ -601,7 +604,7 @@ export class CEEOriginalService {
       roomId: session.alias,
       source: "original",
       sessionToken: session.token,
-      snapshot: originalSnapshot(session, this.chats.get(session.roomId)),
+      snapshot: snapshotFor(this.ctx, session),
       privateState: originalPrivateState(session),
     };
   }

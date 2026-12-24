@@ -1,5 +1,7 @@
 import { AppError } from "../domain/Errors";
+import type { CEERoomSnapshot } from "../shared/CEE";
 import type { ConnectionRecord } from "../shared/Index";
+import type { PlayerAccount } from "../shared/Model";
 import type { CEEDataProvider } from "../infrastructure/CEEData";
 import { CEEImageHints } from "../infrastructure/CEEImageHints";
 import type { EventLogger } from "../infrastructure/EventLogger";
@@ -84,6 +86,14 @@ export function selfOf(session: CEEOriginalSession) {
 export function requireHost(session: CEEOriginalSession): void {
   if (!selfOf(session).isHost) throw new AppError("FORBIDDEN", "只有房主可以执行该操作");
 }
+/** 本人看到的房间；同房的本站玩家按上游玩家号认出账号，从原版站点进来的没有。 */
+export function snapshotFor(ctx: CEEOriginalContext, session: CEEOriginalSession): CEERoomSnapshot {
+  const accounts = new Map<string, PlayerAccount>();
+  for (const { roomId, account, socket } of ctx.sessions.values())
+    if (roomId === session.roomId && account && socket.id) accounts.set(socket.id, account);
+  return originalSnapshot(session, accounts, ctx.chats.get(session.roomId));
+}
+
 export function publish(
   ctx: CEEOriginalContext,
   session: CEEOriginalSession,
@@ -93,9 +103,7 @@ export function publish(
   const connection = ctx.connections.get(session.connectionId);
   if (!connection) return;
   const send = calibration ? connection.sendStateSyncCalibration : connection.send;
-  send?.(
-    createEvent("cee.room.snapshot", originalSnapshot(session, ctx.chats.get(session.roomId)))
-  );
+  send?.(createEvent("cee.room.snapshot", snapshotFor(ctx, session)));
   send?.(createEvent("cee.game.privateState", originalPrivateState(session)));
 }
 

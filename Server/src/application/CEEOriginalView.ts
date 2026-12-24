@@ -1,5 +1,6 @@
 import { bannedCharacterIdsFor, maskGuessTags } from "../domain/CEEPickRules";
 import type { CEEGuess, CEEPrivateState, CEERoomSnapshot } from "../shared/CEE";
+import type { PlayerAccount } from "../shared/Model";
 import type { CEEOriginalChatRoom, CEEOriginalSession } from "./CEEOriginalModel";
 
 /** 原版房的显示名：房名优先，其次用房主名拼；两样都没有时给通用称谓，不让大厅出现只剩后缀的名字。 */
@@ -90,6 +91,7 @@ export function originalPrivateState(session: CEEOriginalSession): CEEPrivateSta
 
 export function originalSnapshot(
   session: CEEOriginalSession,
+  accounts: ReadonlyMap<string, PlayerAccount>,
   chatRoom?: CEEOriginalChatRoom
 ): CEERoomSnapshot {
   return {
@@ -110,6 +112,7 @@ export function originalSnapshot(
     players: session.players.map(
       ({ isHost: _host, isSetter: _setter, temporaryObserver: _temporary, ...player }) => ({
         ...player,
+        account: accounts.get(player.id),
         status: session.guesses.some((guess) => guess.playerId === player.id && guess.correct)
           ? "solved"
           : player.status,

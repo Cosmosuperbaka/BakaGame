@@ -12,6 +12,7 @@ import {
   type CEERoomEnterResult,
 } from "../src/shared/CEE";
 import type { CEERankedCommand } from "../src/shared/CEERanked";
+import type { PlayerAccount } from "../src/shared/Model";
 import { FixtureRoom, originalCharacter as character, originalData } from "./CEEOriginalFixtures";
 import { deferred } from "./support/Deferred";
 import { createTestConnection } from "./support/Connection";
@@ -35,9 +36,10 @@ async function setup(
   const tokens = new Map<string, string>();
   const states = new Map<string, CEEPrivateState>();
   const listeners = new Set<() => void>();
-  const connect = (id: string) =>
+  const connect = (id: string, account?: PlayerAccount) =>
     service.registerConnection(
       createTestConnection(id, {
+        account,
         send(value) {
           const event = value as { event?: string; payload?: CEEPrivateState };
           if (event.event === "cee.game.privateState") states.set(id, event.payload!);
@@ -76,8 +78,8 @@ async function setup(
       })
     ).sessionToken
   );
-  const join = async (id: string) => {
-    connect(id);
+  const join = async (id: string, account?: PlayerAccount) => {
+    connect(id, account);
     tokens.set(id, (await service.join(id, target, { userName: id })).sessionToken);
   };
   const sync = (id = "one") => send(id, "cee.room.requestSync", {}) as Promise<CEERoomEnterResult>;
@@ -203,6 +205,26 @@ describe("原版房间对局代数", () => {
     await h.join("late");
     expect((await h.sync("late")).snapshot.roundNumber).toBe(1);
     expect((await h.sync()).snapshot.roundNumber).toBe(1);
+  });
+
+  test("同房的本站玩家带上账号，从原版站点进来的人没有；断开等待重连期间仍认得", async () => {
+    const h = await setup();
+    const account = { userId: "user-late", image: "/avatar/late" };
+    await h.join("late", account);
+    h.upstream.players.push({ ...h.upstream.players[0], id: "outsider", username: "原版玩家" });
+    const accounts = async () => {
+      h.upstream.broadcast("updatePlayers", { players: h.upstream.players, isPublic: true });
+      const { players } = (await h.sync()).snapshot;
+      return players.map((player) => [player.name, player.account]);
+    };
+    const expected = [
+      ["one", undefined],
+      ["late", account],
+      ["原版玩家", undefined],
+    ];
+    expect(await accounts()).toEqual(expected);
+    h.service.unregisterConnection("late");
+    expect(await accounts()).toEqual(expected);
   });
 
   test("相同载荷新局开始后旧查询返回不能提交或占用新局资料缓存", async () => {
