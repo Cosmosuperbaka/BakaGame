@@ -175,7 +175,7 @@ pub fn run(key_protection: KeyProtection) -> SelfCheckReport {
                 let ldr_bases: Vec<usize> = sorted_bases(entries.iter().map(|m| m.base));
                 if snap_bases != ldr_bases {
                     // 只把「PEB 里有而 Toolhelp 没报出来」的前几条路径写进本地诊断，
-                    // 上报内容仍然只有 id：路径、模块名都不出本机
+                    // 上报只带第一个的文件名，完整路径不出本机
                     let hidden: Vec<&str> = entries
                         .iter()
                         .filter(|entry| !snap_bases.contains(&entry.base))
@@ -192,7 +192,9 @@ pub fn run(key_protection: KeyProtection) -> SelfCheckReport {
                             hidden
                         ),
                     );
-                    report.hard_fail.push(CHECK_LDR_MISMATCH.into());
+                    let first_hidden = hidden.first().copied().unwrap_or_default();
+                    let id = pure::id_with_file_name(CHECK_LDR_MISMATCH, first_hidden);
+                    report.hard_fail.push(id);
                 }
                 match pure::judge_outside_modules(
                     modules.iter().map(|m| m.path.as_str()),
@@ -202,11 +204,13 @@ pub fn run(key_protection: KeyProtection) -> SelfCheckReport {
                     OutsideModules::None => {}
                     OutsideModules::Signed(path) => {
                         diag::soft(CHECK_MODULE_SIGNED, path);
-                        report.soft_fail.push(CHECK_MODULE_SIGNED.into());
+                        let id = pure::id_with_file_name(CHECK_MODULE_SIGNED, path);
+                        report.soft_fail.push(id);
                     }
                     OutsideModules::Unsigned(path) => {
                         diag::hard(CHECK_MODULE_NOT_ALLOWED, path);
-                        report.hard_fail.push(CHECK_MODULE_NOT_ALLOWED.into());
+                        let id = pure::id_with_file_name(CHECK_MODULE_NOT_ALLOWED, path);
+                        report.hard_fail.push(id);
                     }
                 }
             }
@@ -611,6 +615,12 @@ mod tests {
         assert!(!module.is_null(), "应能映射 {}", path.display());
     }
 
+    /// 清单里某个 id 冒号后的文件名；没报这个 id 时为 `None`
+    fn reported<'a>(ids: &'a [String], id: &str) -> Option<&'a str> {
+        ids.iter()
+            .find_map(|entry| entry.strip_prefix(id)?.strip_prefix(':'))
+    }
+
     /// 走完整的自检：外来模块带有效签名时只标记，不进硬失败；再来一个没签名的，照旧硬失败。
     /// 两步放在同一条用例里：载入的模块不卸载，分开写会互相影响。
     #[test]
@@ -623,8 +633,9 @@ mod tests {
             .expect("应能复制带签名的样本");
         map_module(&signed);
         let report = run(KeyProtection::Software);
-        assert!(report.soft_fail.iter().any(|id| id == CHECK_MODULE_SIGNED));
-        assert!(!report.hard_fail.iter().any(|id| id == CHECK_MODULE_NOT_ALLOWED));
+        // 本机可能还有别的软件挂进来，报的是第一个，所以这里不核对文件名
+        assert!(reported(&report.soft_fail, CHECK_MODULE_SIGNED).is_some());
+        assert_eq!(reported(&report.hard_fail, CHECK_MODULE_NOT_ALLOWED), None);
 
         let unsigned = dir.path().join("unsigned.dll");
         std::fs::copy(
@@ -634,8 +645,11 @@ mod tests {
         .expect("应能复制没签名的样本");
         map_module(&unsigned);
         let report = run(KeyProtection::Software);
-        assert!(report.hard_fail.iter().any(|id| id == CHECK_MODULE_NOT_ALLOWED));
-        assert!(!report.soft_fail.iter().any(|id| id == CHECK_MODULE_SIGNED));
+        assert_eq!(
+            reported(&report.hard_fail, CHECK_MODULE_NOT_ALLOWED),
+            Some("unsigned.dll")
+        );
+        assert_eq!(reported(&report.soft_fail, CHECK_MODULE_SIGNED), None);
     }
 }
 

@@ -18,7 +18,7 @@ import {
 import {
   CLIENT_DEVICE_IDLE_RETENTION_MS,
   CLIENT_DEVICE_PURGE_INTERVAL_MS,
-  CLIENT_UNTRUSTED_WARN_INTERVAL_MS,
+  CLIENT_INTEGRITY_LOG_INTERVAL_MS,
 } from "../src/config/Constants";
 import { compareDottedVersion } from "../src/shared/ModelValues";
 import type { AndroidAttestationChecker } from "../src/infrastructure/AndroidAttestation";
@@ -60,17 +60,21 @@ function harness(
 ) {
   const clock = options.clock ?? { value: 1_000_000 };
   const warnings: string[] = [];
+  const warnDetails: Array<Record<string, unknown> | undefined> = [];
   const infos: Array<{ message: string; context?: Record<string, unknown> }> = [];
   const store = new InMemoryClientChannelStore();
   const channel = new ClientChannel({
     store,
     now: () => clock.value,
     minimumVersion: () => options.minimum ?? "",
-    onWarn: (message) => warnings.push(message),
+    onWarn: (message, context) => {
+      warnings.push(message);
+      warnDetails.push(context);
+    },
     onInfo: (message, context) => infos.push({ message, context }),
     attestation: options.attestation,
   });
-  return { channel, clock, store, warnings, infos };
+  return { channel, clock, store, warnings, warnDetails, infos };
 }
 
 /** 移动端注册必带证明链；通道这层不解析 DER，链只是透传，结构正确性由 `AndroidAttestation` 自己的用例覆盖。 */
@@ -401,7 +405,12 @@ describe("客户端通道换票", () => {
     ]);
     expect(logged[0]).toMatchObject({
       message: "客户端换票被拒",
-      context: { clientType: "desktop" },
+      context: {
+        clientType: "desktop",
+        clientVersion: "1.0.0",
+        platform: "windows",
+        device: clientId.slice(0, 12),
+      },
     });
 
     const second = channel.issue(clientId).challenge;
@@ -567,12 +576,12 @@ describe("客户端通道换票", () => {
     await expect(attempt(other.publicKey)).rejects.toMatchObject({ code: "CLIENT_UNTRUSTED" });
     expect(warnings).toHaveLength(2);
     // 窗口过去后同一设备再次告警。
-    clock.value += CLIENT_UNTRUSTED_WARN_INTERVAL_MS + 1;
+    clock.value += CLIENT_INTEGRITY_LOG_INTERVAL_MS + 1;
     await expect(attempt(device.publicKey)).rejects.toMatchObject({ code: "CLIENT_UNTRUSTED" });
     expect(warnings).toHaveLength(3);
   });
-  test("换票阶段自检不过不给票，并记下原因供排查", async () => {
-    const { channel, warnings } = harness();
+  test("换票阶段自检不过不给票，日志写清哪台设备、哪个版本、命中了什么", async () => {
+    const { channel, warnings, warnDetails } = harness();
     const { device, sign } = desktopDevice();
     const { clientId } = await channel.register({
       clientType: "desktop",
@@ -590,13 +599,83 @@ describe("客户端通道换票", () => {
           challenge,
           signature: sign(challenge),
           clientType: "desktop",
-          clientVersion: "1.0.0",
-          selfCheck: { ...clean, hardFail: ["debugger_attached"] },
+          clientVersion: "1.0.1",
+          selfCheck: {
+            ...clean,
+            hardFail: ["module_not_allowed:x.dll"],
+            softFail: ["parent_process"],
+          },
         },
         "203.0.113.7"
       )
     ).rejects.toMatchObject({ code: "CLIENT_UNTRUSTED" });
     expect(warnings).toEqual(["客户端完整性校验未通过"]);
+    expect(warnDetails[0]).toEqual({
+      stage: "attest",
+      clientType: "desktop",
+      // 换票时自报的版本，不是注册时的：壳升级后不会重新注册
+      clientVersion: "1.0.1",
+      platform: "windows",
+      device: clientId.slice(0, 12),
+      reason: "module_not_allowed:x.dll",
+      hits: ["module_not_allowed:x.dll", "parent_process"],
+    });
+    // 登记号与来源地址都不整串落日志
+    expect(JSON.stringify(warnDetails)).not.toContain(clientId);
+    expect(JSON.stringify(warnDetails)).not.toContain("203.0.113.7");
+  });
+  test("可疑但放行的设备每个窗口只留一条信息，不占告警", async () => {
+    const { channel, clock, warnings, infos } = harness();
+    const { device, sign } = desktopDevice();
+    const softFail = ["module_third_party_signed:ime-core.dll"];
+    const { clientId } = await channel.register({
+      clientType: "desktop",
+      platform: "windows",
+      clientVersion: "1.0.0",
+      keyAlgorithm: "ed25519",
+      publicKey: device.publicKey,
+      selfCheck: clean,
+    });
+    const attest = () => {
+      const { challenge } = channel.issue(clientId);
+      return channel.attest(
+        {
+          clientId,
+          challenge,
+          signature: sign(challenge),
+          clientType: "desktop",
+          clientVersion: "1.0.0",
+          selfCheck: { ...clean, softFail },
+        },
+        "203.0.113.7"
+      );
+    };
+    for (let i = 0; i < 3; i += 1)
+      expect(channel.consume((await attest()).ticket, "203.0.113.7")?.integrity).toBe("suspect");
+    expect(infos).toHaveLength(1);
+    expect(infos[0]).toMatchObject({
+      message: "客户端以可疑状态放行",
+      context: { stage: "attest", hits: softFail },
+    });
+    clock.value += CLIENT_INTEGRITY_LOG_INTERVAL_MS + 1;
+    await attest();
+    expect(infos).toHaveLength(2);
+    expect(warnings).toEqual([]);
+  });
+  test("命中项再多，日志里也只列有限几条", async () => {
+    const { channel, warnDetails } = harness();
+    const { device } = desktopDevice();
+    await expect(
+      channel.register({
+        clientType: "desktop",
+        platform: "windows",
+        clientVersion: "1.0.0",
+        keyAlgorithm: "ed25519",
+        publicKey: device.publicKey,
+        selfCheck: { ...clean, hardFail: Array<string>(500).fill("debug_port") },
+      })
+    ).rejects.toMatchObject({ code: "CLIENT_UNTRUSTED" });
+    expect((warnDetails[0]?.hits as string[]).length).toBeLessThan(20);
   });
   test("低于最低版本只标记不拦普通接入：拦不拦由反作弊房准入决定", async () => {
     const { channel } = harness({ minimum: "2.0.0" });
@@ -779,7 +858,7 @@ describe("移动端自检词表接入", () => {
   });
 
   test("开了读屏的真机注册得进来：未知无障碍服务不算是作弊证据", async () => {
-    const { channel, warnings } = harness();
+    const { channel, warnings, infos } = harness();
     const { clientId } = await channel.register(
       mobileRegister({
         ...clean,
@@ -787,7 +866,21 @@ describe("移动端自检词表接入", () => {
       })
     );
     expect(clientId).toMatch(/^ccd_/);
-    expect(warnings).toContain("客户端以可疑状态注册");
+    // 放行的正常玩家不占告警，但留一条能看出是哪个软件的信息
+    expect(warnings).not.toContain("客户端以可疑状态放行");
+    expect(infos).toEqual([
+      {
+        message: "客户端以可疑状态放行",
+        context: {
+          stage: "register",
+          clientType: "mobile",
+          clientVersion: "1.0.0",
+          platform: "android",
+          device: clientId.slice(0, 12),
+          hits: ["accessibility_unknown:com.vendor.voiceread/.Service"],
+        },
+      },
+    ]);
   });
   test("自动化外挂与模拟器在注册这一关就拒：不等到握手才发现", async () => {
     for (const id of [

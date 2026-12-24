@@ -69,6 +69,30 @@ pub fn judge_outside_modules<'a>(
     verdict
 }
 
+/// 服务端对每个自检 id 的长度上限（按 UTF-16 码元数），超长会让整次请求被拒
+const ID_MAX_LENGTH: usize = 64;
+
+/// 自检 id 带上命中模块的文件名：`module_not_allowed:foo.dll`。服务端只按冒号前的部分判定，
+/// 后缀进日志，用来看出是哪个软件的模块。
+///
+/// 只取文件名，不带目录：目录里会有系统用户名。取不到文件名时只报 id。
+pub fn id_with_file_name(id: &str, path: &str) -> String {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    if name.is_empty() {
+        return id.to_string();
+    }
+    let mut out = format!("{id}:");
+    let mut length = out.encode_utf16().count();
+    for ch in name.chars() {
+        length += ch.len_utf16();
+        if length > ID_MAX_LENGTH {
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// 白名单前缀：系统目录、自身安装目录、WebView2 运行时目录，外加追加项
 pub fn build_prefixes(sources: &PrefixSources) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -325,6 +349,36 @@ mod tests {
             judge_outside_modules([IME, ""], &prefixes, is_signed),
             OutsideModules::Unsigned("")
         );
+    }
+
+    /// 上报的只有文件名：目录里带着系统用户名，不能离开本机
+    #[test]
+    fn reported_id_carries_file_name_but_never_the_directory() {
+        assert_eq!(
+            id_with_file_name("module_not_allowed", INJECTED),
+            "module_not_allowed:x.dll"
+        );
+        assert_eq!(
+            id_with_file_name("module_not_allowed", "C:/Users/me/钩子.dll"),
+            "module_not_allowed:钩子.dll"
+        );
+        assert_eq!(
+            id_with_file_name("module_not_allowed", ""),
+            "module_not_allowed"
+        );
+        assert_eq!(
+            id_with_file_name("module_not_allowed", r"C:\Users\me\"),
+            "module_not_allowed"
+        );
+    }
+
+    /// 上限按 UTF-16 码元算：与服务端数法一致，占两个码元的字符也不会切坏或超长
+    #[test]
+    fn reported_id_is_cut_to_the_length_the_server_accepts() {
+        let id = id_with_file_name("module_not_allowed", &format!("{}.dll", "a".repeat(200)));
+        assert_eq!(id.encode_utf16().count(), ID_MAX_LENGTH);
+        let id = id_with_file_name("module_not_allowed", &"😀".repeat(200));
+        assert_eq!(id.encode_utf16().count(), ID_MAX_LENGTH - 1);
     }
 
     /// 可重试错误码遇到时重试直到成功；其它错误码当场放弃；用尽次数后仍失败才返回 None
