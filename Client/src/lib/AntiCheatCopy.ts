@@ -27,7 +27,9 @@ const ANTI_CHEAT_MESSAGES: Readonly<Record<string, string>> = {
   CLIENT_REQUIRED: `该房间需要 BakaGame 客户端，请下载安装后再创建或加入：${BAKA_CLIENT_DOWNLOAD_URL}`,
   CLIENT_OUTDATED: `BakaGame 客户端版本过旧，请更新到最新版后再创建或加入：${BAKA_CLIENT_DOWNLOAD_URL}`,
   // 已经是客户端、但这张连接没拿到服务端认可的通道证明：换票重连也失败后才会走到这里。
-  CLIENT_CHANNEL_NOT_READY: "客户端通道校验未通过，请检查网络后重试；反复出现请重启客户端再试。",
+  // 最常见的原因是别的软件把没签名的模块挂进了客户端，其次才是网络。
+  CLIENT_CHANNEL_NOT_READY:
+    "客户端校验没有通过。请把客户端更新到最新版并重启；仍不行就退出录屏、悬浮窗这类软件，或检查网络后再试。",
   LOGIN_REQUIRED: "该房间要求登录后再创建、加入或旁观",
   SPECTATE_QUEUE_FULL: "待房主批准的旁观请求已满，请稍后再试",
 };
@@ -42,7 +44,7 @@ export const antiCheatMessage = (code: string): string | undefined =>
  */
 const RANKED_ANTI_CHEAT_MESSAGES: Readonly<Record<string, string>> = {
   CLIENT_CHANNEL_NOT_READY:
-    "暂时无法确认客户端连接，请检查网络后点重试。若仍失败，请检查更新并重启客户端。",
+    "客户端校验没有通过。请把客户端更新到最新版并重启；仍不行就退出录屏、悬浮窗这类软件，或检查网络后点重试。",
   CLIENT_REQUIRED: `排位赛需要使用 BakaGame 客户端，请下载安装后再参与：${BAKA_CLIENT_DOWNLOAD_URL}`,
   CLIENT_OUTDATED: `BakaGame 客户端版本过旧，请更新到最新版后再参与排位：${BAKA_CLIENT_DOWNLOAD_URL}`,
 };
