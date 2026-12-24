@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { LRUCache } from "lru-cache";
 import { buildCEEFeedback, createCEEHints } from "../domain/CEERules";
 import {
   decodeOriginalCharacter,
@@ -13,6 +12,7 @@ import {
   originalStrings,
 } from "../infrastructure/CEEOriginalProtocol";
 import type { CEEGuess } from "../shared/CEE";
+import { chatRoomOf, hearNotes } from "./CEEOriginalChat";
 import {
   cancelPreparation,
   publish,
@@ -42,6 +42,7 @@ export function listenToUpstream(ctx: CEEOriginalContext, session: CEEOriginalSe
     cancelPreparation: (target) => cancelPreparation(target),
     gameStarted: (target, payload) => gameStarted(ctx, target, payload),
     updateHistory: (target, value) => updateHistory(ctx, target, value),
+    hearNotes: (target) => hearNotes(ctx, target),
     settleChatRound: (target) => {
       const round = ctx.chats.get(target.roomId)?.round;
       if (round?.id === target.roundKey) round.phase = "settled";
@@ -75,13 +76,7 @@ function gameStarted(
     ctx.options.images
   );
   const settings = originalSettings(payload.settings, session.settings.answerMode);
-  if (!ctx.chats.has(session.roomId))
-    ctx.chats.set(session.roomId, {
-      generation: randomUUID(),
-      chat: [],
-      seenRoundKeys: new LRUCache({ max: 256 }),
-    });
-  const chat = ctx.chats.get(session.roomId)!;
+  const chat = chatRoomOf(ctx, session.roomId);
   const previous = chat.round;
   const crossedEnd =
     previous?.phase === "settled" &&

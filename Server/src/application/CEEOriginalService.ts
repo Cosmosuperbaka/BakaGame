@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { LRUCache } from "lru-cache";
 import { AppError } from "../domain/Errors";
 import { validateCEESettings } from "../domain/CEERules";
 import { safeEqualToken } from "../domain/Rules";
@@ -9,7 +8,6 @@ import { createCEEOriginalSocket } from "../infrastructure/CEEOriginalSocket";
 import {
   originalObject,
   originalString,
-  toOriginalMessage,
   toOriginalSettings,
 } from "../infrastructure/CEEOriginalProtocol";
 import {
@@ -25,6 +23,7 @@ import type { CEEOriginalChatRoom, CEEOriginalSession, CEEUpstreamRoom } from ".
 import type { CEEOriginalTarget } from "./CEERoomDirectory";
 import { originalPrivateState } from "./CEEOriginalView";
 import { runCEEDataCommand } from "./CEEDataCommands";
+import { adoptChatHistory, chatRoomOf, hearNotes, sendChat } from "./CEEOriginalChat";
 import {
   cancelPreparation,
   selfOf,
@@ -297,7 +296,7 @@ export class CEEOriginalService {
       case "cee.game.imageHint":
         return requestImageHint(this.ctx, session);
       case "cee.chat.send":
-        return this.chat(session, message.payload);
+        return sendChat(this.ctx, session, message.payload);
       case "cee.player.team":
         return send("updatePlayerTeam", {
           team: message.payload.team === null ? null : String(message.payload.team),
@@ -419,15 +418,10 @@ export class CEEOriginalService {
       if (!this.connections.has(connection.id))
         throw new AppError("CONNECTION_NOT_FOUND", "加入期间连接已断开");
       session.confirmed = true;
-      if (!this.chats.has(roomId))
-        this.chats.set(roomId, {
-          generation: randomUUID(),
-          chat: [],
-          seenRoundKeys: new LRUCache({ max: 256 }),
-        });
+      const chatRoom = chatRoomOf(this.ctx, roomId);
       // 后来者沿用共享房间已知局数；否则在下一次开局前，顶栏局数与同房其他人不一致。
-      session.roundNumber = this.chats.get(roomId)!.round?.number ?? 0;
-      this.adoptChatHistory(this.chats.get(roomId)!, connection.tabKey, socket.id);
+      session.roundNumber = chatRoom.round?.number ?? 0;
+      adoptChatHistory(chatRoom, connection.tabKey, socket.id);
       connection.resetStateSync?.();
       connection.roomId = `original:${roomId}`;
       connection.playerId = socket.id;
@@ -438,28 +432,13 @@ export class CEEOriginalService {
         });
         await this.updateRoom(session, create.name, create.visibility === "public");
       } else socket.emit("requestGameSettings", { roomId });
+      hearNotes(this.ctx, session);
       publish(this.ctx, session);
       return this.enterResult(session);
     } catch (error) {
       revoke(this.ctx, session, "无法加入原版房间", false);
       throw error;
     }
-  }
-
-  /** 同一张标签页换了上游 socket 后，本地聊天记录仍算它发的；没有标签页身份的连接不做关联。 */
-  private adoptChatHistory(
-    room: CEEOriginalChatRoom,
-    tabKey: string | undefined,
-    playerId: string | undefined
-  ): void {
-    if (!tabKey || !playerId) return;
-    const authors = (room.chatAuthors ??= new Map());
-    const previous = authors.get(tabKey);
-    authors.set(tabKey, playerId);
-    if (!previous || previous === playerId) return;
-    room.chat = room.chat.map((message) =>
-      message.playerId === previous ? { ...message, playerId } : message
-    );
   }
 
   private async enterOnce(
@@ -556,32 +535,6 @@ export class CEEOriginalService {
     for (const peer of this.sessions.values())
       if (peer.roomId === roomId && peer.confirmed) return peer.settings.answerMode;
     return "random";
-  }
-
-  private chat(
-    session: CEEOriginalSession,
-    { text, sticker }: CEEPayload<"cee.chat.send">
-  ): unknown {
-    const me = selfOf(session);
-    const room = this.chats.get(session.roomId)!;
-    const message = {
-      id: `cee_chat_${randomUUID()}`,
-      playerId: me.id,
-      playerName: me.name,
-      text: text.trim(),
-      createdAt: this.now(),
-      system: false,
-    };
-    if (!message.text) throw new AppError("CHAT_EMPTY", "消息不能为空");
-    room.chat = [...room.chat, message].slice(-100);
-    // 原版没有聊天栏，只有玩家名后面的一句留言；与原版网页一样只管发，不等回执。
-    session.socket.emit("updatePlayerMessage", {
-      roomId: session.roomId,
-      message: toOriginalMessage(message.text, sticker),
-    });
-    for (const peer of this.sessions.values())
-      if (peer.confirmed && peer.roomId === session.roomId) publish(this.ctx, peer);
-    return { message };
   }
 
   private requireSession(id: string): CEEOriginalSession {

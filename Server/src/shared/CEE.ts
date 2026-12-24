@@ -16,6 +16,9 @@ export * from "./CEEDefaults";
 const strict = { additionalProperties: false } as const;
 const integer = (minimum: number, maximum: number) => t.Integer({ minimum, maximum });
 const bounded = (bounds: { min: number; max: number }) => integer(bounds.min, bounds.max);
+
+/** 一条聊天最多这么多字；原版玩家的留言转成聊天时按它截断。 */
+export const CEE_CHAT_TEXT_LENGTH = 500;
 export const CEESettingsSchema = t.Object(
   {
     startYear: bounded(SUBJECT_YEAR_BOUNDS),
@@ -361,7 +364,7 @@ export const CEEPayloadSchemas = {
   "cee.room.transferHost": t.Object({ playerId }, strict),
   "cee.chat.send": t.Object(
     {
-      text: t.String({ minLength: 1, maxLength: 500 }),
+      text: t.String({ minLength: 1, maxLength: CEE_CHAT_TEXT_LENGTH }),
       /** 表情的全名「包名_表情名」：原版网页看不到图，只能显示名字；只有原版房用得到。 */
       sticker: t.Optional(t.Union([t.String({ minLength: 1, maxLength: 60 }), t.Null()])),
     },

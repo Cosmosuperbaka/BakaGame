@@ -19,6 +19,8 @@ export interface CEEOriginalEventHost {
   cancelPreparation(session: CEEOriginalSession): void;
   gameStarted(session: CEEOriginalSession, payload: Record<string, unknown>): void;
   updateHistory(session: CEEOriginalSession, value: unknown): void;
+  /** 玩家列表里带着各人的留言，改过的转成聊天。 */
+  hearNotes(session: CEEOriginalSession): void;
   /** 结算时把本地聊天侧的同轮回合同步置为已结算。 */
   settleChatRound(session: CEEOriginalSession): void;
   /** 与某会话同房的其余会话（roomClosed 时逐个吊销用）。 */
@@ -66,6 +68,7 @@ const handlers: {
       host.cancelPreparation(session);
     if (session.confirmed && !session.players.some((player) => player.id === session.socket.id))
       host.revoke(session, "已离开原版房间", true, true);
+    host.hearNotes(session);
   },
   roomNameUpdated: (session, payload) => {
     session.roomName = originalString(payload.roomName);

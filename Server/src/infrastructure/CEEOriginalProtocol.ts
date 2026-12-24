@@ -1,6 +1,7 @@
 import { AppError } from "../domain/Errors";
 import { aesDecrypt, aesEncrypt } from "./CEEOriginalCipher";
 import {
+  CEE_CHAT_TEXT_LENGTH,
   createDefaultCEESettings,
   type CEECharacterView,
   type CEEPlayer,
@@ -246,6 +247,8 @@ export interface CEEOriginalPlayer extends CEEPlayer {
   isHost: boolean;
   isSetter: boolean;
   temporaryObserver: boolean;
+  /** 他在原版写在自己名字后面的留言。 */
+  note: string;
 }
 
 /** 上游标记串与旁观身份推出的本局状态；判定顺序即上游口径：结果标记优先，其次身份，最后按阶段。 */
@@ -291,6 +294,7 @@ function toCEEOriginalPlayer(value: unknown, phase: string, syncRound: number): 
     isHost: raw.isHost === true,
     isSetter,
     temporaryObserver,
+    note: originalString(raw.message).slice(0, CEE_CHAT_TEXT_LENGTH).trim(),
   };
 }
 

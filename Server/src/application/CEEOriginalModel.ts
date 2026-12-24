@@ -19,6 +19,8 @@ export interface CEEOriginalChatRoom {
    * 同一张标签页再进来时靠这张表把本地聊天的归属挪到新号上。
    */
   chatAuthors?: Map<string, string>;
+  /** 玩家名 → 他在原版的留言。名字在房里不重复，断线重连也不变，玩家号每次都换。 */
+  notes: Map<string, string>;
   seenRoundKeys: LRUCache<string, number>;
   /** 首个结束/开局事件推进代数，其余上游连接绑定同一局。 */
   round?: {

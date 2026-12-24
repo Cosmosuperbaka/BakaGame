@@ -110,7 +110,13 @@ export function originalSnapshot(
     phase: session.phase,
     settings: session.settings,
     players: session.players.map(
-      ({ isHost: _host, isSetter: _setter, temporaryObserver: _temporary, ...player }) => ({
+      ({
+        isHost: _host,
+        isSetter: _setter,
+        temporaryObserver: _temporary,
+        note: _note,
+        ...player
+      }) => ({
         ...player,
         account: accounts.get(player.id),
         status: session.guesses.some((guess) => guess.playerId === player.id && guess.correct)

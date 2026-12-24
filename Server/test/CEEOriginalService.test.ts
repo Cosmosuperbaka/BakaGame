@@ -452,6 +452,91 @@ describe("原版房间适配", () => {
     expect(first.roomId).toBeUndefined();
   });
 
+  describe("原版玩家的留言转成聊天", () => {
+    const enter = (service: CEEOriginalService, id: string, userName: string) =>
+      request(service, id, {
+        id: `join-${id}`,
+        type: "cee.room.join",
+        roomId: "1234",
+        payload: { userName },
+      });
+    const chatOf = async (service: CEEOriginalService, id = "first") =>
+      (await sync(service, id)).snapshot.chat.map(({ playerName, text }) => [playerName, text]);
+
+    test("改一次算说了一句，同房几条连接先后收到也只算一次", async () => {
+      const { service, upstream } = setup();
+      const web: Record<string, unknown> = { id: "web", username: "原版玩家", message: "早就在了" };
+      upstream.players.push(web);
+      await enter(service, "first", "甲");
+      expect(await chatOf(service)).toEqual([["原版玩家", "早就在了"]]);
+      expect((await sync(service)).snapshot.players[0]).not.toHaveProperty("note");
+
+      const pushed: unknown[] = [];
+      service.registerConnection(
+        createTestConnection("second", { send: (packet) => pushed.push(packet) })
+      );
+      await enter(service, "second", "乙");
+      const [first, second] = upstream.sockets;
+      const say = (message: string) => {
+        web.message = message;
+        return { players: structuredClone(upstream.players) };
+      };
+      const early = [say("蓝头发的"), say("不对"), say("红头发的")];
+      for (const socket of [second, first])
+        early.forEach((payload) => socket.receive("updatePlayers", payload));
+      const late = [say("想不出来"), say("放弃了")];
+      for (const socket of [first, second])
+        late.forEach((payload) => socket.receive("updatePlayers", payload));
+      // 断线重连换了玩家号，留言还是那句。
+      web.id = "web-again";
+      first.receive("updatePlayers", say("放弃了"));
+      const said = ["早就在了", "蓝头发的", "不对", "红头发的", "想不出来", "放弃了"];
+      expect(await chatOf(service)).toEqual(said.map((text) => ["原版玩家", text]));
+
+      pushed.length = 0;
+      first.receive("updatePlayers", say("谁来出题"));
+      expect(JSON.stringify(pushed)).toContain("谁来出题");
+      await request(service, "first", { id: "leave", type: "cee.room.leave", payload: {} });
+      second.receive("updatePlayers", say("再来一局"));
+      expect(await chatOf(service, "second")).toEqual(
+        [...said, "谁来出题", "再来一局"].map((text) => ["原版玩家", text])
+      );
+    });
+
+    test("断线的人留下的话、清空与不是文字的留言都不算，太长的截断", async () => {
+      const { service, upstream } = setup();
+      await enter(service, "first", "甲");
+      const push = (player: Record<string, unknown>) =>
+        upstream.broadcast("updatePlayers", {
+          players: [...upstream.players, { id: "web", username: "原版玩家", ...player }],
+        });
+      push({ message: "我先走了", disconnected: true });
+      push({ message: "我先走了" });
+      push({ message: { text: "不是文字" } });
+      push({ message: "长".repeat(600) });
+      expect(await chatOf(service)).toEqual([["原版玩家", "长".repeat(500)]]);
+    });
+
+    test("本站玩家写出去的留言不转回来，人走了也不转", async () => {
+      const { service, upstream, connection } = setup();
+      await enter(service, "first", "甲");
+      service.registerConnection(connection("second"));
+      await enter(service, "second", "乙");
+      const text = "这一局我感觉是个蓝头发的角色，先别急着猜";
+      await request(service, "first", { id: "chat", type: "cee.chat.send", payload: { text } });
+      const { payload } = upstream.sockets[0].sent
+        .filter(({ event }) => event === "updatePlayerMessage")
+        .at(-1)!;
+      upstream.players[0].message = "上一句";
+      upstream.broadcast("updatePlayers", { players: upstream.players });
+      upstream.players[0].message = (payload as { message: string }).message;
+      upstream.broadcast("updatePlayers", { players: upstream.players });
+      await request(service, "first", { id: "leave", type: "cee.room.leave", payload: {} });
+      upstream.sockets[1].receive("updatePlayers", { players: upstream.players });
+      expect(await chatOf(service, "second")).toEqual([["甲", text]]);
+    });
+  });
+
   /**
    * 原版会自行裁剪用户名。若确认谓词做全等比对，带空格的用户名会让加入一直等到 8s 超时，
    * 表现为「加入原版房间失败」而没有任何上游错误。

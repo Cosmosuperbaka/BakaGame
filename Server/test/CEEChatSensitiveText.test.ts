@@ -60,7 +60,7 @@ function setup() {
       sessionToken: who.sessionToken,
       payload: { text },
     });
-  return { enter, chat, run, connect };
+  return { upstream, enter, chat, run, connect };
 }
 
 /** 一条聊天只能被敏感词过滤器看一次：入口与内核各查一遍既浪费，也让两处口径各自漂移。 */
@@ -151,6 +151,22 @@ describe("入口筛查的字段选取与先后", () => {
         payload: { characterId: 1, hints: ["正常提示", BAD] },
       })
     ).rejects.toMatchObject({ code: "TEXT_SENSITIVE" });
+  });
+
+  test("原版玩家的留言转成聊天前同样要过检测，命中的不转，之后照常", async () => {
+    const { upstream, enter, run } = setup();
+    const { id, roomId, sessionToken } = await enter("host", "original", "4321");
+    for (const message of [BAD, "正常留言"])
+      upstream.broadcast("updatePlayers", {
+        players: [...upstream.players, { id: "web", username: "原版玩家", message }],
+      });
+    const { snapshot } = (await run(id, {
+      type: "cee.room.requestSync",
+      roomId,
+      sessionToken,
+      payload: {},
+    })) as CEERoomEnterResult;
+    expect(snapshot.chat.map(({ text }) => text)).toEqual(["正常留言"]);
   });
 
   test("命令总额度先于敏感词：额度耗尽后含敏感词的建房回 RATE_LIMITED", async () => {
