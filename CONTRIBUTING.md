@@ -20,7 +20,7 @@
 
 ### 环境
 
-按 [README](README.md#开发者本地跑起来) 跑起来。工作区规则见 [Conventions](Agents/Conventions.md)：依赖只用根目录 `pnpm install` 安装，Server 由 Bun 运行，Client 由 Node 运行。
+按 [README](README.md#本地跑起来) 跑起来。工作区规则见 [Conventions](Agents/Conventions.md)：依赖只用根目录 `pnpm install` 安装，Server 由 Bun 运行，Client 由 Node 运行。
 
 ### 常用命令
 
