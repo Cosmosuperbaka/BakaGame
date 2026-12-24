@@ -3,6 +3,7 @@ import { DEFAULT_DEPLOYMENT_ENVIRONMENT } from "../config/env/Observability";
 import { warmUpSensitiveText } from "../infrastructure/SensitiveText";
 import { CEEService } from "./CEEService";
 import { SonGuessrService } from "./SonGuessrService";
+import type { ReplaySongsOptions } from "./ReplaySongs";
 import { WhoIsFakerService } from "./WhoIsFakerService";
 import type { GameServices } from "./GameRegistry";
 import { DatabaseWordBankRepository } from "../infrastructure/WordBankRepository";
@@ -222,6 +223,7 @@ export function createServer(
     reviews: antiCheatReviews,
     settings,
     characters: data.cee,
+    animeCover: (subjectId) => bangumi.resolveSubjectImage(subjectId),
     music,
     statusEvents,
     statusEnvironment,
@@ -317,6 +319,7 @@ interface AccountWiring {
   settings: AppSettings;
   /** 猜角色的回放靠题库重算反馈。 */
   characters: ReplayCharacterSource;
+  animeCover: ReplaySongsOptions["animeCover"];
   /** 猜歌的回放按编号现取播放地址。 */
   music: AggregatedMusicProvider;
   statusEvents: DatabaseStatusEventRepository | undefined;
@@ -334,6 +337,7 @@ const createAccount = (wiring: AccountWiring) => {
     reviews,
     settings,
     characters,
+    animeCover,
     music,
     statusEvents,
     statusEnvironment,
@@ -415,7 +419,12 @@ const createAccount = (wiring: AccountWiring) => {
     records: gameRecords,
     ranked: new CEERankedRepository(database),
     characters,
-    songs: { source: music, cookiesOf: (userId) => userData.musicCookies(userId), logger },
+    songs: {
+      source: music,
+      animeCover,
+      cookiesOf: (userId) => userData.musicCookies(userId),
+      logger,
+    },
   });
   const siteStats = new DatabaseSiteStatsRepository(database);
   const admin = new AdminService({

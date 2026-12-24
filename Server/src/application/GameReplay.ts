@@ -442,6 +442,10 @@ export function recordedSong({ summary }: StoredGameRecordRound): RecordedSong |
   };
 }
 
+/** 猜番回合的番剧编号。 */
+export const recordedAnimeId = ({ summary }: StoredGameRecordRound): string | undefined =>
+  optionalText(record(summary.anime).id);
+
 // ==================== 猜角色 ====================
 
 /** 重算反馈要用的设置；旧记录没有，重算也就无从谈起。 */

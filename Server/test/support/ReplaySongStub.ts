@@ -6,7 +6,9 @@ export const noReplaySongs: ReplaySongsOptions = {
   source: {
     getSongAudio: () => Promise.reject(new Error("没有音源")),
     getSongChorus: async () => undefined,
+    getSongMetadata: () => Promise.reject(new Error("没有音源")),
   },
+  animeCover: async () => undefined,
   cookiesOf: async () => ({}),
   logger: new EventLogger(() => {}),
 };

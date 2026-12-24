@@ -11,6 +11,7 @@ import type {
   RankedReplay,
 } from "../src/shared/Index";
 import { createAccountTestApp } from "./AccountFixtures";
+import type { SongDetails } from "../src/shared/Index";
 
 /** 与真实仓储同一口径：逐回合核对身份，整局没有一回合可看时返回空。 */
 const memoryReplays = (rounds: StoredGameRecordRound[]) => {
@@ -131,6 +132,7 @@ test("回放先验证会话，逐回合核对身份并剔除内部字段", async
 
 test("回放放歌：只给在场的人，用他存在云端的账号去取，取不到时可以再要一条新的", async () => {
   const asked: unknown[][] = [];
+  const looked: unknown[][] = [];
   let failing = false;
   const seats = [{ playerId: "seat", userId: "", name: "梨", score: 0 }];
   const summary = { song: { id: "netease:7", title: "晚风", artist: "小溪" } };
@@ -163,7 +165,12 @@ test("回放放歌：只给在场的人，用他存在云端的账号去取，�
             return "https://audio.example/a.mp3";
           },
           getSongChorus: async () => undefined,
+          getSongMetadata: async (id, cookie) => {
+            looked.push([id, cookie]);
+            return { pictureUrl: "https://img.example/a.jpg" } as SongDetails;
+          },
         },
+        animeCover: async () => undefined,
         cookiesOf: (userId) => kit.userData.musicCookies(userId),
         logger: new EventLogger(() => {}),
       },
@@ -185,6 +192,13 @@ test("回放放歌：只给在场的人，用他存在云端的账号去取，�
   });
   expect(asked[0].slice(0, 2)).toEqual(["netease:7", { netease: "MUSIC_U=mine", qq: undefined }]);
   expect(asked[0][2]).toMatchObject({ fresh: false, hint: { title: "晚风", artist: "小溪" } });
+
+  // 这份记录没存封面，取详情时用同一个账号补上。
+  const detail = await rpc("replays/round", { id: "record", number: 1 }, cookie);
+  expect(detail.body).toMatchObject({
+    song: { title: "晚风", pictureUrl: "https://img.example/a.jpg" },
+  });
+  expect(looked).toEqual([["netease:7", { netease: "MUSIC_U=mine", qq: undefined }]]);
 
   failing = true;
   const again = await rpc("replays/songAudio", { id: "record", number: 1, fresh: true }, cookie);

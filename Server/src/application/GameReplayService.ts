@@ -28,6 +28,7 @@ import {
   projectCEERound,
   projectFakerRound,
   projectSongRound,
+  recordedAnimeId,
   recordedSong,
 } from "./GameReplay";
 import { ReplayCharacters, type ReplayCharacterSource } from "./ReplayCharacters";
@@ -133,7 +134,10 @@ export class GameReplayService {
       case "faker":
         return projectFakerRound(found.round);
       case "song":
-        return projectSongRound(found.round);
+        return this.songs.withCovers(userId, projectSongRound(found.round), {
+          song: recordedSong(found.round)?.id,
+          anime: recordedAnimeId(found.round),
+        });
       case "cee":
         return this.ceeRound(found.round);
     }
