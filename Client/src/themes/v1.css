@@ -92,9 +92,10 @@
     "Noto Sans SC", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
     "Noto Color Emoji";
   --font-mono: "JetBrains Mono Variable", "LXGW WenKai Mono", "LXGW WenKai", monospace;
-  /* 文楷只有常规与中等两档，控件与标题的粗细由思源宋体拉开；页面大标题用到最重一档，像铅字压在纸上。 */
-  --weight-normal: 400;
-  --weight-medium: 550;
+  /* 文楷只有常规与中等两档，常规档盖到中等档之前：正文里的汉字仍是常规，英文与数字加重到和文楷同样的墨色。
+     控件与标题的粗细由思源宋体拉开，页面大标题用到最重一档，像铅字压在纸上。 */
+  --weight-normal: 480;
+  --weight-medium: 580;
   --weight-semibold: 700;
   --weight-bold: 900;
   --radius: 0.25rem;

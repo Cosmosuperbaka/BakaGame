@@ -23,6 +23,7 @@ export interface ChunkSizes {
 
 export interface FontWeightSource {
   weight: FontWeight;
+  covers?: FontWeight;
   file: string;
   bytes: number;
   sha256: string;

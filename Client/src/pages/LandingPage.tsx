@@ -205,7 +205,7 @@ const MYSTERY_HINT_MS = 2_000;
  * 轮廓与颜色都取海报令牌，各主题自己定材料。
  */
 const pillClass =
-  "inline-flex h-8 shrink-0 items-center gap-0.5 rounded-poster-pill px-2 text-xs font-bold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-poster-paper sm:h-9 sm:gap-1.5 sm:px-4 sm:text-sm";
+  "inline-flex h-8 shrink-0 items-center gap-0.5 rounded-poster-pill px-2 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-poster-paper sm:h-9 sm:gap-1.5 sm:px-4 sm:text-sm";
 const openPillClass = cn(
   pillClass,
   "bg-poster-paper text-poster-ink shadow-sm ring-2 ring-transparent transition-shadow hover:not-focus-visible:ring-poster-paper/50"

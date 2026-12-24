@@ -79,11 +79,11 @@
     "Noto Color Emoji";
   --font-ui: var(--font-sans);
   --font-mono: "JetBrains Mono Variable", "Noto Sans SC", monospace;
-  /* 正文也是宋体：横画细，常规档在屏幕上偏淡，比 400 略重一点才压得住纸面。 */
-  --weight-normal: 440;
-  --weight-medium: 550;
-  --weight-semibold: 650;
-  --weight-bold: 800;
+  /* 正文也是宋体：小字号的横画不足一个物理像素，400 在普通屏上会淡成灰线，加重到横画落得实为止。 */
+  --weight-normal: 480;
+  --weight-medium: 580;
+  --weight-semibold: 700;
+  --weight-bold: 850;
   --radius: 0.5rem;
   --radius-step: 2px;
   /* 流内无影；浮层只有一层很轻、很散的暖影，菜单与提示比弹窗更贴近页面。 */

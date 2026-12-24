@@ -41,6 +41,8 @@ export const GENERATED_ASSET_URL_PREFIX = `./assets/fonts/${GENERATED_FAMILY_DIR
  * 只声明上游真实提供的字重，界面不靠浏览器合成粗体。文楷是每档一份的静态字体；
  * 思源宋体与思源黑体是可变字体，字重写成区间，一份文件覆盖整段粗细。
  *
+ * covers 是样式表里声明的覆盖区间，不写就等于字重本身。文楷的常规档盖到中等档之前：
+ * 正文字重可以按配对西文的墨色微调，汉字不会因此跳到中等档。
  * latin 为真的字体，西文也由它自己画，另切一片。
  * yields 是中西文共用、思源却画成全宽的符号：撇号和乘号多半夹在英文与数字之间，
  * 全宽会把词撑开，让给栈里后面的西文字体。
@@ -55,6 +57,7 @@ export const FAMILIES = Object.freeze([
     weights: [
       {
         weight: 400,
+        covers: [400, 499],
         file: "LXGWWenKai-Regular.ttf",
         bytes: 25_928_940,
         sha256: "2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b",
@@ -75,6 +78,7 @@ export const FAMILIES = Object.freeze([
     weights: [
       {
         weight: 400,
+        covers: [400, 499],
         file: "LXGWWenKaiMono-Regular.ttf",
         bytes: 25_957_300,
         sha256: "895ce1d2fa00d5ca3bec0329d38e3190454f4b5fa7b4733f491c419faf9753a1",
@@ -440,12 +444,12 @@ export function buildFontCss(chunksByFamily) {
   ];
   for (const family of FAMILIES) {
     const chunks = chunksByFamily[family.id];
-    for (const { weight } of family.weights) {
+    for (const { weight, covers = weight } of family.weights) {
       for (const chunk of chunks) {
         lines.push(
           fontFaceRule({
             family: family.family,
-            weight,
+            weight: covers,
             fileName: fontFileName(family.id, weight, chunk.index),
             codepoints: chunk.cps,
             metrics: family.metrics,

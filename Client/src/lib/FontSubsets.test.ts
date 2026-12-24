@@ -161,8 +161,8 @@ describe("font-subset-plan", () => {
     });
     for (const family of FAMILIES) {
       expect(css).toContain(`font-family: "${family.family}"`);
-      for (const { weight } of family.weights) {
-        expect(css).toContain(`font-weight: ${[weight].flat().join(" ")};`);
+      for (const { weight, covers = weight } of family.weights) {
+        expect(css).toContain(`font-weight: ${[covers].flat().join(" ")};`);
       }
     }
     expect(css).toMatch(/Noto Serif SC.*cjk-noto-serif-400-900-00\.woff2.*U\+5B8B/);
