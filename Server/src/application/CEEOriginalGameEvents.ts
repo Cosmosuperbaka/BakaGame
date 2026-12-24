@@ -69,7 +69,11 @@ function gameStarted(
   payload: Record<string, unknown>
 ): void {
   const characterKey = createHash("sha256").update(JSON.stringify(payload.character)).digest("hex");
-  const answer = decodeOriginalCharacter(payload.character, ctx.options.aesSecret!);
+  const answer = decodeOriginalCharacter(
+    payload.character,
+    ctx.options.aesSecret!,
+    ctx.options.images
+  );
   const settings = originalSettings(payload.settings, session.settings.answerMode);
   if (!ctx.chats.has(session.roomId))
     ctx.chats.set(session.roomId, {
@@ -163,7 +167,7 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
       const id = `${session.roundNumber}:${playerId}:${index}`;
       const existing = previous.get(id);
       if (existing) return existing;
-      const character = originalCharacter(raw.guessData);
+      const character = originalCharacter(raw.guessData, ctx.options.images);
       const guess: CEEGuess = {
         id,
         playerId,

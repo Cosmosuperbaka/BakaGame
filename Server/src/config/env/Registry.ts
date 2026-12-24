@@ -394,6 +394,15 @@ export const ENV_ENTRIES: EnvEntry[] = [
       "留空即维持本地分片直出，线上回滚只改这一项。",
     ],
   },
+  {
+    name: "BANGUMI_PUBLIC_IMAGE_URL",
+    layer: "T2",
+    documented: true,
+    sample: "",
+    note: [
+      "图床的公开绝对地址，路径与站内图床一致；原版房发出去的角色图与服务端自己抓图用它，留空取代码里的缺省。",
+    ],
+  },
   { name: "R2_ACCOUNT_ID", layer: "T2", documented: true, sample: "" },
   {
     name: "R2_BUCKET",

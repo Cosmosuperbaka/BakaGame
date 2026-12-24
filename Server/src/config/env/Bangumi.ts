@@ -9,6 +9,9 @@ import { resolve } from "node:path";
  */
 const BANGUMI_IMAGE_ROUTE = "/api/bangumi";
 
+/** 图床的公开地址，也是原版网页默认的图片加速地址；路径与站内图床一致。 */
+const DEFAULT_PUBLIC_IMAGE_URL = "https://bangumi.baka.website";
+
 /** 搜索服务的回环缺省地址：独立部署时由 `MEILISEARCH_URL` 覆盖为对本进程可达的地址。 */
 const DEFAULT_MEILISEARCH_URL = "http://127.0.0.1:7700";
 
@@ -33,6 +36,8 @@ export interface EnvBangumi {
    * SPA HTML）。详见 `Server/docs/BangumiApi.md`。
    */
   bangumiImageUrl: string;
+  /** 同一张图的绝对地址：交给原版服务端的角色图、服务端自己抓图都用它，站内页面仍走上面那条。 */
+  bangumiPublicImageUrl?: string;
   /**
    * 图床回源前缀：`/api/bangumi` 缺失时从这里抓 avif。
    *
@@ -111,6 +116,9 @@ const readR2Writable = (): EnvR2Writable | undefined => {
 export const readBangumiEnv = (deploymentEnvironment: string): EnvBangumi => ({
   bangumiApiUrl: (Bun.env.BANGUMI_API_URL ?? "https://api.bgm.tv").replace(/\/+$/, ""),
   bangumiImageUrl: BANGUMI_IMAGE_ROUTE,
+  bangumiPublicImageUrl: (
+    Bun.env.BANGUMI_PUBLIC_IMAGE_URL?.trim() || DEFAULT_PUBLIC_IMAGE_URL
+  ).replace(/\/+$/, ""),
   // 回源没有缺省值：对外前缀是相对路径的 `/api/bangumi`，跟它回源就是自己回自己。
   bangumiImageSource: (Bun.env.BANGUMI_IMAGE_SOURCE ?? "").replace(/\/+$/, ""),
   // 分片部署下每片可以指向各自的副本（多进程共写一份库会等锁）；缺省仍是单进程那一份。

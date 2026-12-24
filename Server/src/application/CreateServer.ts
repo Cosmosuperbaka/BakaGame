@@ -192,6 +192,9 @@ export function createServer(
     : new InMemoryAntiCheatReviewQueue();
   const cee = new CEEService({
     data: data.cee,
+    images: env.bangumiPublicImageUrl
+      ? { site: env.bangumiImageUrl, public: env.bangumiPublicImageUrl }
+      : undefined,
     eventLogger: logger,
     serverUrl: env.ceeOriginalServerUrl,
     aesSecret: env.ceeOriginalAesSecret,

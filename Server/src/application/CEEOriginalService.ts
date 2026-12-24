@@ -64,7 +64,7 @@ export class CEEOriginalService {
   constructor(private readonly options: CEEOriginalOptions) {
     this.now = options.now || Date.now;
     this.fetcher = options.fetcher || fetch;
-    this.imageHints = options.imageHints || new CEEImageHints();
+    this.imageHints = options.imageHints || new CEEImageHints({ images: options.images });
     this.configured = !!options.serverUrl && !!options.aesSecret;
     if (options.serverUrl) {
       const url = new URL(options.serverUrl);

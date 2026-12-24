@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { CEEOriginalService } from "../src/application/CEEOriginalService";
+import { aesDecrypt } from "../src/infrastructure/CEEOriginalCipher";
 import { encodeOriginalCharacter } from "../src/infrastructure/CEEOriginalProtocol";
 import type { CEEDataProvider, CEERawCharacter } from "../src/infrastructure/CEEData";
 import {
@@ -247,6 +248,100 @@ describe("原版房间对局代数", () => {
       expect(snapshot.phase).toBe("settled");
       expect(privateState.canStart).toBe(true);
     }
+  });
+
+  describe("和原版互通的角色图", () => {
+    const images = { site: "/api/bangumi", public: "https://img.example.com" };
+    const large = "/r/400/pic/crt/l/ab/cd/901_crt_x.jpg";
+    const grid = "/pic/crt/g/ab/cd/901_crt_x.jpg";
+    const withImages = () => {
+      const own = (id?: number) => ({ ...character(id), imageUrl: images.site + large });
+      return setup(
+        {
+          getCharacter: async (id) => own(id),
+          chooseRandomCharacter: async () => own(),
+          resolveCharacterImage: async (_id, size) =>
+            images.site + (size === "grid" ? grid : large),
+        },
+        { images }
+      );
+    };
+
+    test("发出去的答案与猜测都是公开图床地址，答案另带公布时显示的方格图", async () => {
+      const h = await withImages();
+      await h.join("two");
+      await h.send("one", "cee.game.start", {});
+      await h.send("one", "cee.game.guess", { characterId: 901 });
+      const sent = (event: string) =>
+        h.upstream.sockets[0].sent.find((item) => item.event === event)!.payload as {
+          character: string;
+          guessResult: { guessData: { image: string } };
+        };
+      expect(JSON.parse(aesDecrypt(sent("gameStart").character, "round-key"))).toMatchObject({
+        image: images.public + large,
+        imageGrid: images.public + grid,
+      });
+      expect(sent("playerGuess").guessResult.guessData.image).toBe(images.public + large);
+    });
+
+    test("资料里还没有图时，猜测发出去前补上；补不到也照常提交", async () => {
+      let broken = false;
+      const h = await setup(
+        {
+          getCharacter: async (id) => ({ ...character(id), imageUrl: undefined }),
+          resolveCharacterImage: async () => {
+            if (broken) throw new Error("取图失败");
+            return images.site + large;
+          },
+        },
+        { images }
+      );
+      const answer = encodeOriginalCharacter(character(900), "round-key");
+      h.upstream.broadcast("gameStart", h.start(answer));
+      await h.send("one", "cee.game.guess", { characterId: 901 });
+      broken = true;
+      await h.send("one", "cee.game.guess", { characterId: 902 });
+      const sent = h.upstream.sockets[0].sent
+        .filter((item) => item.event === "playerGuess")
+        .map((item) => {
+          const { guessResult } = item.payload as {
+            guessResult: { guessData: { id: number; image?: string } };
+          };
+          return [guessResult.guessData.id, guessResult.guessData.image];
+        });
+      expect(sent).toEqual([
+        [901, images.public + large],
+        [902, undefined],
+      ]);
+    });
+
+    test("原版送来的图换回自建图床，官方图床与公开图床一视同仁，别处的图不动", async () => {
+      const h = await withImages();
+      const answer = { ...character(900), imageUrl: `https://lain.bgm.tv${large}` };
+      h.upstream.broadcast("gameStart", h.start(encodeOriginalCharacter(answer, "round-key")));
+      const guess = (id: number, image: string) => ({
+        guessData: { id, name: `角色${id}`, appearances: [], image },
+        isCorrect: false,
+      });
+      const guesses = [
+        {
+          username: "one",
+          guesses: [
+            guess(11, images.public + large),
+            guess(12, `https://lain.bgm.tv${large}`),
+            guess(13, "https://elsewhere.example/13.png"),
+          ],
+        },
+      ];
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses });
+      const { roundSummary } = (await h.sync()).snapshot;
+      expect(roundSummary!.answer.imageUrl).toBe(images.site + large);
+      expect(roundSummary!.guesses.map((item) => item.character.imageUrl)).toEqual([
+        images.site + large,
+        images.site + large,
+        "https://elsewhere.example/13.png",
+      ]);
+    });
   });
 
   describe("全场猜测的先后", () => {

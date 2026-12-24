@@ -69,6 +69,28 @@ export function bangumiImageUrl(value: unknown, base: string): string | undefine
   return `${prefix}${mapped ?? rest}`;
 }
 
+/** 同一张图的两个前缀：站内图床是相对路径，只有本站页面认得；公开图床给站外页面与服务端自己抓图。 */
+export interface BangumiImageBases {
+  site: string;
+  public: string;
+}
+
+/** 站内图床地址换成公开地址；不是站内图床的原样返回。 */
+export const publicBangumiImage = (url: string, bases: BangumiImageBases | undefined): string =>
+  bases && url.startsWith(`${bases.site}/`)
+    ? `${bases.public}${url.slice(bases.site.length)}`
+    : url;
+
+/** 站外送来的 Bangumi 图（官方或公开图床）换成站内图床地址；认不出的形状原样返回。 */
+export function siteBangumiImage(url: string, bases: BangumiImageBases | undefined): string {
+  if (!bases) return url;
+  const official = url.startsWith(`${bases.public}/`)
+    ? `https://lain.bgm.tv${url.slice(bases.public.length)}`
+    : url;
+  const path = bangumiImageCachePath(official);
+  return path ? `${bases.site}${path}` : url;
+}
+
 /**
  * 上游原始 URL → 对外 URL：镜像前缀 + 图床缓存路径（档位选定见 BangumiImagePaths，
  * 与构建脚本严格一致）。映射不了的形状退回「只换 host」的历史行为，交给图床路由的

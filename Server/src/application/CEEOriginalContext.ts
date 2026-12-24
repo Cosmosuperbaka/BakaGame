@@ -2,6 +2,7 @@ import { AppError } from "../domain/Errors";
 import type { CEERoomSnapshot } from "../shared/CEE";
 import type { ConnectionRecord } from "../shared/Index";
 import type { PlayerAccount } from "../shared/Model";
+import type { BangumiImageBases } from "../infrastructure/BangumiImagePaths";
 import type { CEEDataProvider } from "../infrastructure/CEEData";
 import { CEEImageHints } from "../infrastructure/CEEImageHints";
 import type { EventLogger } from "../infrastructure/EventLogger";
@@ -24,6 +25,8 @@ export interface CEEOriginalOptions {
   socketFactory?: CEEOriginalSocketFactory;
   fetcher?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   imageHints?: Pick<CEEImageHints, "render">;
+  /** 图床的两套前缀：发给原版的角色图用公开地址，收进来的换回站内图床。 */
+  images?: BangumiImageBases;
   /** 上游请求与事件确认的等待上限；缺省取生产值，测试注入小值避免真实等待。 */
   ackTimeoutMs?: number;
 }

@@ -9,6 +9,7 @@ import {
   type CEESettings,
 } from "../shared/CEE";
 import { STICKER_PREFIX } from "../shared/ModelValues";
+import { publicBangumiImage, siteBangumiImage, type BangumiImageBases } from "./BangumiImagePaths";
 
 export const originalObject = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -45,7 +46,11 @@ export const originalNumber = (value: unknown, fallback = 0): number => {
 export const originalStrings = (value: unknown): string[] =>
   originalArray(value).filter((item): item is string => typeof item === "string");
 
-export function decodeOriginalCharacter(value: unknown, secret: string): CEECharacterView {
+export function decodeOriginalCharacter(
+  value: unknown,
+  secret: string,
+  images?: BangumiImageBases
+): CEECharacterView {
   let decoded = value;
   if (typeof value === "string") {
     try {
@@ -54,10 +59,10 @@ export function decodeOriginalCharacter(value: unknown, secret: string): CEEChar
       throw new AppError("CEE_ORIGINAL_CIPHER", "无法读取原版题目，请检查服务端兼容配置");
     }
   }
-  return originalCharacter(decoded);
+  return originalCharacter(decoded, images);
 }
 
-export function originalCharacter(value: unknown): CEECharacterView {
+export function originalCharacter(value: unknown, images?: BangumiImageBases): CEECharacterView {
   const raw = originalObject(value);
   const id = originalNumber(raw.id);
   if (!Number.isInteger(id) || id <= 0)
@@ -86,7 +91,7 @@ export function originalCharacter(value: unknown): CEECharacterView {
     id,
     name: originalString(raw.name),
     nameCn: originalString(raw.nameCn),
-    imageUrl: originalString(raw.image) || undefined,
+    imageUrl: siteBangumiImage(originalString(raw.image), images) || undefined,
     gender: raw.gender === "male" || raw.gender === "female" ? raw.gender : "?",
     popularity: originalNumber(raw.popularity),
     summary: originalString(raw.summary),
@@ -121,13 +126,25 @@ export function originalCharacter(value: unknown): CEECharacterView {
   };
 }
 
-export function toOriginalCharacter(character: CEECharacterView): Record<string, unknown> {
+/** 发给原版的角色图：站内图床地址到了原版网页是坏链，必须换成公开地址。 */
+export interface OriginalCharacterImages {
+  images?: BangumiImageBases;
+  /** 方格图：原版公布答案时显示它，猜测只用大图、不必带。 */
+  grid?: string;
+}
+
+export function toOriginalCharacter(
+  character: CEECharacterView,
+  { images, grid }: OriginalCharacterImages = {}
+): Record<string, unknown> {
+  const publicImage = (url: string | undefined) => url && publicBangumiImage(url, images);
   return {
     id: character.id,
     name: character.name,
     nameCn: character.nameCn,
     gender: character.gender,
-    image: character.imageUrl,
+    image: publicImage(character.imageUrl),
+    imageGrid: publicImage(grid),
     summary: character.summary,
     popularity: character.popularity,
     appearances: character.appearances.map((item) => item.name),
@@ -145,8 +162,11 @@ export function toOriginalCharacter(character: CEECharacterView): Record<string,
   };
 }
 
-export const encodeOriginalCharacter = (character: CEECharacterView, secret: string): string =>
-  aesEncrypt(JSON.stringify(toOriginalCharacter(character)), secret);
+export const encodeOriginalCharacter = (
+  character: CEECharacterView,
+  secret: string,
+  images?: OriginalCharacterImages
+): string => aesEncrypt(JSON.stringify(toOriginalCharacter(character, images)), secret);
 
 /** 原版网页的留言框最多写这么多字，玩家列表也按这个长度排。 */
 const ORIGINAL_MESSAGE_LENGTH = 15;
