@@ -11,7 +11,7 @@
 /* 只把字号对齐到物理像素。保留根字号和间距的 rem 比例，避免换屏或缩放时整个布局跟着取整。
    常规档沿用 Tailwind 的字号比例，微型标记独立于根字号，行高沿用所在元素。 */
 @theme {
-  --text-2xs: round(11px, var(--device-pixel));
+  --text-2xs: round(12px, var(--device-pixel));
   --text-xs: round(0.75rem, var(--device-pixel));
   --text-sm: round(0.875rem, var(--device-pixel));
   --text-base: round(1rem, var(--device-pixel));
@@ -524,6 +524,8 @@ html {
     font-family: var(--font-kai);
     font-size: var(--text-base);
     font-weight: var(--weight-normal);
+    /* 汉字与相邻的字母、数字之间留一线空隙；原文已有空格的地方不重复加。 */
+    text-autospace: normal;
     letter-spacing: var(--tracking-normal);
     /* 不写字号档的文字继承这里：底数与 Tailwind 预设的根行高相同，随主题的行高倍率放开。 */
     line-height: calc(1.5 * var(--leading-scale));
@@ -539,6 +541,10 @@ html {
   :where(strong, b),
   :where(.font-semibold, .font-bold, .font-black) {
     font-family: var(--font-serif);
+  }
+  /* 等宽文本按格子对齐，不参与中西文自动留隙。 */
+  :where(.font-mono, code, kbd, pre, samp) {
+    text-autospace: no-autospace;
   }
   /* 纸纹理仅应用于整页底层画布（body），见 DesignGuide §3。
      所有业务表面（卡片 .bg-card、面板 .bg-panel、按钮 .bg-secondary、弹窗 .bg-popover 等）

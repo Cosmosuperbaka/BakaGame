@@ -75,7 +75,7 @@ export function SongClipTransport({
           onSeek={onSeek}
           onRangeChange={onRangeChange}
         />
-        <div className="flex items-baseline justify-between gap-3 px-2 text-2xs">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-2 text-2xs">
           <span
             className={cn(
               "min-w-0 truncate",

@@ -313,7 +313,7 @@ function SpeechTable({ rows, speakingId }: { rows: SpeechRow[]; speakingId?: str
               <th
                 scope="row"
                 // 本人那一行靠主色浅底认出，名字与别人同一字重：玩家名是数据，留在正文层，与玩家栏同一款字
-                className="relative px-3 py-2.5 text-left text-sm font-medium"
+                className="relative px-3 py-2.5 text-left text-sm leading-relaxed font-medium"
               >
                 {player.id === speakingId ? <SpeakingMark markId={markId} /> : null}
                 <span className={cn("block truncate", player.id === speakingId && "text-primary")}>

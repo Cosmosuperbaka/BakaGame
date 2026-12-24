@@ -8,12 +8,20 @@ test("连续缩放后，宋体和黑体都使用对齐到物理像素的字号",
     const sample = document.createElement("div");
     sample.id = "font-sizes";
     sample.style.cssText = "position: fixed; white-space: nowrap";
-    const sizes = { "": 1, "text-xs": 0.75, "text-sm": 0.875, "text-lg": 1.125 };
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    // 微型标记不随根字号缩放，其余按根字号的比例取
+    const sizes = {
+      "": rem,
+      "text-2xs": 12,
+      "text-xs": rem * 0.75,
+      "text-sm": rem * 0.875,
+      "text-lg": rem * 1.125,
+    };
     for (const family of ["font-serif", "font-sans"]) {
-      for (const [size, rem] of Object.entries(sizes)) {
+      for (const [size, px] of Object.entries(sizes)) {
         const row = document.createElement("span");
         row.className = `${family} ${size}`;
-        row.dataset.rem = String(rem);
+        row.dataset.px = String(px);
         row.textContent = "房间玩家开始游戏";
         sample.append(row);
       }
@@ -27,7 +35,7 @@ test("连续缩放后，宋体和黑体都使用对齐到物理像素的字号",
     );
   });
   const samples = page.locator("#font-sizes span");
-  await expect(samples).toHaveCount(8);
+  await expect(samples).toHaveCount(10);
   const session = await page.context().newCDPSession(page);
   try {
     // 像浏览器缩放一样保持物理窗口大小。仅改 CDP 的倍率不改变视口，Chromium 不派发媒体查询变化。
@@ -43,21 +51,16 @@ test("连续缩放后，宋体和黑体都使用对齐到物理像素的字号",
       await expect
         .poll(
           () =>
-            samples.evaluateAll((rows) => {
-              const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-              return {
-                ratio: devicePixelRatio,
-                mismatches: rows
-                  .map((row) => {
-                    const size = parseFloat(getComputedStyle(row).fontSize) * devicePixelRatio;
-                    const target = Math.round(
-                      rem * Number(row.getAttribute("data-rem")) * devicePixelRatio
-                    );
-                    return { name: row.className, size, target };
-                  })
-                  .filter(({ size, target }) => !size || Math.abs(size - target) >= 0.01),
-              };
-            }),
+            samples.evaluateAll((rows) => ({
+              ratio: devicePixelRatio,
+              mismatches: rows
+                .map((row) => {
+                  const size = parseFloat(getComputedStyle(row).fontSize) * devicePixelRatio;
+                  const target = Math.round(Number(row.getAttribute("data-px")) * devicePixelRatio);
+                  return { name: row.className, size, target };
+                })
+                .filter(({ size, target }) => !size || Math.abs(size - target) >= 0.01),
+            })),
           { message: `设备像素比 ${deviceScaleFactor}` }
         )
         .toEqual({ ratio: deviceScaleFactor, mismatches: [] });

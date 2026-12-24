@@ -112,7 +112,7 @@ export function SummaryStat({
         <span className="sm:hidden">{shortLabel}</span>
         <span className="hidden sm:inline">{label}</span>
       </dt>
-      <dd className="font-mono text-xl leading-none tabular-nums">
+      <dd className="font-mono text-lg leading-none tabular-nums sm:text-xl">
         <Readout value={value} />
       </dd>
     </div>
