@@ -16,6 +16,7 @@ import {
   type WhoIsFakerRoomSnapshot,
 } from "../src/shared/Index";
 import { EventLogger } from "../src/infrastructure/EventLogger";
+import { noReplaySongs } from "./support/ReplaySongStub";
 import type {
   GameDailyCount,
   GameRecordFilter,
@@ -281,6 +282,7 @@ describe("GameRecordService", () => {
           getCharacters: () => Promise.reject(new Error("用不到")),
           resolveCharacterImage: async () => undefined,
         },
+        songs: noReplaySongs,
       });
       return async (userId: string) => {
         const { items } = await replays.list(userId, { limit: 20, offset: 0 });

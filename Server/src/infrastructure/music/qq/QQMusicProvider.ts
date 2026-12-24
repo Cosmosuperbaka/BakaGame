@@ -288,6 +288,10 @@ export class QQMusicProvider implements MusicProvider {
     };
   }
 
+  async getSongAudio(songId: string, rawCookie?: MusicCookieInput): Promise<string> {
+    return this.loadAudioUrl(this.resolveMid(songId), extractQqCookie(rawCookie));
+  }
+
   async refreshSongAudio(songId: string, rawCookie?: MusicCookieInput): Promise<string> {
     const cookie = extractQqCookie(rawCookie);
     const mid = this.resolveMid(songId);

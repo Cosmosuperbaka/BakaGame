@@ -213,22 +213,32 @@ export class AggregatedMusicProvider implements MusicProvider {
       return withSongUrns(platform, details, rawId);
     } catch (error) {
       if (options.allowFailover === false) throw error;
-      this.logger?.warn?.(`${PLATFORM_LABEL[platform]}歌曲加载失败，尝试触发音源 Failover`, {
-        songId,
-        ...describeError(error),
-      });
-      // 按歌名+歌手在另一侧平台兜底检索并播放
-      const targetPlatform: MusicPlatform = platform === "qq" ? "netease" : "qq";
-      const fallback = await this.tryFailover({
-        originalSongId: songId,
-        targetPlatform,
-        originCookie: resolvePlatformCookie(cookie, platform),
-        targetCookie: resolvePlatformCookie(cookie, targetPlatform),
-        hint: options.hint,
-      });
-      if (fallback) return fallback;
-      throw error;
+      return this.getSongElsewhere(songId, cookie, options.hint, error);
     }
+  }
+
+  /** 按歌名+歌手在另一侧平台找同一首；找不到时照旧抛原平台的错误。 */
+  private async getSongElsewhere(
+    songId: string,
+    cookie: MusicCookieInput | undefined,
+    hint: SongFailoverHint | undefined,
+    error: unknown
+  ): Promise<SongDetails> {
+    const { platform } = parseSongUrn(songId);
+    this.logger?.warn?.(`${PLATFORM_LABEL[platform]}歌曲加载失败，尝试触发音源 Failover`, {
+      songId,
+      ...describeError(error),
+    });
+    const targetPlatform: MusicPlatform = platform === "qq" ? "netease" : "qq";
+    const fallback = await this.tryFailover({
+      originalSongId: songId,
+      targetPlatform,
+      originCookie: resolvePlatformCookie(cookie, platform),
+      targetCookie: resolvePlatformCookie(cookie, targetPlatform),
+      hint,
+    });
+    if (fallback) return fallback;
+    throw error;
   }
 
   private async tryFailover(input: {
@@ -280,6 +290,24 @@ export class AggregatedMusicProvider implements MusicProvider {
         ...describeError(error),
       });
       return null;
+    }
+  }
+
+  /** 只取播放地址，原平台拿不到时与 `getSong` 一样换到另一侧；`fresh` 不用缓存里的那条。 */
+  async getSongAudio(
+    songId: string,
+    cookie?: MusicCookieInput,
+    options: { fresh?: boolean; hint?: SongFailoverHint } = {}
+  ): Promise<string> {
+    const { platform, rawId } = parseSongUrn(songId);
+    const provider = this.providerFor(platform);
+    const platformCookie = resolvePlatformCookie(cookie, platform);
+    try {
+      if (options.fresh) return await this.refreshSongAudio(songId, cookie);
+      return await (provider.getSongAudio?.(rawId, platformCookie) ??
+        provider.getSong(rawId, platformCookie).then(({ audioUrl }) => audioUrl));
+    } catch (error) {
+      return (await this.getSongElsewhere(songId, cookie, options.hint, error)).audioUrl;
     }
   }
 

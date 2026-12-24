@@ -31,6 +31,7 @@ const EXPECTED_OPERATIONS = [
   "replays.list",
   "replays.get",
   "replays.round",
+  "replays.songAudio",
   "replays.ranked",
   "replays.characterImage",
   "settings.get",

@@ -8,6 +8,7 @@ import { CEECharacterWorkerProvider } from "../src/infrastructure/CEECharacterWo
 import { createDefaultCEESettings } from "../src/shared/Index";
 import { createCEECharacterFixture } from "./CEECharacterFixtures";
 import { character } from "./CEENativeFixtures";
+import { noReplaySongs } from "./support/ReplaySongStub";
 
 const settings = createDefaultCEESettings(2026);
 const idsFrom = (first: number, count: number) =>
@@ -115,6 +116,7 @@ test("真实数据线程：几个人同时打开上百个角色的回合，在�
     },
     ranked: { getSeriesAudit: async () => null },
     characters: provider,
+    songs: noReplaySongs,
   });
   try {
     await provider.getCharacter(1, settings);

@@ -25,6 +25,7 @@ import {
   gameReplayRoundSchema,
   gameReplaySchema,
   rankedReplaySchema,
+  songReplayAudioSchema,
 } from "./ReplayContract";
 import { adminRuntimeSettingSchema, runtimeSettingKeySchema } from "./RuntimeSettings";
 import { adminBangumiMirrorStatusSchema } from "./BangumiMirror";
@@ -742,6 +743,20 @@ export const apiContract = {
     )
       .input(z.object({ id: replayId, number: z.number().int().min(1).max(100_000) }))
       .output(gameReplayRoundSchema),
+    songAudio: op(
+      "猜歌回合里放的那首歌：上游播放地址与当时放的两段。音频由客户端直接向上游取，不经过本服务；" +
+        "地址会过期，放不出来时带 `fresh` 重取一条。取不到时回 `SONG_UNAVAILABLE`。",
+      "session",
+      404
+    )
+      .input(
+        z.object({
+          id: replayId,
+          number: z.number().int().min(1).max(100_000),
+          fresh: z.boolean().default(false),
+        })
+      )
+      .output(songReplayAudioSchema),
     ranked: op("本人打过的一场排位：逐局答案与双方猜测。", "session", 404)
       .input(z.object({ seriesId: replayId }))
       .output(rankedReplaySchema),

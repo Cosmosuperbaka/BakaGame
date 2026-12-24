@@ -163,6 +163,9 @@ export function recordRound(
         popularity: song.popularity,
         language: song.language,
         tags: song.encyclopedia.tags,
+        durationMs: song.durationMs,
+        clip: { startTime: round.lyricClip.startTime, endTime: round.lyricClip.endTime },
+        chorus: song.chorus,
       },
       ...(anime
         ? {

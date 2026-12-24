@@ -219,6 +219,7 @@ export function createServer(
     reviews: antiCheatReviews,
     settings,
     characters: data.cee,
+    music,
     statusEvents,
     statusEnvironment,
     bangumiMirror: new BangumiMirrorMonitor({
@@ -313,6 +314,8 @@ interface AccountWiring {
   settings: AppSettings;
   /** 猜角色的回放靠题库重算反馈。 */
   characters: ReplayCharacterSource;
+  /** 猜歌的回放按编号现取播放地址。 */
+  music: AggregatedMusicProvider;
   statusEvents: DatabaseStatusEventRepository | undefined;
   statusEnvironment: string;
   bangumiMirror: BangumiMirrorMonitor;
@@ -328,6 +331,7 @@ const createAccount = (wiring: AccountWiring) => {
     reviews,
     settings,
     characters,
+    music,
     statusEvents,
     statusEnvironment,
     bangumiMirror,
@@ -408,6 +412,7 @@ const createAccount = (wiring: AccountWiring) => {
     records: gameRecords,
     ranked: new CEERankedRepository(database),
     characters,
+    songs: { source: music, cookiesOf: (userId) => userData.musicCookies(userId), logger },
   });
   const siteStats = new DatabaseSiteStatsRepository(database);
   const admin = new AdminService({

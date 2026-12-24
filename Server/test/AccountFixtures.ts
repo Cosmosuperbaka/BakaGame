@@ -45,6 +45,7 @@ import type {
   UserSettingRepository,
 } from "../src/infrastructure/db/UserSettingRepository";
 import { EventLogger } from "../src/infrastructure/EventLogger";
+import { noReplaySongs } from "./support/ReplaySongStub";
 import type { FeedbackStatus } from "../src/shared/ApiContract";
 import { BADGE_KINDS, type AccountBadge, type BadgeKind } from "../src/shared/Badges";
 import { isAllowedOrigin } from "../src/transport/Origin";
@@ -535,6 +536,7 @@ export const createAccountTestApp = (
       getCharacters: async () => [],
       resolveCharacterImage: async () => undefined,
     },
+    songs: noReplaySongs,
     ...options.replays,
   });
   const audit = new MemoryAuditLogRepository();

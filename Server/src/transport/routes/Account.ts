@@ -74,6 +74,7 @@ const STATUS_BY_CODE: Record<string, number> = {
   MAIL_UNAVAILABLE: 503,
   AVATAR_UNAVAILABLE: 503,
   QQ_LOGIN_UNAVAILABLE: 503,
+  SONG_UNAVAILABLE: 503,
   ACCOUNT_DISABLED: 503,
   STATUS_EVENTS_DISABLED: 503,
   SERVICE_UNAVAILABLE: 503,
@@ -157,6 +158,9 @@ const createRpcRouter = (
       ),
       round: signedIn.replays.round.handler(({ context, input }) =>
         replays.round(context.userId, input.id, input.number)
+      ),
+      songAudio: signedIn.replays.songAudio.handler(({ context, input }) =>
+        replays.songAudio(context.userId, input.id, input.number, input.fresh)
       ),
       ranked: signedIn.replays.ranked.handler(({ context, input }) =>
         replays.ranked(context.userId, input.seriesId)

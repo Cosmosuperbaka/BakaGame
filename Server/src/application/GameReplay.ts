@@ -1,5 +1,6 @@
 import type { GameRecordEvent } from "../domain/GameRecord";
 import type { StoredGameRecordRound } from "../infrastructure/db/GameRecordRepository";
+import { isSongUrn } from "../infrastructure/music/MusicUrn";
 import type {
   CEECharacterView,
   CEEFeedback,
@@ -10,6 +11,7 @@ import type {
   SongGuessFeedback,
   SongReplayEvent,
   SongReplayRound,
+  SongReplaySpan,
 } from "../shared/Index";
 import { isRecord } from "../shared/Json";
 import {
@@ -406,6 +408,37 @@ export function projectSongRound(round: StoredGameRecordRound): SongReplayRound 
         : [];
     }),
     events: projected,
+  };
+}
+
+/** 记录里的那首歌：凭编号重新取播放地址，曲目信息用来在原平台取不到时另找。 */
+export interface RecordedSong {
+  id: string;
+  title: string;
+  artist: string;
+  durationMs?: number;
+  /** 当时放的那一段；早先的记录没存，两段都为空。 */
+  clip: SongReplaySpan | null;
+  chorus: SongReplaySpan | null;
+}
+
+const songSpan = (value: unknown): SongReplaySpan | null => {
+  const { startTime, endTime } = record(value);
+  const start = number(startTime);
+  return start === null ? null : { startTime: start, endTime: optionalNumber(endTime) };
+};
+
+/** 这一回合放的是哪首歌、放了哪两段；没记下编号就无从取起。 */
+export function recordedSong({ summary }: StoredGameRecordRound): RecordedSong | null {
+  const song = record(summary.song);
+  if (!isSongUrn(song.id)) return null;
+  return {
+    id: text(song.id),
+    title: text(song.title),
+    artist: text(song.artist),
+    durationMs: optionalNumber(song.durationMs),
+    clip: songSpan(song.clip),
+    chorus: songSpan(song.chorus),
   };
 }
 

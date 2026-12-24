@@ -178,6 +178,18 @@ const songRoundSchema = z.object({
   events: z.array(songEventSchema),
 });
 
+/** 歌曲里的一段，单位毫秒；没有终点就放到曲终。 */
+const songSpanSchema = z.object({ startTime: z.number(), endTime: z.number().optional() });
+
+/** 猜歌回放要放的声音：地址由浏览器直接向上游取，会过期，所以不随回合详情一起给。 */
+export const songReplayAudioSchema = z.object({
+  url: z.string(),
+  /** 当时放给大家听的那一段；旧记录没存。 */
+  clip: songSpanSchema.nullable(),
+  /** 揭晓后放的副歌；平台没有标注时为空，从头放。 */
+  chorus: songSpanSchema.nullable(),
+});
+
 // ==================== 猜角色 ====================
 
 const characterSummarySchema = z.object({
@@ -376,6 +388,8 @@ export type FakerReplayRound = z.infer<typeof fakerRoundSchema>;
 export type FakerReplayEvent = FakerReplayRound["events"][number];
 export type SongReplayRound = z.infer<typeof songRoundSchema>;
 export type SongReplayEvent = SongReplayRound["events"][number];
+export type SongReplaySpan = z.infer<typeof songSpanSchema>;
+export type SongReplayAudio = z.infer<typeof songReplayAudioSchema>;
 export type CEEReplayRound = z.infer<typeof ceeRoundSchema>;
 export type CEEReplayEvent = CEEReplayRound["events"][number];
 export type RankedReplay = z.infer<typeof rankedReplaySchema>;

@@ -45,6 +45,8 @@ export type {
   FakerReplayEvent,
   SongReplayRound,
   SongReplayEvent,
+  SongReplaySpan,
+  SongReplayAudio,
   CEEReplayRound,
   CEEReplayEvent,
   RankedReplay,

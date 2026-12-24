@@ -6,6 +6,7 @@ import {
   projectCEERound,
   projectFakerRound,
   projectSongRound,
+  recordedSong,
 } from "../src/application/GameReplay";
 import type { StoredGameRecordRound } from "../src/infrastructure/db/GameRecordRepository";
 import type { CEECharacterView, CEEFeedback } from "../src/shared/Index";
@@ -232,6 +233,28 @@ describe("猜歌的回放", () => {
     expect(view).toMatchObject({ skipped: true, automatic: null, anime: { name: "海岸" } });
     expect(JSON.stringify(view)).not.toContain("private-media");
     expect(projectSongRound(round({}))).toMatchObject({ song: null, anime: null, events: [] });
+  });
+
+  test("放过的歌按编号认，新记录带着当时那两段，旧记录没有", () => {
+    const of = (song: unknown) => recordedSong(round({ summary: { song } }));
+    const song = { id: "netease:7", title: "晚风", artist: "小溪" };
+    expect(
+      of({
+        ...song,
+        durationMs: 200_000,
+        clip: { startTime: 12_500, endTime: 27_500 },
+        chorus: { startTime: 60_000 },
+      })
+    ).toEqual({
+      ...song,
+      durationMs: 200_000,
+      clip: { startTime: 12_500, endTime: 27_500 },
+      chorus: { startTime: 60_000, endTime: undefined },
+    });
+    expect(of(song)).toMatchObject({ ...song, clip: null, chorus: null });
+    expect(of({ ...song, clip: "坏数据" })).toMatchObject({ clip: null });
+    expect(of({ title: "晚风" })).toBeNull();
+    expect(of({ ...song, id: "https://audio.example/a.mp3" })).toBeNull();
   });
 });
 

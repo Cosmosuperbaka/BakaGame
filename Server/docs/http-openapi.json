@@ -3122,6 +3122,152 @@
         }
       }
     },
+    "/api/rpc/replays/songAudio": {
+      "post": {
+        "tags": [
+          "Replay"
+        ],
+        "operationId": "replays.songAudio",
+        "summary": "replays.songAudio",
+        "description": "猜歌回合里放的那首歌：上游播放地址与当时放的两段。音频由客户端直接向上游取，不经过本服务；地址会过期，放不出来时带 `fresh` 重取一条。取不到时回 `SONG_UNAVAILABLE`。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 36
+                      },
+                      "number": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000
+                      },
+                      "fresh": {
+                        "default": false,
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "clip": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "startTime": {
+                                  "type": "number"
+                                },
+                                "endTime": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "startTime"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "chorus": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "startTime": {
+                                  "type": "number"
+                                },
+                                "endTime": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "startTime"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "clip",
+                        "chorus"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
     "/api/rpc/replays/ranked": {
       "post": {
         "tags": [

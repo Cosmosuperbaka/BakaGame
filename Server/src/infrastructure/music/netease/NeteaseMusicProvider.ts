@@ -167,6 +167,12 @@ export class NeteaseMusicProvider implements MusicProvider {
     return this.loadSong(id, true, cookie);
   }
 
+  async getSongAudio(songId: string, cookie?: MusicCookieInput): Promise<string> {
+    const id = songId.trim();
+    if (!id) throw new AppError("INVALID_SONG", "歌曲 ID 不能为空");
+    return this.loadAudioUrl(id, cookie);
+  }
+
   async refreshSongAudio(songId: string, cookie?: MusicCookieInput): Promise<string> {
     const id = songId.trim();
     if (!id) throw new AppError("INVALID_SONG", "歌曲 ID 不能为空");

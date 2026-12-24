@@ -19,6 +19,7 @@ import {
   type GameReplayItem,
   type GameReplayRound,
   type RankedReplay,
+  type SongReplayAudio,
 } from "../shared/Index";
 import type { CEERankedStore } from "./CEERankedStore";
 import {
@@ -27,13 +28,16 @@ import {
   projectCEERound,
   projectFakerRound,
   projectSongRound,
+  recordedSong,
 } from "./GameReplay";
 import { ReplayCharacters, type ReplayCharacterSource } from "./ReplayCharacters";
+import { ReplaySongs, type ReplaySongsOptions } from "./ReplaySongs";
 
 export interface GameReplayServiceOptions {
   records: GameReplayRepository;
   ranked: Pick<CEERankedStore, "getSeriesAudit">;
   characters: ReplayCharacterSource;
+  songs: ReplaySongsOptions;
 }
 
 /** 无权查看与不存在用同一句话：不能靠报错分辨一局是否真的有过。 */
@@ -80,9 +84,11 @@ function standingsOf(
 /** 玩家回看自己打过的对局：逐回合核对身份，猜角色的反馈由题库现算。 */
 export class GameReplayService {
   private readonly characters: ReplayCharacters;
+  private readonly songs: ReplaySongs;
 
   constructor(private readonly options: GameReplayServiceOptions) {
     this.characters = new ReplayCharacters(options.characters);
+    this.songs = new ReplaySongs(options.songs);
   }
 
   async list(
@@ -131,6 +137,18 @@ export class GameReplayService {
       case "cee":
         return this.ceeRound(found.round);
     }
+  }
+
+  async songAudio(
+    userId: string,
+    id: string,
+    roundNumber: number,
+    fresh: boolean
+  ): Promise<SongReplayAudio> {
+    const found = await this.options.records.getReplayRound(id, userId, roundNumber);
+    const song = found?.game === "song" ? recordedSong(found.round) : null;
+    if (!song) throw notFound();
+    return this.songs.open(userId, song, fresh);
   }
 
   async ranked(userId: string, seriesId: string): Promise<RankedReplay> {

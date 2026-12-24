@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { CEERankedSeriesAudit } from "../src/application/CEERankedStore";
+import { EventLogger } from "../src/infrastructure/EventLogger";
 import type { GameReplayRepository } from "../src/infrastructure/db/GameRecordRepository";
 import type { StoredGameRecordRound } from "../src/infrastructure/db/GameRecordRepository";
 import type {
@@ -58,6 +59,7 @@ test("回放先验证会话，逐回合核对身份并剔除内部字段", async
     ["replays/list", { limit: 20, offset: 0 }],
     ["replays/get", { id: "record" }],
     ["replays/round", { id: "record", number: 1 }],
+    ["replays/songAudio", { id: "record", number: 1 }],
     ["replays/ranked", { seriesId: "series" }],
     ["replays/characterImage", { characterId: 1, size: "grid" }],
   ] as const)
@@ -125,6 +127,77 @@ test("回放先验证会话，逐回合核对身份并剔除内部字段", async
   expect(denied.status).toBe(404);
   expect(denied).toEqual(missing);
   expect(othersRound).toEqual(missing);
+});
+
+test("回放放歌：只给在场的人，用他存在云端的账号去取，取不到时可以再要一条新的", async () => {
+  const asked: unknown[][] = [];
+  let failing = false;
+  const seats = [{ playerId: "seat", userId: "", name: "梨", score: 0 }];
+  const summary = { song: { id: "netease:7", title: "晚风", artist: "小溪" } };
+  const span = { startTime: 1_000, endTime: 9_000 };
+  const kit: ReturnType<typeof createAccountTestApp> = createAccountTestApp({
+    replays: {
+      records: {
+        listReplays: async () => ({ items: [], total: 0 }),
+        listReplayRounds: async () => null,
+        getReplayRound: async (_id, userId, number) =>
+          userId === seats[0].userId && number < 3
+            ? {
+                game: number === 1 ? "song" : "cee",
+                round: {
+                  number,
+                  startedAt: new Date(1_000),
+                  endedAt: new Date(3_000),
+                  players: seats,
+                  timeline: [],
+                  summary: { song: { ...summary.song, clip: span } },
+                },
+              }
+            : null,
+      },
+      songs: {
+        source: {
+          getSongAudio: async (...input) => {
+            asked.push(input);
+            if (failing) throw new Error("上游断了");
+            return "https://audio.example/a.mp3";
+          },
+          getSongChorus: async () => undefined,
+        },
+        cookiesOf: (userId) => kit.userData.musicCookies(userId),
+        logger: new EventLogger(() => {}),
+      },
+    },
+  });
+  const { rpc, signIn } = kit;
+  const { cookie } = await signIn("234567891");
+  seats[0].userId = (await rpc<{ id: string }>("account/me", undefined, cookie)).body.id;
+  await rpc(
+    "settings/saveMusicSession",
+    { platform: "netease", session: { cookie: "MUSIC_U=mine", account: { nickname: "梨" } } },
+    cookie
+  );
+
+  const first = await rpc("replays/songAudio", { id: "record", number: 1 }, cookie);
+  expect(first).toEqual({
+    status: 200,
+    body: { url: "https://audio.example/a.mp3", clip: span, chorus: null },
+  });
+  expect(asked[0].slice(0, 2)).toEqual(["netease:7", { netease: "MUSIC_U=mine", qq: undefined }]);
+  expect(asked[0][2]).toMatchObject({ fresh: false, hint: { title: "晚风", artist: "小溪" } });
+
+  failing = true;
+  const again = await rpc("replays/songAudio", { id: "record", number: 1, fresh: true }, cookie);
+  expect(again.status).toBe(503);
+  expect(asked[1][2]).toMatchObject({ fresh: true });
+
+  // 别的游戏的回合没有歌，不在场的人看不到，答复都与没有这份记录一样。
+  const { cookie: outsider } = await signIn("345678912");
+  const missing = await rpc("replays/songAudio", { id: "record", number: 3 }, cookie);
+  expect(missing.status).toBe(404);
+  expect(await rpc("replays/songAudio", { id: "record", number: 2 }, cookie)).toEqual(missing);
+  expect(await rpc("replays/songAudio", { id: "record", number: 1 }, outsider)).toEqual(missing);
+  expect(asked).toHaveLength(2);
 });
 
 test("排位回放以本人为主视角，题库里已经没有的角色照记录念名字，外人看不到", async () => {
