@@ -1,5 +1,10 @@
 import { useState } from "react";
-import type { CEEResponse, CEETournamentCommand, CEETournamentPayload } from "@bakagame/shared";
+import type {
+  CEEResponse,
+  CEETournamentCommand,
+  CEETournamentLoss,
+  CEETournamentPayload,
+} from "@bakagame/shared";
 import { protocolErrorCode } from "@bakagame/shared/values";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentAction } from "./UseCEETournamentAction";
@@ -14,12 +19,14 @@ export interface CEETournamentForm {
   error: string | null;
   /** 挡着这次提交的那一场对局，说明旁边给个直达；没有为 null。 */
   blocking: string | null;
+  /** 站点管理员强行改动会作废哪些已经定下的赛程：不算失败，点头之后带上 `force` 再交一次；不用问为 null。 */
+  loss: CEETournamentLoss | null;
   busy: boolean;
   /** 撤下失败原因：几个弹窗或步骤共用一个提交器时，离开这一处就不该再带着它。 */
   reset: () => void;
 }
 
-const NO_FAILURE = { error: null, blocking: null };
+const NO_FAILURE = { error: null, blocking: null, loss: null };
 const blockingMatch = (cause: unknown): string | null => {
   const { details } = cause as { details?: { matchId?: unknown } | null };
   return typeof details?.matchId === "string" ? details.matchId : null;
@@ -31,7 +38,8 @@ export function useCEETournamentForm(
   onRefused?: (code: string) => void
 ): CEETournamentForm {
   const { run, busy } = useCEETournamentAction();
-  const [failure, setFailure] = useState<Pick<CEETournamentForm, "error" | "blocking">>(NO_FAILURE);
+  const [failure, setFailure] =
+    useState<Pick<CEETournamentForm, "error" | "blocking" | "loss">>(NO_FAILURE);
   return {
     submit: (type, payload) => {
       setFailure(NO_FAILURE);
@@ -39,7 +47,11 @@ export function useCEETournamentForm(
         onSuccess: onDone,
         onError: (cause) => {
           const code = protocolErrorCode(cause) ?? "";
-          setFailure({ error: ceeErrorMessage(cause), blocking: blockingMatch(cause) });
+          setFailure(
+            code === "FORCE_REQUIRED"
+              ? { ...NO_FAILURE, loss: (cause as { details: CEETournamentLoss }).details }
+              : { ...NO_FAILURE, error: ceeErrorMessage(cause), blocking: blockingMatch(cause) }
+          );
           onRefused?.(code);
           if (code === "LOGIN_REQUIRED") useCEEStore.getState().promptLogin();
         },

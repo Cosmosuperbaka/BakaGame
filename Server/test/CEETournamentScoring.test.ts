@@ -71,6 +71,31 @@ describe("赛点制，两方", () => {
   });
 });
 
+describe("开局带分", () => {
+  const rules = rulesOf();
+  const lead = new Map([["a", 3]]);
+  const play = (rows: string[], headStarts = lead) =>
+    rows.reduce(
+      (game, row) => settleCEETournamentGame(game, rules, hitsOf(row), 1000),
+      createCEETournamentGame(["a", "b"], headStarts)
+    );
+
+  test("从带的分起算，少猜一题就到赛点；带的分不算猜中", () => {
+    expect(scoresOf(createCEETournamentGame(["a", "b"], lead))).toEqual([3, 0]);
+    expect(createCEETournamentGame(["a", "b"], lead).scores[0]!.hits).toBe(0);
+    expect(play(["x."]).phase).toBe("regulation");
+    expect(play(["x.", "x."])).toMatchObject({ phase: "finished", ranking: [["a"], ["b"]] });
+    // 带到赛点分的开局就在赛点上，再猜中一题就赢。
+    expect(play(["x."], new Map([["a", 6]])).ranking).toEqual([["a"], ["b"]]);
+  });
+
+  test("打几局的每一局都带着", () => {
+    const winner = { ...play(["x.", "x."]) };
+    const series = { ...createCEETournamentSeries(["a", "b"], 3, lead), game: winner };
+    expect(scoresOf(nextCEETournamentGame(series).game)).toEqual([3, 0]);
+  });
+});
+
 describe("总计时与固定题数", () => {
   test("打满题数按得分，同分直接加时，不看猜中几题", () => {
     const rules = rulesOf({ win: { mode: "questions", count: 3 } });

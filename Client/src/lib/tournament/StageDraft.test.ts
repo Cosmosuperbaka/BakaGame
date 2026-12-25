@@ -142,7 +142,7 @@ describe("加阶段", () => {
   });
 
   it("编号不重用已经存着的", () => {
-    const saved = ["s1", "s4", "a"].map((id) => ({ id, locked: false }));
+    const saved = ["s1", "s4", "a"].map((id) => ({ id }));
     expect(addStage([], { saved }).id).toBe("s5");
     const [first, second] = fromTemplate(template("swiss", 16), saved);
     expect([first!.id, second!.id]).toEqual(["s5", "s6"]);
@@ -169,10 +169,14 @@ describe("复制成同级的阶段", () => {
 
   it("没有编号的名字补上 A 和 B，直接参赛的种子不跟着复制", () => {
     const [league] = template("league", 4);
-    const filled = withEntries(league!, [{ kind: "seeds", count: 4, entrantIds: ["x", "y"] }]);
+    const filled = withEntries(league!, [
+      { kind: "seeds", count: 4, entrantIds: ["x", "y"], headStart: 5 },
+    ]);
     const { stages, id } = duplicateStage([filled], "s1");
     expect(stages.map(({ name }) => name)).toEqual(["循环赛 A", "循环赛 B"]);
-    expect(find(stages, id).entries).toEqual([{ kind: "seeds", count: 4, entrantIds: [] }]);
+    expect(find(stages, id).entries).toEqual([
+      { kind: "seeds", count: 4, entrantIds: [], headStart: 5 },
+    ]);
   });
 });
 
@@ -209,14 +213,16 @@ describe("连线", () => {
     expect(linkProblem(linked, "s2", "s3")).toBeNull();
   });
 
-  it("换参赛单位带上整条赛程，排好的种子清空，旁边的赛程不动", () => {
+  it("换参赛单位带上整条赛程，排好的种子清空，名额与带分留着，旁边的赛程不动", () => {
     const linked = linkStages(groups(), "s1", "s3");
     const seeded = patch(linked, "s1", {
-      entries: [{ kind: "seeds", count: 4, entrantIds: ["x"] }],
+      entries: [{ kind: "seeds", count: 4, entrantIds: ["x"], headStart: 5 }],
     });
     const solo = setUnit(seeded, "s3", "solo");
     expect(solo.map(({ unit }) => unit)).toEqual(["solo", "team", "solo"]);
-    expect(find(solo, "s1").entries).toEqual([{ kind: "seeds", count: 4, entrantIds: [] }]);
+    expect(find(solo, "s1").entries).toEqual([
+      { kind: "seeds", count: 4, entrantIds: [], headStart: 5 },
+    ]);
   });
 });
 

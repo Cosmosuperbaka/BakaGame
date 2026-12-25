@@ -3,6 +3,7 @@ import type {
   CEETournamentStageView,
   CEETournamentView,
 } from "@bakagame/shared";
+import { headStartTexts } from "./Labels";
 import { locateMatch } from "./Locate";
 import {
   applyRules,
@@ -17,6 +18,8 @@ import {
 export type RuleException = {
   bestOf: string | null;
   variants: RuleVariant[];
+  /** 不属于规则、但同样只在这里才有的规定：哪些参赛方开局先有几分。 */
+  notes: string[];
 } & (
   | { kind: "stages"; stages: RuleSheet["stages"] }
   | { kind: "match"; matchId: string; title: string }
@@ -27,19 +30,40 @@ export function tournamentRuleExceptions(
   view: Pick<CEETournamentView, "matches" | "stages">,
   rules: CEETournamentMatchRules
 ): RuleException[] {
+  const sheets = stageRuleSheets(rules, view.stages);
+  const headed = new Map(
+    view.stages.flatMap((stage) => {
+      const notes = headStartTexts(stage.entries, view.stages);
+      return notes.length ? [[stage.id, { stage, notes }] as const] : [];
+    })
+  );
+  // 单独成条的阶段把带分写在自己那一条里；和别的阶段并成一条的、规则没变的，带分另起一条。
+  const notesOf = (stages: RuleSheet["stages"]) => {
+    const only = stages.length === 1 ? headed.get(stages[0]!.id) : undefined;
+    if (only) headed.delete(only.stage.id);
+    return only?.notes ?? [];
+  };
   return [
-    ...stageRuleSheets(rules, view.stages).map(({ stages, variants }) => ({
+    ...sheets.map(({ stages, variants }) => ({
       kind: "stages" as const,
       stages,
       variants,
       bestOf: null,
+      notes: notesOf(stages),
+    })),
+    ...[...headed.values()].map(({ stage: { id, name }, notes }) => ({
+      kind: "stages" as const,
+      stages: [{ id, name }],
+      variants: [],
+      bestOf: null,
+      notes,
     })),
     ...view.matches.flatMap((match) => {
       const { bestOf, variants } = matchRuleVariants(match, rules, view.stages);
       const place = locateMatch(view, { nodeId: null, matchId: match.id });
       if (!place || (!bestOf && !variants.length)) return [];
       const { full: title } = place;
-      return [{ kind: "match" as const, matchId: match.id, title, bestOf, variants }];
+      return [{ kind: "match" as const, matchId: match.id, title, bestOf, variants, notes: [] }];
     }),
   ];
 }

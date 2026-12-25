@@ -135,7 +135,7 @@ export function playTournament(
     each?.({ schedule, fixtures, draws });
     const drawing = schedule.stages
       .flatMap(({ stage, run }) => run.drawings.map((entry) => ({ stage, entry })))
-      .at(0);
+      .find(({ entry }) => entry.groups === null);
     if (drawing) {
       draws.set(
         `${drawing.stage.id}-${drawing.entry.round}`,

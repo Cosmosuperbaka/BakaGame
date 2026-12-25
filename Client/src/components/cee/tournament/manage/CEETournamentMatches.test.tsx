@@ -49,6 +49,8 @@ async function openMatch(
   await openRow(new RegExp(`^${title}：`));
   return { view, match, title };
 }
+/** 整个赛制锁定之后才能安排赛程里的对局。 */
+const locked = (view: CEETournamentView): CEETournamentView => ({ ...view, locked: true });
 const membersOf = (view: CEETournamentView, team: string) => {
   const { id } = view.teams.find(({ name }) => name === team)!;
   return view.players.filter(({ teamId }) => teamId === id);
@@ -57,7 +59,7 @@ const membersOf = (view: CEETournamentView, team: string) => {
 describe("安排待安排的一场", () => {
   /** 点开的是青空文库对纸飞机的那一场。 */
   const open = async () => {
-    const view = await manage("signup", "matches");
+    const view = await manage("signup", "matches", locked);
     await openRow(/^第 1 轮第 1 场：青空文库/);
     await step("安排「第 1 轮第 1 场」");
     return view;
@@ -310,7 +312,7 @@ describe("裁定与改判", () => {
 
 describe("表演赛", () => {
   it("选手和工作人员混编，几方都行；一个人只站一边，去掉一方人就空出来", async () => {
-    const view = await manage("signup", "matches");
+    const view = await manage("signup", "matches", locked);
     await userEvent.click(screen.getByRole("button", { name: "加一场表演赛" }));
     await step("加一场表演赛");
     const side = (nth: number) => within(dialog().getByRole("group", { name: `第 ${nth} 方` }));
@@ -362,7 +364,7 @@ describe("表演赛", () => {
 
 describe("对局列表", () => {
   it("能一次选上全部，也能逐场去掉；都不选时底下那条收起来", async () => {
-    await manage("signup", "matches");
+    await manage("signup", "matches", locked);
     await userEvent.click(screen.getByRole("button", { name: "选上全部 6 场" }));
     expect(screen.getByText("选了 6 场")).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("checkbox", { name: "选上「第 1 轮第 1 场」" })[0]!);
@@ -379,7 +381,7 @@ describe("对局列表", () => {
   });
 
   it("一起排时可以改间隔与每场多久；间隔设成 0 就是同时开打", async () => {
-    const view = await manage("signup", "matches");
+    const view = await manage("signup", "matches", locked);
     await userEvent.click(
       screen.getByRole("button", { name: "选上「小组赛 A · 第 1 轮」的 2 场" })
     );

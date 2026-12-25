@@ -25,6 +25,9 @@ const lateDraw =
 /** 人齐了，还没说什么时候抽。 */
 const unplannedDraw = ({ drawable, draws }: Pick<CEETournamentStageView, "drawable" | "draws">) =>
   drawable.some((round) => !draws.some((draw) => draw.round === round));
+/** 主办方自己排对阵的，人齐了还没排。 */
+const unplaced = (stage: Pick<CEETournamentStageView, "pairing" | "manual">) =>
+  stage.pairing === "manual" && stage.manual.some(({ placed }) => !placed);
 
 /** 最近一轮约好的抽签在什么时刻；没有为 null。到了那一刻清单会多出一条。 */
 export function nextDrawAt(
@@ -38,11 +41,11 @@ export function nextDrawAt(
 
 type View = Pick<
   CEETournamentView,
-  "id" | "phase" | "stages" | "players" | "members" | "matches" | "unanswered"
+  "id" | "phase" | "locked" | "stages" | "players" | "members" | "matches" | "unanswered"
 >;
 
 export function tournamentChecklist(view: View, now: number): ChecklistItem[] {
-  const { id, phase, stages, players, members, matches, unanswered } = view;
+  const { id, phase, locked, stages, players, members, matches, unanswered } = view;
   const items: ChecklistItem[] = [];
   const add = (key: string, text: string, path: string, late = false) =>
     items.push({ key, text, path, late });
@@ -80,6 +83,18 @@ export function tournamentChecklist(view: View, now: number): ChecklistItem[] {
         ? `${short.length} 个阶段还有空着的名额`
         : `「${short[0]!.name}」${freeSeatsText(short[0]!)}`,
       `${manage("format")}?stage=${short[0]!.id}&${SEEDS_FOCUS}`
+    );
+  // 定对阵、排时间都要等整个赛制锁定，没锁定时只提锁定这一件。
+  if (!locked) {
+    if (stages.length) add("lock", "赛制还没锁定，锁定后才能定对阵", manage("format"));
+    return items;
+  }
+  const open = stages.filter(unplaced);
+  if (open.length)
+    add(
+      "placing",
+      `${stageNames(open)}可以排对阵了`,
+      `${tournamentPath(id, "bracket")}?stage=${open[0]!.id}`
     );
   const undrawn = stages.filter(unplannedDraw);
   if (undrawn.length)

@@ -18,11 +18,14 @@ export function CEETournamentRuleExceptions({
   return (
     <ul className="divide-y">
       {exceptions.map((exception) => {
-        const { bestOf, variants } = exception;
+        const { bestOf, variants, notes } = exception;
         const match = exception.kind === "match" ? exception : null;
         const stages = exception.kind === "stages" ? exception.stages : [];
         return (
-          <li key={match?.matchId ?? stages[0]!.id} className="space-y-1.5 py-3">
+          <li
+            key={match?.matchId ?? `${stages.map(({ id }) => id).join()} ${variants.length}`}
+            className="space-y-1.5 py-3"
+          >
             <p className="flex flex-wrap gap-x-2 font-serif text-sm font-semibold">
               {match ? (
                 <button
@@ -48,6 +51,9 @@ export function CEETournamentRuleExceptions({
               {bestOf ? <li>改打 {bestOf}</li> : null}
               {variants.map((variant) => (
                 <li key={variant.section}>{variantText(variant)}</li>
+              ))}
+              {notes.map((note) => (
+                <li key={note}>{note}</li>
               ))}
             </ul>
           </li>

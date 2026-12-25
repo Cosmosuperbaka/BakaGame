@@ -273,10 +273,19 @@ export interface CEETournamentDrawView {
   /** 自动揭晓时下一签翻开的时刻；手动的、没在抽的为 null。 */
   nextAt: number | null;
 }
+/** 主办方亲手排的一轮：人齐了才有。 */
+export interface CEETournamentManualRound {
+  round: string;
+  /** 各场（或各组）坐谁；还没排时是一份按种子排出来的草案。 */
+  groups: string[][];
+  /** 相邻的几场是一个池，人只能在池里换位：瑞士轮按战绩分池，其余只有一个。各池占几场，加起来就是全部。 */
+  pools: number[];
+  placed: boolean;
+}
 export interface CEETournamentStageView extends CEETournamentStage {
   /** waiting：来源阶段没打完，或人还没排满；running：可以打；finished：名次已定。 */
   status: "waiting" | "running" | "finished";
-  /** 排过对局或抽过签：打法、来源与配对方式不能再改。 */
+  /** 抽过签、排过对阵或对局：连种子名单也不能再改。 */
   locked: boolean;
   /** 从左往右第几层，同层即同级。 */
   layer: number;
@@ -289,6 +298,8 @@ export interface CEETournamentStageView extends CEETournamentStage {
   draws: CEETournamentDrawView[];
   /** 人已经齐了、还没抽的轮次；双败的胜者组和败者组可以同时在内。 */
   drawable: string[];
+  /** 主办方亲手排的阶段里，人已经齐了的各轮，排没排都在内。 */
+  manual: CEETournamentManualRound[];
   /** 分组阶段分好的各组，按种子分的与抽签分的都在内；还没分好、或不是分组阶段时为空。 */
   groups: string[][];
 }
@@ -326,12 +337,19 @@ export interface CEETournamentSelfView {
   duties: CEETournamentDuty[];
   /** 能管理这个赛事：创建者、管理员与站点管理员。 */
   manage: boolean;
+  /** 是站点管理员：能强行改动已经定下的赛程。 */
+  admin: boolean;
   /** 是创建者：只有他能在这里删除赛事。 */
   own: boolean;
   /** 名单上的本人；不在名单上为 null。 */
   member: CEETournamentMemberView | null;
   /** 能以选手或工作人员的身份进场的对局。 */
   enter: string[];
+}
+/** 站点管理员强行改动之前要核对的：除了他点名的那一处，还会跟着作废哪些抽签（含排好的对阵）与对局。 */
+export interface CEETournamentLoss {
+  draws: Array<{ stageId: string; round: string }>;
+  matchIds: string[];
 }
 /** 赛事页的完整状态，只分看不到赛况、看得到赛况与能管理三档；打开后随改动推送。 */
 export interface CEETournamentView {
@@ -346,6 +364,8 @@ export interface CEETournamentView {
   /** 创建者在名单上的名字。 */
   owner: string;
   rules: CEETournamentMatchRules;
+  /** 赛制整体锁定了：锁定之后才能抽签、排对阵与安排赛程里的对局。 */
+  locked: boolean;
   /** 正开着这个赛事页的人数。 */
   online: number;
   /** 最近的改动还没存进数据库，服务端正在重试；只告诉管理员。 */
@@ -490,7 +510,10 @@ export type CEETournamentMotionEnd = "rejected" | "withdrawn" | "expired" | "obs
 /** 等其他裁判表态的裁决。通过的直接执行，不再留在这里；没通过的留一小会儿，让大家看清原因。 */
 export interface CEETournamentMotionView {
   id: string;
+  /** 裁判选的角色不在这里：工作人员不一定都该提前知道答案，看 `pick`。 */
   ruling: CEETournamentRuling;
+  /** 裁判出题时选的角色，只给本场的裁判；系统抽题、或不是开题为 null。 */
+  pick: CEECharacterSummary | null;
   /** 发起人与已经同意的裁判。 */
   by: string;
   approved: string[];

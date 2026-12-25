@@ -90,7 +90,10 @@ const sections = {
   clues: t.Array(t.Union(CEE_TOURNAMENT_CLUES.map((clue) => t.Literal(clue))), {
     uniqueItems: true,
   }),
-  /** 题目范围、次数与限时沿用房间设置；提示、出题方式与各类房间开关在赛事里不生效，由服务端固定。 */
+  /**
+   * 题目范围、次数、限时与出题方式沿用房间设置：random 是系统抽题，manual 是裁判每题亲自选角色。
+   * 提示与各类房间开关在赛事里不生效，由服务端固定。
+   */
   settings: CEESettingsSchema,
   flow: CEETournamentFlowSchema,
 };
@@ -185,15 +188,18 @@ export type CEETournamentFormat = Static<typeof CEETournamentFormatSchema>;
 export type CEETournamentFormatKind = CEETournamentFormat["kind"];
 
 const entrantIds = t.Array(id, { maxItems: LIMITS.entrants, uniqueItems: true });
+/** 从这条来源进来的各方，在本阶段每一局开局先有这么多分；没有这一项就从零开始。 */
+const headStart = t.Optional(integer(1, LIMITS.points));
 const CEETournamentEntrySchema = t.Union([
   /** 主办方直接排的种子，次序即种子次序；count 是计划人数，没填满的位置待定，填满才能开打。 */
-  t.Object({ kind: t.Literal("seeds"), count: place, entrantIds }, strict),
+  t.Object({ kind: t.Literal("seeds"), count: place, entrantIds, headStart }, strict),
   /** 取另一阶段的这些名次，次序即本阶段的先后。 */
   t.Object(
     {
       kind: t.Literal("ranks"),
       stageId: CEETournamentStageIdSchema,
       ranks: t.Array(place, { minItems: 1, maxItems: LIMITS.entrants, uniqueItems: true }),
+      headStart,
     },
     strict
   ),
@@ -215,8 +221,8 @@ export const CEETournamentStageSchema = t.Object(
     unit: CEETournamentUnitSchema,
     format: CEETournamentFormatSchema,
     entries: t.Array(CEETournamentEntrySchema, { minItems: 1, maxItems: LIMITS.stages }),
-    /** seeded：按种子与战绩由固定算法配对；draw：每一轮都抽签。 */
-    pairing: t.Union([t.Literal("seeded"), t.Literal("draw")]),
+    /** seeded：按种子与战绩由固定算法配对；draw：每一轮都抽签；manual：每一轮都由主办方亲手排。 */
+    pairing: t.Union([t.Literal("seeded"), t.Literal("draw"), t.Literal("manual")]),
     rules: CEETournamentRuleOverridesSchema,
   },
   strict
@@ -345,6 +351,8 @@ export const CEETournamentQuestionNumberSchema = integer(1, 100_000);
 const number = CEETournamentQuestionNumberSchema;
 /** 有人掉线还没回来时，要明确表示不再等他，免得误点。 */
 const force = t.Boolean();
+/** 裁判出题时选定的角色；系统抽题没有这一项。 */
+const characterId = t.Optional(integer(1, 2147483647));
 const note = text(LIMITS.noteLength);
 /** 裁定的名次：从高到低分批，同一批并列。 */
 export const CEETournamentRankingSchema = t.Array(
@@ -354,7 +362,7 @@ export const CEETournamentRankingSchema = t.Array(
 
 /** 裁判能做的裁决。在场裁判不止一位时，要其余几位都同意才执行。 */
 export const CEETournamentRulingSchema = t.Union([
-  t.Object({ kind: t.Literal("start"), number, force }, strict),
+  t.Object({ kind: t.Literal("start"), number, force, characterId }, strict),
   /** 作废当前题：不计分、不锁系列，可以接着开下一题。 */
   t.Object({ kind: t.Literal("void"), number, note }, strict),
   t.Object({ kind: t.Literal("resume"), force }, strict),
@@ -368,6 +376,11 @@ export type CEETournamentRuling = Static<typeof CEETournamentRulingSchema>;
 
 /** 轮次键：`r2` 瑞士轮第二轮、`u1`/`l1` 胜者组与败者组、`g1` 循环赛、`p1` 分组。 */
 export const CEETournamentRoundKeySchema = t.String({ pattern: "^[a-z][0-9]{1,2}$" });
+/** 一轮的分场：各场（或各组）坐谁，次序同这一轮的场次。 */
+export const CEETournamentGroupsSchema = t.Array(
+  t.Array(id, { minItems: 1, maxItems: LIMITS.entrants }),
+  { minItems: 1, maxItems: LIMITS.entrants }
+);
 /** 直播抽签：manual 由在场的管理员一签一签揭晓；auto 到点自动开始，无人值守。 */
 export const CEETournamentLiveDrawSchema = t.Object(
   { reveal: t.Union([t.Literal("manual"), t.Literal("auto")]), at: timestamp },

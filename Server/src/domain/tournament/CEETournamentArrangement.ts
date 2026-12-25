@@ -14,17 +14,23 @@ import {
   cleanCEETournamentRules,
   cleanCEETournamentText,
 } from "./CEETournamentDirectory";
-import { CEETournamentScheduleConflict } from "./CEETournamentFixtures";
+import { tiedCEETournamentCut } from "./CEETournamentFixtures";
 import {
   ceeTournamentEntrantName,
   ceeTournamentRoster,
   ceeTournamentRulesOf,
   ceeTournamentScheduleOf,
-  checkCEETournamentSchedule,
+  ceeTournamentStageOf,
+  requireCEETournamentLocked,
   type CEETournamentFrozen,
   type CEETournamentMatchRecord,
   type CEETournamentRecord,
 } from "./CEETournamentRecord";
+import {
+  keepCEETournamentSchedule,
+  overrideCEETournament,
+  type CEETournamentAuthority,
+} from "./CEETournamentReschedule";
 import { isCEETournamentCastable } from "./CEETournamentRoster";
 import { AppError } from "../Errors";
 
@@ -44,45 +50,6 @@ const patchMatch = (
   ...record,
   matches: record.matches.map((match) => (match.id === matchId ? { ...match, ...patch } : match)),
 });
-
-/** 赛程头一处对不上的地方；都对得上为 null。 */
-function conflictOf(record: CEETournamentRecord): CEETournamentScheduleConflict["at"] | null {
-  try {
-    checkCEETournamentSchedule(record);
-    return null;
-  } catch (error) {
-    if (error instanceof CEETournamentScheduleConflict) return error.at;
-    throw error;
-  }
-}
-/**
- * 改动后赛程仍要对得上：对不上说明后面已经按原来的结果排好了对局、或抽过了签。
- * 没开打的删得掉，开打过的与抽过的签动不了：假设能删的都删了再核对一遍，
- * 免得让人删完一场才发现后面还有一场删不掉。
- */
-function keepSchedule(record: CEETournamentRecord, action: "改判" | "删除"): CEETournamentRecord {
-  const locked = (message: string, blocking?: CEETournamentMatchRecord) =>
-    new AppError("TOURNAMENT_SCHEDULE_LOCKED", message, blocking && { matchId: blocking.id });
-  let first: CEETournamentMatchRecord | undefined;
-  let rest = record;
-  for (let at = conflictOf(rest); at; at = conflictOf(rest)) {
-    if ("draw" in at) {
-      const stageId = at.draw.split("-")[0];
-      const name = record.stages.find((entry) => entry.id === stageId)!.name;
-      throw locked(`「${name}」后面的签已经按现在的赛果抽好，不能重抽，所以不能再${action}`);
-    }
-    const blocking = requireCEETournamentMatch(rest, at.matchId);
-    if (blocking.frozen)
-      throw locked(
-        `「${blocking.draft.title}」已经按这个赛果开打，这一场不能再${action}`,
-        blocking
-      );
-    first ??= blocking;
-    rest = { ...rest, matches: rest.matches.filter((match) => match !== blocking) };
-  }
-  if (!first) return record;
-  throw locked(`「${first.draft.title}」已经按这个赛果排好了，先把它删掉再${action}`, first);
-}
 
 // ---------- 对阵与名单 ----------
 
@@ -123,19 +90,24 @@ export function ceeTournamentLineupOf(
     return members.map(({ id: memberId, label }) => ({ memberId, entrantId, label }));
   });
 }
-/** 各方此刻的名字；表演赛的各方只在这一场里有名字。 */
+/** 各方此刻的名字与开局带的分；表演赛的各方只在这一场里有名字。 */
 export function ceeTournamentEntrantsOf(
   record: CEETournamentRecord,
-  { draft: { contest }, frozen, entrantIds }: Contest
+  { draft, frozen, entrantIds }: Contest
 ): CEETournamentFrozen["entrants"] {
   if (frozen) return frozen.entrants;
-  return entrantIds.map((id, index) => ({
-    id,
-    name:
-      contest.mode === "exhibition"
-        ? contest.sides[index]!.name
-        : ceeTournamentEntrantName(record, id),
-  }));
+  const { contest } = draft;
+  if (contest.mode === "exhibition")
+    return entrantIds.map((id, index) => ({ id, name: contest.sides[index]!.name }));
+  const stage = ceeTournamentStageOf(record, draft);
+  const seats = ceeTournamentScheduleOf(record).stages.find(
+    (state) => state.stage === stage
+  )?.seats;
+  return entrantIds.map((id) => {
+    const headStart = seats?.find((seat) => seat.entrantId === id)?.headStart ?? 0;
+    const name = ceeTournamentEntrantName(record, id);
+    return headStart > 0 ? { id, name, headStart } : { id, name };
+  });
 }
 /** 名单还差什么才能开打；没有问题为 null。 */
 export function ceeTournamentLineupProblem(
@@ -163,6 +135,7 @@ function placeNode(
   contest: Extract<CEETournamentMatchDraft["contest"], { mode: "node" }>,
   title: string
 ): Contested {
+  requireCEETournamentLocked(record, "安排对局");
   const node = requireNode(record, contest.nodeId);
   if (node.status !== "ready")
     throw new AppError("NODE_NOT_READY", `「${title}」对应的场次还没定下各方，或已经安排过`);
@@ -294,14 +267,17 @@ export function rearrangeCEETournamentMatch(
   return patchMatch(record, matchId, checkDraft(others, draft, now));
 }
 
+/** 赛事管理员只能删没开打的；站点管理员连开打过的也删得掉，后面按它排的随之作废。 */
 export function removeCEETournamentMatch(
   record: CEETournamentRecord,
-  matchId: string
+  matchId: string,
+  authority: CEETournamentAuthority = "manager"
 ): CEETournamentRecord {
   const match = requireCEETournamentMatch(record, matchId);
+  const next = { ...record, matches: record.matches.filter((entry) => entry !== match) };
+  if (authority !== "manager") return overrideCEETournament(next, authority, match.frozen !== null);
   if (match.frozen) throw new AppError("MATCH_STARTED", "已经开打的对局不能删除，可以改为裁定赛果");
-  const matches = record.matches.filter((entry) => entry !== match);
-  return keepSchedule({ ...record, matches }, "删除");
+  return keepCEETournamentSchedule(next, "删除");
 }
 
 export function extendCEETournamentMatch(
@@ -365,17 +341,12 @@ function requireRanking(
 ): void {
   if (ranking.flat().sort().join() !== [...entrantIds].sort().join())
     throw new AppError("INVALID_AWARD", "请给每一方都排上名次");
-  let taken = 0;
-  for (const batch of ranking) {
-    const above = taken;
-    taken += batch.length;
-    const cut = cuts.find((line) => line > above && line < taken);
-    if (cut !== undefined)
-      throw new AppError(
-        "INVALID_AWARD",
-        cut === 1 ? "请选出唯一的胜者" : `第 ${cut} 名和第 ${cut + 1} 名之间要分出先后`
-      );
-  }
+  const cut = tiedCEETournamentCut(ranking, cuts);
+  if (cut !== undefined)
+    throw new AppError(
+      "INVALID_AWARD",
+      cut === 1 ? "请选出唯一的胜者" : `第 ${cut} 名和第 ${cut + 1} 名之间要分出先后`
+    );
 }
 
 /** 裁定赛果，也用来改判。`by` 是谁裁的；`played` 是打到此刻的比分，没开打就裁定的为 null。 */
@@ -384,24 +355,25 @@ export function awardCEETournamentMatch(
   matchId: string,
   { ranking, note: reason, by }: { ranking: string[][]; note: string; by: readonly string[] },
   played: Played | null,
-  now: number
+  now: number,
+  authority: CEETournamentAuthority = "manager"
 ): CEETournamentRecord {
   const match = requireCEETournamentMatch(record, matchId);
   requireRanking(match, ranking, ceeTournamentFormatOf(record, match).cuts);
   const note = cleanCEETournamentText(reason, "裁定原因", LIMITS.noteLength);
   const score = played ?? { wins: match.entrantIds.map(() => 0), games: [] };
-  return keepSchedule(
-    patchMatch(record, matchId, {
-      result: {
-        ...score,
-        ranking,
-        reason: "awarded",
-        completed: match.result?.completed ?? false,
-        endedAt: match.result?.endedAt ?? now,
-        note,
-      },
-      awards: [...match.awards, { at: now, by: [...by], ranking, note }],
-    }),
-    "改判"
-  );
+  const next = patchMatch(record, matchId, {
+    result: {
+      ...score,
+      ranking,
+      reason: "awarded",
+      completed: match.result?.completed ?? false,
+      endedAt: match.result?.endedAt ?? now,
+      note,
+    },
+    awards: [...match.awards, { at: now, by: [...by], ranking, note }],
+  });
+  return authority === "manager"
+    ? keepCEETournamentSchedule(next, "改判")
+    : overrideCEETournament(next, authority, false);
 }

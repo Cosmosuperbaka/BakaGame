@@ -12,6 +12,7 @@ import {
   type CEETournamentMatchView,
   type CEETournamentMotionView,
   type CEETournamentQuestionView,
+  type CEETournamentRuling,
   type CEETournamentRulingEntry,
   type CEETournamentScoreboard,
 } from "../../shared/CEETournament";
@@ -42,6 +43,7 @@ import {
   type CEETournamentMemberRecord,
 } from "../../domain/tournament/CEETournamentRecord";
 import {
+  ceeTournamentHeadStartsOf,
   createCEETournamentSeries,
   isCEETournamentMatchPoint,
   rankCEETournamentGame,
@@ -111,7 +113,8 @@ function scoreboard(
   rules: CEETournamentMatchRules
 ): CEETournamentScoreboard {
   const { bestOf, cuts } = ceeTournamentFormatOf(record, match);
-  const series = play?.series ?? createCEETournamentSeries(match.entrantIds, bestOf);
+  const headStarts = ceeTournamentHeadStartsOf(ceeTournamentEntrantsOf(record, match));
+  const series = play?.series ?? createCEETournamentSeries(match.entrantIds, bestOf, headStarts);
   const { game } = series;
   const places = ceeTournamentPlacesOf({ ranking: rankCEETournamentGame(game) });
   return {
@@ -398,6 +401,12 @@ function guessView(
 
 // ---------- 合议 ----------
 
+/** 开题的裁决里去掉选的是谁。 */
+function withoutPick(ruling: CEETournamentRuling): CEETournamentRuling {
+  if (ruling.kind !== "start") return ruling;
+  const { characterId: _characterId, ...rest } = ruling;
+  return rest;
+}
 function motionView(
   scene: CEETournamentScene,
   { memberId, referee }: CEETournamentMatchRole
@@ -406,7 +415,7 @@ function motionView(
   const { motion } = state;
   if (!motion) return null;
   const labelOf = (id: string) => record.members.find((member) => member.id === id)?.label ?? "";
-  const { id, ruling, authorId, approved, expiresAt, ended } = motion;
+  const { id, ruling, pick, authorId, approved, expiresAt, ended } = motion;
   const self =
     !referee || memberId === null
       ? null
@@ -417,7 +426,8 @@ function motionView(
           : "pending";
   return {
     id,
-    ruling,
+    ruling: withoutPick(ruling),
+    pick: referee ? pick : null,
     by: labelOf(authorId),
     approved: [...approved].map(labelOf),
     pending: ended ? [] : ceeTournamentMotionPending(scene, motion).map(({ label }) => label),

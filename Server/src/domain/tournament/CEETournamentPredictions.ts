@@ -331,8 +331,10 @@ function placeOf(record: CEETournamentRecord, spec: Spec): string {
     : draft.title;
 }
 function cancelReason(after: CEETournamentRecord, spec: Spec): string {
-  if (spec.kind === "pickem") return "赛制改过，这一项对不上了";
-  if (spec.kind === "champion") return "赛制改过，押的已退回";
+  if ("stageId" in spec) {
+    const cause = basisProblem(after, spec) === null ? "参赛的换了人" : "赛制改过";
+    return spec.kind === "pickem" ? `${cause}，这一项对不上了` : `${cause}，押的已退回`;
+  }
   if (!("matchId" in spec)) return "有选手离开了名单，押的已退回";
   return matchOf(after, spec.matchId) ? "对局改了安排，押的已退回" : "对局取消了，押的已退回";
 }
@@ -373,6 +375,31 @@ function isRearranged(
   );
 }
 
+/** 这个阶段与它的各个上游里都坐着谁。 */
+const seatedOf = (record: CEETournamentRecord, stageId: string): ReadonlySet<string> =>
+  new Set(
+    [...ceeTournamentLineageOf(record.stages, [stageId])].flatMap((id) =>
+      stageStateOf(record, id)!.seats.flatMap(({ entrantId }) => entrantId ?? [])
+    )
+  );
+/**
+ * 截止之后参赛的换了人：当时能选的被撤下，或当时已经出局的又回来了。
+ * 截止时还空着的席位，后来才填上人的不算。
+ */
+function isReseated(
+  before: CEETournamentRecord,
+  after: CEETournamentRecord,
+  { spec, closed }: CEETournamentPredictionRecord
+): boolean {
+  if (!closed || !("stageId" in spec)) return false;
+  const earlier = seatedOf(before, spec.stageId);
+  const current = seatedOf(after, spec.stageId);
+  return (
+    closed.options.some((id) => earlier.has(id) && !current.has(id)) ||
+    currentOptions(after, spec).some((id) => !closed.options.includes(id) && earlier.has(id))
+  );
+}
+
 /**
  * 记录换成新的一份时顺带处理预测：相关对局里有一场开打、或直接有了赛果，就截止；
  * 依据已经不在、或对局换了安排的，有人参加过就作废留着，没有就撤掉。
@@ -393,7 +420,8 @@ export function syncCEETournamentPredictions(
     const joined = isJoined(prediction.id);
     const outdated =
       basisProblem(after, prediction.spec) !== null ||
-      ((joined || prediction.closed) && isRearranged(before, after, prediction.spec));
+      ((joined || prediction.closed) && isRearranged(before, after, prediction.spec)) ||
+      isReseated(before, after, prediction);
     if (outdated) return joined ? [cancelling(before, after, prediction, now)] : [];
     return fresh && !prediction.closed && relatedMatches(after, prediction.spec).some(isFresh)
       ? // 能选什么看开打之前：直接裁定赛果时，出局的那一方当时也还在选项里。

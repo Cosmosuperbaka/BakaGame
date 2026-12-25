@@ -22,8 +22,8 @@ import { rulesProblem } from "./Rules";
 // 能不能按这样打由 planCEETournament 判断；这里只管让每一步的结果尽量是主办方想要的样子。
 
 export type StageDraft = readonly CEETournamentStage[];
-/** 服务端存着的那一份：编号不再重用，上了锁的不能再动。 */
-export type SavedStages = readonly Pick<CEETournamentStageView, "id" | "locked">[];
+/** 服务端存着的那一份：编号不再重用。 */
+export type SavedStages = readonly Pick<CEETournamentStageView, "id">[];
 type SeedsEntry = Extract<CEETournamentEntry, { kind: "seeds" }>;
 type RanksEntry = Extract<CEETournamentEntry, { kind: "ranks" }>;
 
@@ -153,6 +153,11 @@ export function settleStage(stage: CEETournamentStage): CEETournamentStage {
   return { ...stage, format: { ...format, until } };
 }
 
+const withoutHeadStart = (entry: CEETournamentEntry): CEETournamentEntry => {
+  const plain = { ...entry };
+  delete plain.headStart;
+  return plain;
+};
 /** 换一种打法：每场几方与局数沿用原来的，其余取这种打法的缺省。 */
 export function withFormat(
   stage: CEETournamentStage,
@@ -168,7 +173,9 @@ export function withFormat(
   // 人不多时照样要三胜三负，会反复碰上打过的对手。
   if (format.kind === "swiss" && entrants < 12) Object.assign(format, { wins: 2, losses: 2 });
   if (format.kind === "split") format.groups = Math.max(2, Math.min(16, Math.round(entrants / 4)));
-  return withHeat({ ...stage, format }, heat);
+  // 分组只分人不比分，带进来的分没有用处。
+  const entries = kind === "split" ? stage.entries.map(withoutHeadStart) : stage.entries;
+  return withHeat({ ...stage, format, entries }, heat);
 }
 
 /** 改每场几方：留几方、记胜记负与名次分都跟着换成合理的一套。 */
@@ -214,7 +221,7 @@ export function setUnit(stages: StageDraft, stageId: string, unit: CEETournament
           ...stage,
           unit,
           entries: stage.entries.map((entry) =>
-            entry.kind === "seeds" ? seedsOf(entry.count) : entry
+            entry.kind === "seeds" ? { ...entry, entrantIds: [] } : entry
           ),
         }
       : stage
@@ -274,7 +281,7 @@ function siblingNames(name: string): { own: string; next: string } {
   return { own: name, next: `${head}${following}${tail}` };
 }
 
-/** 复制出一个同级的阶段：打法一样，各自的来源往后顺延，也接到同一个去处；去处已经上锁的接不进去。 */
+/** 复制出一个同级的阶段：打法一样，各自的来源往后顺延，也接到同一个去处。 */
 export function duplicateStage(
   stages: StageDraft,
   stageId: string,
@@ -288,8 +295,9 @@ export function duplicateStage(
     id,
     name: freshName(stages, next),
     entries: origin.entries.map((entry) => {
-      const source = entry.kind === "ranks" ? byId(stages, entry.stageId) : undefined;
-      if (entry.kind === "seeds" || !source) return seedsOf(entrantsOf(entry));
+      if (entry.kind === "seeds") return { ...entry, entrantIds: [] };
+      const source = byId(stages, entry.stageId);
+      if (!source) return seedsOf(entry.ranks.length);
       return { ...entry, ranks: nextRanks(stages, source, entry.ranks.length) };
     }),
   });
@@ -298,7 +306,7 @@ export function duplicateStage(
       (entry): entry is RanksEntry => entry.kind === "ranks" && entry.stageId === stageId
     );
     const renamed = stage.id === stageId ? { ...stage, name: own } : stage;
-    if (!exits.length || isLocked(saved, stage.id)) return renamed;
+    if (!exits.length) return renamed;
     return withEntries(renamed, [
       ...stage.entries,
       ...exits.map((entry) => ({ ...entry, stageId: id })),
@@ -308,8 +316,6 @@ export function duplicateStage(
   const at = stages.findIndex((stage) => stage.id === stageId) + 1;
   return { stages: [...joined.slice(0, at), copy, ...joined.slice(at)], id };
 }
-const isLocked = (saved: SavedStages, stageId: string) =>
-  saved.some(({ id, locked }) => locked && id === stageId);
 const entrantsOf = (entry: CEETournamentEntry) =>
   entry.kind === "seeds" ? entry.count : entry.ranks.length;
 
@@ -324,11 +330,11 @@ export function fanOut(stages: StageDraft, stageId: string, saved: SavedStages =
 /** 整张换成模板给的那一份，编号避开已经存着的。 */
 export function fromTemplate(stages: StageDraft, saved: SavedStages): StageDraft {
   const ids = new Map<string, string>();
-  const fresh: { id: string; locked: boolean }[] = [...saved];
+  const fresh: { id: string }[] = [...saved];
   for (const { id } of stages) {
     const next = freshId(fresh);
     ids.set(id, next);
-    fresh.push({ id: next, locked: false });
+    fresh.push({ id: next });
   }
   return stages.map((stage) => ({
     ...stage,
@@ -348,16 +354,10 @@ function upstream(stages: StageDraft, stageId: string): ReadonlySet<string> {
   return above;
 }
 /** 不能把一个阶段接到另一个后面的原因；可以接为 null。 */
-export function linkProblem(
-  stages: StageDraft,
-  from: string,
-  to: string,
-  saved: SavedStages = []
-): string | null {
+export function linkProblem(stages: StageDraft, from: string, to: string): string | null {
   const source = byId(stages, from);
   const target = byId(stages, to);
   if (!source || !target || from === to) return "要接到另一个阶段";
-  if (isLocked(saved, to)) return "已经锁定，来源不能再改";
   if (target.entries.some((entry) => entry.kind === "ranks" && entry.stageId === from))
     return "已经接上了";
   if (source.unit !== target.unit) return "参赛单位不同，不能相连";

@@ -41,9 +41,23 @@ export interface CEETournamentGame {
 const MR3_ROUNDS_TO_WIN = 4;
 const MR3_TIED_AT = 3;
 
-export const createCEETournamentGame = (entrantIds: readonly string[]): CEETournamentGame => ({
+/** 每一局开局先有几分；没列出的从零开始。 */
+export type CEETournamentHeadStarts = ReadonlyMap<string, number>;
+export const ceeTournamentHeadStartsOf = (
+  entrants: ReadonlyArray<{ readonly id: string; readonly headStart?: number }>
+): CEETournamentHeadStarts =>
+  new Map(entrants.flatMap(({ id, headStart }) => (headStart ? [[id, headStart] as const] : [])));
+
+export const createCEETournamentGame = (
+  entrantIds: readonly string[],
+  headStarts: CEETournamentHeadStarts = new Map()
+): CEETournamentGame => ({
   phase: "regulation",
-  scores: entrantIds.map((entrantId) => ({ entrantId, score: 0, hits: 0 })),
+  scores: entrantIds.map((entrantId) => ({
+    entrantId,
+    score: headStarts.get(entrantId) ?? 0,
+    hits: 0,
+  })),
   questions: 0,
   usedMs: 0,
   contenders: entrantIds,
@@ -253,18 +267,21 @@ export interface CEETournamentSeries {
   readonly games: readonly CEETournamentGameScore[];
   /** 整场的名次；没分出来为 null。本局打完而这里仍为空，就是在等开下一局。 */
   readonly ranking: CEETournamentRanking | null;
+  readonly headStarts: CEETournamentHeadStarts;
 }
 
 export const createCEETournamentSeries = (
   entrantIds: readonly string[],
-  bestOf: CEETournamentBestOf
+  bestOf: CEETournamentBestOf,
+  headStarts: CEETournamentHeadStarts = new Map()
 ): CEETournamentSeries => ({
   bestOf: entrantIds.length === 2 ? bestOf : 1,
   number: 1,
-  game: createCEETournamentGame(entrantIds),
+  game: createCEETournamentGame(entrantIds, headStarts),
   wins: entrantIds.map(() => 0),
   games: [],
   ranking: null,
+  headStarts,
 });
 
 /** 一局此刻的比分。 */
@@ -308,9 +325,12 @@ export const playedCEETournamentSeries = ({ wins, games, game }: CEETournamentSe
       : [...games],
 });
 
-/** 开下一局：从零计分，局分留着。 */
+/** 开下一局：重新计分，局分留着。 */
 export const nextCEETournamentGame = (series: CEETournamentSeries): CEETournamentSeries => ({
   ...series,
   number: series.number + 1,
-  game: createCEETournamentGame(series.game.scores.map((entry) => entry.entrantId)),
+  game: createCEETournamentGame(
+    series.game.scores.map((entry) => entry.entrantId),
+    series.headStarts
+  ),
 });

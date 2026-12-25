@@ -13,6 +13,7 @@ import {
   openPlaying,
   QUICK,
   settle,
+  SITE_ADMIN,
   withScoring,
   type ArenaClient,
   type ArenaCup,
@@ -300,6 +301,24 @@ describe("立即捡钱", () => {
     await arena.restart("crash");
     const again = await watch(arena.client("观众"), cup, "predictions");
     expect(again.wallet).toEqual(fan.wallet!);
+  });
+
+  test("打过的一场被站点管理员强行删掉：结算过的也作废，押的退回、赢的收回", async () => {
+    const cup = await quick();
+    const matchId = await openMatch(cup);
+    const [winner] = await post(cup, { kind: "winner", matchId });
+    const fan = await watch(arena.client("观众"), cup, "predictions");
+    const bet = { predictionId: winner!, option: cup.entrantIds[0]!, stake: 100 };
+    await fan.send("cee.tournament.bet", { tournamentId: cup.id, ...bet });
+    await sweep(cup);
+    await arena.advance(MERGE);
+    expect(fan.wallet).toMatchObject({ balance: 1_050, bets: [{ payout: 150 }] });
+    const site = arena.client(SITE_ADMIN);
+    const target = { tournamentId: cup.id, matchId, force: true };
+    expect(await site.code("cee.tournament.matchRemove", target)).toBeNull();
+    await arena.advance(MERGE);
+    expect(fan.wallet!.balance).toBe(1_000);
+    expect(statusOf(fan, winner!)).toBe("void");
   });
 
   test("选手不能押对手、不能押自己的数据，主办方不能押要他公布结果的", async () => {

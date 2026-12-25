@@ -39,7 +39,7 @@ interface ProgramStage {
   later: number;
 }
 
-type View = Pick<CEETournamentView, "stages" | "matches">;
+type View = Pick<CEETournamentView, "locked" | "stages" | "matches">;
 
 function nodeRow(
   node: CEETournamentNode,
@@ -49,7 +49,8 @@ function nodeRow(
   now: number
 ): ProgramRow[] {
   const match = view.matches.find(({ nodeId }) => nodeId === node.id);
-  if (!match && node.status !== "ready") return [];
+  // 赛制没锁定之前一场也排不了，人齐了也还不算「待安排」。
+  if (!match && !(view.locked && node.status === "ready")) return [];
   return [
     {
       key: node.id,
@@ -73,7 +74,7 @@ function stageProgram(
   for (const node of stage.nodes) {
     const rows = nodeRow(node, stage, view, entrants, now);
     if (!rows.length) {
-      if (node.status === "pending" || node.status === "undrawn") later += 1;
+      if (["pending", "undrawn", "ready"].includes(node.status)) later += 1;
       continue;
     }
     const key = `${node.lane} ${node.round}`;
@@ -160,5 +161,5 @@ export function laterText(stages: readonly ProgramStage[]): string | null {
     waiting.length > 1
       ? `：${waiting.map(({ name, later }) => `${name} ${later} 场`).join("、")}`
       : "";
-  return `${waiting.length > 1 ? "还" : `${waiting[0]!.name}还`}有 ${total} 场要等前面打完或抽过签才能安排${where}`;
+  return `${waiting.length > 1 ? "还" : `${waiting[0]!.name}还`}有 ${total} 场要等前面打完、定下对阵才能安排${where}`;
 }

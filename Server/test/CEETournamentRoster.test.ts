@@ -3,7 +3,6 @@ import {
   arrangeCEETournamentMatches,
   freezeCEETournamentMatch,
 } from "../src/domain/tournament/CEETournamentArrangement";
-import { changeCEETournamentStages } from "../src/domain/tournament/CEETournamentDirectory";
 import {
   ceeTournamentRoster,
   type CEETournamentRecord,
@@ -36,6 +35,7 @@ import {
   tournamentRecord,
   tournamentWithTeams,
   withPlayers,
+  withStages,
 } from "./support/CEETournamentRecords";
 import { seedsOf, stageOf } from "./support/CEETournamentSimulator";
 import { codeOf } from "./support/CodeOf";
@@ -66,9 +66,7 @@ const change = (
 /** 两队打一场，已经开打。 */
 const started = () => {
   let record = tournamentWithTeams(3);
-  record = changeCEETournamentStages(record, record.revision, [
-    stageOf("a", "single", [seedsOf(["team1", "team2"])]),
-  ]);
+  record = withStages(record, stageOf("a", "single", [seedsOf(["team1", "team2"])]));
   record = arrangeCEETournamentMatches(
     record,
     [{ match: matchDraft(nodeContest("a-u1-0")), crew: ANY_CREW }],
@@ -300,9 +298,10 @@ describe("分队、身份与离开", () => {
 
   test("还没排赛的阶段随人离开更新种子，排过赛的不让走", () => {
     const solo = (record: CEETournamentRecord) =>
-      changeCEETournamentStages(record, record.revision, [
-        stageOf("a", "single", [seedsOf(["ann", "bob", "cat"])], {}, { unit: "solo" }),
-      ]);
+      withStages(
+        record,
+        stageOf("a", "single", [seedsOf(["ann", "bob", "cat"])], {}, { unit: "solo" })
+      );
     const record = solo(withPlayers(registering("open"), ["ann", "bob", "cat"]));
     expect(removeCEETournamentMember(record, "bob").stages[0]!.entries).toEqual([
       { kind: "seeds", count: 3, entrantIds: ["ann", "cat"] },
@@ -319,9 +318,7 @@ describe("分队、身份与离开", () => {
   test("收回裁判身份的人同时从没结束的对局上撤下，指定的都走了就改回都可以", () => {
     const crew = { ...ANY_CREW, refereeIds: ["host", "team3-1"] };
     let record = change(tournamentWithTeams(3), "team3-1", { staff: ["referee"] });
-    record = changeCEETournamentStages(record, record.revision, [
-      stageOf("a", "single", [seedsOf(["team1", "team2"])]),
-    ]);
+    record = withStages(record, stageOf("a", "single", [seedsOf(["team1", "team2"])]));
     record = arrangeCEETournamentMatches(
       record,
       [{ match: matchDraft(nodeContest("a-u1-0")), crew }],
@@ -339,9 +336,7 @@ describe("分队、身份与离开", () => {
       changeCEETournamentTeams(record, record.revision, rows, () => "fresh");
     let record = tournamentWithTeams(3);
     record = createCEETournamentInvites(record, { ...PLAYER, teamId: "team3" }, ["CODE"]);
-    record = changeCEETournamentStages(record, record.revision, [
-      stageOf("a", "single", [seedsOf(["team1", "team2", "team3"])]),
-    ]);
+    record = withStages(record, stageOf("a", "single", [seedsOf(["team1", "team2", "team3"])]));
     const rows = [
       { id: "team1", name: "甲" },
       { id: "team2", name: "乙" },

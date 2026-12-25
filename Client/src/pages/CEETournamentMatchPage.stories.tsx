@@ -112,6 +112,9 @@ export const 裁判还没开题: Story = playing("beforeReferee");
 export const 裁判主持混战: Story = playing("brawlReferee");
 export const 裁判答题中: Story = playing("referee");
 export const 裁判暂停中: Story = playing("pausedReferee");
+/** 这一场由裁判出题：开下一题之前要先选好角色。 */
+export const 裁判选角色出题: Story = playing("picking");
+export const 等我表态选好的角色: Story = playing("pickMotion");
 export const 等我表态: Story = playing("motion");
 export const 我提的裁决: Story = playing("motionAuthor");
 export const 裁决没通过: Story = playing("motionRejected");

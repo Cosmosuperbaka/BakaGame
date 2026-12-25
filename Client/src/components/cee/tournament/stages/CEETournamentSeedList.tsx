@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { CEETournamentEntry, CEETournamentUnit } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
-import { useSettingsReadOnly } from "@/components/common/room/settings/Layout";
+import { SettingsReadOnly } from "@/components/common/room/settings/Layout";
 import { SettingStepper } from "@/components/common/room/settings/NumberFields";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -62,12 +62,15 @@ function SeedTools({
   entry: { count, entrantIds },
   unit,
   waiting,
+  fixed,
   onPut,
   onRemove,
 }: {
   entry: SeedsEntry;
   unit: CEETournamentUnit;
   waiting: readonly string[];
+  /** 名额已经定死，只能往空位里填。 */
+  fixed: boolean;
   onPut: (entrantIds: string[]) => void;
   onRemove?: () => void;
 }) {
@@ -88,7 +91,7 @@ function SeedTools({
       label: "按报名先后排满",
       run: () => onPut([...entrantIds, ...waiting.slice(0, free)]),
     });
-  if (waiting.length > Math.max(0, free))
+  if (!fixed && waiting.length > Math.max(0, free))
     tools.push({
       label: `全部排进来（${entrantIds.length + waiting.length}）`,
       disabled: entrantIds.length + waiting.length > LIMITS.entrants,
@@ -97,11 +100,11 @@ function SeedTools({
   if (ranked.length)
     tools.push({
       label: `按${unit === "solo" ? "队伍" : "选手"}成绩排`,
-      run: () => onPut([...entrantIds, ...ranked].slice(0, LIMITS.entrants)),
+      run: () => onPut([...entrantIds, ...ranked].slice(0, fixed ? count : LIMITS.entrants)),
     });
   if (entrantIds.length > 1) tools.push({ label: "打乱", run: () => onPut(shuffled(entrantIds)) });
   if (entrantIds.length) tools.push({ label: "清空", run: () => onPut([]) });
-  if (onRemove) tools.push({ label: "不要直接参赛", run: onRemove });
+  if (onRemove && !fixed) tools.push({ label: "不要直接参赛", run: onRemove });
   return tools.length ? (
     <div className="flex flex-wrap gap-1.5">
       {tools.map(({ label, disabled, run }) => (
@@ -137,6 +140,8 @@ export function CEETournamentSeedList({
   entry,
   unit,
   waiting,
+  fixed,
+  settled,
   onChange,
   onRemove,
 }: {
@@ -144,12 +149,15 @@ export function CEETournamentSeedList({
   unit: CEETournamentUnit;
   /** 名单里还没排进任何位置的。 */
   waiting: readonly string[];
+  /** 赛制已经锁定：名额定死了，只能往里填人、换人、调次序。 */
+  fixed: boolean;
+  /** 这个阶段已经用上，种子也不能再动。 */
+  settled: boolean;
   onChange: (entry: SeedsEntry) => void;
   /** 不要直接参赛的名额；它是唯一的来源时没有。 */
   onRemove?: () => void;
 }) {
   const { entrants } = useCEETournamentScope();
-  const readOnly = useSettingsReadOnly();
   const { count, entrantIds } = entry;
   const nameOf = (id: string) => entrants.get(id)?.name ?? "已离开";
   const free = count - entrantIds.length;
@@ -166,44 +174,53 @@ export function CEETournamentSeedList({
         maximum={LIMITS.entrants}
         onChange={(next) => onChange({ ...entry, count: next })}
       />
-      {entrantIds.length ? (
-        <CEETournamentSortableList
-          ids={entrantIds}
-          label="种子次序"
-          nameOf={nameOf}
-          onChange={(next) => put(next)}
-          rowClassName="h-8"
-        >
-          {(id, index) => (
-            <>
-              <span className="w-5 shrink-0 text-right font-ui text-xs text-muted-foreground tabular-nums">
-                {index + 1}
-              </span>
-              <span className="min-w-0 flex-1 truncate">{nameOf(id)}</span>
-              {readOnly ? null : (
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`把「${nameOf(id)}」移出种子`}
-                  className="text-muted-foreground"
-                  onClick={() => put(entrantIds.filter((other) => other !== id))}
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              )}
-            </>
-          )}
-        </CEETournamentSortableList>
-      ) : null}
+      <SettingsReadOnly readOnly={settled}>
+        {entrantIds.length ? (
+          <CEETournamentSortableList
+            ids={entrantIds}
+            label="种子次序"
+            nameOf={nameOf}
+            onChange={(next) => put(next)}
+            rowClassName="h-8"
+          >
+            {(id, index) => (
+              <>
+                <span className="w-5 shrink-0 text-right font-ui text-xs text-muted-foreground tabular-nums">
+                  {index + 1}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{nameOf(id)}</span>
+                {settled ? null : (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`把「${nameOf(id)}」移出种子`}
+                    className="text-muted-foreground"
+                    onClick={() => put(entrantIds.filter((other) => other !== id))}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                )}
+              </>
+            )}
+          </CEETournamentSortableList>
+        ) : null}
+      </SettingsReadOnly>
       {free > 0 ? (
         <p className="text-xs text-muted-foreground tabular-nums">
           还有 {free} 个名额没排人，开打前要排满。
         </p>
       ) : null}
-      {readOnly ? null : (
-        <SeedTools entry={entry} unit={unit} waiting={waiting} onPut={put} onRemove={onRemove} />
+      {settled ? null : (
+        <SeedTools
+          entry={entry}
+          unit={unit}
+          waiting={waiting}
+          fixed={fixed}
+          onPut={put}
+          onRemove={onRemove}
+        />
       )}
-      {readOnly || !waiting.length ? null : (
+      {settled || !waiting.length || (fixed && free <= 0) ? null : (
         <Waiting
           ids={waiting}
           unit={unit}

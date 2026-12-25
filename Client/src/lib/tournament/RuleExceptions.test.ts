@@ -27,6 +27,33 @@ describe("另有规定的地方", () => {
     });
   });
 
+  it("开局先有几分的写在那个阶段的一条里；规则没变的阶段也另起一条", () => {
+    const { view: cup } = tournamentScene("unplaced");
+    const notes = ["第二阶段·胜者组第 1 名每局开局先有 10 分"];
+    const own = (stages: readonly CEETournamentStageView[]) =>
+      tournamentRuleExceptions({ ...cup, stages: [...stages] }, cup.rules).filter(
+        (entry) => entry.kind === "stages" && entry.stages.some(({ id }) => id === "f")
+      );
+    expect(own(cup.stages)).toEqual([
+      expect.objectContaining({
+        stages: [{ id: "f", name: "决赛" }],
+        variants: [
+          expect.objectContaining({ section: "scoring" }),
+          { section: "settings", facts: ["裁判出题"] },
+        ],
+        notes,
+      }),
+    ]);
+    const plain = cup.stages.map((stage) => (stage.id === "f" ? { ...stage, rules: {} } : stage));
+    expect(own(plain)).toEqual([expect.objectContaining({ variants: [], notes })]);
+    // 和别的阶段规则一样、并成一条的，带分只属于它自己，不写进那一条。
+    const [, winners] = cup.stages;
+    const shared = cup.stages.map((stage) =>
+      stage.id === "f" ? { ...stage, rules: winners!.rules } : stage
+    );
+    expect(own(shared).map((entry) => entry.notes)).toEqual([[], notes]);
+  });
+
   it("都照通用规则打的，一处也不列", () => {
     const stages = view.stages.map((stage) => ({ ...stage, rules: {} }));
     const matches = view.matches.map((match) => ({ ...match, overrides: {} }));

@@ -9,6 +9,7 @@ export function CEETournamentStageList({
   cards,
   selected,
   locked,
+  frozen,
   full,
   onSelect,
   onAdd,
@@ -16,6 +17,8 @@ export function CEETournamentStageList({
   cards: readonly StageCard[];
   selected: string;
   locked: ReadonlySet<string>;
+  /** 整个赛制已经锁定，不能再加阶段。 */
+  frozen: boolean;
   /** 阶段加满了。 */
   full: boolean;
   onSelect: (stageId: string) => void;
@@ -28,7 +31,7 @@ export function CEETournamentStageList({
           <li key={step[0]!.id} className="space-y-3">
             {step.map((card) => (
               <div key={card.id} data-stage={card.id} className="cee-stage space-y-1.5">
-                <div className="relative mr-3">
+                <div className={frozen ? undefined : "relative mr-3"}>
                   <StageChartCard
                     card={card}
                     fluid
@@ -37,7 +40,9 @@ export function CEETournamentStageList({
                     free={freeSeatsText(card)}
                     onSelect={() => onSelect(card.id)}
                   />
-                  <CEETournamentLinkButton name={card.name} onClick={() => onAdd(card.id)} />
+                  {frozen ? null : (
+                    <CEETournamentLinkButton name={card.name} onClick={() => onAdd(card.id)} />
+                  )}
                 </div>
                 {exitTexts(card, cards).map((text) => (
                   <p
@@ -53,13 +58,17 @@ export function CEETournamentStageList({
           </li>
         ))}
       </ol>
-      <Button variant="outline" disabled={full} onClick={() => onAdd()}>
-        <Plus aria-hidden="true" />
-        新阶段
-      </Button>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        点卡片改这个阶段，点右边的加号往后接一个。要从别的阶段接人，在它的「参赛方」里加来源。
-      </p>
+      {frozen ? null : (
+        <>
+          <Button variant="outline" disabled={full} onClick={() => onAdd()}>
+            <Plus aria-hidden="true" />
+            新阶段
+          </Button>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            点卡片改这个阶段，点右边的加号往后接一个。要从别的阶段接人，在它的「参赛方」里加来源。
+          </p>
+        </>
+      )}
     </div>
   );
 }

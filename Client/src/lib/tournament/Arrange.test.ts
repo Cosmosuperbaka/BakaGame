@@ -99,4 +99,12 @@ it("每个时刻能做的事", () => {
   expect(matchActions({ begun: true, result: null })).toEqual(["crew", "extend", "award"]);
   expect(matchActions({ begun: true, result })).toEqual(["award"]);
   expect(matchActions({ begun: false, result })).toEqual(["award", "remove"]);
+  // 站点管理员连开过题的也能删。
+  expect(matchActions({ begun: true, result: null }, true)).toEqual([
+    "crew",
+    "extend",
+    "award",
+    "remove",
+  ]);
+  expect(matchActions({ begun: true, result }, true)).toEqual(["award", "remove"]);
 });

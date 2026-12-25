@@ -4,6 +4,7 @@
 import type {
   CEETournamentDrawView,
   CEETournamentLiveScore,
+  CEETournamentManualRound,
   CEETournamentMatchEntry,
   CEETournamentMemberView,
   CEETournamentSelfView,
@@ -17,6 +18,7 @@ import {
   ceeTournamentDrawRevealed,
 } from "../../domain/tournament/CEETournamentDraws";
 import { ceeTournamentPlacesOf } from "../../domain/tournament/CEETournamentFixtures";
+import { dealCEETournamentHeats } from "../../domain/tournament/CEETournamentHeats";
 import {
   isCEETournamentBetweenGames,
   type CEETournamentPlay,
@@ -30,6 +32,7 @@ import {
   ceeTournamentPhaseOf,
   ceeTournamentScheduleOf,
   isCEETournamentApplying,
+  isCEETournamentLocked,
   isCEETournamentMemberSeated,
   isCEETournamentPlayer,
   type CEETournamentDrawRecord,
@@ -156,11 +159,23 @@ function groupsOf({ stage: { format }, run: { order } }: CEETournamentStageState
   );
 }
 
+/** 主办方亲手排的各轮。还没排的给一份按种子排出来的草案，照着改就行。 */
+const manualRounds = ({ run }: CEETournamentStageState): CEETournamentManualRound[] =>
+  run.drawings.map(({ round, pools, groups, clash }) => ({
+    round,
+    groups: (
+      groups ?? pools.flatMap(({ members, heats }) => dealCEETournamentHeats(members, heats, clash))
+    ).map((group) => [...group]),
+    pools: pools.map(({ heats }) => heats.length),
+    placed: groups !== null,
+  }));
+
 function stageViews(record: CEETournamentRecord, now: number): CEETournamentStageView[] {
   const locked = ceeTournamentLockedStages(record);
   return ceeTournamentScheduleOf(record).stages.map((state) => {
     const { stage, layer, status, seats, buckets, run } = state;
-    const draws = record.draws.filter((draw) => draw.stageId === stage.id);
+    const byDraw = stage.pairing === "draw";
+    const draws = byDraw ? record.draws.filter((draw) => draw.stageId === stage.id) : [];
     const drawn = new Set(draws.filter((draw) => draw.groups).map((draw) => draw.round));
     return {
       ...stage,
@@ -175,7 +190,10 @@ function stageViews(record: CEETournamentRecord, now: number): CEETournamentStag
       draws: draws
         .filter((draw) => draw.groups || status !== "finished")
         .map((draw) => drawView(draw, state, now)),
-      drawable: run.drawings.map(({ round }) => round).filter((round) => !drawn.has(round)),
+      drawable: byDraw
+        ? run.drawings.map(({ round }) => round).filter((round) => !drawn.has(round))
+        : [],
+      manual: stage.pairing === "manual" ? manualRounds(state) : [],
       groups: groupsOf(state),
     };
   });
@@ -226,6 +244,7 @@ export function ceeTournamentView(
     // 创建者移不出名单，一定找得到。
     owner: ceeTournamentMemberOf(record, { accountId: record.ownerAccountId })!.label,
     rules: record.rules,
+    locked: isCEETournamentLocked(record),
     online,
     unsaved: manage && unsaved,
     applying: isCEETournamentApplying(record, now),
@@ -257,6 +276,7 @@ export function ceeTournamentSelfView(
     tournamentId: record.id,
     duties,
     manage,
+    admin: visitor.admin,
     own,
     member: member ? memberView(record, member) : null,
     enter: manage

@@ -12,9 +12,13 @@ type Paired = Pick<CEETournamentStage, "format" | "pairing">;
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 const bracketSize = (entrants: number) => 2 ** Math.ceil(Math.log2(entrants));
 
-/** 对阵一开始就能整张画出来的淘汰赛：一对一、按种子排。混战与抽签的下一轮要等这一轮打完才排得出。 */
+/**
+ * 对阵一开始就能整张画出来的淘汰赛：一对一、按种子排、一路对半打下去。
+ * 其余的（混战、抽签、手动排，或打到剩三方这样的数）要等这一轮打完才排得出下一轮。
+ */
 export const isCEETournamentBracket = ({ format, pairing }: Paired): boolean =>
-  (format.kind === "single" || format.kind === "double") &&
+  (format.kind === "double" ||
+    (format.kind === "single" && Number.isInteger(Math.log2(format.until)))) &&
   format.size === 2 &&
   pairing === "seeded";
 
@@ -72,9 +76,10 @@ function fullRounds(format: CEETournamentElimination, entrants: number) {
   const played = { upper: 0, lower: 0 };
   let upper = entrants;
   let lower = 0;
-  // 一对一的人数不是二的幂时，首轮让高种子轮空，后面每一轮就都能凑齐。
+  // 一对一凑不齐时，首轮让高种子轮空，后面每一轮就都能两两打，正好打到要剩的那个数。
   const heatsOf = (pool: number): number[] => {
-    const next = bracketSize(pool) / 2;
+    const left = format.kind === "single" ? format.until : 1;
+    const next = (left * bracketSize(pool / left)) / 2;
     return size === 2 && rounds.length === 0
       ? [
           ...Array.from({ length: pool - next }, () => 2),
@@ -121,17 +126,28 @@ export function planCEETournamentRounds(
   return [...rounds, { lane: "final", round: 1, heats: [last], keep: format.until }];
 }
 
+/** 混战淘汰赛里有没有只剩两方的场次：人数凑不满时才有。这种场次照约好的局数打，三方以上的只打一局。 */
+export const hasCEETournamentDuels = (
+  format: CEETournamentElimination,
+  entrants: number
+): boolean =>
+  format.size > 2 &&
+  (planCEETournamentRounds(format, entrants)?.some(({ heats }) => heats.includes(2)) ?? false);
+
 /** 这个阶段能打到剩几方，从多到少；1 即决出冠军。 */
 export function ceeTournamentUntilOptions(
   stage: Paired & { format: CEETournamentElimination },
   entrants: number
 ): number[] {
   if (entrants < 2) return [1];
-  if (isCEETournamentBracket(stage))
+  const { format, pairing } = stage;
+  if (format.kind === "single" && format.size === 2)
+    return Array.from({ length: entrants - 1 }, (_, index) => entrants - 1 - index);
+  if (format.size === 2 && pairing === "seeded")
     return Array.from({ length: Math.ceil(Math.log2(entrants)) }, (_, power) => 2 ** power)
       .filter((left) => left < entrants)
       .reverse();
-  const { rounds, last } = fullRounds(stage.format, entrants);
+  const { rounds, last } = fullRounds(format, entrants);
   const stops = rounds.map((round) => round.left).filter((left) => left < entrants);
   const finals = Array.from({ length: last - 1 }, (_, index) => index + 1);
   return [...new Set([...stops, ...finals])].sort((left, right) => right - left);
@@ -329,9 +345,9 @@ function findClash(
   return null;
 }
 
-/** 每一轮都抽签的阶段要抽哪几轮，键同场次编号里的那一段；只凑得出一场的轮次谁都在场，不用抽。 */
+/** 抽签或手动排的阶段要定哪几轮，键同场次编号里的那一段；只凑得出一场的轮次谁都在场，不用定。 */
 export function ceeTournamentDrawRounds({ format, pairing }: Paired, entrants: number): string[] {
-  if (pairing !== "draw") return [];
+  if (pairing === "seeded") return [];
   switch (format.kind) {
     case "split":
       return ["p1"];
@@ -470,6 +486,8 @@ export function planCEETournament(stages: readonly CEETournamentStage[]): CEETou
 export interface CEETournamentSeat {
   entrantId: string | null;
   from: { stageId: string; rank: number } | null;
+  /** 在本阶段每一局开局先有几分。 */
+  headStart: number;
 }
 
 /** 首轮碰到同一个上游阶段出来的对手时，与同名次的另一方换位，尽量不让小组对手马上再碰。 */
@@ -504,6 +522,7 @@ export function ceeTournamentSeatsOf(
       ? Array.from({ length: entry.count }, (_, index) => ({
           entrantId: entry.entrantIds[index] ?? null,
           from: null,
+          headStart: entry.headStart ?? 0,
           tier: -1,
         }))
       : []
@@ -511,14 +530,14 @@ export function ceeTournamentSeatsOf(
   const sources = stage.entries.flatMap((entry) => (entry.kind === "ranks" ? [entry] : []));
   const depth = Math.max(0, ...sources.map((entry) => entry.ranks.length));
   const ranked = Array.from({ length: depth }, (_, tier) =>
-    sources.flatMap(({ stageId, ranks }) =>
+    sources.flatMap(({ stageId, ranks, headStart = 0 }) =>
       ranks[tier] === undefined
         ? []
-        : [{ entrantId: null, from: { stageId, rank: ranks[tier] }, tier }]
+        : [{ entrantId: null, from: { stageId, rank: ranks[tier] }, headStart, tier }]
     )
   ).flat();
   const seats = [...seeds, ...ranked];
   return (isCEETournamentBracket(stage) ? spreadOrigins(seats) : seats).map(
-    ({ entrantId, from }) => ({ entrantId, from })
+    ({ entrantId, from, headStart }) => ({ entrantId, from, headStart })
   );
 }

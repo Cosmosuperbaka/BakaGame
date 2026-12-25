@@ -38,9 +38,11 @@ import {
 import { cn } from "@/lib/Utils";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentDraftBar } from "../manage/CEETournamentDraftBar";
+import { CEETournamentForceDialog } from "../CEETournamentForceDialog";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { StageChartCanvas, StageChartCard } from "../bracket/CEETournamentStageChart";
 import { CEETournamentLinkButton } from "./CEETournamentLinkButton";
+import { CEETournamentLockBar } from "./CEETournamentLockBar";
 import { CEETournamentStageList } from "./CEETournamentStageList";
 import { CEETournamentStageNotes } from "./CEETournamentStageNotes";
 import { CEETournamentStagePanel } from "./CEETournamentStagePanel";
@@ -77,6 +79,7 @@ function EditorCard({
   card,
   selected,
   locked,
+  frozen,
   pull,
   handleProps,
   problemOf,
@@ -84,7 +87,10 @@ function EditorCard({
 }: {
   card: StageCard;
   selected: boolean;
+  /** 已经抽过签、排过对阵或排过对局。 */
   locked: boolean;
+  /** 整个赛制已经锁定，不能再往后接。 */
+  frozen: boolean;
   pull: StagePull | null;
   handleProps: StageLinking["handleProps"];
   problemOf: (from: string, to: string) => string | null;
@@ -106,11 +112,13 @@ function EditorCard({
           over && !problem && "border-primary ring-2 ring-primary/40"
         )}
       />
-      <CEETournamentLinkButton
-        {...handleProps(card.id)}
-        name={card.name}
-        pulling={pull?.from === card.id}
-      />
+      {frozen ? null : (
+        <CEETournamentLinkButton
+          {...handleProps(card.id)}
+          name={card.name}
+          pulling={pull?.from === card.id}
+        />
+      )}
       <AnimatePresence>
         {over && problem ? (
           <motion.p
@@ -133,12 +141,18 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
   const wide = useMinWidth("lg");
   const drawn = useMinWidth("md");
   const { value: stages, change, form, revision } = draft;
+  // 锁定以后来源、名额与打法都定了；站点管理员点了「强行修改」才又放开。
+  const [forcing, setForcing] = useState(false);
+  const frozen = view.locked && !forcing;
   const plan = useMemo(() => planCEETournament(stages), [stages]);
   const problems = useMemo(() => stageProblems(stages, plan, entrants), [stages, plan, entrants]);
   const remarks = useMemo(() => stageRemarks(stages), [stages]);
   const cards = useMemo(
-    () => [...draftCards(stages, { base: view.rules, plan, problems, remarks }), NEW_CARD],
-    [stages, view.rules, plan, problems, remarks]
+    () => [
+      ...draftCards(stages, { base: view.rules, plan, problems, remarks }),
+      ...(frozen ? [] : [NEW_CARD]),
+    ],
+    [stages, view.rules, plan, problems, remarks, frozen]
   );
   // 正在改哪个阶段写在地址里：别处的「去改」能直接指过来，刷新也还在。
   const [params, setParams] = useTabSearchParams();
@@ -182,7 +196,7 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
     select(next.id);
   };
   const problemOf = (from: string, to: string) =>
-    to === NEW ? null : linkProblem(stages, from, to, view.stages);
+    to === NEW ? null : linkProblem(stages, from, to);
   const { pull, surface, path, handleProps } = useCEEStageLinking({
     accepts: (from, to) => problemOf(from, to) === null,
     onLink: (from, to) => {
@@ -198,13 +212,16 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
     if (next[0]) setSelected(next[0].id);
     setTemplates(false);
   };
-  const save = async () => {
+  const save = async (force?: true) => {
     const done = await form.submit("cee.tournament.stages", {
       tournamentId: view.id,
       revision,
       stages: [...stages],
+      force,
     });
-    if (done) useCEEStore.getState().showToast("赛制已保存", "success");
+    if (!done) return;
+    setForcing(false);
+    useCEEStore.getState().showToast("赛制已保存", "success");
   };
   const counts = { team: view.teams.length, solo: view.players.length };
   /** 选中这个阶段并滚到它的卡；已经选中的也要滚过去，不属于哪个阶段的看图上方那几句。 */
@@ -243,6 +260,7 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
       key={stage.id}
       stages={stages}
       stage={stage}
+      frozen={frozen}
       problems={current?.problems ?? []}
       remarks={current?.remarks ?? []}
       onChange={(next, { select: following, merge } = {}) => {
@@ -260,7 +278,7 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
         problems={problems.length}
         onSave={() => void save()}
       >
-        {locked.size ? null : (
+        {frozen ? null : (
           <Button
             variant="ghost"
             size="sm"
@@ -280,6 +298,12 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
           <CEETournamentStageNotes notes={stageNotes(stages, { problems, remarks })} onGo={go} />
         </div>
       </CEETournamentDraftBar>
+      <CEETournamentLockBar
+        dirty={draft.dirty}
+        problems={problems.length}
+        forcing={forcing}
+        onForcing={setForcing}
+      />
       {overall.length ? (
         <div ref={alerts} className="space-y-1 pt-4">
           {overall.map((message) => (
@@ -319,6 +343,7 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
                       card={card}
                       selected={card.id === stage.id}
                       locked={locked.has(card.id)}
+                      frozen={frozen}
                       pull={pull}
                       handleProps={handleProps}
                       problemOf={problemOf}
@@ -339,7 +364,9 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
                 }
               />
               <p className="pb-4 text-xs leading-relaxed text-muted-foreground">
-                点卡片改这个阶段；点卡片右边的加号往后接一个，按住它拖到别的卡片上就能连过去。
+                {frozen
+                  ? "点卡片看这个阶段怎么打。"
+                  : "点卡片改这个阶段；点卡片右边的加号往后接一个，按住它拖到别的卡片上就能连过去。"}
               </p>
             </>
           ) : (
@@ -347,6 +374,7 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
               cards={cards.filter(({ id }) => id !== NEW)}
               selected={stage.id}
               locked={locked}
+              frozen={frozen}
               full={full}
               onSelect={select}
               onAdd={add}
@@ -374,6 +402,15 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
           {panel}
         </Sheet>
       )}
+      <CEETournamentForceDialog
+        loss={form.loss}
+        title="强行改动赛制？"
+        description="赛制已经锁定，保存后大家看到的赛程会立刻跟着变。"
+        confirmLabel="强行保存"
+        busy={form.busy}
+        onCancel={form.reset}
+        onConfirm={() => void save(true)}
+      />
       <Dialog open={templates} onOpenChange={setTemplates} origin={origin}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>

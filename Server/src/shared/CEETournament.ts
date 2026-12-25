@@ -12,6 +12,7 @@ import type {
 import {
   CEETournamentCrewSchema,
   CEETournamentGrantSchema,
+  CEETournamentGroupsSchema,
   CEETournamentIdSchema,
   CEETournamentInfoSchema,
   CEETournamentLiveDrawSchema,
@@ -80,6 +81,11 @@ const round = {
   stageId: CEETournamentStageIdSchema,
   round: CEETournamentRoundKeySchema,
 };
+/**
+ * 站点管理员强行改动已经定下的赛程。没带时先以 `FORCE_REQUIRED` 拒绝，`details` 是会跟着作废的
+ * `CEETournamentLoss`；看过之后带上它重发才真的改。赛事管理员带了也不起作用。
+ */
+const override = t.Optional(t.Boolean());
 
 export const CEETournamentPayloadSchemas = {
   /** 订阅大厅；同一条连接同时只在大厅、赛事页、对局页里各占一处。 */
@@ -174,15 +180,18 @@ export const CEETournamentPayloadSchemas = {
     },
     strict
   ),
-  /** 整张赛制图。上锁的阶段只能改名字和规则，其余阶段随便改。 */
+  /** 整张赛制图。锁定之后只能改名字、规则与还没用上的种子名单。 */
   "cee.tournament.stages": t.Object(
     {
       ...tournament,
       revision,
       stages: t.Array(CEETournamentStageSchema, { maxItems: LIMITS.stages }),
+      force: override,
     },
     strict
   ),
+  /** 锁定或解锁整个赛制：锁定之后才能抽签、排对阵与安排赛程里的对局。 */
+  "cee.tournament.lock": t.Object({ ...tournament, revision, locked: t.Boolean() }, strict),
 
   /** 约定、改约或取消（null）一轮直播抽签；已经开始抽的不能再动。 */
   "cee.tournament.drawPlan": t.Object(
@@ -196,6 +205,13 @@ export const CEETournamentPayloadSchemas = {
     { ...round, revealed: integer(0, LIMITS.entrants) },
     strict
   ),
+  /** 主办方亲手排一轮对阵，各场（或各组）坐谁按次序写全；null 为收回。 */
+  "cee.tournament.drawPlace": t.Object(
+    { ...round, groups: nullable(CEETournamentGroupsSchema) },
+    strict
+  ),
+  /** 站点管理员作废一轮抽签或对阵，后面按它排的随之作废。 */
+  "cee.tournament.drawVoid": t.Object({ ...round, force: override }, strict),
 
   /** 一次安排一场或一整轮，要么全部成功要么都不生效。 */
   "cee.tournament.matchCreate": t.Object(
@@ -214,11 +230,11 @@ export const CEETournamentPayloadSchemas = {
   ),
   /** 换裁判与导播，打到一半也可以。 */
   "cee.tournament.matchCrew": t.Object({ ...match, crew: CEETournamentCrewSchema }, strict),
-  /** 删除还没开题的对局，并让出赛程场次。 */
-  "cee.tournament.matchRemove": t.Object(match, strict),
+  /** 删除还没开题的对局，并让出赛程场次；站点管理员连开打过的也能删。 */
+  "cee.tournament.matchRemove": t.Object({ ...match, force: override }, strict),
   /** 管理员裁定或改判赛果，要写全各方的名次。后面的对局安排前可以改判。 */
   "cee.tournament.matchAward": t.Object(
-    { ...match, ranking: CEETournamentRankingSchema, note },
+    { ...match, ranking: CEETournamentRankingSchema, note, force: override },
     strict
   ),
   "cee.tournament.matchExtend": t.Object({ ...match, endAt: CEETournamentTimestampSchema }, strict),

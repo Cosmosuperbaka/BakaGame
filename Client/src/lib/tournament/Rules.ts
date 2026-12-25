@@ -167,9 +167,12 @@ function ruleLines(
       ];
     }
     case "settings": {
-      const { maxAttempts, timeLimit, syncMode } = rules.settings;
+      const { answerMode, maxAttempts, timeLimit, syncMode } = rules.settings;
       return [
-        ...scopeSummary(rules.settings).filter(Boolean).map(line),
+        // 裁判出题时想出谁就出谁，抽题范围不起作用。
+        ...(answerMode === "manual"
+          ? [line("裁判出题")]
+          : scopeSummary(rules.settings).filter(Boolean).map(line)),
         line(`每题 ${maxAttempts} 次机会`),
         line(timeLimit ? `每次 ${timeLimit} 秒` : "不限时"),
         either(syncMode, "同步作答", "不同步作答"),
@@ -179,10 +182,12 @@ function ruleLines(
       return cluesText(rules.clues).map(line);
     case "flow": {
       const { spectate, reveal, autoStart, pauseOnDisconnect } = rules.flow;
+      // 裁判出题的场次总要裁判先选好角色，开着自动开题也不会自己开始。
+      const auto = autoStart && rules.settings.answerMode === "random";
       return [
         line(spectate === "live" ? "观众实时看到作答" : "观众在本题结束后看到作答"),
         line(reveal === "settled" ? "本题结束公布答案" : "答案由导播开 X 光公布"),
-        either(autoStart, "人齐自动开题", "由裁判逐题开题"),
+        either(auto, "人齐自动开题", "由裁判逐题开题"),
         either(pauseOnDisconnect, "选手掉线时暂停", "选手掉线不暂停"),
       ];
     }

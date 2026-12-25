@@ -69,6 +69,20 @@ describe("规则的说法", () => {
     ]);
   });
 
+  it("裁判出题的不写抽题范围，开着自动开题也写由裁判开", () => {
+    const picking = {
+      ...rules,
+      settings: { ...rules.settings, answerMode: "manual" as const },
+      flow: { ...rules.flow, autoStart: true },
+    };
+    expect(ruleFacts("settings", picking, "duel")[0]).toBe("裁判出题");
+    expect(ruleFacts("settings", picking, "duel").join()).not.toContain(
+      String(rules.settings.startYear)
+    );
+    expect(ruleFacts("flow", picking, "duel").join()).not.toContain("自动开题");
+    expect(ruleFacts("flow", { ...rules, flow: picking.flow }, "duel")).toContain("人齐自动开题");
+  });
+
   it("混战没有加时：打平写成一题一题加赛，只改了加时的不算另有规定", () => {
     const facts = (contest: RuleContest) =>
       ruleFacts("scoring", rules, contest).filter((fact) => /加时先|加赛$/.test(fact));

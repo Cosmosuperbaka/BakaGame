@@ -16,6 +16,7 @@ import { CEETournamentChoiceCards } from "../manage/CEETournamentChoiceCards";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentStepFrame } from "../CEETournamentStepFrame";
 import { CEETournamentTimeField } from "../CEETournamentTimeField";
+import { CEETournamentVoidButton } from "./CEETournamentVoidButton";
 
 const REVEALS = [
   { value: "manual", title: "在场揭晓", note: "到点后由主办方一签一签翻开。" },
@@ -77,7 +78,7 @@ function planText({ ready, plan }: DrawPlan): string {
 
 /** 主办方安排这个阶段还没抽的各轮：约个时间直播，或者当场抽好直接公布。 */
 export function CEETournamentDrawPlans({ stage }: { stage: CEETournamentStageView }) {
-  const { view } = useCEETournamentScope();
+  const { view, self } = useCEETournamentScope();
   const { run, isPending } = useCEETournamentAction();
   const confirm = useCEETournamentConfirm();
   const { origin, capture } = useOriginTracker();
@@ -86,7 +87,9 @@ export function CEETournamentDrawPlans({ stage }: { stage: CEETournamentStageVie
   const [shown, setShown] = useState(dialog);
   if (dialog && dialog !== shown) setShown(dialog);
   const plans = drawPlans(stage);
-  if (!plans.length) return null;
+  // 抽出来的不能重抽，只有站点管理员还能整轮作废。
+  const drawn = self?.admin ? stage.draws.filter(({ status }) => status !== "scheduled") : [];
+  if (!plans.length && !drawn.length) return null;
   const target = (round: string) => ({ tournamentId: view.id, stageId: stage.id, round });
   const open = (kind: "plan" | "now", entry: DrawPlan) => (event: MouseEvent) => {
     capture(event);
@@ -134,6 +137,24 @@ export function CEETournamentDrawPlans({ stage }: { stage: CEETournamentStageVie
             </li>
           );
         })}
+        {drawn.map(({ round, status }) => (
+          <li
+            key={round}
+            className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b py-2.5 last:border-b-0"
+          >
+            <span className="text-sm font-semibold">{drawTitle(round, stage)}</span>
+            <span className="text-sm text-muted-foreground">
+              {status === "done" ? "已经抽好" : "正在抽"}
+            </span>
+            <span className="ml-auto flex flex-wrap justify-end gap-2">
+              <CEETournamentVoidButton
+                stageId={stage.id}
+                round={round}
+                title={drawTitle(round, stage)}
+              />
+            </span>
+          </li>
+        ))}
       </ul>
       <Dialog
         open={dialog?.kind === "plan"}

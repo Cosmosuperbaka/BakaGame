@@ -7,11 +7,11 @@ import { useMinWidth } from "@/hooks/UseMinWidth";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
 import { phaseSwap } from "@/lib/motion/Choreography";
 import { stageDraw } from "@/lib/tournament/Draws";
-import { stageFacts, TOURNAMENT_FORMAT_TEXT } from "@/lib/tournament/Labels";
+import { headStartTexts, stageFacts, TOURNAMENT_FORMAT_TEXT } from "@/lib/tournament/Labels";
 import { ruleVariants, stageContest, variantText } from "@/lib/tournament/Rules";
 import { openingCard, stageCards, type StageCard } from "@/lib/tournament/StageCards";
-import { CEETournamentDrawPlans } from "../draw/CEETournamentDrawPlans";
 import { CEETournamentDrawStage } from "../draw/CEETournamentDrawStage";
+import { CEETournamentPairing } from "../draw/CEETournamentPairing";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentEmpty, CEETournamentSection } from "../CEETournamentShell";
 import { CEETournamentStageBoard } from "./CEETournamentStageBoard";
@@ -61,11 +61,10 @@ function StageContent({
   stage: CEETournamentStageView;
   draw: CEETournamentDrawView | null;
 }) {
-  const { self } = useCEETournamentScope();
   return (
     <>
       {draw ? <CEETournamentDrawStage key={draw.round} draw={draw} stage={stage} /> : null}
-      {self?.manage ? <CEETournamentDrawPlans stage={stage} /> : null}
+      <CEETournamentPairing stage={stage} />
       {/* 分组的结果已经摆在抽签台上了。 */}
       {draw && stage.format.kind === "split" ? null : <CEETournamentStageBoard stage={stage} />}
     </>
@@ -90,6 +89,7 @@ export function CEETournamentBracketTab() {
       </CEETournamentEmpty>
     );
   const special = ruleVariants(view.rules, stage.rules, stageContest(stage));
+  const headStarts = headStartTexts(stage.entries, view.stages);
   const chart =
     cards.length > 1 ? (
       <CEETournamentStageChart
@@ -118,6 +118,9 @@ export function CEETournamentBracketTab() {
               <p className="font-ui text-sm text-muted-foreground tabular-nums">
                 这个阶段另有规定。{special.map(variantText).join("；")}
               </p>
+            ) : null}
+            {headStarts.length ? (
+              <p className="font-ui text-sm tabular-nums">{headStarts.join("；")}</p>
             ) : null}
             <StageContent stage={stage} draw={draw} />
             {card.exhibitions.length ? (

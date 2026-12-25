@@ -16,9 +16,11 @@ import {
 import { validateCEESettings } from "../CEERules";
 import {
   ceeTournamentLockedStages,
+  isCEETournamentLocked,
   isCEETournamentPlayer,
   type CEETournamentRecord,
 } from "./CEETournamentRecord";
+import { overrideCEETournament, type CEETournamentAuthority } from "./CEETournamentReschedule";
 import { AppError } from "../Errors";
 import { normalizeWord } from "../Rules";
 
@@ -70,7 +72,7 @@ function cleanInfo(info: CEETournamentInfo): CEETournamentInfo {
 /**
  * 整份规则或只写了几段的覆盖都走这里。赛事里固定下来的房间开关：对手的猜测是保密的，
  * 全局 BP 与标签 BP 会把它泄露出去；每一方都要答完自己的次数，所以固定为血战；
- * 提示与线索由赛事规则另行规定。
+ * 提示与线索由赛事规则另行规定。出题方式留给主办方选。
  */
 export function cleanCEETournamentRules<T extends CEETournamentRuleOverrides>(rules: T): T {
   if (rules.scoring && rules.scoring.exactPoints < rules.scoring.franchisePoints)
@@ -82,7 +84,6 @@ export function cleanCEETournamentRules<T extends CEETournamentRuleOverrides>(ru
     nonstopMode: true,
     globalPick: false,
     tagBan: false,
-    answerMode: "random",
     useHints: [],
     useImageHint: 0,
     bakaAntiCheat: false,
@@ -178,13 +179,29 @@ export const changeCEETournamentRules = (
 
 // ---------- 赛制 ----------
 
-/** 决定场次编号与对阵的几项；上了锁的阶段只有这几项不能改。 */
-const shapeOf = ({ unit, format, entries, pairing }: CEETournamentStage) => ({
+/**
+ * 锁定之后不能再改的几项：参赛单位、打法、配对方式与名额从哪来。种子名单要等报名或前面打完才填得上，
+ * 所以还没抽签、没排过对局的阶段（`fixed` 里没有它）名单可以接着填。
+ */
+const shapeOf = (
+  { id, unit, format, entries, pairing }: CEETournamentStage,
+  fixed: ReadonlySet<string>
+) => ({
+  id,
   unit,
   format,
-  entries,
   pairing,
+  entries: entries.map((entry) =>
+    entry.kind === "seeds" && !fixed.has(id) ? { ...entry, entrantIds: [] } : entry
+  ),
 });
+/** 两张赛制图除了可以接着改的部分是不是一样；阶段排列的先后不算。 */
+function isSameShape(record: CEETournamentRecord, stages: readonly CEETournamentStage[]): boolean {
+  const fixed = ceeTournamentLockedStages(record);
+  const shapes = (list: readonly CEETournamentStage[]) =>
+    new Map(list.map((stage) => [stage.id, shapeOf(stage, fixed)]));
+  return isDeepStrictEqual(shapes(record.stages), shapes(stages));
+}
 
 function requireSeeds(record: CEETournamentRecord, stage: CEETournamentStage): void {
   const known = new Set(
@@ -200,29 +217,23 @@ function requireSeeds(record: CEETournamentRecord, stage: CEETournamentStage): v
     );
 }
 
-/** 换上整张赛制图。已经排过对局或抽过签的阶段连同上游都上了锁，其余阶段随便增删改。 */
+/** 换上整张赛制图。锁定之前随便增删改；锁定之后赛事管理员只能改名字、规则与还没用上的种子名单。 */
 export function changeCEETournamentStages(
   record: CEETournamentRecord,
   revision: number,
-  stages: readonly CEETournamentStage[]
+  stages: readonly CEETournamentStage[],
+  authority: CEETournamentAuthority = "manager"
 ): CEETournamentRecord {
   const cleaned = stages.map((stage) => ({
     ...stage,
     name: cleanCEETournamentText(stage.name, "阶段名", CEE_TOURNAMENT_LIMITS.stageNameLength),
     rules: cleanCEETournamentRules(stage.rules),
   }));
-  const kept = new Set(
-    record.stages.flatMap((current) => {
-      const next = cleaned.find((stage) => stage.id === current.id);
-      return next && isDeepStrictEqual(shapeOf(next), shapeOf(current)) ? [current.id] : [];
-    })
-  );
-  const locked = ceeTournamentLockedStages(record);
-  const broken = record.stages.find((stage) => locked.has(stage.id) && !kept.has(stage.id));
-  if (broken)
+  const reshaped = isCEETournamentLocked(record) && !isSameShape(record, cleaned);
+  if (reshaped && record.revision === revision && authority === "manager")
     throw new AppError(
       "TOURNAMENT_SCHEDULE_LOCKED",
-      `「${broken.name}」已经排过对局或抽过签，只能改名字和规则`
+      "赛制已经锁定，只能改名字、规则，以及还没抽签也没排对局的种子名单"
     );
   for (const stage of cleaned) requireSeeds(record, stage);
   const [problem] = planCEETournament(cleaned).problems;
@@ -233,10 +244,8 @@ export function changeCEETournamentStages(
       stage ? `「${stage.name}」：${problem.message}` : problem.message
     );
   }
-  return replaceCEETournament(record, revision, {
+  const next = replaceCEETournament(record, revision, {
     stages: cleaned,
-    // 打法变了的阶段，原来约好的抽签轮次不一定还在。
-    draws: record.draws.filter((draw) => kept.has(draw.stageId)),
     matches: record.matches.map((match) => {
       const { contest } = match.draft;
       return contest.mode === "exhibition" && cleaned.every((stage) => stage.id !== contest.stageId)
@@ -244,4 +253,27 @@ export function changeCEETournamentStages(
         : match;
     }),
   });
+  return reshaped && authority !== "manager" ? overrideCEETournament(next, authority, true) : next;
+}
+
+/** 锁定或解锁整个赛制。抽过签、排过对阵或对局之后不能再解锁；解锁时约好的直播抽签一并取消。 */
+export function lockCEETournament(
+  record: CEETournamentRecord,
+  revision: number,
+  locked: boolean,
+  now: number
+): CEETournamentRecord {
+  if (isCEETournamentLocked(record) === locked) return record;
+  if (locked) {
+    if (record.stages.length === 0)
+      throw new AppError("INVALID_STAGES", "还没有任何阶段，先把赛制排好再锁定");
+    return replaceCEETournament(record, revision, { lockedAt: now });
+  }
+  if (ceeTournamentLockedStages(record).size > 0)
+    throw new AppError(
+      "TOURNAMENT_SCHEDULE_LOCKED",
+      "已经抽过签、排过对阵或安排了对局，不能再解锁"
+    );
+  const { lockedAt: _lockedAt, ...rest } = record;
+  return replaceCEETournament(rest, revision, { draws: [] });
 }

@@ -59,8 +59,8 @@ export class CEETournamentMotions {
     ruling: CEETournamentRuling
   ): Promise<boolean> {
     const scene = ceeTournamentSceneOf(this.ctx, runtime, matchId);
-    const { state, now } = scene;
-    if (isOpen(state.motion)) throw new AppError("MOTION_PENDING", "上一项裁决还在等其他裁判同意");
+    const { state } = scene;
+    requireNoMotion(scene);
     this.matches.requireRuling(scene, ruling);
     if (ceeTournamentPresentReferees(scene).every(({ id }) => id === authorId)) {
       state.motion = null;
@@ -68,12 +68,20 @@ export class CEETournamentMotions {
       await this.matches.rule(runtime, matchId, ruling, by);
       return false;
     }
+    const pick = await this.matches.pickOf(scene, ruling);
+    if (pick) {
+      // 查角色资料的这段时间里局面可能变了。
+      const later = ceeTournamentSceneOf(this.ctx, runtime, matchId);
+      requireNoMotion(later);
+      this.matches.requireRuling(later, ruling);
+    }
     state.motion = {
       id: crypto.randomUUID(),
       ruling,
+      pick,
       authorId,
       approved: new Set(),
-      expiresAt: now + CEE_TOURNAMENT_LIMITS.motionMs,
+      expiresAt: this.ctx.now() + CEE_TOURNAMENT_LIMITS.motionMs,
       ended: null,
     };
     this.ctx.changed(runtime, matchId);
@@ -197,6 +205,9 @@ export class CEETournamentMotions {
   }
 }
 
+function requireNoMotion({ state }: CEETournamentScene): void {
+  if (isOpen(state.motion)) throw new AppError("MOTION_PENDING", "上一项裁决还在等其他裁判同意");
+}
 function requireMotion({ state }: CEETournamentScene, motionId: string): CEETournamentMotion {
   if (!isOpen(state.motion) || state.motion.id !== motionId)
     throw new AppError("MOTION_NOT_FOUND", "这项裁决已经有了结果");

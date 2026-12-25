@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import {
   Dialog,
@@ -29,6 +29,7 @@ export function ConfirmDialog({
   destructive = true,
   busy = false,
   agentControlPrefix,
+  children,
   onConfirm,
 }: {
   open: boolean;
@@ -45,6 +46,8 @@ export function ConfirmDialog({
   busy?: boolean;
   /** Agent 控件标识前缀（如 `cee.dialog`），派生 `.cancel`/`.confirm` 两个 data-agent-control；不传则不加。 */
   agentControlPrefix?: string;
+  /** 一句说明写不下的内容，例如会一起作废的清单；排在说明下面。 */
+  children?: ReactNode;
   /** 异步回调返回失败文案、成功返回 null；同步回调只触发操作，在途与否由 `busy` 表达。 */
   onConfirm: () => void | Promise<string | null>;
 }) {
@@ -88,6 +91,7 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {children}
         {error ? <FormAlert>{error}</FormAlert> : null}
         <DialogFooter>
           <Button

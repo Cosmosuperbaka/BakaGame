@@ -284,7 +284,8 @@ function waitingText(match: CEETournamentMatchView): string {
   if (deliberating) return DELIBERATING;
   if (waitingFor.length) return `等${waitingFor.join("、")}回来`;
   const step = rulingText(match, nextRuling(match));
-  return rules.flow.autoStart ? `人到齐后自动${step}` : `等裁判${step}`;
+  // 裁判出题的场次总要裁判先选好角色，开着自动开题也一样。
+  return rules.flow.autoStart && !refereePicks(match) ? `人到齐后自动${step}` : `等裁判${step}`;
 }
 const countdownOf = (match: CEETournamentMatchView): LiveNotice["countdown"] =>
   match.autoStartAt === null
@@ -296,8 +297,8 @@ export function openingWait(match: CEETournamentMatchView): { text: string; next
   const { flow } = match.rules;
   const missing = namesOf(match, emptyEntrants(match));
   if (!missing) return { text: waitingText(match), next: null };
-  // 掉线也不停的场次，人没到裁判照样能开题；自动开题的总要等人到齐。
-  return flow.pauseOnDisconnect || flow.autoStart
+  // 掉线也不停的场次，人没到裁判照样能开题；自动开题的总要等人到齐，裁判出题的不会自动开。
+  return flow.pauseOnDisconnect || (flow.autoStart && !refereePicks(match))
     ? { text: `等${missing}到场`, next: match.deliberating ? DELIBERATING : null }
     : { text: `${missing}还没到场`, next: waitingText(match) };
 }
@@ -447,11 +448,15 @@ export function nextRuling({
   return { kind: "start", number: (question?.number ?? 0) + 1, force: false };
 }
 
+/** 这一场的答案由裁判自己选角色，不由系统抽。 */
+export const refereePicks = ({ rules }: Pick<CEETournamentMatchView, "rules">): boolean =>
+  rules.settings.answerMode === "manual";
+
 /** 裁决写成一个动作：「小岚想……」与按钮上的字共用。 */
 export function rulingText(match: CEETournamentMatchView, ruling: CEETournamentRuling): string {
   switch (ruling.kind) {
     case "start":
-      return `${ruling.force ? "不等没到的人，" : ""}开始第 ${ruling.number} 题`;
+      return `${ruling.force ? "不等没到的人，" : ""}${refereePicks(match) ? "出" : "开始"}第 ${ruling.number} 题`;
     case "void":
       return `作废第 ${ruling.number} 题`;
     case "resume":

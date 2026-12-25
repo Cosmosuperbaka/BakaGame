@@ -1,21 +1,23 @@
-// ==================== 赛事：抽签 ====================
-// 一轮签在开始抽的那一刻由服务端一次抽定并落库，任何人都不能重抽；之后只是一签一签揭晓，
-// 全部揭晓才进赛程。没揭晓的部分对谁都不给，包括主办方。
+// ==================== 赛事：抽签与手动排对阵 ====================
+// 一轮签在开始抽的那一刻由服务端一次抽定并落库，主办方不能重抽；之后只是一签一签揭晓，
+// 全部揭晓才进赛程。没揭晓的部分对谁都不给，包括主办方。手动排的一轮记在同一处，排好就算揭晓。
 import {
   CEE_TOURNAMENT_LIMITS as LIMITS,
   ceeTournamentDrawRounds,
   type CEETournamentLiveDraw,
 } from "../../shared/CEETournament";
 import type { CEETournamentDrawing } from "./CEETournamentFixtures";
-import { drawCEETournamentRound } from "./CEETournamentHeats";
+import { drawCEETournamentRound, isCEETournamentSeating } from "./CEETournamentHeats";
 import {
   ceeTournamentDrawKey,
   ceeTournamentDrawTotal,
   ceeTournamentScheduleOf,
   isCEETournamentDrawDone,
+  requireCEETournamentLocked,
   type CEETournamentDrawRecord,
   type CEETournamentRecord,
 } from "./CEETournamentRecord";
+import { keepCEETournamentSchedule, overrideCEETournament } from "./CEETournamentReschedule";
 import { AppError } from "../Errors";
 
 /** 哪个阶段的哪一轮。 */
@@ -38,14 +40,29 @@ const putDraw = (
   };
 };
 
-/** 人已经齐了、正等着抽的那一轮；还抽不了为 null。 */
+const stageStateOf = (record: CEETournamentRecord, stageId: string) =>
+  ceeTournamentScheduleOf(record).stages.find(({ stage }) => stage.id === stageId);
+/** 人已经齐了的那一轮；还没齐为 null。 */
 const drawingOf = (
   record: CEETournamentRecord,
   { stageId, round }: CEETournamentDrawSpot
 ): CEETournamentDrawing | null =>
-  ceeTournamentScheduleOf(record)
-    .stages.find(({ stage }) => stage.id === stageId)
-    ?.run.drawings.find((drawing) => drawing.round === round) ?? null;
+  stageStateOf(record, stageId)?.run.drawings.find((drawing) => drawing.round === round) ?? null;
+/** 这一轮确实是要抽签（或要手动排）的，而且赛制已经整体锁定。 */
+function requireSpot(
+  record: CEETournamentRecord,
+  { stageId, round }: CEETournamentDrawSpot,
+  pairing: "draw" | "manual"
+): void {
+  const what = pairing === "draw" ? "抽签" : "排对阵";
+  const state = stageStateOf(record, stageId);
+  if (
+    state?.stage.pairing !== pairing ||
+    !ceeTournamentDrawRounds(state.stage, state.seats.length).includes(round)
+  )
+    throw new AppError("DRAW_NOT_FOUND", `这一轮不用${what}，请刷新后再看`);
+  requireCEETournamentLocked(record, what);
+}
 
 function drawGroups(
   record: CEETournamentRecord,
@@ -56,6 +73,20 @@ function drawGroups(
   if (!drawing) throw new AppError("DRAW_NOT_READY", "这一轮的参赛方还没到齐，暂时不能抽签");
   return drawCEETournamentRound(drawing, random);
 }
+/** 当场定下、不用揭晓的一轮。 */
+const settled = (
+  { stageId, round }: CEETournamentDrawSpot,
+  groups: string[][],
+  now: number
+): CEETournamentDrawRecord => ({
+  stageId,
+  round,
+  reveal: "instant",
+  at: null,
+  groups,
+  drawnAt: now,
+  revealed: groups.flat().length,
+});
 function requireUndrawn(record: CEETournamentRecord, spot: CEETournamentDrawSpot): void {
   if (findDraw(record, spot)?.groups)
     throw new AppError("DRAW_LOCKED", "这一轮已经抽过签，不能重抽");
@@ -72,11 +103,7 @@ export function planCEETournamentDraw(
 ): CEETournamentRecord {
   requireUndrawn(record, spot);
   if (!live) return putDraw(record, spot, null);
-  const state = ceeTournamentScheduleOf(record).stages.find(
-    ({ stage }) => stage.id === spot.stageId
-  );
-  if (!state || !ceeTournamentDrawRounds(state.stage, state.seats.length).includes(spot.round))
-    throw new AppError("DRAW_NOT_FOUND", "这一轮不用抽签，请刷新后再看");
+  requireSpot(record, spot, "draw");
   if (live.at <= now) throw new AppError("INVALID_TIME", "直播抽签的时间要晚于现在");
   return putDraw(record, spot, { ...spot, ...live, groups: null, drawnAt: null, revealed: 0 });
 }
@@ -88,16 +115,42 @@ export function drawCEETournamentNow(
   now: number,
   random: CEETournamentRandom
 ): CEETournamentRecord {
+  requireSpot(record, spot, "draw");
   requireUndrawn(record, spot);
-  const groups = drawGroups(record, spot, random);
-  return putDraw(record, spot, {
-    ...spot,
-    reveal: "instant",
-    at: null,
-    groups,
-    drawnAt: now,
-    revealed: groups.flat().length,
-  });
+  return putDraw(record, spot, settled(spot, drawGroups(record, spot, random), now));
+}
+
+/**
+ * 主办方亲手排好一轮；null 为收回。没有对局按它安排之前可以反复改，
+ * 后面已经按原来的排好时，要先把那些收回。
+ */
+export function placeCEETournamentRound(
+  record: CEETournamentRecord,
+  spot: CEETournamentDrawSpot,
+  groups: string[][] | null,
+  now: number
+): CEETournamentRecord {
+  requireSpot(record, spot, "manual");
+  if (groups) {
+    const drawing = drawingOf(record, spot);
+    if (!drawing) throw new AppError("DRAW_NOT_READY", "这一轮的参赛方还没到齐，暂时不能排对阵");
+    if (!isCEETournamentSeating(groups, drawing.pools))
+      throw new AppError("DRAW_MISMATCH", "排的人和这一轮对不上，请刷新后重新排");
+  }
+  return keepCEETournamentSchedule(
+    putDraw(record, spot, groups && settled(spot, groups, now)),
+    "重排"
+  );
+}
+
+/** 站点管理员作废一轮：约好的、抽过的与手动排好的都可以，后面按它排的随之作废。 */
+export function voidCEETournamentRound(
+  record: CEETournamentRecord,
+  spot: CEETournamentDrawSpot,
+  authority: "admin" | "forced"
+): CEETournamentRecord {
+  if (!findDraw(record, spot)) throw new AppError("DRAW_NOT_FOUND", "这一轮还没有抽签，也没有排过");
+  return overrideCEETournament(putDraw(record, spot, null), authority, true);
 }
 
 /** 在场的管理员揭晓下一签，第一次揭晓时开始抽。`revealed` 对不上说明是连点或别人先点了，不再多揭。 */

@@ -1,7 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import { matchScene } from "@/stories/fixtures/CEETournament";
@@ -57,6 +57,63 @@ it("有人没到场时先问要不要等，确认后才带着「不等」再开�
     "cee.tournament.ruling",
     { ruling: { kind: "start", number, force: true } },
   ]);
+});
+
+describe("裁判出题的场次", () => {
+  const search = [{ id: 401, name: "初音ミク", nameCn: "初音未来", imageUrl: null }];
+  /** 点开出题，搜到并选中一个角色。 */
+  async function choose() {
+    await userEvent.click(screen.getByRole("button", { name: /^出第 \d+ 题$/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const submit = dialog.getByRole("button", { name: /^出第 \d+ 题$/ });
+    expect(submit).toBeDisabled();
+    await userEvent.type(dialog.getByRole("combobox"), "初音");
+    await userEvent.click(await screen.findByRole("option", { name: /初音未来/ }));
+    await waitFor(() => expect(submit).toBeEnabled());
+    return { dialog, submit };
+  }
+  const answering = (reply: () => unknown) =>
+    send.mockImplementation((type: string) =>
+      type === "cee.tournament.ruling" ? reply() : Promise.resolve({ results: search })
+    );
+  const rulings = () =>
+    sent().flatMap(([type, payload]) => (type === "cee.tournament.ruling" ? [payload] : []));
+
+  it("先选角色再开题，交上去的带着角色；没选之前不能提", async () => {
+    answering(() => Promise.resolve({ pending: false }));
+    const match = matchScene("picking");
+    render(desk(match));
+    const { submit } = await choose();
+    await userEvent.click(submit);
+    expect(rulings()).toEqual([
+      {
+        ruling: {
+          kind: "start",
+          number: (match.question?.number ?? 0) + 1,
+          force: false,
+          characterId: 401,
+        },
+      },
+    ]);
+  });
+
+  it("有人没到场时留在原处，选好的角色不丢，可以不等直接出题", async () => {
+    answering(() => rejectedProtocol({ code: "MATCH_WAITING", message: "阿绫不在场" }));
+    render(desk(matchScene("picking")));
+    const { dialog, submit } = await choose();
+    await userEvent.click(submit);
+    expect(await dialog.findByRole("alert")).toHaveTextContent("阿绫不在场");
+    await userEvent.click(dialog.getByRole("button", { name: "不等了，直接出题" }));
+    expect(rulings().at(-1)).toMatchObject({ ruling: { force: true, characterId: 401 } });
+  });
+
+  it("等着表态的那一项写明选的是谁，只有本场裁判的数据里才有", () => {
+    const match = matchScene("pickMotion");
+    const { pick } = match.motion!;
+    render(desk(match));
+    expect(screen.getByText(pick!.nameCn || pick!.name)).toBeInTheDocument();
+    expect(screen.getByText("只有裁判看得到")).toBeInTheDocument();
+  });
 });
 
 it("作废要先写原因，作废的是点开时的那一题", async () => {

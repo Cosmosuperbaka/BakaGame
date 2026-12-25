@@ -23,8 +23,13 @@ import {
   type CEETournamentPhase,
   type CEETournamentStage,
 } from "../../shared/CEETournament";
-import { ceeTournamentLineageOf } from "../../shared/CEETournamentPlan";
-import type { CEETournamentFixture } from "./CEETournamentFixtures";
+import { ceeTournamentCutsOf, ceeTournamentLineageOf } from "../../shared/CEETournamentPlan";
+import { AppError } from "../Errors";
+import {
+  CEETournamentScheduleConflict,
+  tiedCEETournamentCut,
+  type CEETournamentFixture,
+} from "./CEETournamentFixtures";
 import { projectCEETournament, type CEETournamentSchedule } from "./CEETournamentSchedule";
 
 const id = CEETournamentIdSchema;
@@ -54,7 +59,7 @@ const InviteSchema = t.Object(
   { code: text, grant: CEETournamentGrantSchema, memberId: nullable(id) },
   strict
 );
-/** 一轮抽签。`groups` 一旦抽出就不再变；全部揭晓之后才进赛程，所以赛程只取决于这份记录。 */
+/** 一轮抽签，或主办方亲手排的一轮（当场就算全部揭晓）。全部揭晓之后才进赛程，所以赛程只取决于这份记录。 */
 const DrawSchema = t.Object(
   {
     stageId: CEETournamentStageIdSchema,
@@ -74,7 +79,10 @@ const FrozenSchema = t.Object(
     bestOf: CEETournamentBestOfSchema,
     /** 要分出先后的名次线。 */
     cuts: t.Array(count),
-    entrants: t.Array(TeamSchema, { minItems: 2 }),
+    /** 开局带分的才有 `headStart`。 */
+    entrants: t.Array(t.Object({ id, name: text, headStart: t.Optional(count) }, strict), {
+      minItems: 2,
+    }),
     /** 每名出场选手一席，席位编号就是成员编号。 */
     seats: t.Array(t.Object({ memberId: id, entrantId: id, label: text }, strict), { minItems: 2 }),
   },
@@ -141,6 +149,8 @@ export const CEETournamentRecordSchema = t.Object(
     members: t.Array(MemberSchema),
     invites: t.Array(InviteSchema),
     stages: t.Array(CEETournamentStageSchema),
+    /** 赛制整体锁定的时刻；没有这一项就还没锁定。锁定之后才能抽签、排对阵与安排赛程里的对局。 */
+    lockedAt: t.Optional(timestamp),
     draws: t.Array(DrawSchema),
     matches: t.Array(MatchSchema),
     predictions: t.Array(PredictionSchema),
@@ -196,7 +206,24 @@ export function ceeTournamentStageOf(
   return record.stages.find((stage) => stage.id === stageId) ?? null;
 }
 
-/** 上了锁的阶段：有对局排上去或抽过签的，以及它们的全部上游。约好还没抽的不算。 */
+/**
+ * 赛制整体锁定了没有。约过或抽过签、排过赛程里的对局就一定锁着：这些都要先锁定才做得了，
+ * 解锁时又会一并取消约好的签。
+ */
+export const isCEETournamentLocked = ({
+  lockedAt,
+  draws,
+  matches,
+}: Pick<CEETournamentRecord, "lockedAt" | "draws" | "matches">): boolean =>
+  lockedAt !== undefined ||
+  draws.length > 0 ||
+  matches.some(({ draft }) => draft.contest.mode === "node");
+export function requireCEETournamentLocked(record: CEETournamentRecord, action: string): void {
+  if (!isCEETournamentLocked(record))
+    throw new AppError("TOURNAMENT_UNLOCKED", `赛制还没有锁定，先锁定整个赛制再${action}`);
+}
+
+/** 种子也定死了的阶段：有对局排上去、抽过签或排过对阵的，以及它们的全部上游。约好还没抽的不算。 */
 export const ceeTournamentLockedStages = ({
   stages,
   matches,
@@ -257,10 +284,24 @@ export function ceeTournamentScheduleOf(record: CEETournamentRecord): CEETournam
   schedules.set(record, schedule);
   return schedule;
 }
-/** 连抽出来还没揭完的签一起核对：抽过的签不能重抽，会让它作废的改动要拦下。 */
-export const checkCEETournamentSchedule = (record: CEETournamentRecord): void => {
-  project(record, () => true);
-};
+/**
+ * 连抽出来还没揭完的签一起核对：会让它作废的改动要拦下。名次线挪过之后，打完的在新线上仍是并列、
+ * 正在打的开打时没约定要在那里分先后，也算对不上：照它往下排，去留的人数会不对。
+ */
+export function checkCEETournamentSchedule(record: CEETournamentRecord): void {
+  const { stages } = project(record, () => true);
+  const matches = new Map(record.matches.map((match) => [match.id, match]));
+  for (const node of stages.flatMap(({ run }) => run.nodes)) {
+    const match = node.matchId === null ? undefined : matches.get(node.matchId);
+    if (!match) continue;
+    const { id: matchId, result, frozen } = match;
+    const cuts = ceeTournamentCutsOf(node, node.slots.length);
+    const fits = result
+      ? tiedCEETournamentCut(result.ranking, cuts) === undefined
+      : !frozen || cuts.every((cut) => frozen.cuts.includes(cut));
+    if (!fits) throw new CEETournamentScheduleConflict({ matchId });
+  }
+}
 
 // ---------- 状态 ----------
 

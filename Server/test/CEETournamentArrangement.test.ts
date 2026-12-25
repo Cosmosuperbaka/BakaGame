@@ -13,7 +13,6 @@ import {
   rearrangeCEETournamentMatch,
   removeCEETournamentMatch,
 } from "../src/domain/tournament/CEETournamentArrangement";
-import { changeCEETournamentStages } from "../src/domain/tournament/CEETournamentDirectory";
 import {
   ceeTournamentScheduleOf,
   type CEETournamentRecord,
@@ -24,7 +23,6 @@ import {
   CEE_TOURNAMENT_LIMITS as LIMITS,
   type CEETournamentCrew,
   type CEETournamentMatchDraft,
-  type CEETournamentStage,
 } from "../src/shared/CEETournament";
 import { ceeTournamentCardOf } from "../src/application/tournament/CEETournamentListing";
 import {
@@ -36,13 +34,12 @@ import {
   nodeContest,
   sequence,
   tournamentWithTeams,
+  withStages,
 } from "./support/CEETournamentRecords";
 import { ranksOf, seedsOf, stageOf } from "./support/CEETournamentSimulator";
 import { codeOf } from "./support/CodeOf";
 
 const TEAMS = ["team1", "team2", "team3", "team4"];
-const withStages = (record: CEETournamentRecord, ...stages: CEETournamentStage[]) =>
-  changeCEETournamentStages(record, record.revision, stages);
 const bracket = (players = 1) =>
   withStages(tournamentWithTeams(4, players), stageOf("a", "single", [seedsOf(TEAMS)]));
 const place = (
@@ -266,14 +263,14 @@ describe("赛果与改判", () => {
     const final = place(record, "m3", nodeContest("a-u2-0"), { title: "决赛" });
     expect(refusal(() => awardCEETournamentMatch(final, "m1", award, null, NOW))).toEqual({
       code: "TOURNAMENT_SCHEDULE_LOCKED",
-      message: "「决赛」已经按这个赛果排好了，先把它删掉再改判",
+      message: "「决赛」已经按现在的赛程排好了，先把它删掉再改判",
       details: { matchId: "m3" },
     });
     // 挡路的已经开打，删不掉，就不再让人去删。
     const begun = freezeCEETournamentMatch(final, "m3");
     expect(refusal(() => awardCEETournamentMatch(begun, "m1", award, null, NOW))).toEqual({
       code: "TOURNAMENT_SCHEDULE_LOCKED",
-      message: "「决赛」已经按这个赛果开打，这一场不能再改判",
+      message: "「决赛」已经按现在的赛程开打，这一场不能再改判",
       details: { matchId: "m3" },
     });
     // 名次没变的裁定不影响后面。
@@ -332,9 +329,9 @@ describe("赛果与改判", () => {
     const award = { ranking: [["team4"], ["team1"]], note: "设备故障", by: ["裁判1"] };
     const blockedBy = (current: CEETournamentRecord) =>
       refusal(() => awardCEETournamentMatch(current, "m1", award, null, NOW))?.message;
-    expect(blockedBy(record)).toBe("「败者组」已经按这个赛果排好了，先把它删掉再改判");
+    expect(blockedBy(record)).toBe("「败者组」已经按现在的赛程排好了，先把它删掉再改判");
     expect(blockedBy(freezeCEETournamentMatch(record, "m3"))).toBe(
-      "「胜者组决赛」已经按这个赛果开打，这一场不能再改判"
+      "「胜者组决赛」已经按现在的赛程开打，这一场不能再改判"
     );
   });
 

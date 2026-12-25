@@ -21,6 +21,7 @@ import {
   CEE_TOURNAMENT_STAFF,
   ceeTournamentStageSize,
   GAME_ROUTES,
+  hasCEETournamentDuels,
   hasCEETournamentThirdPlace,
 } from "@bakagame/shared/values";
 import { siteOrigin } from "@/lib/SiteOrigin";
@@ -224,7 +225,7 @@ export const recordText = ([wins, losses]: readonly [number, number]) => `${wins
 export const rankText = (from: number, to: number) => (from === to ? `${from}` : `${from}–${to}`);
 
 /** 名字后面接一句话：以字母或数字收尾的名字空一格，读得清楚些。 */
-const afterName = (name: string, text: string) =>
+export const afterName = (name: string, text: string) =>
   /\w$/.test(name) ? `${name} ${text}` : name + text;
 
 /** 这个阶段的人从哪来。 */
@@ -235,6 +236,18 @@ export function entryText(
   if (entry.kind === "seeds") return `直接参赛 ${entry.count} 方`;
   const source = stages.find(({ id }) => id === entry.stageId);
   return afterName(source?.name ?? "已删除的阶段", ranksText(entry.ranks));
+}
+
+/** 开局先有几分的来源各写一句；都从零开始时为空。 */
+export function headStartTexts(
+  entries: readonly CEETournamentEntry[],
+  stages: readonly Pick<CEETournamentStage, "id" | "name">[]
+): string[] {
+  return entries.flatMap((entry) => {
+    if (!entry.headStart) return [];
+    const who = entry.kind === "seeds" ? "直接参赛的" : entryText(entry, stages);
+    return [`${who}每局开局先有 ${entry.headStart} 分`];
+  });
 }
 
 /** 这个阶段的第几名去哪个阶段；没人接走的名次不在内，被好几个阶段接走时都写上。 */
@@ -282,7 +295,10 @@ type Knockout = Extract<CEETournamentFormat, { kind: "single" | "double" }>;
 function knockoutFacts(format: Knockout, entrants: number): string[] {
   const { size, keep, until, bestOf, finalBestOf } = format;
   const goal = until > 1 ? [`决出 ${until} 强`] : [];
-  if (size > 2) return [`每场 ${size} 方留 ${keep} 方`, ...goal];
+  if (size > 2) {
+    const duels = bestOf > 1 && hasCEETournamentDuels(format, entrants);
+    return [`每场 ${size} 方留 ${keep} 方`, ...(duels ? [`只有两方时 BO${bestOf}`] : []), ...goal];
+  }
   const resets = format.kind === "double" && until === 1 && format.resetFinal;
   return [
     `BO${bestOf}`,
@@ -313,7 +329,11 @@ export function stageFacts({
   entries,
   parting,
 }: Pick<CEETournamentStage, "format" | "pairing" | "entries"> & { parting: boolean }) {
-  const drawn = pairing === "draw" ? [drawsPlaces({ format }) ? "抽签位" : "每轮抽签"] : [];
+  const drawn = {
+    seeded: [],
+    draw: [drawsPlaces({ format }) ? "抽签位" : "每轮抽签"],
+    manual: ["对阵由主办方排"],
+  }[pairing];
   switch (format.kind) {
     case "single":
     case "double":
@@ -337,14 +357,20 @@ export function stageFacts({
         : [LEGS_TEXT[legs] ?? `每两方打 ${legs} 场`, `BO${bestOf}`, scores, ...drawn];
     }
     case "split":
-      return [`分成 ${format.groups} 组`, pairing === "draw" ? "抽签" : "按种子蛇形"];
+      return [
+        `分成 ${format.groups} 组`,
+        { seeded: "按种子蛇形", draw: "抽签", manual: "主办方分组" }[pairing],
+      ];
   }
 }
 export const range = (from: number, to: number): number[] =>
   Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index);
 
-/** 大厅卡片：一个阶段的缩略写法。 */
-export const outlineText = ({ kind, size }: CEETournamentListEntry["outline"][number]) =>
+/** 地方窄时一个阶段怎么比：大厅卡片与赛制图的小卡片都这样写。 */
+export const outlineText = ({
+  kind,
+  size,
+}: Pick<CEETournamentListEntry["outline"][number], "kind" | "size">) =>
   `${TOURNAMENT_FORMAT_SHORT[kind]}${size > 2 ? "混战" : ""}`;
 
 // ---------- 轮次与场次 ----------
@@ -398,23 +424,32 @@ export function nodeTitle(
   const index = siblings.findIndex((other) => other.id === node.id);
   return siblings.length > 1 && index >= 0 ? `${title}第 ${index + 1} 场` : title;
 }
-/** 抽签的轮次键叫什么。 */
-export function drawTitle(key: string, stage: Pick<CEETournamentStageView, "format">): string {
-  const round = key.slice(1);
-  const double = stage.format.kind === "double";
+/** 一次定下来的是哪一段对阵：分组、签位，或者第几轮。 */
+function pairingRound(key: string, stage: Pick<CEETournamentStageView, "format">): string {
+  const round = `第 ${key.slice(1)} 轮`;
   switch (key[0]) {
     case "p":
-      return "分组抽签";
+      return "分组";
     case "l":
-      return `败者组第 ${round} 轮抽签`;
+      return `败者组${round}`;
     case "u":
-      return `${double ? "胜者组" : ""}第 ${round} 轮抽签`;
+      return stage.format.kind === "double" ? `胜者组${round}` : round;
     case "g":
-      return drawsPlaces(stage) ? "签位抽签" : `第 ${round} 轮抽签`;
+      return drawsPlaces(stage) ? "签位" : round;
     default:
-      return `第 ${round} 轮抽签`;
+      return round;
   }
 }
+/** 抽签的轮次键叫什么。 */
+export const drawTitle = (key: string, stage: Pick<CEETournamentStageView, "format">): string =>
+  `${pairingRound(key, stage)}抽签`;
+/** 主办方自己排的一轮叫什么。 */
+export function placingTitle(key: string, stage: Pick<CEETournamentStageView, "format">): string {
+  const round = pairingRound(key, stage);
+  return round.endsWith("轮") ? `${round}对阵` : round;
+}
+/** 主办方自己排对阵的阶段，还没排到这一轮时，赛程上写的话。 */
+export const PLACING_WAIT = "等主办方排对阵";
 /** 席位还没定下是谁时，说明它从哪里来。 */
 export function slotText(
   source: CEETournamentSlot["source"],

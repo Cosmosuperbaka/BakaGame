@@ -156,7 +156,7 @@ export class CEETournamentPublisher {
       const visitor = ceeTournamentVisitorOf(watch);
       const access = accessCEETournament(record, visitor);
       const memberId = ceeTournamentMemberOf(record, visitor)?.id;
-      const self = shared(selves, memberId ?? `${access.manage}`, () =>
+      const self = shared(selves, memberId ?? `${access.manage} ${visitor.admin}`, () =>
         ceeTournamentSelfView(record, visitor, access)
       );
       push(watch.connection, CEE_TOURNAMENT_SELF_EVENT, self);

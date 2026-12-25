@@ -171,6 +171,38 @@ describe("赛事全程：淘汰赛", () => {
   });
 });
 
+test("开局带分：带分的一方每一局都从那个分起", async () => {
+  setup();
+  const cup = await openCup(arena, {
+    rules: quick,
+    stages: ([first, second]) => [
+      stageOf(
+        "a",
+        "single",
+        [{ ...seedsOf([first!]), headStart: SCORING.exactPoints }, seedsOf([second!])],
+        { bestOf: 3, finalBestOf: 3 }
+      ),
+    ],
+  });
+  await openMatch(cup);
+  const [first, second] = cup.entrantIds as [string, string];
+  const { owner } = cup;
+  const winsOf = () => owner.match!.board.rows.map(({ wins }) => wins);
+  expect([owner.scores(), playerOf(cup, second).scores()]).toEqual([
+    [3, 0],
+    [3, 0],
+  ]);
+  // 带的分已经到赛点，再猜中一题就拿下这一局；对手照常要两题。
+  await playQuestion(cup, [first]);
+  expect(winsOf()).toEqual([1, 0]);
+  await owner.rule({ kind: "nextGame", game: 2 });
+  expect(owner.scores()).toEqual([3, 0]);
+  await playQuestion(cup, [second]);
+  expect(winsOf()).toEqual([1, 0]);
+  await playQuestion(cup, [second]);
+  expect(winsOf()).toEqual([1, 1]);
+});
+
 describe("赛事全程：多阶段", () => {
   test("抽好的两个小组同时打循环，各取第一名会师决赛", async () => {
     setup();
@@ -328,7 +360,7 @@ describe("赛事全程：多阶段", () => {
 describe("赛事全程：同一个赛事里混着办", () => {
   test("组队赛与个人赛各打各的、各出冠军；表演赛挂在旁边，不计入任何名次", async () => {
     setup();
-    const cup = await openCup(arena, { teams: 2, players: 1, rules: quick });
+    const cup = await openCup(arena, { teams: 2, players: 1, rules: quick, locked: false });
     const { owner } = cup;
     const memberIds = cup.entrantIds.map((_, index) => cup.memberId(`选手${index + 1}之1`));
     const { id, revision, stages } = owner.tournament!;
@@ -340,6 +372,11 @@ describe("赛事全程：同一个赛事里混着办", () => {
         stageOf(team!.id, "single", team!.entries, { bestOf: 1, finalBestOf: 1 }),
         stageOf("solo", "single", [seedsOf(memberIds)], { finalBestOf: 1 }, { unit: "solo" }),
       ],
+    });
+    await owner.send("cee.tournament.lock", {
+      tournamentId: id,
+      revision: owner.tournament!.revision,
+      locked: true,
     });
     // 表演赛：主办方自己也上场。
     const contest: CEETournamentMatchDraft["contest"] = {

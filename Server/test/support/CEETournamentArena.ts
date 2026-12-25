@@ -405,6 +405,8 @@ export interface ArenaCupOptions {
   directors?: number;
   /** 不给就是一个单败阶段，全部参赛方按次序做种子。 */
   stages?: (entrantIds: string[]) => CEETournamentStage[];
+  /** 排好赛制之后锁不锁定；缺省锁定，接着就能安排对局。 */
+  locked?: boolean;
 }
 /**
  * 主办方建好赛事、队伍与赛制，选手与工作人员都已在名单上；全程走真实命令。
@@ -468,7 +470,11 @@ export async function openCup(
   const stages = options.stages?.(entrantIds) ?? [
     stageOf("a", "single", [seedsOf(entrantIds)], { size, bestOf: 1, finalBestOf: 1 }, { unit }),
   ];
-  if (stages.length > 0) await owner.send("cee.tournament.stages", { ...revision(), stages });
+  if (stages.length > 0) {
+    await owner.send("cee.tournament.stages", { ...revision(), stages });
+    if (options.locked !== false)
+      await owner.send("cee.tournament.lock", { ...revision(), locked: true });
+  }
   return {
     id,
     owner,

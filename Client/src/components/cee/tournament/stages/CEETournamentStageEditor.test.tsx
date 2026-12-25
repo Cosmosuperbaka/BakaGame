@@ -123,7 +123,7 @@ describe("加、复制与删除", () => {
     await manage("groups", "format");
     await openStage("小组赛 B");
     await userEvent.type(await screen.findByDisplayValue("小组赛 B"), " 组");
-    expect(screen.getByText(/赛制不能再改，名字和规则还可以改/)).toBeInTheDocument();
+    expect(screen.getByText(/赛程已经定下，只能改阶段的名字和规则/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
     expect(screen.queryByRole("button", { name: "换成常见赛制" })).toBeNull();
     expect(screen.getByRole("group", { name: "赛制" })).toBeDisabled();

@@ -8,12 +8,17 @@ import {
   changeCEETournamentInfo,
   changeCEETournamentRules,
   changeCEETournamentStages,
+  lockCEETournament,
 } from "../src/domain/tournament/CEETournamentDirectory";
-import { planCEETournamentDraw } from "../src/domain/tournament/CEETournamentDraws";
+import {
+  drawCEETournamentNow,
+  planCEETournamentDraw,
+} from "../src/domain/tournament/CEETournamentDraws";
 import { createCEETournamentPredictions } from "../src/domain/tournament/CEETournamentPredictions";
 import {
   ceeTournamentRulesOf,
   ceeTournamentScheduleOf,
+  isCEETournamentLocked,
   type CEETournamentRecord,
 } from "../src/domain/tournament/CEETournamentRecord";
 import { changeCEETournamentTeams } from "../src/domain/tournament/CEETournamentRoster";
@@ -30,13 +35,16 @@ import {
   tournamentRules,
   tournamentWithTeams,
   withPlayers,
+  withStages,
 } from "./support/CEETournamentRecords";
 import { codeOf } from "./support/CodeOf";
-import { ranksOf, seedsOf, stageOf } from "./support/CEETournamentSimulator";
+import { ranksOf, seededRandom, seedsOf, stageOf } from "./support/CEETournamentSimulator";
 
 const TEAMS = ["team1", "team2", "team3", "team4"];
 const saveStages = (record: CEETournamentRecord, stages: CEETournamentStage[]) =>
   changeCEETournamentStages(record, record.revision, stages);
+const lock = (record: CEETournamentRecord, locked: boolean) =>
+  lockCEETournament(record, record.revision, locked, NOW);
 const arrange = (record: CEETournamentRecord, ...nodeIds: string[]) =>
   arrangeCEETournamentMatches(
     record,
@@ -165,9 +173,10 @@ describe("赛事信息与规则", () => {
   test("规则按「单场、阶段、赛事」逐段取，开打后就不再跟着变", () => {
     const flow = { ...tournamentRules().flow, autoStart: true };
     const { scoring } = tournamentRules({ scoring: { exactPoints: 9 } });
-    let record = saveStages(tournamentWithTeams(2), [
-      stageOf("a", "single", [seedsOf(TEAMS.slice(0, 2))], {}, { rules: { flow } }),
-    ]);
+    let record = withStages(
+      tournamentWithTeams(2),
+      stageOf("a", "single", [seedsOf(TEAMS.slice(0, 2))], {}, { rules: { flow } })
+    );
     record = arrangeCEETournamentMatches(
       record,
       [{ match: matchDraft(nodeContest("a-u1-0"), { rules: { scoring } }), crew: ANY_CREW }],
@@ -186,10 +195,10 @@ describe("赛事信息与规则", () => {
 });
 
 describe("赛制图", () => {
-  const groups = [
-    stageOf("a", "swiss", [seedsOf(TEAMS)], { wins: 1, losses: 1 }),
-    stageOf("b", "single", [ranksOf("a", 1, 2)]),
-  ];
+  const first = stageOf("a", "swiss", [seedsOf(TEAMS)], { wins: 1, losses: 1 });
+  const second = stageOf("b", "single", [ranksOf("a", 1, 2)]);
+  const LIVE = { reveal: "auto", at: NOW + HOUR } as const;
+  const R1 = { stageId: "a", round: "r1" };
 
   test("推算出问题的赛制图、种子里不存在的参赛方都不能存", () => {
     const record = tournamentWithTeams(4);
@@ -208,32 +217,88 @@ describe("赛制图", () => {
     ).toHaveLength(2);
   });
 
-  test("排过对局的阶段连同上游都上锁，只能改名字和规则；其余阶段照样能改", () => {
-    const record = saveStages(tournamentWithTeams(4), groups);
-    const arranged = arrange(record, "a-r1-0");
-    const [first, second] = groups as [CEETournamentStage, CEETournamentStage];
+  test("锁定之前随便增删改，锁定之后只能改名字、规则与排列的先后", () => {
+    const changes: Record<string, CEETournamentStage[]> = {
+      配对方式: [{ ...first, pairing: "draw" }, second],
+      打法: [first, stageOf("b", "double", [ranksOf("a", 1, 2)])],
+      名额来源: [first, { ...second, entries: [ranksOf("a", 3, 4)] }],
+      开局带分: [first, { ...second, entries: [{ ...ranksOf("a", 1, 2), headStart: 10 }] }],
+      种子人数: [{ ...first, entries: [{ kind: "seeds", count: 5, entrantIds: TEAMS }] }, second],
+      删阶段: [first],
+      加阶段: [first, second, stageOf("c", "single", [ranksOf("a", 3, 4)])],
+    };
+    const open = saveStages(tournamentWithTeams(4), [first, second]);
+    const locked = lock(open, true);
+    expect(isCEETournamentLocked(open)).toBe(false);
+    expect(isCEETournamentLocked(locked)).toBe(true);
+    for (const [what, stages] of Object.entries(changes)) {
+      expect([what, codeOf(() => saveStages(open, stages))]).toEqual([what, null]);
+      expect([what, codeOf(() => saveStages(locked, stages))]).toEqual([
+        what,
+        "TOURNAMENT_SCHEDULE_LOCKED",
+      ]);
+      expect([what, codeOf(() => saveStages(lock(locked, false), stages))]).toEqual([what, null]);
+    }
     const flow = { ...tournamentRules().flow, autoStart: true };
-    expect(
-      saveStages(arranged, [{ ...first, name: "小组赛", rules: { flow } }, second]).stages[0]
-    ).toMatchObject({ name: "小组赛", rules: { flow } });
-    expect(codeOf(() => saveStages(arranged, [{ ...first, pairing: "draw" }, second]))).toBe(
-      "TOURNAMENT_SCHEDULE_LOCKED"
-    );
-    expect(codeOf(() => saveStages(arranged, []))).toBe("TOURNAMENT_SCHEDULE_LOCKED");
-    const final = stageOf("b", "double", [ranksOf("a", 1, 2)]);
-    expect(saveStages(arranged, [first, final]).stages[1]!.format.kind).toBe("double");
-    // 同级的新阶段随时能加。
-    expect(
-      saveStages(arranged, [first, second, stageOf("c", "single", [ranksOf("a", 3, 4)])]).stages
-    ).toHaveLength(3);
+    const renamed = saveStages(locked, [second, { ...first, name: "小组赛", rules: { flow } }]);
+    expect(renamed.stages[1]).toMatchObject({ id: "a", name: "小组赛", rules: { flow } });
+    // 拿着旧版本来改的，先说别处改过了，不说锁定。
+    const stale = () => changeCEETournamentStages(locked, 1, [first]);
+    expect(codeOf(stale)).toBe("TOURNAMENT_CHANGED");
   });
 
-  test("改了打法的阶段，约好的抽签作废；删掉的阶段上挂的表演赛改挂到赛事上", () => {
-    const drawn = { pairing: "draw" } as const;
-    const stage = stageOf("a", "swiss", [seedsOf(TEAMS)], {}, drawn);
-    const live = { reveal: "auto", at: NOW + HOUR } as const;
-    let record = saveStages(tournamentWithTeams(4), [stage]);
-    record = planCEETournamentDraw(record, { stageId: "a", round: "r1" }, live, NOW);
+  test("锁定之后，还没抽签也没排对局的阶段可以接着填种子；用上了的连同上游都不行", () => {
+    const seeds = (...entrantIds: string[]) =>
+      ({ kind: "seeds", count: 2, entrantIds }) as const satisfies CEETournamentStage["entries"][0];
+    const later = (...entrantIds: string[]) =>
+      stageOf("c", "single", [ranksOf("b", 1), seeds(...entrantIds)]);
+    const record = withStages(tournamentWithTeams(6), first, second, later());
+    const filled = saveStages(record, [first, second, later("team5", "team6")]);
+    expect(filled.stages[2]!.entries[1]).toMatchObject({ entrantIds: ["team5", "team6"] });
+    const swap = { ...first, entries: [seedsOf([...TEAMS].reverse())] };
+    expect(saveStages(filled, [swap, second, later()]).stages[0]!.entries).toEqual(swap.entries);
+    const arranged = arrange(filled, "a-r1-0");
+    expect(codeOf(() => saveStages(arranged, [swap, second, later()]))).toBe(
+      "TOURNAMENT_SCHEDULE_LOCKED"
+    );
+    expect(saveStages(arranged, [first, second, later()]).stages[2]!.entries[1]).toEqual(seeds());
+  });
+
+  test("没锁定不能抽签、约直播与安排对局；解锁取消约好的签，用上之后就不能再解锁", () => {
+    const drawn = { ...first, pairing: "draw" } as const;
+    const open = saveStages(tournamentWithTeams(4), [drawn, second]);
+    const early = [
+      () => drawCEETournamentNow(open, R1, NOW, seededRandom(1)),
+      () => planCEETournamentDraw(open, R1, LIVE, NOW),
+      () => arrange(saveStages(tournamentWithTeams(4), [first]), "a-r1-0"),
+    ];
+    expect(early.map(codeOf)).toEqual(early.map(() => "TOURNAMENT_UNLOCKED"));
+    expect(codeOf(() => lock(tournamentWithTeams(4), true))).toBe("INVALID_STAGES");
+    const locked = lock(open, true);
+    expect(lock(locked, true)).toBe(locked);
+    const planned = planCEETournamentDraw(locked, R1, LIVE, NOW);
+    expect(lock(planned, false)).toMatchObject({ draws: [], revision: planned.revision + 1 });
+    expect(isCEETournamentLocked(lock(planned, false))).toBe(false);
+    const used = [
+      drawCEETournamentNow(locked, R1, NOW, seededRandom(1)),
+      arrange(withStages(tournamentWithTeams(4), first), "a-r1-0"),
+    ];
+    for (const record of used)
+      expect(codeOf(() => lock(record, false))).toBe("TOURNAMENT_SCHEDULE_LOCKED");
+  });
+
+  test("以前就抽过签、排过对局的赛事没有记锁定时刻，照样当作锁定", () => {
+    const { lockedAt: _lockedAt, ...record } = arrange(
+      withStages(tournamentWithTeams(4), first, second),
+      "a-r1-0"
+    );
+    expect(isCEETournamentLocked(record)).toBe(true);
+    expect(codeOf(() => saveStages(record, [first]))).toBe("TOURNAMENT_SCHEDULE_LOCKED");
+    expect(arrange(record, "a-r1-1").matches).toHaveLength(2);
+  });
+
+  test("删掉的阶段上挂的表演赛改挂到赛事上；表演赛不用等锁定", () => {
+    let record = saveStages(tournamentWithTeams(4), [first]);
     const sides = [
       { name: "红", memberIds: ["team1-1"] },
       { name: "蓝", memberIds: ["host"] },
@@ -245,9 +310,7 @@ describe("赛制图", () => {
       NOW,
       () => "m1"
     );
-    expect(saveStages(record, [{ ...stage, name: "改名" }]).draws).toHaveLength(1);
     const removed = saveStages(record, []);
-    expect(removed.draws).toEqual([]);
     expect(removed.matches[0]!.draft.contest).toMatchObject({ mode: "exhibition", stageId: null });
     expect(ceeTournamentScheduleOf(removed).stages).toEqual([]);
   });

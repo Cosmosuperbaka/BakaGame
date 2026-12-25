@@ -22,7 +22,7 @@ import {
   type CEETournamentStageRun,
   type CEETournamentWinLoss,
 } from "./CEETournamentFixtures";
-import { dealCEETournamentHeats, requireCEETournamentDraw } from "./CEETournamentHeats";
+import { dealCEETournamentHeats, seatCEETournamentRound } from "./CEETournamentHeats";
 
 interface Entry extends CEETournamentWinLoss {
   readonly id: string;
@@ -220,7 +220,7 @@ export function runCEETournamentSwiss(
   const nodes: CEETournamentNode[] = [];
   const drawings: CEETournamentDrawing[] = [];
 
-  /** 这一轮各池的分场；要抽签而还没抽的为 null。 */
+  /** 这一轮各池的分场；还没抽、或主办方还没排的为 null。 */
   const seat = (pools: readonly Pool[], round: number): readonly (readonly string[])[] | null => {
     const clash = (left: string, right: string) =>
       metCount(byId.get(left)!, byId.get(right)!) + Number(round === 1 && stage.kin(left, right));
@@ -235,11 +235,8 @@ export function runCEETournamentSwiss(
     // 每个战绩都只凑得出一场时谁都在场，不用抽。
     if (drawing.every(({ heats }) => heats.length === 1))
       return drawing.map((pool) => pool.members);
-    const key = `${prefix}-r${round}`;
-    const drawn = draws.get(key);
-    if (drawn) return requireCEETournamentDraw(key, drawn, drawing);
-    drawings.push({ round: `r${round}`, pools: drawing, tiered: false, clash });
-    return null;
+    const turn = { round: `r${round}`, pools: drawing, tiered: false, clash };
+    return seatCEETournamentRound(prefix, turn, draws, drawings);
   };
 
   /** 一对一人数为奇数时，排名最低、还没轮空过的一方直接记一胜。 */

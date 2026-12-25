@@ -10,6 +10,7 @@ import {
   type CEETournamentMatchView,
   type CEETournamentNode,
   type CEETournamentRosterEntry,
+  type CEETournamentRuling,
   type CEETournamentStage,
   type CEETournamentStageView,
   type CEETournamentWin,
@@ -116,6 +117,8 @@ interface Plan {
 class Cup {
   id = "";
   private readonly plans = new Map<string, Plan>();
+  /** 裁判出题的场次里出过的角色，按对局编号：同一场不能重复。 */
+  private readonly picked = new Map<string, Set<number>>();
   constructor(
     readonly owner: ArenaClient,
     /** 各参赛方猜中的本事，百分数；没写的一律五成。 */
@@ -174,6 +177,10 @@ class Cup {
   }
   async stages(stages: CEETournamentStage[]): Promise<void> {
     await this.owner.send("cee.tournament.stages", { ...this.revision, stages });
+  }
+  /** 赛制都定了才锁定；锁定之后才能抽签、排对阵、安排赛程里的对局。 */
+  async lock(): Promise<void> {
+    await this.owner.send("cee.tournament.lock", { ...this.revision, locked: true });
   }
   async tune(target: number): Promise<void> {
     const { rules } = this.view;
@@ -244,11 +251,26 @@ class Cup {
     );
     return { sides };
   }
-  async begin(matchId: string, answer = pick(CEE_CAST_IDS)): Promise<void> {
+  async begin(matchId: string): Promise<void> {
+    if (this.owner.match!.rules.settings.answerMode === "manual") {
+      await wait(4_000);
+      const answer = this.nextPick(matchId);
+      await this.owner.rule(pickRuling(this.owner, answer));
+      this.plans.set(matchId, this.plan(this.owner.match!, answer));
+      return;
+    }
+    const answer = pick(CEE_CAST_IDS);
     answers.push(answer);
     await wait(4_000);
     if (this.owner.match!.question?.phase !== "guessing") await this.owner.start();
     this.plans.set(matchId, this.plan(this.owner.match!, answer));
+  }
+  /** 裁判给这一场挑一个没出过的角色。 */
+  nextPick(matchId: string): number {
+    const used = this.picked.get(matchId) ?? new Set();
+    const answer = pick(CEE_CAST_IDS.filter((id) => !used.has(id)));
+    this.picked.set(matchId, used.add(answer));
+    return answer;
   }
   /** 走到下一次猜测；都猜完了就等限时过去。 */
   async step(matchId: string): Promise<void> {
@@ -288,6 +310,14 @@ class Cup {
     }
   }
 }
+
+/** 裁判带着选好的角色开下一题。 */
+const pickRuling = (client: ArenaClient, characterId: number): CEETournamentRuling => ({
+  kind: "start",
+  number: client.number + 1,
+  force: false,
+  characterId,
+});
 
 /** 问答中的第几猜之后停下。 */
 const midQuestion =
@@ -529,6 +559,7 @@ async function panel(name: string, from: Cup = cup): Promise<void> {
 }
 
 async function groups(): Promise<void> {
+  await cup.lock();
   await predictions();
   await betting(await latest(4));
   await wait(3 * DAY);
@@ -750,6 +781,7 @@ async function major(): Promise<void> {
       { name: "八强", unit: "solo" }
     ),
   ]);
+  await other.lock();
   await organizer.send("cee.tournament.predictionCreate", {
     ...other.target,
     specs: [{ kind: "pickem", stageId: "m", cut: 8, perfect: 2, winless: 2 }],
@@ -798,6 +830,7 @@ async function drawing(): Promise<void> {
       { name: "决赛圈" }
     ),
   ]);
+  await other.lock();
   const round = { ...other.target, stageId: "d", round: "p1" };
   await organizer.send("cee.tournament.drawPlan", {
     ...round,
@@ -832,6 +865,7 @@ async function brawls(): Promise<void> {
       { name: "混战双败", unit: "solo" }
     ),
   ]);
+  await other.lock();
   const { rules } = other.view;
   await other.owner.send("cee.tournament.rules", {
     ...other.revision,
@@ -882,6 +916,7 @@ async function places(): Promise<void> {
       { name: "决赛", unit: "solo" }
     ),
   ]);
+  await other.lock();
   const round = { ...other.target, stageId: "g", round: "g1" };
   await organizer.send("cee.tournament.drawPlan", {
     ...round,
@@ -892,6 +927,87 @@ async function places(): Promise<void> {
   for (let revealed = 0; revealed < 3; revealed += 1)
     await organizer.send("cee.tournament.drawReveal", { ...round, revealed });
   format("placesDrawing", other);
+}
+
+/** 九队三方混战，对阵由主办方排、一部分阶段由裁判出题：排之前、第一阶段打完各取一张。 */
+async function handmade(): Promise<void> {
+  const other = new Cup(organizer, cup.skills);
+  await other.open("HAND9SET", {
+    title: "九队大师杯",
+    registration: { mode: "invite", until: null, approval: false },
+  });
+  await other.tune(9);
+  await other.teams([...TEAMS, MORE_TEAMS[0]!]);
+  await other.lineups(PLAYERS.slice(0, 18));
+  await other.enlist([{ name: "沈砚", grant: { staff: ["referee"] } }]);
+  const ids = other.view.teams.map((team) => team.id);
+  const { scoring, settings } = other.view.rules;
+  const picking = { settings: { ...settings, answerMode: "manual" as const } };
+  await other.stages([
+    stageOf(
+      "o",
+      "single",
+      [seedsOf(ids)],
+      { size: 3, keep: 1, until: 3 },
+      { name: "第一阶段", pairing: "manual" }
+    ),
+    stageOf(
+      "w",
+      "single",
+      [ranksOf("o", 1, 2, 3)],
+      { size: 3, keep: 1 },
+      { name: "第二阶段·胜者组", rules: picking }
+    ),
+    stageOf(
+      "l",
+      "single",
+      [ranksOf("o", 4, 5, 6, 7, 8, 9)],
+      { until: 3, bestOf: 3 },
+      { name: "第二阶段·0-1", pairing: "manual" }
+    ),
+    stageOf(
+      "t",
+      "single",
+      [ranksOf("w", 2, 3), ranksOf("l", 1, 2, 3)],
+      { size: 3, keep: 1, until: 2, bestOf: 3 },
+      { name: "第三阶段·1-1", pairing: "manual", rules: picking }
+    ),
+    stageOf(
+      "f",
+      "single",
+      [{ ...ranksOf("w", 1), headStart: 10 }, ranksOf("t", 1, 2)],
+      { size: 3, keep: 1 },
+      {
+        name: "决赛",
+        rules: {
+          ...picking,
+          scoring: { ...scoring, win: { mode: "matchPoint", target: 30, clinch: true } },
+        },
+      }
+    ),
+  ]);
+  await other.lock();
+  format("unplaced", other);
+  await organizer.send("cee.tournament.drawPlace", {
+    ...other.target,
+    stageId: "o",
+    round: "u1",
+    groups: [
+      [1, 5, 7],
+      [0, 4, 8],
+      [2, 3, 6],
+    ].map((heat) => heat.map((index) => ids[index]!)),
+  });
+  for (const id of await other.arrange(other.ready("o"))) await other.play(id);
+  const [heat] = (await other.arrange(other.ready("w"))) as [string];
+  await other.play(heat, (match) => settled(match) && match.board.questions >= 2);
+  scene("picking", organizer);
+  const second = person("沈砚");
+  await second.enter({ id: other.id }, heat);
+  await organizer.rule(pickRuling(organizer, other.nextPick(heat)));
+  scene("pickMotion", second);
+  await second.vote(false);
+  format("placed", other);
 }
 
 // ==================== 回放 ====================
@@ -942,6 +1058,7 @@ async function replays(): Promise<void> {
       { name: "决赛" }
     ),
   ]);
+  await duel.lock();
   const [final] = (await duel.arrange(duel.ready("f"), () => ({ title: "决胜之夜" }))) as [string];
   const during = (number: number, guesses: number) => (match: CEETournamentMatchView) =>
     match.question?.number === number &&
@@ -979,6 +1096,7 @@ async function replays(): Promise<void> {
       { name: "混战", unit: "solo" }
     ),
   ]);
+  await brawl.lock();
   const [heat] = (await brawl.arrange(brawl.ready("x"), () => ({ title: "四人混战" }))) as [string];
   await brawl.play(heat);
   await record("brawl", brawl, heat);
@@ -1020,6 +1138,7 @@ async function lobby(): Promise<void> {
         { name: "淘汰赛" }
       ),
     ]);
+    await other.lock();
     await other.run("k");
   };
   await quick("WEEK2345", "周末快闪赛 十二月第二场", TEAMS.slice(0, 4));
@@ -1043,6 +1162,7 @@ await drawing();
 await brawls();
 await replays();
 await places();
+await handmade();
 files.cup = cupViews;
 files.formats = formats;
 files.matches = matches;

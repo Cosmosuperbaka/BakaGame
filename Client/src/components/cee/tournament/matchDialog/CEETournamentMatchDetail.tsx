@@ -1,4 +1,5 @@
 import type { CEETournamentMatchEntry } from "@bakagame/shared";
+import { FormAlert } from "@/components/account/FormAlert";
 import { Button } from "@/components/ui/Button";
 import {
   DialogBody,
@@ -121,14 +122,19 @@ type MatchActionHandler = (
 /** 能管理的人在详情里能做的事，次于进场与观战；等着裁定的一场，裁定就是最要紧的那一件。 */
 function ManageActions({
   match,
+  busy,
+  error,
   onAction,
 }: {
   match: CEETournamentMatchEntry;
+  busy: boolean;
+  error: string | null;
   onAction: MatchActionHandler;
 }) {
-  const { view, openMatch } = useCEETournamentScope();
+  const { view, self, openMatch } = useCEETournamentScope();
+  const admin = self?.admin ?? false;
   const next = match.result && match.nodeId ? begunAfter(view, match.nodeId) : null;
-  if (next)
+  if (next && !admin)
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-4">
         <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">
@@ -145,10 +151,11 @@ function ManageActions({
     );
   return (
     <div role="group" aria-label="管理这一场" className="flex flex-wrap gap-2 border-t pt-4">
-      {matchActions(match).map((action) => (
+      {matchActions(match, admin).map((action) => (
         <Button
           key={action}
           size="sm"
+          loading={busy && action === "remove"}
           variant={
             action === "remove"
               ? "ghost"
@@ -162,6 +169,7 @@ function ManageActions({
           {action === "award" && match.result ? "改判" : ACTION_TEXT[action]}
         </Button>
       ))}
+      {error ? <FormAlert className="w-full text-sm">{error}</FormAlert> : null}
     </div>
   );
 }
@@ -222,10 +230,16 @@ function Doors({ match, onClose }: { match: CEETournamentMatchEntry; onClose: ()
 export function CEETournamentMatchDetail({
   target,
   onClose,
+  busy = false,
+  error = null,
   onAction,
 }: {
   target: TournamentMatchTarget;
   onClose: () => void;
+  /** 正在删这一场。 */
+  busy?: boolean;
+  /** 上一次没删成的原因。 */
+  error?: string | null;
   /** 能管理的人才有。 */
   onAction: MatchActionHandler | null;
 }) {
@@ -259,7 +273,9 @@ export function CEETournamentMatchDetail({
           {onAction && match?.crew && !match.result ? <CrewFacts crew={match.crew} /> : null}
         </dl>
         {match?.result && match.begun ? <CEETournamentFinishedStats match={match} /> : null}
-        {match && onAction ? <ManageActions match={match} onAction={onAction} /> : null}
+        {match && onAction ? (
+          <ManageActions match={match} busy={busy} error={error} onAction={onAction} />
+        ) : null}
       </DialogBody>
       {match ? <Doors match={match} onClose={onClose} /> : null}
     </>

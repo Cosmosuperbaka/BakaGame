@@ -18,7 +18,7 @@ import { optionTappable, tappable } from "@/lib/motion/Feedback";
 import { bracketAdvance, fadeSwap } from "@/lib/motion/NamedMoves";
 import { layoutChart, type ChartLayout, type ChartLink } from "@/lib/tournament/Chart";
 import {
-  heatText,
+  outlineText,
   ranksText,
   stageFacts,
   TOURNAMENT_FORMAT_TEXT,
@@ -408,7 +408,7 @@ function StageFooter({ card: { matches, progress, problems, remarks } }: { card:
   );
 }
 
-/** 名字下面写怎么比、多少人；手机上卡片窄，分两行写。 */
+/** 名字下面写怎么比、多少人；手机上卡片窄，分两行写。混战每场几方写在各阶段自己的说明里，这里放不下。 */
 function StageKind({
   card,
   compact,
@@ -419,9 +419,9 @@ function StageKind({
   narrow: boolean;
 }) {
   const { format, special } = card;
-  const heat = "size" in format && format.size > 2 ? heatText(format.size) : null;
-  const kind = TOURNAMENT_FORMAT_TEXT[format.kind];
-  const crowd = [heat, sizeText(card)].filter(Boolean).join(" · ");
+  const brawl = format.kind !== "split" && format.size > 2;
+  const kind = brawl ? outlineText(format) : TOURNAMENT_FORMAT_TEXT[format.kind];
+  const crowd = sizeText(card);
   return (
     <span className="w-full shrink-0 text-xs text-muted-foreground tabular-nums">
       <span className="flex gap-2">

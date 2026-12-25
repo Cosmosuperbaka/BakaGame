@@ -389,6 +389,10 @@
 .cee-groups {
   grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
 }
+/* 主办方排对阵的各场：场次少时不拉得太宽，多了自动换行。 */
+.cee-heats {
+  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
+}
 
 /* ---------- 循环赛：左边积分榜，右边逐轮的对局。对局再多也只在自己那一栏里横滑，不把榜撑出屏幕 ---------- */
 .cee-league {

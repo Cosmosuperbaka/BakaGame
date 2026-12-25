@@ -46,10 +46,10 @@ describe("管理页的对局列表", () => {
     expect(programSections(program, "expired")).toEqual([]);
   });
   it("还排不了的写清几场、在哪个阶段", () => {
-    expect(laterText(program)).toBe("淘汰赛还有 2 场要等前面打完或抽过签才能安排");
+    expect(laterText(program)).toBe("淘汰赛还有 2 场要等前面打完、定下对阵才能安排");
     const { view: league } = tournamentScene("drawn", "manager");
     expect(laterText(tournamentProgram(league, tournamentEntrants(league), Date.now()))).toBe(
-      "决赛圈还有 6 场要等前面打完或抽过签才能安排"
+      "决赛圈还有 6 场要等前面打完、定下对阵才能安排"
     );
     expect(laterText([])).toBeNull();
   });

@@ -15,7 +15,7 @@ export interface CEETournamentFixture {
   readonly result: CEETournamentMatchResult | null;
 }
 export type CEETournamentFixtures = ReadonlyMap<string, CEETournamentFixture>;
-/** 已经全部揭晓的抽签：键是「阶段-轮次」，值是各场（或各组）的参赛方。 */
+/** 已经全部揭晓的抽签与手动排好的对阵：键是「阶段-轮次」，值是各场（或各组）的参赛方。 */
 export type CEETournamentDraws = Pick<ReadonlyMap<string, readonly (readonly string[])[]>, "get">;
 
 /**
@@ -36,9 +36,11 @@ export interface CEETournamentBatch {
   readonly loose?: true;
 }
 export type CEETournamentRankRange = readonly [from: number, to: number];
-/** 等着抽的一轮：各签池分别抽进各自的几场里。 */
+/** 要抽签或手动排的一轮：各池的人分别坐进各自的几场里。人齐了才有。 */
 export interface CEETournamentDrawing {
   readonly round: string;
+  /** 已经定下的分场；还等着抽或排的为 null。 */
+  readonly groups: readonly (readonly string[])[] | null;
   readonly pools: ReadonlyArray<{ members: readonly string[]; heats: readonly number[] }>;
   /** 分组抽签：按种子分档，同一档的分到不同的组。 */
   readonly tiered: boolean;
@@ -56,7 +58,7 @@ export interface CEETournamentStageRun {
   readonly order: readonly (string | undefined)[];
   /** 名次还没定的各方可能落在第几到第几名；没列出的可能是任何一名。 */
   readonly ranges: ReadonlyMap<string, CEETournamentRankRange>;
-  /** 人已经齐了、还没抽的轮次。 */
+  /** 人已经齐了的轮次，定没定下都在内。 */
   readonly drawings: readonly CEETournamentDrawing[];
 }
 
@@ -102,6 +104,21 @@ export function ceeTournamentPlacesOf({
     for (const entrantId of group) places.set(entrantId, place);
   }
   return places;
+}
+
+/** 并列的几方压住了哪条名次线；各条线上都分出先后的为 undefined。 */
+export function tiedCEETournamentCut(
+  ranking: readonly (readonly string[])[],
+  cuts: readonly number[]
+): number | undefined {
+  let taken = 0;
+  for (const batch of ranking) {
+    const above = taken;
+    taken += batch.length;
+    const tied = cuts.find((line) => line > above && line < taken);
+    if (tied !== undefined) return tied;
+  }
+  return undefined;
 }
 
 // ---------- 战绩 ----------

@@ -4,8 +4,10 @@ import { INVITE_PARAM } from "./Enroll";
 import {
   drawTitle,
   entryText,
+  headStartTexts,
   leaguePointsText,
   nodeTitle,
+  placingTitle,
   ranksText,
   slotText,
   stageFacts,
@@ -48,6 +50,30 @@ describe("阶段与场次的叫法", () => {
     const heats = { ...places, format: { ...places.format, size: 4 } } as typeof places;
     expect(stageFacts(heats).at(-1)).toBe("每轮抽签");
     expect(drawTitle("g2", heats)).toBe("第 2 轮抽签");
+  });
+
+  it("主办方自己排的写明是谁排；混战里会出现只有两方的场次，才写那一场打几局", () => {
+    const factsOf = (id: string) => stageFacts({ ...stageOf("unplaced", id), parting: true });
+    expect(factsOf("o")).toEqual(["每场 3 方留 1 方", "决出 3 强", "对阵由主办方排"]);
+    // 五方分两场：一场三方、一场两方。
+    expect(factsOf("t")).toEqual([
+      "每场 3 方留 1 方",
+      "只有两方时 BO3",
+      "决出 2 强",
+      "对阵由主办方排",
+    ]);
+    expect(factsOf("w")).toEqual(["每场 3 方留 1 方"]);
+  });
+
+  it("哪些来源开局先有分、先有几分", () => {
+    const { entries } = stageOf("unplaced", "f");
+    expect(headStartTexts(entries, stagesOf("unplaced"))).toEqual([
+      "第二阶段·胜者组第 1 名每局开局先有 10 分",
+    ]);
+    const seeds = { kind: "seeds" as const, count: 2, entrantIds: [], headStart: 5 };
+    expect(headStartTexts([seeds, { ...seeds, headStart: undefined }], [])).toEqual([
+      "直接参赛的每局开局先有 5 分",
+    ]);
   });
 
   it("不足四方的单败凑不出季军赛，开着也不写", () => {
@@ -121,6 +147,10 @@ describe("阶段与场次的叫法", () => {
     expect(drawTitle("l2", stageOf("brawls", "x"))).toBe("败者组第 2 轮抽签");
     expect(drawTitle("r3", stageOf("major", "m"))).toBe("第 3 轮抽签");
     expect(drawTitle("g1", stageOf("league", "a"))).toBe("签位抽签");
+    // 主办方自己排的同一轮不叫抽签。
+    expect(placingTitle("u1", stageOf("unplaced", "o"))).toBe("第 1 轮对阵");
+    expect(placingTitle("p1", stageOf("drawn", "d"))).toBe("分组");
+    expect(placingTitle("g1", stageOf("league", "a"))).toBe("签位");
   });
 });
 

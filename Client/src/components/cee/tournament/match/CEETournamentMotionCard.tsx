@@ -9,6 +9,7 @@ import { bannerRise, readoutSwap } from "@/lib/motion/NamedMoves";
 import { motionEndText, rulingText } from "@/lib/tournament/Live";
 import { formatTournamentClock } from "@/lib/tournament/Time";
 import { cn } from "@/lib/Utils";
+import { CEETournamentPickedCharacter } from "./CEETournamentPickedCharacter";
 import "../CEETournamentLive.css";
 
 function TimeLeft({ expiresAt }: { expiresAt: number }) {
@@ -90,7 +91,7 @@ function Proposal({
   match: CEETournamentMatchView;
   proposal: CEETournamentMotionView;
 }) {
-  const { id, ruling, by, approved, pending, self, expiresAt, ended } = proposal;
+  const { id, ruling, by, pick, approved, pending, self, expiresAt, ended } = proposal;
   const what = rulingText(match, ruling);
   const note = noteOf(proposal);
   if (ended)
@@ -112,6 +113,7 @@ function Proposal({
           </span>
         </p>
         {note ? <p className="text-sm break-words text-muted-foreground">{note}</p> : null}
+        {pick ? <CEETournamentPickedCharacter character={pick} note="只有裁判看得到" /> : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <Votes approved={approved} pending={pending} />
           <TimeLeft expiresAt={expiresAt} />

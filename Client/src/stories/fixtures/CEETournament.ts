@@ -32,7 +32,10 @@ export const TOURNAMENT_PLAYER = "雾切";
 
 /** 主角赛事的四个时刻：报名中、小组赛、淘汰赛打到一半、已决出冠军。 */
 type CupMoment = "signup" | "groups" | "playoffs" | "finished";
-/** 其他赛制：瑞士轮、抽签（分组的约好、抽到一半、抽完，循环赛签位的约好、抽到一半）、三组循环赛、混战双败。 */
+/**
+ * 其他赛制：瑞士轮、抽签（分组的约好、抽到一半、抽完，循环赛签位的约好、抽到一半）、三组循环赛、混战双败，
+ * 以及主办方自己排对阵的一届（第一阶段还没排、第一阶段打完）。
+ */
 type FormatMoment =
   | "major"
   | "drawPlanned"
@@ -41,7 +44,9 @@ type FormatMoment =
   | "placesPlanned"
   | "placesDrawing"
   | "league"
-  | "brawls";
+  | "brawls"
+  | "unplaced"
+  | "placed";
 export type TournamentMoment = CupMoment | FormatMoment;
 export type TournamentRole = "guest" | "applicant" | "player" | "referee" | "director" | "manager";
 /** 对局的各种局面与身份；没写身份的是观众看到的。 */
@@ -67,7 +72,9 @@ export type MatchMoment =
   | "brawl"
   | "brawlReferee"
   | "brawlFinished"
-  | "clock";
+  | "clock"
+  | "picking"
+  | "pickMotion";
 export type PanelMoment = "betting" | "playoffs" | "finished" | "pickemOpen" | "pickem";
 
 interface Moment<T> {
@@ -178,6 +185,7 @@ export function tournamentScene(
       duties: DUTIES[role],
       manage: false,
       own: false,
+      admin: false,
       member,
       enter,
     },

@@ -95,7 +95,7 @@ describe("从别的阶段接人", () => {
   });
 
   it("接在分组后面的按整组挑；两组对调到一半时会送来同一方，说清楚并先不让存", async () => {
-    await open("drawPlanned", "小组赛 A");
+    await open("drawPlanned", "小组赛 A", (view) => ({ ...view, locked: false }));
     const groups = () => within(screen.getByRole("group", { name: "从「分组抽签」接走哪几组" }));
     const swap = async (give: string, take: RegExp) => {
       // 只剩这一组时放不掉，先接来另一组。
@@ -117,6 +117,25 @@ describe("从别的阶段接人", () => {
     const ranks = { kind: "ranks", stageId: "d" };
     expect((await save("小组赛 A")).entries).toEqual([{ ...ranks, ranks: [9, 10, 11, 12] }]);
     expect((await save("小组赛 C")).entries).toEqual([{ ...ranks, ranks: [1, 2, 3, 4] }]);
+  });
+
+  it("一条来源可以开局带分，不带时不写进去；只分组的阶段没有这一项", async () => {
+    await open("signup", "淘汰赛");
+    const [more] = screen.getAllByRole("button", { name: "增加开局带分" });
+    await userEvent.click(more!);
+    await userEvent.click(more!);
+    expect((await save("淘汰赛")).entries).toEqual([
+      { kind: "ranks", stageId: "a", ranks: [1, 2, 3, 4], headStart: 2 },
+      { kind: "ranks", stageId: "b", ranks: [1, 2, 3, 4] },
+    ]);
+    const [less] = screen.getAllByRole("button", { name: "减少开局带分" });
+    await userEvent.click(less!);
+    await userEvent.click(less!);
+    expect((await save("淘汰赛")).entries[0]).not.toHaveProperty("headStart");
+    await show("小组赛 A");
+    expect(screen.getByRole("button", { name: "增加开局带分" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "分组" }));
+    expect(screen.queryByRole("button", { name: "增加开局带分" })).toBeNull();
   });
 
   it("换参赛单位时，前后连着的几个阶段一起换", async () => {

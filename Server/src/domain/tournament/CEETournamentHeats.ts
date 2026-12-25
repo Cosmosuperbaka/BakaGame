@@ -1,6 +1,10 @@
 // ==================== 赛制：分场与抽签 ====================
 // 混战每轮把人分到几场、分组把人分到几组，都是同一件事：按种子蛇形发，或者抽签。
-import { CEETournamentScheduleConflict, type CEETournamentDrawing } from "./CEETournamentFixtures";
+import {
+  CEETournamentScheduleConflict,
+  type CEETournamentDrawing,
+  type CEETournamentDraws,
+} from "./CEETournamentFixtures";
 
 type Clash = CEETournamentDrawing["clash"];
 
@@ -57,6 +61,8 @@ export function dealCEETournamentHeats(
 ): string[][] {
   const seated: number[][] = heats.map(() => []);
   const tiers = tiersOf(heats);
+  // 轮空的场次先发，高种子才轮得到。
+  tiers[0]?.sort((left, right) => Number(heats[right] === 1) - Number(heats[left] === 1));
   let next = 0;
   tiers.forEach((indexes, tier) => {
     for (const index of tier % 2 === 0 ? indexes : [...indexes].reverse())
@@ -125,23 +131,37 @@ export function drawCEETournamentRound(
 
 // ---------- 抽好的签与交手记录 ----------
 
-/** 抽好的签必须恰好是这一轮的人与场次：对不上说明抽签之后前面的赛果又变了。 */
-export function requireCEETournamentDraw(
-  key: string,
-  drawn: readonly (readonly string[])[],
+/** 分场是不是恰好就是这一轮的人与场次，各池的人都在自己的那几场里。 */
+export function isCEETournamentSeating(
+  groups: readonly (readonly string[])[],
   pools: CEETournamentDrawing["pools"]
-): readonly (readonly string[])[] {
+): boolean {
   let taken = 0;
-  const matches = pools.every(({ members, heats }) => {
-    const groups = drawn.slice(taken, taken + heats.length);
+  const fits = pools.every(({ members, heats }) => {
+    const own = groups.slice(taken, taken + heats.length);
     taken += heats.length;
     return (
-      groups.map((group) => group.length).join() === heats.join() &&
-      groups.flat().sort().join() === [...members].sort().join()
+      own.map((group) => group.length).join() === heats.join() &&
+      own.flat().sort().join() === [...members].sort().join()
     );
   });
-  if (!matches || taken !== drawn.length) throw new CEETournamentScheduleConflict({ draw: key });
-  return drawn;
+  return fits && taken === groups.length;
+}
+
+/** 这一轮定下的分场，同时把这一轮记进 `drawings`；还没抽、或主办方还没排的为 null。 */
+export function seatCEETournamentRound(
+  prefix: string,
+  drawing: Omit<CEETournamentDrawing, "groups">,
+  draws: CEETournamentDraws,
+  drawings: CEETournamentDrawing[]
+): CEETournamentDrawing["groups"] {
+  const key = `${prefix}-${drawing.round}`;
+  const groups = draws.get(key) ?? null;
+  // 对不上说明定下之后前面的赛果、种子或赛制又变了。
+  if (groups && !isCEETournamentSeating(groups, drawing.pools))
+    throw new CEETournamentScheduleConflict({ draw: key });
+  drawings.push({ ...drawing, groups });
+  return groups;
 }
 
 export interface CEETournamentMeetings {

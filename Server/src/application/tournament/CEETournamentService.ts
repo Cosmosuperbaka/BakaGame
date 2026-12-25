@@ -22,11 +22,14 @@ import {
   changeCEETournamentInfo,
   changeCEETournamentRules,
   changeCEETournamentStages,
+  lockCEETournament,
 } from "../../domain/tournament/CEETournamentDirectory";
 import {
   drawCEETournamentNow,
+  placeCEETournamentRound,
   planCEETournamentDraw,
   revealCEETournamentDraw,
+  voidCEETournamentRound,
 } from "../../domain/tournament/CEETournamentDraws";
 import { requireCEETournamentGuess } from "../../domain/tournament/CEETournamentPlayFlow";
 import {
@@ -42,6 +45,7 @@ import {
   type CEETournamentMatchRecord,
   type CEETournamentRecord,
 } from "../../domain/tournament/CEETournamentRecord";
+import type { CEETournamentAuthority } from "../../domain/tournament/CEETournamentReschedule";
 import {
   applyToCEETournament,
   changeCEETournamentMember,
@@ -84,6 +88,7 @@ import { CEETournamentEngine, type CEETournamentEngineOptions } from "./CEETourn
 import { createId, createInviteCode, createTournamentId } from "./CEETournamentIds";
 import type { CEETournamentTimer } from "./CEETournamentJournal";
 import { ceeTournamentListEntry } from "./CEETournamentListing";
+import { isCEETournamentRefereePicking } from "./CEETournamentMatches";
 import { ceeTournamentVisitorOf, type CEETournamentWatch } from "./CEETournamentPresence";
 import { CEETournamentReplays, type CEETournamentReplay } from "./CEETournamentReplay";
 import { ceeTournamentMatchState, type CEETournamentRuntime } from "./CEETournamentRuntime";
@@ -405,12 +410,16 @@ export class CEETournamentService {
       this.manage(watch, tournamentId, (record) =>
         changeCEETournamentTeams(record, revision, teams, createId)
       ),
-    "cee.tournament.stages": (watch, { tournamentId, revision, stages }) =>
+    "cee.tournament.stages": (watch, { tournamentId, revision, stages, force }) =>
       this.manage(watch, tournamentId, (record) =>
-        changeCEETournamentStages(record, revision, stages)
+        changeCEETournamentStages(record, revision, stages, authorityOf(watch, force))
+      ),
+    "cee.tournament.lock": (watch, { tournamentId, revision, locked }) =>
+      this.manage(watch, tournamentId, (record) =>
+        lockCEETournament(record, revision, locked, this.now())
       ),
 
-    // ---------- 抽签 ----------
+    // ---------- 抽签与排对阵 ----------
     "cee.tournament.drawPlan": (watch, { tournamentId, live, ...spot }) =>
       this.manage(watch, tournamentId, (record) =>
         planCEETournamentDraw(record, spot, live, this.now())
@@ -423,6 +432,17 @@ export class CEETournamentService {
       this.manage(watch, tournamentId, (record) =>
         revealCEETournamentDraw(record, spot, revealed, this.now(), this.draw)
       ),
+    "cee.tournament.drawPlace": (watch, { tournamentId, groups, ...spot }) =>
+      this.manage(watch, tournamentId, (record) =>
+        placeCEETournamentRound(record, spot, groups, this.now())
+      ),
+    "cee.tournament.drawVoid": (watch, { tournamentId, force, ...spot }) =>
+      this.manage(watch, tournamentId, (record) => {
+        const authority = authorityOf(watch, force);
+        if (authority === "manager")
+          throw new AppError("FORBIDDEN", "抽过的签只有 BakaGame 管理员可以作废");
+        return voidCEETournamentRound(record, spot, authority);
+      }),
 
     // ---------- 安排对局 ----------
     "cee.tournament.matchCreate": async (watch, { tournamentId, matches }) => {
@@ -439,17 +459,20 @@ export class CEETournamentService {
       ),
     "cee.tournament.matchCrew": (watch, { tournamentId, matchId, crew }) =>
       this.manage(watch, tournamentId, (record) => assignCEETournamentCrew(record, matchId, crew)),
-    "cee.tournament.matchRemove": (watch, { tournamentId, matchId }) =>
-      this.manage(watch, tournamentId, (record) => removeCEETournamentMatch(record, matchId)),
+    "cee.tournament.matchRemove": (watch, { tournamentId, matchId, force }) =>
+      this.manage(watch, tournamentId, (record) =>
+        removeCEETournamentMatch(record, matchId, authorityOf(watch, force))
+      ),
     "cee.tournament.matchExtend": (watch, { tournamentId, matchId, endAt }) =>
       this.manage(watch, tournamentId, (record) =>
         extendCEETournamentMatch(record, matchId, endAt)
       ),
-    "cee.tournament.matchAward": async (watch, { tournamentId, matchId, ...award }) => {
+    "cee.tournament.matchAward": async (watch, { tournamentId, matchId, force, ...award }) => {
       const runtime = await this.managed(watch, tournamentId);
       // 比分照当时打到的记，所以先把日志读回来。
       await this.engine.loadMatch(runtime, requireCEETournamentMatch(runtime.record, matchId));
-      this.engine.matches.award(runtime, matchId, award, signerOf(watch, runtime));
+      const by = signerOf(watch, runtime);
+      this.engine.matches.award(runtime, matchId, award, by, authorityOf(watch, force));
       return {};
     },
 
@@ -540,7 +563,7 @@ export class CEETournamentService {
 
     // ---------- 资料检索 ----------
     "cee.tournament.characterSearch": async (watch, payload) => {
-      this.requireAnswering(watch);
+      this.requireSearching(watch);
       const { results } = await runCEEDataCommand(this.data, "cee.character.search", payload);
       return { results: await tellCEENamesakesApart(this.data, results) };
     },
@@ -788,17 +811,23 @@ export class CEETournamentService {
       accessCEETournament(runtime.record, ceeTournamentVisitorOf(watch)).manage
     );
   }
-  /** 检索只给此刻轮到作答的选手：淘汰的、答完的、暂停中的都不放行。返回这一场的题目设置。 */
-  private requireAnswering(watch: CEETournamentWatch) {
-    const { runtime, match, seatId } = this.playerSeat(watch);
+  /**
+   * 检索只给此刻轮到作答的选手（淘汰的、答完的、暂停中的都不放行），以及要自己选角色出题的裁判。
+   * 返回能不能按作品找：选手看这一场的规则，裁判总是可以。
+   */
+  private requireSearching(watch: CEETournamentWatch): boolean {
+    const { runtime, match, role } = this.seatOf(watch);
+    if (role.referee && isCEETournamentRefereePicking({ record: runtime.record, match }))
+      return true;
+    const { seatId } = this.playerSeat(watch);
     const { play } = ceeTournamentMatchState(runtime, match.id);
     if (!play) throw new AppError("INVALID_PHASE", "现在没有进行中的题目");
     requireCEETournamentGuess(play, seatId);
-    return play.room.settings;
+    return play.room.settings.subjectSearch;
   }
   /** 按作品找角色还要看这一场的规则开没开，不能只靠界面藏起入口。 */
   private requireSubjectSearch(watch: CEETournamentWatch): void {
-    if (!this.requireAnswering(watch).subjectSearch)
+    if (!this.requireSearching(watch))
       throw new AppError("SUBJECT_SEARCH_DISABLED", "这场对局关闭了作品搜索");
   }
 }
@@ -822,6 +851,9 @@ function requireAccount(watch: CEETournamentWatch): string {
   if (accountId === null) throw new AppError("LOGIN_REQUIRED", "请先登录");
   return accountId;
 }
+/** 站点管理员可以越过锁定强行改；没带确认的，先告诉他会作废什么。 */
+const authorityOf = (watch: CEETournamentWatch, force = false): CEETournamentAuthority =>
+  !ceeTournamentVisitorOf(watch).admin ? "manager" : force ? "forced" : "admin";
 /** 查到了的账号资料；账号库一时连不上时请他稍后再来。 */
 function requireIdentity(watch: CEETournamentWatch): CEETournamentAccount {
   requireAccount(watch);

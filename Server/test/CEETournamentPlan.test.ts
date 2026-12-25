@@ -63,7 +63,9 @@ describe("场数与轮次", () => {
   test("能打到剩几方由人数与每场留几名决定", () => {
     const options = (stage: CEETournamentStage, entrants: number) =>
       ceeTournamentUntilOptions({ ...stage, format: eliminationOf(stage) }, entrants);
-    expect(options(stageOf("s", "single", []), 6)).toEqual([4, 2, 1]);
+    // 一对一单败每打一场少一方，剩几方都行；双败与混战要按轮次收。
+    expect(options(stageOf("s", "single", []), 6)).toEqual([5, 4, 3, 2, 1]);
+    expect(options(stageOf("s", "double", []), 6)).toEqual([4, 2, 1]);
     // 混战先按轮次收，凑成最后一场后按名次想留几方留几方。
     expect(options(stageOf("s", "single", [], { size: 4, keep: 2 }), 16)).toEqual([8, 4, 3, 2, 1]);
   });
@@ -143,7 +145,7 @@ describe("赛制图的问题", () => {
     expect(problemsOf([stageOf("s", "swiss", [seedsOf(entrantNames(3))])])).toEqual([
       "瑞士轮至少要四方",
     ]);
-    expect(problemsOf([stageOf("s", "single", [seedsOf(names)], { until: 3 })])).toEqual([
+    expect(problemsOf([stageOf("s", "double", [seedsOf(names)], { until: 3 })])).toEqual([
       "按这个人数只能打到剩 4、2、1 方",
     ]);
     expect(problemsOf([stageOf("s", "single", [seedsOf(names)], { size: 4, keep: 4 })])).toEqual([

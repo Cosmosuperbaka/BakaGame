@@ -24,7 +24,7 @@ import {
   type CEETournamentFixtures,
   type CEETournamentStageRun,
 } from "./CEETournamentFixtures";
-import { dealCEETournamentHeats, requireCEETournamentDraw } from "./CEETournamentHeats";
+import { dealCEETournamentHeats, seatCEETournamentRound } from "./CEETournamentHeats";
 import { runCEETournamentLeague } from "./CEETournamentLeague";
 import { runCEETournamentPools } from "./CEETournamentPools";
 import { rankCEETournament } from "./CEETournamentStandings";
@@ -47,7 +47,7 @@ export interface CEETournamentSchedule {
   readonly finished: boolean;
 }
 
-/** 只分组：按种子蛇形分，或抽签。各组依次占一段名次。 */
+/** 只分组：按种子蛇形分，或照抽出来、排好的分。各组依次占一段名次。 */
 function runSplit(
   format: Extract<CEETournamentFormat, { kind: "split" }>,
   {
@@ -70,10 +70,8 @@ function runSplit(
   const drawings: CEETournamentDrawing[] = [];
   let groups: readonly (readonly string[])[] | null = null;
   if (entrants && drawn) {
-    const pools = [{ members: entrants, heats }];
-    const drawing = draws.get(`${prefix}-p1`);
-    if (drawing) groups = requireCEETournamentDraw(`${prefix}-p1`, drawing, pools);
-    else drawings.push({ round: "p1", pools, tiered: true, clash });
+    const turn = { round: "p1", pools: [{ members: entrants, heats }], tiered: true, clash };
+    groups = seatCEETournamentRound(prefix, turn, draws, drawings);
   } else if (entrants) groups = dealCEETournamentHeats(entrants, heats, clash);
   return {
     nodes: [],
@@ -111,7 +109,8 @@ function runStage(
       fixtures
     );
   }
-  const drawn = pairing === "draw";
+  // 手动排与抽签走同一条路：每一轮坐谁都看记下来的分场。
+  const drawn = pairing !== "seeded";
   const options = { prefix, drawn, count, entrants: known ? sides : null, kin };
   switch (format.kind) {
     case "split":

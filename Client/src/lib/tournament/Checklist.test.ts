@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { tournamentScene, type TournamentMoment } from "@/stories/fixtures/CEETournament";
 import { nextDrawAt, tournamentChecklist } from "./Checklist";
-import { tournamentManagePath } from "./Labels";
+import { tournamentManagePath, tournamentPath } from "./Labels";
 
 const scene = (moment: TournamentMoment) => tournamentScene(moment, "manager").view;
 const keys = (view: ReturnType<typeof scene>, now = Date.now()) =>
@@ -11,7 +11,7 @@ describe("开赛还差什么", () => {
   const signup = scene("signup");
 
   it("待审核的与可以安排的都写上数目，并指到能做它的地方", () => {
-    const items = tournamentChecklist(signup, Date.now());
+    const items = tournamentChecklist({ ...signup, locked: true }, Date.now());
     const pending = signup.members.filter(({ player }) => player === "pending").length;
     expect(items.find(({ key }) => key === "pending")).toMatchObject({
       text: expect.stringContaining(`${pending} `),
@@ -20,6 +20,26 @@ describe("开赛还差什么", () => {
     expect(items.find(({ key }) => key === "ready")?.path).toMatch(
       /\/manage\/matches\?show=ready$/
     );
+  });
+
+  it("赛制锁定之前只提锁定这一件，锁定之后才轮到排对阵、抽签与安排时间", () => {
+    expect(keys(signup)).toContain("lock");
+    expect(keys(signup)).not.toContain("ready");
+    expect(keys({ ...signup, locked: true })).not.toContain("lock");
+    const open = scene("unplaced");
+    expect(tournamentChecklist(open, Date.now())).toEqual([
+      {
+        key: "placing",
+        text: "「第一阶段」可以排对阵了",
+        late: false,
+        path: `${tournamentPath(open.id, "bracket")}?stage=o`,
+      },
+    ]);
+    expect(keys({ ...open, locked: false })).toEqual(["lock"]);
+    const undrawn = scene("drawPlanned");
+    const stages = undrawn.stages.map((stage) => ({ ...stage, draws: [] }));
+    expect(keys({ ...undrawn, stages })).toEqual(["draw"]);
+    expect(keys({ ...undrawn, stages, locked: false })).toEqual(["lock"]);
   });
 
   it("刚建好的赛事先排赛制、填名单", () => {

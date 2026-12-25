@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type {
+  CEESettings,
   CEETournamentClue,
   CEETournamentMatchRules,
   CEETournamentRuleOverrides,
@@ -18,6 +19,7 @@ import {
 } from "@/components/common/room/settings/Layout";
 import { SettingSegmented, SettingSwitchRow } from "@/components/common/room/settings/ChoiceFields";
 import { SettingStepper } from "@/components/common/room/settings/NumberFields";
+import { CollapsibleRegion } from "@/components/ui/Collapsible";
 import { ToggleChip } from "@/components/ui/ToggleChip";
 import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import {
@@ -296,6 +298,11 @@ function useDirectorySync(adopt: (indexId: number) => void) {
 }
 
 /** 题目范围与作答限制。目录要同步成功才换上，草稿里的编号因此总是能出题的。 */
+const ANSWER_OPTIONS: { value: CEESettings["answerMode"]; label: string }[] = [
+  { value: "random", label: "系统抽题" },
+  { value: "manual", label: "裁判出题" },
+];
+
 function QuestionFields({ rules: { settings, clues }, onChange }: FieldProps) {
   const subjects = useCEESubjectNames(settings.addedSubjects);
   const [typed, setTyped] = useState<number | null>(null);
@@ -307,21 +314,38 @@ function QuestionFields({ rules: { settings, clues }, onChange }: FieldProps) {
   });
   return (
     <div>
-      <CEEQuestionScopeFields
-        values={typed === null ? settings : { ...settings, indexId: typed }}
-        onPatch={({ indexId, ...next }) => {
-          if (indexId === undefined) patch(next);
-          else if (indexId === null) patch({ indexId });
-          setTyped(indexId ?? null);
-          clear();
-        }}
-        subjects={subjects}
-        directory={{
-          notice: typed === null ? notice : "同步好了才会换成这个目录。",
-          syncing,
-          sync: (indexId) => void sync(indexId),
-        }}
-      />
+      <SettingsSection title="出题">
+        <SettingSegmented
+          label="出题方式"
+          description={
+            settings.answerMode === "manual"
+              ? "每一题由裁判从题库里选角色，游戏角色也能出；同一场出过的不能再出。"
+              : "从下面的范围里随机抽，同一场里不会重复。"
+          }
+          value={settings.answerMode}
+          options={ANSWER_OPTIONS}
+          onValueChange={(answerMode) => patch({ answerMode })}
+        />
+      </SettingsSection>
+      <CollapsibleRegion open={settings.answerMode === "random"}>
+        <div className="mt-4 border-t pt-4">
+          <CEEQuestionScopeFields
+            values={typed === null ? settings : { ...settings, indexId: typed }}
+            onPatch={({ indexId, ...next }) => {
+              if (indexId === undefined) patch(next);
+              else if (indexId === null) patch({ indexId });
+              setTyped(indexId ?? null);
+              clear();
+            }}
+            subjects={subjects}
+            directory={{
+              notice: typed === null ? notice : "同步好了才会换成这个目录。",
+              syncing,
+              sync: (indexId) => void sync(indexId),
+            }}
+          />
+        </div>
+      </CollapsibleRegion>
       <SettingsSection title="作答">
         <CEEAttemptFields values={settings} onPatch={patch} />
         <CEESyncModeField
@@ -365,13 +389,17 @@ function ClueFields({ rules: { clues }, onChange }: FieldProps) {
   );
 }
 
-function FlowFields({ rules: { flow }, onChange }: FieldProps) {
+function FlowFields({ rules: { settings, flow }, onChange }: FieldProps) {
   const patch = (next: Partial<typeof flow>) => onChange({ flow: { ...flow, ...next } });
   return (
     <SettingsFields>
       <SettingSwitchRow
         label="人齐自动开题"
-        description="各方都有人在场就自动开下一题，不必等裁判逐题点。"
+        description={
+          settings.answerMode === "manual"
+            ? "这里由裁判出题，要等裁判选好角色才开题，开着也不起作用。"
+            : "各方都有人在场就自动开下一题，不必等裁判逐题点。"
+        }
         checked={flow.autoStart}
         onCheckedChange={(autoStart) => patch({ autoStart })}
       />

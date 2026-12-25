@@ -43,6 +43,7 @@ export {
   ceeTournamentDrawRounds,
   ceeTournamentStageSize,
   ceeTournamentUntilOptions,
+  hasCEETournamentDuels,
   hasCEETournamentThirdPlace,
   isCEETournamentBracket,
   planCEETournament,

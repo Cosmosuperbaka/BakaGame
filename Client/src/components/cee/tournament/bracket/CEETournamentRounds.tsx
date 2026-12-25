@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { CEETournamentNode, CEETournamentStageView } from "@bakagame/shared";
 import { Badge } from "@/components/ui/Badge";
 import { listItem } from "@/lib/motion/Choreography";
-import { recordText, stageParts } from "@/lib/tournament/Labels";
+import { PLACING_WAIT, recordText, stageParts } from "@/lib/tournament/Labels";
 import { matchTitle } from "@/lib/tournament/Locate";
 import { nodeMatchup } from "@/lib/tournament/Matchup";
 import {
@@ -77,9 +77,12 @@ function PlannedMatches({ count, waits }: { count: number | null; waits: string 
     </p>
   );
 }
-/** 人已经齐了、只差抽签的写等抽签；第 1 轮前面没有别的轮次，等的是人。 */
-function roundWaits({ drawable, draws }: CEETournamentStageView, round: number): string {
+/** 人已经齐了、只差定对阵的写等抽签或等主办方；第 1 轮前面没有别的轮次，等的是人。 */
+function roundWaits(stage: CEETournamentStageView, round: number): string {
+  const { drawable, draws } = stage;
   const key = `r${round}`;
+  if (stage.pairing === "manual" && stage.manual.some((placing) => placing.round === key))
+    return PLACING_WAIT;
   if (
     drawable.includes(key) ||
     draws.some((draw) => draw.round === key && draw.status === "drawing")

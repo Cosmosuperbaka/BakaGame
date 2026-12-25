@@ -1,8 +1,9 @@
-import { Copy, Lock, Plus, Trash2, TriangleAlert, X } from "lucide-react";
+import { Copy, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import type { CEETournamentEntry, CEETournamentStage } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
 import { FormAlert } from "@/components/account/FormAlert";
 import { SettingSegmented } from "@/components/common/room/settings/ChoiceFields";
+import { SettingStepper } from "@/components/common/room/settings/NumberFields";
 import {
   SettingsReadOnly,
   SettingsSection,
@@ -39,6 +40,8 @@ type RanksEntry = Extract<CEETournamentEntry, { kind: "ranks" }>;
 export interface StagePanelProps {
   stages: StageDraft;
   stage: CEETournamentStage;
+  /** 整个赛制已经锁定：来源、名额与打法都定了，还没用上的阶段只能调种子。 */
+  frozen: boolean;
   /** 这个阶段还要改的地方。 */
   problems: readonly string[];
   /** 不拦着保存、但最好看一眼的。 */
@@ -53,6 +56,7 @@ function RankSource({
   entry,
   stages,
   target,
+  scored,
   onChange,
   onRemove,
   onSelect,
@@ -60,6 +64,8 @@ function RankSource({
   entry: RanksEntry;
   stages: StageDraft;
   target: string;
+  /** 这个阶段比不比分；只分组的不比，带分也就没有意义。 */
+  scored: boolean;
   onChange: (entry: RanksEntry) => void;
   onRemove: () => void;
   onSelect: (stageId: string) => void;
@@ -103,7 +109,33 @@ function RankSource({
           onChange={(ranks) => onChange({ ...entry, ranks })}
         />
       ) : null}
+      {scored ? <HeadStartField entry={entry} onChange={onChange} /> : null}
     </div>
+  );
+}
+
+/** 从这条来源进来的各方，在这个阶段每一局开局先有几分。 */
+function HeadStartField<T extends CEETournamentEntry>({
+  entry,
+  onChange,
+}: {
+  entry: T;
+  onChange: (entry: T) => void;
+}) {
+  const readOnly = useSettingsReadOnly();
+  const { headStart = 0, ...rest } = entry;
+  if (readOnly && !headStart) return null;
+  return (
+    <SettingStepper
+      label="开局带分"
+      description="从这里进来的，每一局开局先有这么多分。"
+      value={headStart}
+      minimum={0}
+      maximum={LIMITS.points}
+      unit="分"
+      zero="不带"
+      onChange={(next) => onChange((next ? { ...rest, headStart: next } : rest) as T)}
+    />
   );
 }
 
@@ -111,14 +143,15 @@ function RankSource({
 function EntryFields({
   stages,
   stage,
+  frozen,
   onChange,
   onSelect,
 }: Omit<StagePanelProps, "problems" | "remarks">) {
   const { view } = useCEETournamentScope();
-  const readOnly = useSettingsReadOnly();
-  const { id, unit, entries } = stage;
+  const { id, unit, entries, format } = stage;
   const linked = linkedStages(stages, id);
-  const pinned = view.stages.some(({ id: other, locked }) => locked && linked.has(other));
+  const used = view.stages.some((saved) => saved.id === id && saved.locked);
+  const scored = format.kind !== "split";
   const put = (next: CEETournamentStage) => onChange(replaceStage(stages, next));
   const replace = (index: number, entry: CEETournamentEntry) =>
     put(
@@ -132,44 +165,49 @@ function EntryFields({
     unit,
     (unit === "team" ? view.teams : view.players).map((entrant) => entrant.id)
   );
-  const sources = stages.filter((other) => !linkProblem(stages, other.id, id, view.stages));
+  const sources = stages.filter((other) => !linkProblem(stages, other.id, id));
   const direct = entries.some(({ kind }) => kind === "seeds");
   return (
-    <>
-      <SettingsReadOnly readOnly={readOnly || pinned}>
-        <SettingSegmented
-          label="参赛单位"
-          description={
-            linked.size > 1 && !pinned ? `前后相连的 ${linked.size} 个阶段会一起换。` : undefined
-          }
-          value={unit}
-          options={UNIT_OPTIONS}
-          onValueChange={(next) => onChange(setUnit(stages, id, next))}
-        />
-      </SettingsReadOnly>
+    <SettingsReadOnly readOnly={frozen}>
+      <SettingSegmented
+        label="参赛单位"
+        description={
+          linked.size > 1 && !frozen ? `前后相连的 ${linked.size} 个阶段会一起换。` : undefined
+        }
+        value={unit}
+        options={UNIT_OPTIONS}
+        onValueChange={(next) => onChange(setUnit(stages, id, next))}
+      />
       {entries.map((entry, index) =>
         entry.kind === "seeds" ? (
-          <CEETournamentSeedList
-            key={index}
-            entry={entry}
-            unit={unit}
-            waiting={waiting}
-            onChange={(next) => replace(index, next)}
-            onRemove={entries.length > 1 ? () => put(dropEntry(stage, index)) : undefined}
-          />
+          <div key={index} className="space-y-3">
+            <CEETournamentSeedList
+              entry={entry}
+              unit={unit}
+              waiting={waiting}
+              fixed={frozen}
+              settled={frozen && used}
+              onChange={(next) => replace(index, next)}
+              onRemove={entries.length > 1 ? () => put(dropEntry(stage, index)) : undefined}
+            />
+            {scored ? (
+              <HeadStartField entry={entry} onChange={(next) => replace(index, next)} />
+            ) : null}
+          </div>
         ) : (
           <RankSource
             key={index}
             entry={entry}
             stages={stages}
             target={id}
+            scored={scored}
             onChange={(next) => replace(index, next)}
             onRemove={() => put(dropEntry(stage, index))}
             onSelect={onSelect}
           />
         )
       )}
-      {readOnly || (direct && !sources.length) ? null : (
+      {frozen || (direct && !sources.length) ? null : (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">再加一条来源</p>
           <ul className="flex flex-wrap gap-1.5">
@@ -196,16 +234,15 @@ function EntryFields({
           </ul>
         </div>
       )}
-    </>
+    </SettingsReadOnly>
   );
 }
 
 /** 正在改的那个阶段：名字、怎么打、参赛方从哪来，以及复制与删除。 */
 export function CEETournamentStagePanel(props: StagePanelProps) {
-  const { stages, stage, problems, remarks, onChange } = props;
+  const { stages, stage, frozen, problems, remarks, onChange } = props;
   const { view } = useCEETournamentScope();
   const { id, name } = stage;
-  const locked = view.stages.some((saved) => saved.id === id && saved.locked);
   const full = stages.length >= LIMITS.stages;
   const idle = idleGroups(stages, stage).length;
   const put = (next: CEETournamentStage, merge?: string) =>
@@ -246,18 +283,12 @@ export function CEETournamentStagePanel(props: StagePanelProps) {
             </div>
           </div>
         ) : null}
-        {locked ? (
-          <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
-            <Lock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            已经排过对局或抽过签，赛制不能再改，名字和规则还可以改。
-          </p>
-        ) : null}
       </div>
       <div>
-        <SettingsReadOnly readOnly={locked}>
+        <SettingsReadOnly readOnly={frozen}>
           <SettingsSection title="怎么打">
             <CEETournamentFormatFields stage={stage} onChange={put} />
-            {idle && !locked ? (
+            {idle && !frozen ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -270,10 +301,10 @@ export function CEETournamentStagePanel(props: StagePanelProps) {
               </Button>
             ) : null}
           </SettingsSection>
-          <SettingsSection title="参赛方">
-            <EntryFields {...props} />
-          </SettingsSection>
         </SettingsReadOnly>
+        <SettingsSection title="参赛方">
+          <EntryFields {...props} />
+        </SettingsSection>
         {/* 只分组的阶段不比赛，没有规则可言。 */}
         <SettingsSection title="规则" open={stage.format.kind !== "split"}>
           <CEETournamentRuleOverrideFields
@@ -287,12 +318,12 @@ export function CEETournamentStagePanel(props: StagePanelProps) {
           />
         </SettingsSection>
       </div>
-      <div className="flex gap-2 border-t pt-4">
-        <Button variant="outline" size="sm" disabled={full} onClick={duplicate}>
-          <Copy aria-hidden="true" />
-          复制成同级阶段
-        </Button>
-        {locked ? null : (
+      {frozen ? null : (
+        <div className="flex gap-2 border-t pt-4">
+          <Button variant="outline" size="sm" disabled={full} onClick={duplicate}>
+            <Copy aria-hidden="true" />
+            复制成同级阶段
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -302,8 +333,8 @@ export function CEETournamentStagePanel(props: StagePanelProps) {
             <Trash2 aria-hidden="true" />
             删除
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
 import { projectCEETournament } from "../src/domain/tournament/CEETournamentSchedule";
 import {
   ceeTournamentUntilOptions,
+  hasCEETournamentDuels,
   planCEETournament,
   type CEETournamentBoard,
   type CEETournamentElimination,
@@ -106,6 +107,20 @@ describe("淘汰赛", () => {
     ]);
     expect(inRound(nodes, "u2")).toHaveLength(2);
     expect(schedule.boards[0]!.rows[0]).toMatchObject({ entrantId: "t1", from: 1, to: 1 });
+  });
+
+  test("混战里只有两方的场次照约好的局数打，三方以上的只打一局", () => {
+    const format = { size: 3, keep: 1, until: 2, bestOf: 3, finalBestOf: 5 } as const;
+    const five = stageOf("m", "single", [seedsOf(entrantNames(5))], format);
+    const { nodes } = playTournament([five]).schedule.stages[0]!.run;
+    expect(nodes.map(({ slots, bestOf }) => [slots.length, bestOf])).toEqual([
+      [3, 1],
+      [2, 3],
+    ]);
+    const elimination = five.format as CEETournamentElimination;
+    expect(hasCEETournamentDuels(elimination, 5)).toBe(true);
+    expect(hasCEETournamentDuels(elimination, 6)).toBe(false);
+    expect(hasCEETournamentDuels({ ...elimination, size: 2, until: 1 }, 5)).toBe(false);
   });
 
   test("混战双败：没留下的掉进败者组，再输才淘汰", () => {

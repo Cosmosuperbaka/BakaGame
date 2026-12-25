@@ -7,7 +7,10 @@ import {
   rearrangeCEETournamentMatch,
   removeCEETournamentMatch,
 } from "../src/domain/tournament/CEETournamentArrangement";
-import { changeCEETournamentStages } from "../src/domain/tournament/CEETournamentDirectory";
+import {
+  changeCEETournamentStages,
+  lockCEETournament,
+} from "../src/domain/tournament/CEETournamentDirectory";
 import {
   answerCEETournamentPrediction,
   closeCEETournamentPrediction,
@@ -52,6 +55,7 @@ import {
   nodeContest,
   sequence,
   tournamentWithTeams,
+  withStages,
 } from "./support/CEETournamentRecords";
 import { ranksOf, seedsOf, stageOf } from "./support/CEETournamentSimulator";
 import { codeOf } from "./support/CodeOf";
@@ -94,8 +98,11 @@ class Booth {
       isCEETournamentPredictionJoined(this.wallets, id)
     );
   }
+  /** 换上赛制；已经锁定的先解锁再换。 */
   stages(...stages: CEETournamentStage[]): void {
-    this.change((record) => changeCEETournamentStages(record, record.revision, stages));
+    this.change((record) =>
+      withStages(lockCEETournament(record, record.revision, false, this.now), ...stages)
+    );
   }
   place(
     id: string,
@@ -537,6 +544,93 @@ describe("结果", () => {
     booth.award("m1", ["team1", "team4"]);
     expect(booth.outcome(winner!)).toEqual(["settled", "team1"]);
     expect(booth.balance("甲")).toBe(before);
+  });
+
+  describe("站点管理员强行改判，后面已经开打的阶段换了人", () => {
+    const champion = { kind: "champion", stageId: "b" } as const;
+    /** 四强 m1（1 胜 4）、m2（2 胜 3）打完，决赛开打；两个回调各在开赛前、决赛排好之后。 */
+    const finals = (atStart: (booth: Booth) => void, atFinal: (booth: Booth) => void) => {
+      const booth = new Booth(tournamentWithTeams(4));
+      booth.stages(
+        stageOf("a", "single", [seedsOf(TEAMS)], { until: 2 }),
+        stageOf("b", "single", [ranksOf("a", 1, 2)])
+      );
+      atStart(booth);
+      for (const [id, nodeId, ranking] of [
+        ["m1", "a-u1-0", ["team1", "team4"]],
+        ["m2", "a-u1-1", ["team2", "team3"]],
+      ] as const) {
+        booth.place(id, nodeContest(nodeId));
+        booth.begin(id);
+        booth.finish(id, [...ranking]);
+      }
+      booth.place("final", nodeContest("b-u1-0"));
+      atFinal(booth);
+      booth.begin("final");
+      return booth;
+    };
+    const nothing = () => {};
+    const back = (booth: Booth) => {
+      const [id] = booth.open(champion);
+      booth.bet("甲", id!, "team1", 300);
+    };
+    const force = (booth: Booth, ranking: string[]) =>
+      booth.change((record) =>
+        awardCEETournamentMatch(
+          record,
+          "m1",
+          { ranking: ranking.map((id) => [id]), note: "资格有误", by: ["站点管理员"] },
+          record.matches.find(({ id }) => id === "m1")!.result,
+          booth.now,
+          "forced"
+        )
+      );
+
+    test("按旧名单截止的作废退回，之后可以按新名单重新开", () => {
+      const pickem = { kind: "pickem", stageId: "b", cut: 1, perfect: 0, winless: 0 } as const;
+      const booth = finals(nothing, (entry) => {
+        back(entry);
+        const [id] = entry.open(pickem);
+        entry.pick("乙", id!, { advance: ["team1"] });
+      });
+      const ids = booth.record.predictions.map(({ id }) => id);
+      expect(booth.balance("甲")).toBe(700);
+      force(booth, ["team4", "team1"]);
+      expect(ids.map((id) => booth.read(id).status)).toEqual(["void", "void"]);
+      expect(ids.map((id) => booth.read(id).outcome!.note)).toEqual([
+        "参赛的换了人，押的已退回",
+        "参赛的换了人，这一项对不上了",
+      ]);
+      expect(booth.balance("甲")).toBe(1_000);
+      const [again] = booth.open(champion);
+      expect([...booth.read(again!).options].sort()).toEqual(["team2", "team4"]);
+    });
+
+    test("改判没换掉人，或当时四队都能选的，照旧留着", () => {
+      const same = finals(nothing, back);
+      force(same, ["team1", "team4"]);
+      expect(same.read("p1").status).toBe("closed");
+      const early = finals(back, nothing);
+      force(early, ["team4", "team1"]);
+      expect(early.read("p1").status).toBe("closed");
+      expect(early.balance("甲")).toBe(700);
+    });
+  });
+
+  test("截止时还空着的席位后来才填上人，之前押的照旧留着", () => {
+    const booth = new Booth(tournamentWithTeams(3));
+    const first = stageOf("a", "single", [seedsOf(["team1", "team2"])]);
+    const last = (...entrantIds: string[]) =>
+      stageOf("b", "single", [ranksOf("a", 1), { kind: "seeds", count: 1, entrantIds }]);
+    booth.stages(first, last());
+    const [id] = booth.open({ kind: "champion", stageId: "b" });
+    booth.bet("甲", id!, "team1", 100);
+    booth.place("m1", nodeContest("a-u1-0"));
+    booth.begin("m1");
+    booth.change((record) =>
+      changeCEETournamentStages(record, record.revision, [first, last("team3")])
+    );
+    expect(booth.read(id!).status).toBe("closed");
   });
 
   test("没打完就裁定的一律退回；没开打就裁定的也已截止", () => {

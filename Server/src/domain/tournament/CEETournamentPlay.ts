@@ -7,7 +7,11 @@ import type { CEETournamentOutcome } from "../../shared/CEETournament";
 import type { CEEPlayerRecord, CEERoom, CEEUnit } from "../CEEModel";
 import { createCEETournamentBans, type CEETournamentBans } from "./CEETournamentBans";
 import type { CEETournamentFrozen } from "./CEETournamentRecord";
-import { createCEETournamentSeries, type CEETournamentSeries } from "./CEETournamentScoring";
+import {
+  ceeTournamentHeadStartsOf,
+  createCEETournamentSeries,
+  type CEETournamentSeries,
+} from "./CEETournamentScoring";
 import { createCEETournamentTally, type CEETournamentTally } from "./CEETournamentTally";
 
 /** 猜测之外另记的赛事判定，按猜测编号查。 */
@@ -132,7 +136,11 @@ export function createCEETournamentPlay(
     usedAnswers: [],
     franchiseNames: new Map(),
     question: null,
-    series: createCEETournamentSeries(entrantIds, frozen.bestOf),
+    series: createCEETournamentSeries(
+      entrantIds,
+      frozen.bestOf,
+      ceeTournamentHeadStartsOf(frozen.entrants)
+    ),
     bans: createCEETournamentBans(entrantIds),
     tally: createCEETournamentTally(),
     rulings: [],

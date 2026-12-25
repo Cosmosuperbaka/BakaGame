@@ -4,8 +4,10 @@ import {
   fillCEETournamentRoster,
 } from "../../src/domain/tournament/CEETournamentRoster";
 import {
+  changeCEETournamentStages,
   cleanCEETournamentRules,
   createCEETournamentRecord,
+  lockCEETournament,
 } from "../../src/domain/tournament/CEETournamentDirectory";
 import type {
   CEETournamentFrozen,
@@ -22,6 +24,7 @@ import {
   type CEETournamentInfo,
   type CEETournamentMatchDraft,
   type CEETournamentMatchRules,
+  type CEETournamentStage,
 } from "../../src/shared/CEETournament";
 
 export const TOURNAMENT_NOW = Date.UTC(2026, 5, 1);
@@ -117,6 +120,14 @@ export function tournamentWithTeams(count: number, players = 1): CEETournamentRe
     Array.from({ length: players }, (_, index) => `${team.id}-${index + 1}`)
   );
   return withPlayers(record, ids, (id) => id.split("-")[0]!);
+}
+/** 换上赛制并整体锁定，接着就能抽签、排对阵、安排对局。 */
+export function withStages(
+  record: CEETournamentRecord,
+  ...stages: CEETournamentStage[]
+): CEETournamentRecord {
+  const next = changeCEETournamentStages(record, record.revision, stages);
+  return lockCEETournament(next, next.revision, true, TOURNAMENT_NOW);
 }
 
 /** 往届记录：三队，每队两人；队伍 2 夺冠时出场的是一名替补。 */

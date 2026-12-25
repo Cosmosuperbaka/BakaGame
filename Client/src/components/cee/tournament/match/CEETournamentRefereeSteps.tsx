@@ -1,14 +1,92 @@
 import { useState } from "react";
-import type { CEETournamentCrew, CEETournamentMatchView } from "@bakagame/shared";
+import { AnimatePresence, motion } from "framer-motion";
+import type {
+  CEECharacterSummary,
+  CEETournamentCrew,
+  CEETournamentMatchView,
+} from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
+import { CEESearch } from "@/components/cee/CEESearch";
 import { SettingTextArea } from "@/components/common/room/settings/TextFields";
+import { Button } from "@/components/ui/Button";
 import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
+import { readoutSwap } from "@/lib/motion/NamedMoves";
+import { absenceText } from "@/lib/tournament/Live";
 import { awardDraft, awardProblem, rankingOf } from "@/lib/tournament/Schedule";
 import { CEETournamentAwardFields } from "../manage/CEETournamentAwardFields";
 import { CEETournamentCrewFields } from "../manage/CEETournamentCrewFields";
 import { CEETournamentStepFrame } from "../CEETournamentStepFrame";
+import { CEETournamentPickedCharacter } from "./CEETournamentPickedCharacter";
 
 // 裁判台上要先填点什么的几步，各是弹窗里的一页。裁判不止一位时，提交的是一项等人表态的裁决。
+
+/**
+ * 裁判出题：选好角色再开题。题号在点开时定下；有人不在场时先说明是谁，确认不等了再开。
+ * 选好的角色留在搜索框下面，搜别的不会把它冲掉。
+ */
+export function CEETournamentPickStep({
+  match,
+  number,
+  onDone,
+}: {
+  match: CEETournamentMatchView;
+  number: number;
+  onDone: () => void;
+}) {
+  const [waiting, setWaiting] = useState(false);
+  const form = useCEETournamentForm(onDone, (code) => setWaiting(code === "MATCH_WAITING"));
+  const [pick, setPick] = useState<CEECharacterSummary | null>(null);
+  const start = async (force: boolean) => {
+    if (!pick) return;
+    setWaiting(false);
+    await form.submit("cee.tournament.ruling", {
+      ruling: { kind: "start", number, force, characterId: pick.id },
+    });
+  };
+  const absence = waiting ? absenceText(match) : null;
+  return (
+    <CEETournamentStepFrame
+      title={`出第 ${number} 题`}
+      description="选好的角色就是这一题的答案，开题之后选手才开始猜。"
+      problem={pick ? null : "先选一个角色"}
+      error={absence ? `${form.error}。${absence}` : form.error}
+      remedy={
+        waiting ? (
+          <Button variant="outline" size="sm" disabled={form.busy} onClick={() => void start(true)}>
+            不等了，直接出题
+          </Button>
+        ) : null
+      }
+      busy={form.busy}
+      submitLabel={`出第 ${number} 题`}
+      onBack={null}
+      onSubmit={() => start(false)}
+    >
+      <CEESearch
+        allowSubjects
+        disabled={form.busy}
+        onSelect={(character) => {
+          form.reset();
+          setWaiting(false);
+          setPick(character);
+        }}
+      />
+      <AnimatePresence initial={false} mode="popLayout">
+        {pick ? (
+          <motion.div
+            key={pick.id}
+            variants={readoutSwap}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            <CEETournamentPickedCharacter character={pick} />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </CEETournamentStepFrame>
+  );
+}
 
 /** 题号在点开时定下：写原因的工夫比赛可能已经到了下一题，那时由服务端拒绝，不会作废到别的题上。 */
 export function CEETournamentVoidStep({ number, onDone }: { number: number; onDone: () => void }) {

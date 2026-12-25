@@ -6,7 +6,7 @@ export const offOr = (value: number, text: string) => (value === 0 ? "关闭" : 
 export const scopeSummary = (settings: CEESettings) => [
   settings.useIndex
     ? `目录 ${settings.indexId ?? "未填"}`
-    : `${settings.startYear}–${settings.endYear} 前 ${settings.topNSubjects} 部`,
+    : `${settings.startYear}–${settings.endYear} ${settings.useSubjectPerYear ? "每年" : ""}前 ${settings.topNSubjects} 部`,
   settings.mainCharacterOnly ? "仅主角" : `每部 ${settings.characterNum} 人`,
   settings.addedSubjects.length ? `追加 ${settings.addedSubjects.length} 部` : "",
 ];

@@ -83,13 +83,27 @@ export const 对阵图瑞士轮: Story = scene("major", { tab: "bracket", query:
 export const 对阵图循环赛: Story = scene("league", { tab: "bracket", query: "?stage=a" });
 export const 成绩排名进行中: Story = scene("playoffs", { role: "player", tab: "standings" });
 export const 成绩排名已结束: Story = scene("finished", { role: "player", tab: "standings" });
-export const 管理赛制: Story = scene("drawPlanned", { role: "manager", tab: "manage" });
+export const 管理赛制: Story = scene("signup", { role: "manager", tab: "manage" });
+export const 管理赛制已锁定: Story = scene("drawPlanned", { role: "manager", tab: "manage" });
 export const 管理赛制已开打: Story = scene("playoffs", { role: "manager", tab: "manage" });
+/** 站点管理员能强行改已经开打的赛制。 */
+export const 管理赛制站点管理员: Story = scene("playoffs", {
+  role: "manager",
+  tab: "manage",
+  alter: ({ view, self }) => ({ view, self: { ...self, admin: true } }),
+});
+export const 管理赛制开局带分: Story = scene("unplaced", {
+  role: "manager",
+  tab: "manage",
+  query: "?stage=f",
+  alter: ({ view, self }) => ({ view: { ...view, locked: false }, self }),
+});
 /** 决赛只接走了各组第二名，另有一个阶段又接了同样的名次：两种提醒，都不拦着保存；还有一个阶段缺人。 */
 export const 管理赛制有提醒: Story = {
   ...scene("drawPlanned", { role: "manager", tab: "manage" }),
   beforeEach: () => {
-    const { view, self } = tournamentScene("drawPlanned", "manager");
+    const { view: base, self } = tournamentScene("drawPlanned", "manager");
+    const view = { ...base, locked: false };
     const [split, ...rest] = view.stages;
     const last = rest.at(-1)!;
     const entries = last.entries.map((entry) =>

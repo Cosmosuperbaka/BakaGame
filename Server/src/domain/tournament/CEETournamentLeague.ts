@@ -24,7 +24,7 @@ import {
 import {
   createCEETournamentMeetings,
   dealCEETournamentHeats,
-  requireCEETournamentDraw,
+  seatCEETournamentRound,
 } from "./CEETournamentHeats";
 
 export interface CEETournamentLeagueStage {
@@ -63,9 +63,8 @@ function pairRounds(
   let order = entrants;
   if (drawn && entrants) {
     const pools = [{ members: entrants, heats: [count] }];
-    const groups = draws.get(`${prefix}-g1`);
-    if (!groups) drawings.push({ round: "g1", pools, tiered: false, clash: () => 0 });
-    order = groups ? requireCEETournamentDraw(`${prefix}-g1`, groups, pools)[0]! : null;
+    const turn = { round: "g1", pools, tiered: false, clash: () => 0 };
+    order = seatCEETournamentRound(prefix, turn, draws, drawings)?.[0] ?? null;
   }
   return Array.from({ length: format.legs }, (_, leg) =>
     pairSlots(count).map((pairs) =>
@@ -88,17 +87,14 @@ function heatRounds(
   const heats = splitCEETournamentHeats(count, format.size);
   const meetings = createCEETournamentMeetings();
   const seat = (index: number): readonly (readonly string[])[] | null => {
-    if (!entrants || drawings.length > 0) return null;
+    if (!entrants || drawings.some(({ groups }) => !groups)) return null;
     if (heats.length === 1) return [entrants];
     const clash = (left: string, right: string) =>
       meetings.count(left, right) + Number(index === 0 && kin(left, right));
     if (!drawn) return dealCEETournamentHeats(entrants, heats, clash);
-    const round = `g${index + 1}`;
     const pools = [{ members: entrants, heats }];
-    const groups = draws.get(`${prefix}-${round}`);
-    if (groups) return requireCEETournamentDraw(`${prefix}-${round}`, groups, pools);
-    drawings.push({ round, pools, tiered: false, clash });
-    return null;
+    const turn = { round: `g${index + 1}`, pools, tiered: false, clash };
+    return seatCEETournamentRound(prefix, turn, draws, drawings);
   };
   return Array.from({ length: format.legs }, (_, index) => {
     const seated = seat(index);

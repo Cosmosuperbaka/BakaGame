@@ -12,9 +12,10 @@ import { Dialog, DialogContent } from "@/components/ui/Dialog";
 import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { useCEETournamentConfirm } from "@/hooks/UseCEETournamentForm";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
-import { absenceText, nextRuling, rulingText } from "@/lib/tournament/Live";
+import { absenceText, nextRuling, refereePicks, rulingText } from "@/lib/tournament/Live";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
 import {
+  CEETournamentPickStep,
   CEETournamentRulingAwardStep,
   CEETournamentSwapCrewStep,
   CEETournamentVoidStep,
@@ -34,8 +35,14 @@ function NextStep({ match }: { match: CEETournamentMatchView }) {
     reason: string;
   } | null>(null);
   const ruling = nextRuling(match);
+  // 裁判出题时先选角色；题号跟着点开的那一刻走，选的工夫别的裁判开了题就由服务端拒绝。
+  const [picking, setPicking] = useState<{ open: boolean; number: number } | null>(null);
   const press = (event: MouseEvent<HTMLButtonElement>) => {
     capture(event);
+    if (ruling.kind === "start" && refereePicks(match)) {
+      setPicking({ open: true, number: ruling.number });
+      return;
+    }
     void run(
       "cee.tournament.ruling",
       { ruling },
@@ -78,6 +85,22 @@ function NextStep({ match }: { match: CEETournamentMatchView }) {
           forcing ? force("cee.tournament.ruling", { ruling: forcing.ruling }) : undefined
         }
       />
+      <Dialog
+        open={picking?.open ?? false}
+        origin={origin}
+        onOpenChange={(open) => setPicking((current) => current && { ...current, open })}
+      >
+        <DialogContent framed>
+          {picking ? (
+            <CEETournamentPickStep
+              key={picking.number}
+              match={match}
+              number={picking.number}
+              onDone={() => setPicking((current) => current && { ...current, open: false })}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

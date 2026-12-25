@@ -47,18 +47,28 @@ function blankGroups({ total }: Draw, { format, seats }: Pick<Stage, "format" | 
   if (drawsPlaces({ format })) return [blank(count)];
   return format.size === 2 ? Array.from({ length: Math.floor(total / 2) }, () => blank(2)) : [];
 }
+/** 一轮分成的各组（或各场）叫什么。 */
+export function roundTitles(
+  stage: Pick<Stage, "id" | "format">,
+  sizes: readonly number[],
+  stages: readonly Pick<CEETournamentStage, "id" | "name" | "entries">[]
+): string[] {
+  if (drawsPlaces(stage)) return sizes.map(() => "签位");
+  return stage.format.kind === "split"
+    ? groupTitles(stage.id, sizes, stages)
+    : sizes.map((size, index) => (size > 1 ? `第 ${index + 1} 场` : "轮空"));
+}
 export function drawGroups(
   draw: Draw,
   stage: Pick<Stage, "id" | "format" | "seats">,
   stages: readonly Pick<CEETournamentStage, "id" | "name" | "entries">[]
 ): DrawGroup[] {
   const groups = draw.groups.length ? draw.groups : blankGroups(draw, stage);
-  const sizes = groups.map((slots) => slots.length);
-  if (drawsPlaces(stage)) return groups.map((slots) => ({ title: "签位", slots }));
-  const titles =
-    stage.format.kind === "split"
-      ? groupTitles(stage.id, sizes, stages)
-      : sizes.map((size, index) => (size > 1 ? `第 ${index + 1} 场` : "轮空"));
+  const titles = roundTitles(
+    stage,
+    groups.map((slots) => slots.length),
+    stages
+  );
   return groups.map((slots, index) => ({ title: titles[index]!, slots }));
 }
 /** 台下一行排几组：不超过 `most`；组数不多时不让最后一组单独掉到下一行。 */
@@ -129,7 +139,8 @@ export interface DrawPlan {
 export function drawPlans(
   stage: Pick<Stage, "format" | "pairing" | "seats" | "draws" | "drawable">
 ): DrawPlan[] {
-  const { seats, draws, drawable } = stage;
+  const { pairing, seats, draws, drawable } = stage;
+  if (pairing !== "draw") return [];
   return ceeTournamentDrawRounds(stage, seats.length).flatMap((round) => {
     const plan = draws.find((draw) => draw.round === round) ?? null;
     if (plan && plan.status !== "scheduled") return [];

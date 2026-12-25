@@ -6,7 +6,12 @@ import type {
   CEETournamentStageView,
 } from "@bakagame/shared";
 import { matchEntrants, type TournamentEntrants } from "./Entrants";
-import { slotText, TOURNAMENT_MATCH_STATUS_TEXT, type TournamentMatchStatus } from "./Labels";
+import {
+  PLACING_WAIT,
+  slotText,
+  TOURNAMENT_MATCH_STATUS_TEXT,
+  type TournamentMatchStatus,
+} from "./Labels";
 import { formatMatchTime, formatPlanned } from "./Time";
 
 // ==================== 一场对局画成卡片要的东西 ====================
@@ -170,7 +175,7 @@ export function cutAfter(places: readonly number[], line: number): number {
 export function nodeMatchup(
   node: CEETournamentNode,
   match: CEETournamentMatchEntry | undefined,
-  stage: Pick<CEETournamentStageView, "format" | "nodes" | "seats">,
+  stage: Pick<CEETournamentStageView, "format" | "pairing" | "nodes" | "seats">,
   stages: readonly Pick<CEETournamentStageView, "id" | "name">[],
   entrants: TournamentEntrants,
   now: number
@@ -187,7 +192,10 @@ export function nodeMatchup(
     cut: node.slots.length > 2 && node.up > 0 ? node.up : null,
     bestOf: node.bestOf,
     game: null,
-    caption: TOURNAMENT_MATCH_STATUS_TEXT[status],
+    caption:
+      status === "undrawn" && stage.pairing === "manual"
+        ? PLACING_WAIT
+        : TOURNAMENT_MATCH_STATUS_TEXT[status],
     special: false,
     awarded: false,
   };

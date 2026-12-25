@@ -34,12 +34,15 @@ function Shown({
   view,
   matchId,
   role,
+  admin = false,
 }: {
   view: CEETournamentView;
   matchId: string;
   role: TournamentRole;
+  admin?: boolean;
 }) {
-  const { self } = tournamentScene("finished", role);
+  const { self: viewer } = tournamentScene("finished", role);
+  const self = viewer && { ...viewer, admin };
   return (
     <MemoryRouter>
       <CEETournamentScopeContext.Provider value={useCEETournamentScopeValue(view, self, openMatch)}>
@@ -53,8 +56,13 @@ function Shown({
     </MemoryRouter>
   );
 }
-const show = (view: CEETournamentView, nodeId: string, role: TournamentRole = "guest") => {
-  render(<Shown view={view} matchId={idOf(view, nodeId)} role={role} />);
+const show = (
+  view: CEETournamentView,
+  nodeId: string,
+  role: TournamentRole = "guest",
+  admin = false
+) => {
+  render(<Shown view={view} matchId={idOf(view, nodeId)} role={role} admin={admin} />);
   return within(screen.getByRole("dialog"));
 };
 
@@ -142,6 +150,37 @@ describe("本场数据", () => {
   });
 });
 
+describe("删除", () => {
+  const { view } = tournamentScene("finished", "manager");
+
+  it("开过题的主办方删不了；站点管理员能删，先列出会跟着作废的", async () => {
+    expect(show(view, "p-u1-0", "manager").queryByRole("button", { name: "删除" })).toBeNull();
+    cleanup();
+    const matchId = idOf(view, "p-u1-0");
+    const later = idOf(view, "p-u2-0");
+    const dialog = show(view, "p-u1-0", "manager", true);
+    send.mockImplementation((type: string, payload: { force?: true }) =>
+      type === "cee.tournament.matchRemove" && !payload.force
+        ? rejectedProtocol({
+            code: "FORCE_REQUIRED",
+            message: "后面已经开打",
+            details: { draws: [], matchIds: [later] },
+          })
+        : Promise.resolve({})
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "删除" }));
+    const asking = within(await screen.findByRole("dialog", { name: /^强行删除/ }));
+    expect(asking.getAllByRole("listitem")).toHaveLength(1);
+    await userEvent.click(asking.getByRole("button", { name: "强行删除" }));
+    const removals = send.mock.calls.filter(([type]) => type === "cee.tournament.matchRemove");
+    const base = { tournamentId: view.id, matchId };
+    expect(removals.map(([, payload]) => payload)).toEqual([
+      { ...base, force: undefined },
+      { ...base, force: true },
+    ]);
+  });
+});
+
 describe("改判", () => {
   it("后面已经开打的不给改判，说明是哪一场并能直接打开", async () => {
     const { view } = tournamentScene("finished", "manager");
@@ -158,6 +197,33 @@ describe("改判", () => {
       { nodeId: null, matchId: next.matchId },
       expect.anything()
     );
+  });
+
+  it("站点管理员能强行改判：先列出后面要重来的，点头了才带着强行再交一次", async () => {
+    const { view } = tournamentScene("finished", "manager");
+    const dialog = show(view, "p-u1-0", "manager", true);
+    await userEvent.click(dialog.getByRole("button", { name: "改判" }));
+    await userEvent.type(await dialog.findByRole("textbox"), "录像复核");
+    const next = idOf(view, "p-u2-0");
+    send.mockImplementation((_type, payload: { force?: true }) =>
+      payload.force
+        ? Promise.resolve({})
+        : rejectedProtocol({
+            code: "FORCE_REQUIRED",
+            message: "后面已经开打",
+            details: { draws: [], matchIds: [next] },
+          })
+    );
+    const form = dialog.getByRole("textbox").closest("form")!;
+    await userEvent.click(within(form).getByRole("button", { name: "改判" }));
+    const asking = within(await screen.findByRole("dialog", { name: "强行改判？" }));
+    expect(asking.getAllByRole("listitem")).toHaveLength(1);
+    await userEvent.click(asking.getByRole("button", { name: "强行改判" }));
+    const awards = send.mock.calls.filter(([type]) => type === "cee.tournament.matchAward");
+    expect(awards.map(([, payload]) => (payload as { force?: true }).force)).toEqual([
+      undefined,
+      true,
+    ]);
   });
 
   it("被服务端拒绝时，错误旁边能直接打开挡路的那一场", async () => {

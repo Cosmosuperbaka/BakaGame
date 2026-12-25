@@ -9,6 +9,7 @@ import {
   CEE_TOURNAMENT_LIMITS as LIMITS,
   ceeTournamentStageSize,
   ceeTournamentUntilOptions,
+  hasCEETournamentDuels,
   hasCEETournamentThirdPlace,
   shareCEETournament,
 } from "@bakagame/shared/values";
@@ -99,16 +100,19 @@ function FormatPicker({
 const BEST_OF = (["1", "3", "5", "7"] as const).map((value) => ({ value, label: value }));
 function BestOfField({
   label,
+  description,
   value,
   onChange,
 }: {
   label: string;
+  description?: string;
   value: CEETournamentBestOf;
   onChange: (value: CEETournamentBestOf) => void;
 }) {
   return (
     <SettingSegmented
       label={label}
+      description={description}
       value={`${value}`}
       options={BEST_OF}
       onValueChange={(next) => onChange(Number(next) as CEETournamentBestOf)}
@@ -149,13 +153,14 @@ function KnockoutFields({ stage, format, onChange }: FieldProps<"single" | "doub
           onChange={(until) => patch({ until: Number(until) })}
         />
       ) : null}
-      {brawl ? null : (
+      {!brawl || hasCEETournamentDuels(format, entrants) ? (
         <BestOfField
-          label="每场局数（BO）"
+          label={brawl ? "只有两方时的局数（BO）" : "每场局数（BO）"}
+          description={brawl ? "人数凑不满，有的场次只有两方；三方以上的只打一局。" : undefined}
           value={format.bestOf}
           onChange={(bestOf) => patch({ bestOf })}
         />
-      )}
+      ) : null}
       {!brawl && crowning ? (
         <>
           <BestOfField
@@ -354,11 +359,20 @@ function SplitFields({ stage, format, onChange }: FieldProps<"split">) {
 const PAIRING_OPTIONS = [
   { value: "seeded" as const, label: "按种子" },
   { value: "draw" as const, label: "抽签" },
+  { value: "manual" as const, label: "手动" },
 ];
+const SPLIT_NOTE: Record<CEETournamentStage["pairing"], string> = {
+  seeded: "种子靠前的分散到各组。",
+  draw: "开打前抽签分组。",
+  manual: "人齐之后，由你在对阵图上把每一方放进各组。",
+};
 function pairingNote(stage: CEETournamentStage): string {
   const { format, pairing } = stage;
-  if (format.kind === "split")
-    return pairing === "draw" ? "开打前抽签分组。" : "种子靠前的分散到各组。";
+  if (format.kind === "split") return SPLIT_NOTE[pairing];
+  if (pairing === "manual")
+    return drawsPlaces(stage)
+      ? "人齐之后，由你在对阵图上排好签位，各轮对手跟着定下来。"
+      : "每一轮人齐之后，由你在对阵图上排谁对谁。";
   if (pairing === "draw")
     return drawsPlaces(stage)
       ? "开打前抽一次签位，各轮对手跟着定下来，抽好就不能重抽。"

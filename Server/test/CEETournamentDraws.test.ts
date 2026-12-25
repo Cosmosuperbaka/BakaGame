@@ -4,7 +4,6 @@ import {
   finishCEETournamentMatch,
   freezeCEETournamentMatch,
 } from "../src/domain/tournament/CEETournamentArrangement";
-import { changeCEETournamentStages } from "../src/domain/tournament/CEETournamentDirectory";
 import {
   advanceCEETournamentDraws,
   ceeTournamentDrawNextAt,
@@ -34,6 +33,7 @@ import {
   matchDraft,
   nodeContest,
   tournamentWithTeams,
+  withStages,
 } from "./support/CEETournamentRecords";
 import {
   entrantNames,
@@ -52,23 +52,20 @@ const manual = { reveal: "manual", at: LATER } as const;
 const auto = { reveal: "auto", at: LATER } as const;
 const STEP = LIMITS.drawStepMs;
 
-const withStages = (count: number, ...stages: CEETournamentStage[]) => {
-  const teams = tournamentWithTeams(count);
-  return changeCEETournamentStages(teams, teams.revision, stages);
-};
-/** 四队瑞士轮，两胜出线、两败淘汰，每轮抽签。 */
-const swiss = () => {
-  const teams = tournamentWithTeams(4);
-  return changeCEETournamentStages(teams, teams.revision, [
+const withTeams = (count: number, ...stages: CEETournamentStage[]) =>
+  withStages(tournamentWithTeams(count), ...stages);
+/** 瑞士轮，两胜出线、两败淘汰，缺省四队、每轮抽签。 */
+const swiss = (teams = 4, pairing: CEETournamentStage["pairing"] = "draw") =>
+  withTeams(
+    teams,
     stageOf(
       "a",
       "swiss",
-      [seedsOf(teams.teams.map((team) => team.id))],
+      [seedsOf(entrantNames(teams, "team"))],
       { wins: 2, losses: 2 },
-      DRAW
-    ),
-  ]);
-};
+      { pairing }
+    )
+  );
 const drawOf = (record: CEETournamentRecord, round: string) =>
   record.draws.find((draw) => draw.round === round);
 const nodesOf = (record: CEETournamentRecord, round: string) =>
@@ -108,13 +105,16 @@ describe("直接抽好公布", () => {
     expect(locked.map(codeOf)).toEqual(["DRAW_LOCKED", "DRAW_LOCKED", "DRAW_LOCKED"]);
   });
 
-  test("上一轮没打完，这一轮的人没齐，还不能抽", () => {
-    const record = drawCEETournamentNow(swiss(), FIRST, NOW, seededRandom(7));
-    const early = () => drawCEETournamentNow(record, SECOND, NOW, seededRandom(7));
-    expect(codeOf(early)).toBe("DRAW_NOT_READY");
-    const played = playRound(record, "r1");
-    // 四队打完一轮，一胜组与一败组各只剩一场，谁对谁已经定了，不用再抽。
-    expect(ceeTournamentDrawRounds(played.stages[0]!, 4)).toEqual(["r1"]);
+  test("上一轮没打完，这一轮的人没齐，还不能抽；谁对谁已经定了的一轮不用抽", () => {
+    const drawn = (teams: number) =>
+      drawCEETournamentNow(swiss(teams), FIRST, NOW, seededRandom(7));
+    const next = (record: CEETournamentRecord) =>
+      codeOf(() => drawCEETournamentNow(record, SECOND, NOW, seededRandom(7)));
+    expect(next(drawn(8))).toBe("DRAW_NOT_READY");
+    expect(next(playRound(drawn(8), "r1"))).toBeNull();
+    // 四队打完一轮，一胜组与一败组各只剩一场。
+    const played = playRound(drawn(4), "r1");
+    expect(next(played)).toBe("DRAW_NOT_FOUND");
     expect(nodesOf(played, "r2").every((node) => node.status === "ready")).toBe(true);
   });
 });
@@ -131,7 +131,7 @@ describe("约好时间的直播抽签", () => {
     const past = () => planCEETournamentDraw(record, FIRST, { ...manual, at: NOW }, NOW);
     expect(codeOf(past)).toBe("INVALID_TIME");
     expect(codeOf(() => planCEETournamentDraw(record, SECOND, manual, NOW))).toBe("DRAW_NOT_FOUND");
-    const seeded = withStages(
+    const seeded = withTeams(
       4,
       stageOf("a", "swiss", [seedsOf(["team1", "team2", "team3", "team4"])])
     );
@@ -198,12 +198,7 @@ describe("约好时间的直播抽签", () => {
   });
 
   test("到点了人还没齐就先等着，人齐了马上开", () => {
-    const ids = entrantNames(8, "team");
-    const teams = tournamentWithTeams(8);
-    let record = changeCEETournamentStages(teams, teams.revision, [
-      stageOf("a", "swiss", [seedsOf(ids)], { wins: 2, losses: 2 }, DRAW),
-    ]);
-    record = drawCEETournamentNow(record, FIRST, NOW, seededRandom(1));
+    let record = drawCEETournamentNow(swiss(8), FIRST, NOW, seededRandom(1));
     record = planCEETournamentDraw(record, SECOND, auto, NOW);
     expect(advanceCEETournamentDraws(record, LATER, seededRandom(1))).toBe(record);
     expect(nextCEETournamentDrawAt(record, LATER)).toBeNull();

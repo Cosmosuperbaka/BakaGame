@@ -317,8 +317,9 @@ export class CEETournamentEngine {
     runtime.archived = ceeTournamentPhaseOf(record, now) === "finished";
     this.ctx.journal.save(record);
     for (const [accountId, wallet] of released) this.setWallet(runtime, accountId, wallet);
-    for (const matchId of runtime.matches.keys())
-      if (!record.matches.some((match) => match.id === matchId)) runtime.matches.delete(matchId);
+    const kept = new Set(record.matches.map(({ id }) => id));
+    for (const matches of [runtime.matches, runtime.stats])
+      for (const matchId of matches.keys()) if (!kept.has(matchId)) matches.delete(matchId);
   }
 
   /** 换上一个人改过的钱包。 */

@@ -23,7 +23,7 @@ import {
 import {
   createCEETournamentMeetings,
   dealCEETournamentHeats,
-  requireCEETournamentDraw,
+  seatCEETournamentRound,
 } from "./CEETournamentHeats";
 
 export interface CEETournamentPoolStage {
@@ -82,7 +82,7 @@ function createTable(
   const drawings: CEETournamentDrawing[] = [];
   const meetings = createCEETournamentMeetings();
 
-  /** 各场坐谁；人还不知道、或还没抽签为 null。 */
+  /** 各场坐谁；人还不知道、还没抽、或主办方还没排的为 null。 */
   const seat = (plan: Round, pool: Pool): readonly (readonly string[])[] | null => {
     if (!pool) return null;
     // 只剩一场时谁都在场，不用抽。
@@ -91,12 +91,15 @@ function createTable(
     const clash = (left: string, right: string) =>
       meetings.count(left, right) + Number(first && kin(left, right));
     if (!drawn) return dealCEETournamentHeats(pool, plan.heats, clash);
-    const round = `${LANES[plan.lane]}${plan.round}`;
     const pools = [{ members: pool, heats: plan.heats }];
-    const groups = draws.get(`${prefix}-${round}`);
-    if (groups) return requireCEETournamentDraw(`${prefix}-${round}`, groups, pools);
-    drawings.push({ round, pools, tiered: false, clash });
-    return null;
+    const turn = { round: `${LANES[plan.lane]}${plan.round}`, pools, tiered: false, clash };
+    return seatCEETournamentRound(prefix, turn, draws, drawings);
+  };
+
+  /** 三方以上的只打一局；混战里凑不满、只有两方的照约好的局数打，决赛也不例外。 */
+  const bestOfHeat = (heat: number, lane: Round["lane"]) => {
+    if (heat > 2) return 1;
+    return lane === "final" && format.size === 2 ? format.finalBestOf : format.bestOf;
   };
 
   const play = (plan: Round, pool: Pool): Played => {
@@ -126,7 +129,7 @@ function createTable(
           })),
           up: size === 1 ? 0 : keep,
           down: size === 1 ? 0 : size - keep,
-          bestOf: format.size > 2 ? 1 : plan.lane === "final" ? format.finalBestOf : format.bestOf,
+          bestOf: bestOfHeat(size, plan.lane),
           record: null,
         },
         fixtures,

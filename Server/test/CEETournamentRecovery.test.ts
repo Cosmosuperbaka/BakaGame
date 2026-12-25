@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { CEE_TOURNAMENT_RESUME_MS as RESUME } from "../src/application/tournament/CEETournamentMatches";
 import { arrangeCEETournamentMatches } from "../src/domain/tournament/CEETournamentArrangement";
-import { changeCEETournamentStages } from "../src/domain/tournament/CEETournamentDirectory";
 import { createStateSyncSender, STATE_BACKLOG_SHED_BYTES } from "../src/transport/StateSync";
 import { decodeFrame } from "./StateSyncFixtures";
 import {
@@ -25,6 +24,7 @@ import {
   nodeContest,
   tournamentInfo,
   tournamentWithTeams,
+  withStages,
 } from "./support/CEETournamentRecords";
 import { seedsOf, stageOf } from "./support/CEETournamentSimulator";
 
@@ -446,9 +446,7 @@ describe("赛事恢复：读库", () => {
     await arena.advance(0);
     const teams = tournamentWithTeams(2);
     const entrantIds = teams.teams.map((team) => team.id);
-    const staged = changeCEETournamentStages(teams, teams.revision, [
-      stageOf("a", "single", [seedsOf(entrantIds)]),
-    ]);
+    const staged = withStages(teams, stageOf("a", "single", [seedsOf(entrantIds)]));
     const [final] = arrangeCEETournamentMatches(
       staged,
       [{ match: matchDraft(nodeContest("a-u1-0")), crew: ANY_CREW }],

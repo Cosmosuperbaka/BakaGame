@@ -136,4 +136,5 @@ it("主办方只看到还没抽的各轮：人齐没齐、约没约过", () => {
   const running = { ...split.draws[0]!, status: "drawing" as const };
   expect(drawPlans({ ...split, draws: [running] })).toEqual([]);
   expect(drawPlans({ ...split, pairing: "seeded" })).toEqual([]);
+  expect(drawPlans({ ...split, pairing: "manual" })).toEqual([]);
 });

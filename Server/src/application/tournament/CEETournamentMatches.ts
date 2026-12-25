@@ -1,6 +1,6 @@
 // ==================== 赛事：对局推进 ====================
 // 选手的作答、裁判的裁决、计时与掉线都写成事件，由领域层应用；这里只管此刻能不能做、谁来触发。
-import type { CEECharacterView, CEESettings } from "../../shared/CEE";
+import type { CEECharacterSummary, CEECharacterView, CEESettings } from "../../shared/CEE";
 import {
   CEE_TOURNAMENT_LIMITS,
   type CEETournamentPayload,
@@ -30,6 +30,7 @@ import {
   type CEETournamentMatchRecord,
   type CEETournamentRecord,
 } from "../../domain/tournament/CEETournamentRecord";
+import type { CEETournamentAuthority } from "../../domain/tournament/CEETournamentReschedule";
 import { playedCEETournamentSeries } from "../../domain/tournament/CEETournamentScoring";
 import { judgeCEEGuess } from "../../domain/CEERound";
 import { AppError } from "../../domain/Errors";
@@ -192,20 +193,40 @@ export class CEETournamentMatches {
 
   private requireStartable(
     scene: CEETournamentScene,
-    { number, force }: Pick<RulingOf<"start">, "number" | "force">
+    { number, force, characterId }: Omit<RulingOf<"start">, "kind">
   ): void {
     const problem = ceeTournamentStartProblem(scene);
     if (problem) throw new AppError("INVALID_PHASE", problem);
     if (number !== (scene.state.play?.question?.number ?? 0) + 1)
       throw new AppError("QUESTION_CHANGED", "比赛已经进到别的题了");
+    const byReferee = isCEETournamentRefereePicking(scene);
+    if (byReferee && characterId === undefined)
+      throw new AppError("ANSWER_REQUIRED", "这一场由裁判出题，请先选好角色");
+    if (!byReferee && characterId !== undefined)
+      throw new AppError("MATCH_CHANGED", "这一场改成系统抽题了，请重新开题");
+    if (characterId !== undefined && scene.state.play?.usedAnswers.includes(characterId))
+      throw new AppError("ANSWER_USED", "这个角色在这一场已经出过了，请换一个");
     requirePresent(scene, force);
   }
+  /** 裁判出题时选的是谁，给其他裁判表态时看；别的裁决为 null。 */
+  async pickOf(
+    { record, match }: CEETournamentScene,
+    ruling: CEETournamentRuling
+  ): Promise<CEECharacterSummary | null> {
+    if (ruling.kind !== "start" || ruling.characterId === undefined) return null;
+    const { settings } = ceeTournamentRulesOf(record, match);
+    const { id, name, nameCn, imageUrl } = await this.ctx.data.getCharacter(
+      ruling.characterId,
+      settings
+    );
+    return imageUrl === undefined ? { id, name, nameCn } : { id, name, nameCn, imageUrl };
+  }
 
-  /** 开下一题：抽题要等题库，先占住位置，抽完再核对一遍还能不能开。 */
+  /** 开下一题：抽题、查裁判选的角色都要等题库，先占住位置，拿到之后再核对一遍还能不能开。 */
   private async start(
     runtime: CEETournamentRuntime,
     matchId: string,
-    ruling: Pick<RulingOf<"start">, "number" | "force">,
+    ruling: Omit<RulingOf<"start">, "kind">,
     by: string[]
   ): Promise<void> {
     const { ctx } = this;
@@ -218,7 +239,10 @@ export class CEETournamentMatches {
     state.picking = true;
     ctx.changed(runtime, matchId);
     try {
-      const answer = await this.pickAnswer(settings, state.play?.usedAnswers ?? []);
+      const answer =
+        ruling.characterId === undefined
+          ? await this.pickAnswer(settings, state.play?.usedAnswers ?? [])
+          : await ctx.data.getCharacter(ruling.characterId, settings);
       const franchise = await ctx.franchiseOf(answer.id);
       state.picking = false;
       requireCEETournamentAlive(ctx, runtime);
@@ -259,7 +283,8 @@ export class CEETournamentMatches {
     runtime: CEETournamentRuntime,
     matchId: string,
     award: Pick<RulingOf<"award">, "ranking" | "note">,
-    by: string[]
+    by: string[],
+    authority: CEETournamentAuthority = "manager"
   ): void {
     const { result } = requireCEETournamentMatch(runtime.record, matchId);
     const { play } = ceeTournamentMatchState(runtime, matchId);
@@ -267,9 +292,10 @@ export class CEETournamentMatches {
     const record = awardCEETournamentMatch(
       runtime.record,
       matchId,
-      { ...award, by },
+      { ranking: award.ranking, note: award.note, by },
       played,
-      this.ctx.now()
+      this.ctx.now(),
+      authority
     );
     if (play?.question?.phase === "guessing")
       return this.emit(runtime, matchId, { type: "voided", note: "已裁定赛果", by }, { record });
@@ -469,6 +495,13 @@ export class CEETournamentMatches {
   }
 }
 
+/** 这一场由裁判选角色出题，不由系统抽。 */
+export const isCEETournamentRefereePicking = ({
+  record,
+  match,
+}: Pick<CEETournamentScene, "record" | "match">): boolean =>
+  ceeTournamentRulesOf(record, match).settings.answerMode === "manual";
+
 /** 该在场的人不在时不往下走；`force` 表示决定不等了。 */
 function requirePresent(scene: CEETournamentScene, force: boolean): void {
   const hold = force ? null : ceeTournamentHold(scene);
@@ -482,6 +515,8 @@ function autoStepOf(scene: CEETournamentScene): "start" | "nextGame" | null {
   if (ceeTournamentEmptyEntrant(scene) !== null || lacksCEETournamentDirector(scene)) return null;
   if (play && ceeTournamentPlayProblem(play, "nextGame") === null)
     return ceeTournamentWindowOf(match, play, now) === "open" ? "nextGame" : null;
+  // 裁判出题的要等他选好角色，不能自己开。
+  if (isCEETournamentRefereePicking(scene)) return null;
   return ceeTournamentStartProblem(scene) === null ? "start" : null;
 }
 

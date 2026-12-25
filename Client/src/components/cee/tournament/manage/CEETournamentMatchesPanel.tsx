@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarClock, Plus } from "lucide-react";
+import { CalendarClock, Lock, Plus } from "lucide-react";
 import { Link } from "react-router";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
 import { Button } from "@/components/ui/Button";
@@ -83,6 +83,8 @@ export function CEETournamentMatchesPanel() {
   const show = PROGRAM_STATES.find((state) => state === params.get("show")) ?? usual;
   const shown = programSections(program, show);
   const later = show === "open" || show === "ready" ? laterText(program) : null;
+  // 排好了赛制却没锁定：赛程里的对局一场都还不能安排。
+  const unlocked = !view.locked && view.stages.length > 0 && show !== "done";
   useActiveTabIntoView(scroller, show);
   // 勾上之后被别的管理员排掉的，不再算数。
   const ready = rows.filter(({ state }) => state === "ready");
@@ -172,7 +174,7 @@ export function CEETournamentMatchesPanel() {
           </div>
         </CEETournamentSection>
       ))}
-      {shown.length || later ? null : (
+      {shown.length || later || unlocked ? null : (
         <CEETournamentEmpty
           icon={CalendarClock}
           action={
@@ -188,7 +190,21 @@ export function CEETournamentMatchesPanel() {
             : `没有${TOURNAMENT_MANAGE_STATUS_TEXT[show]}的对局。`}
         </CEETournamentEmpty>
       )}
-      {later ? <p className="text-sm text-muted-foreground tabular-nums">{later}</p> : null}
+      {unlocked ? (
+        <CEETournamentEmpty
+          icon={Lock}
+          action={
+            <Button asChild variant="outline">
+              <Link to={tournamentManagePath(view.id, "format")}>去锁定赛制</Link>
+            </Button>
+          }
+        >
+          整个赛制锁定之后，才能安排赛程里的对局。
+        </CEETournamentEmpty>
+      ) : null}
+      {later && !unlocked ? (
+        <p className="text-sm text-muted-foreground tabular-nums">{later}</p>
+      ) : null}
       <ChosenBar
         count={chosen.size}
         onArrange={(event) => setArranging({ open: true, origin: originOfEvent(event) })}

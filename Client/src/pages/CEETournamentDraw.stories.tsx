@@ -12,7 +12,7 @@ import { serverNow } from "@/stores/UseServerClock";
 import CEETournamentPage from "./CEETournamentPage";
 
 const meta = {
-  title: "页面/CEE 锦标赛/抽签",
+  title: "页面/CEE 锦标赛/定对阵",
   component: CEETournamentPage,
   tags: ["page"],
   parameters: { layout: "fullscreen" },
@@ -136,6 +136,33 @@ export const 瑞士轮抽签: Story = page("major", "m", "guest", (view) => {
     ),
   };
 });
+// ---------- 主办方自己排 ----------
+
+export const 等主办方排: Story = page("unplaced", "o", "guest");
+export const 主办方排对阵: Story = page("unplaced", "o", "manager");
+export const 主办方排下一阶段: Story = page("placed", "l", "manager");
+export const 主办方改排好的: Story = page("placed", "l", "manager", (view) => ({
+  ...view,
+  stages: view.stages.map((stage) => ({
+    ...stage,
+    manual: stage.manual.map((round) => ({ ...round, placed: true })),
+  })),
+}));
+/** 站点管理员连打过的一轮都能作废重来。 */
+export const 站点管理员作废重来: Story = tournamentPageScene("placed", {
+  role: "manager",
+  tab: "bracket",
+  query: "?stage=o",
+  alter: ({ view, self }) => ({ view, self: { ...self, admin: true } }),
+});
+export const 赛制还没锁定: Story = page("unplaced", "o", "manager", (view) => ({
+  ...view,
+  locked: false,
+}));
+export const 开局带分的阶段: Story = page("placed", "f", "guest");
+
+// ---------- 签位 ----------
+
 export const 循环赛约好了: Story = page("placesPlanned", "g", "guest");
 export const 循环赛抽签位: Story = page("placesDrawing", "g", "manager");
 export const 主页预告: Story = tournamentPageScene("drawPlanned", { tab: "home" });

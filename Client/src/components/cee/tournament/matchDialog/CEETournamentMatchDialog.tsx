@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { FormAlert } from "@/components/account/FormAlert";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/Dialog";
-import { useCEETournamentConfirm } from "@/hooks/UseCEETournamentForm";
+import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { phaseSwap } from "@/lib/motion/Choreography";
 import type { OriginPoint } from "@/lib/motion/Origin";
@@ -14,6 +15,7 @@ import { CEETournamentAwardStep } from "./CEETournamentAwardStep";
 import { CEETournamentCrewStep } from "./CEETournamentCrewStep";
 import { CEETournamentExtendStep } from "./CEETournamentExtendStep";
 import { CEETournamentMatchDetail } from "./CEETournamentMatchDetail";
+import { CEETournamentForceDialog } from "../CEETournamentForceDialog";
 import { useCEETournamentScope, type TournamentMatchTarget } from "../CEETournamentScope";
 
 type Step = Exclude<MatchAction, "remove">;
@@ -40,21 +42,36 @@ function StepBody({ focus, children }: { focus: boolean; children: ReactNode }) 
 /** 详情与各项管理操作是同一个弹窗里的几步，做完或返回都回到详情。 */
 function MatchSteps({ target, onClose }: { target: TournamentMatchTarget; onClose: () => void }) {
   const { view, self } = useCEETournamentScope();
-  const confirm = useCEETournamentConfirm();
   const { origin, capture } = useOriginTracker();
   const [step, setStep] = useState<Step | null>(null);
   const [moved, setMoved] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const removal = useCEETournamentForm(() => {
+    useCEEStore.getState().showToast("已删除", "success");
+    onClose();
+  });
   const found = locateMatch(view, target);
   if (!found) return <DialogTitle>这场对局已经被删除</DialogTitle>;
   const { match, node, stage, title } = found;
   const manage = self?.manage ?? false;
-  if (manage && node?.status === "ready" && !match)
+  if (manage && view.locked && node?.status === "ready" && !match)
     return <CEETournamentArrangeStep {...found} onBack={null} onDone={onClose} />;
+  const remove = async (force?: true) => {
+    if (!match) return;
+    await removal.submit("cee.tournament.matchRemove", {
+      tournamentId: view.id,
+      matchId: match.id,
+      force,
+    });
+  };
+  const refund = "押了这一场的会全部退回。";
   const act = (action: MatchAction, event: { currentTarget: EventTarget | null }) => {
     if (action === "remove") {
       capture(event);
-      setRemoving(true);
+      removal.reset();
+      // 开过题的只有站点管理员能删，服务端会先列出跟着作废的再问一次，这里不必先问。
+      if (match?.begun) void remove();
+      else setRemoving(true);
       return;
     }
     setMoved(true);
@@ -87,6 +104,8 @@ function MatchSteps({ target, onClose }: { target: TournamentMatchTarget; onClos
               <CEETournamentMatchDetail
                 target={target}
                 onClose={onClose}
+                busy={removal.busy && !removing}
+                error={removing ? null : removal.error}
                 onAction={manage ? act : null}
               />
             )}
@@ -94,23 +113,31 @@ function MatchSteps({ target, onClose }: { target: TournamentMatchTarget; onClos
         </motion.div>
       </AnimatePresence>
       <ConfirmDialog
-        open={removing}
+        open={removing && !removal.loss}
         onOpenChange={setRemoving}
         origin={origin}
         title={`删除「${title}」？`}
-        description={`${node ? "这一场会回到待安排，可以重新定时间。" : "这场表演赛会从赛程里去掉。"}押了这一场的会全部退回。`}
+        description={`${node ? "这一场会回到待安排，可以重新定时间。" : "这场表演赛会从赛程里去掉。"}${refund}`}
         confirmLabel="删除"
-        onConfirm={async () => {
-          if (!match) return null;
-          const failure = await confirm("cee.tournament.matchRemove", {
-            tournamentId: view.id,
-            matchId: match.id,
-          });
-          if (failure === null) {
-            useCEEStore.getState().showToast("已删除", "success");
-            onClose();
-          }
-          return failure;
+        busy={removal.busy}
+        onConfirm={() => void remove()}
+      >
+        {removal.error ? <FormAlert>{removal.error}</FormAlert> : null}
+      </ConfirmDialog>
+      <CEETournamentForceDialog
+        loss={removal.loss}
+        origin={origin}
+        title={`强行删除「${title}」？`}
+        description={`打出来的比分与各人的数据会一起删掉，${refund}`}
+        confirmLabel="强行删除"
+        busy={removal.busy}
+        onCancel={() => {
+          setRemoving(false);
+          removal.reset();
+        }}
+        onConfirm={() => {
+          setRemoving(false);
+          void remove(true);
         }}
       />
     </>

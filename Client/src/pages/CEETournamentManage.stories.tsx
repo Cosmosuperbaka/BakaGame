@@ -74,7 +74,8 @@ export const 信息已开打: Story = manage("playoffs", "info");
 
 export const 对局: Story = manage("playoffs", "matches");
 export const 对局待安排: Story = manage("playoffs", "matches", { query: "?show=ready" });
-export const 对局刚排好赛制: Story = manage("drawn", "matches");
+export const 对局还没锁定赛制: Story = manage("signup", "matches");
+export const 对局刚锁定赛制: Story = manage("drawn", "matches");
 export const 对局有过期没打的: Story = manage("league", "matches", {
   alter: ({ view, self }) => ({
     self,
