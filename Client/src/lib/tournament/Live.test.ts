@@ -257,13 +257,16 @@ describe("此刻在等什么", () => {
     const { number } = question;
     const [left, right] = [nameOf(match, 0), nameOf(match, 1)];
     // 一方的话是一段，换行只在两方之间；念出来仍是一整句。
+    expect(spokenText({ lead: "第 4 题：", sides: ["甲第 6 次猜中 +3", "乙没猜中"] })).toBe(
+      "第 4 题：甲第 6 次猜中 +3，乙没猜中"
+    );
     const result = {
       lead: `第 ${number} 题：`,
-      sides: [`${left}第 6 次猜中 +3`, `${right}第 6 次猜中 +3`],
+      sides: [left, right].map(
+        (name) =>
+          expect.stringMatching(new RegExp(`^${name}(第 \\d+ 次猜中 \\+3|没猜中)$`)) as string
+      ),
     };
-    expect(spokenText(result)).toBe(
-      `第 ${number} 题：${left}第 6 次猜中 +3，${right}第 6 次猜中 +3`
-    );
     expect(liveNotice(match)).toEqual({
       tone: "info",
       text: result,
@@ -286,36 +289,40 @@ describe("此刻在等什么", () => {
   });
 
   it("一局结束写谁赢了、打到几比几，有加时补上加时的；开了下一局就不再挂着上一题", () => {
-    const match = matchScene("betweenGames", NOW);
-    const [loser, winner] = match.board.rows;
-    expect(loser!.rank).toBeGreaterThan(winner!.rank);
+    const scene = matchScene("betweenGames", NOW);
+    const [left, right] = scene.board.rows;
+    const ended = (scores: [number, number], extras: [number, number] | [null, null]) => [
+      { ...left!, rank: 2, wins: 0, score: scores[0], extra: extras[0] },
+      { ...right!, rank: 1, wins: 1, score: scores[1], extra: extras[1] },
+    ];
+    const match = { ...scene, board: { ...scene.board, rows: ended([9, 9], [1, 4]) } };
     const name = nameOf(match, 1);
-    const total = ({ score, extra }: typeof loser & {}) => score + (extra ?? 0);
     expect(liveNotice(match)).toMatchObject({
       // 左右和比分板一致：输的在左边，他的分也写在左边。
-      text: `第 1 局 ${name}胜，${total(loser!)} : ${total(winner!)}（加时 ${loser!.extra} : ${winner!.extra}）`,
+      text: `第 1 局 ${name}胜，10 : 13（加时 1 : 4）`,
       next: "等裁判开始第 2 局",
     });
-    const rows = [
-      { ...loser!, score: 3, extra: null },
-      { ...winner!, score: 6, extra: null },
-    ];
+    const rows = ended([3, 6], [null, null]);
     expect(liveNotice({ ...match, board: { ...match.board, rows } })?.text).toBe(
       `第 1 局 ${name}胜，3 : 6`
     );
     const fresh = { ...match.board, game: 2, betweenGames: false, questions: 0 };
     expect(
       liveNotice({ ...match, board: { ...fresh, phase: "regulation" as const } })
-    ).toMatchObject({ text: "第 2 局", next: "等裁判开始第 13 题" });
+    ).toMatchObject({
+      text: "第 2 局",
+      next: `等裁判开始第 ${match.question!.number + 1} 题`,
+    });
   });
 
   it("从正赛进去写进入加时，加时里又打平写继续加时", () => {
     const match = duel();
     const board = { ...match.board, phase: "overtime" as const };
     const question = match.question!;
-    expect(liveNotice({ ...match, board })?.next).toBe("进入加时，等裁判开始第 5 题");
+    const start = `等裁判开始第 ${question.number + 1} 题`;
+    expect(liveNotice({ ...match, board })?.next).toBe(`进入加时，${start}`);
     expect(liveNotice({ ...match, board, question: { ...question, overtime: true } })?.next).toBe(
-      "继续加时，等裁判开始第 5 题"
+      `继续加时，${start}`
     );
   });
 

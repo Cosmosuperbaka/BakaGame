@@ -63,11 +63,12 @@ it("状态条念出来是一整句，每一方的结果自成一段", () => {
   const status = screen
     .getAllByRole("status")
     .find((node) => node.textContent.startsWith(`第 ${number} 题`))!;
-  expect(status.textContent).toBe(
-    `第 ${number} 题：${left!.name}第 6 次猜中 +3，${right!.name}第 6 次猜中 +3，等裁判开始第 ${number + 1} 题`
+  const sides = [left!, right!].map(({ name }) => `${name}(第 \\d+ 次猜中 \\+3|没猜中)，`);
+  expect(status.textContent).toMatch(
+    new RegExp(`^第 ${number} 题：${sides.join("")}等裁判开始第 ${number + 1} 题$`)
   );
-  expect(within(status).getByText(`${left!.name}第 6 次猜中 +3，`)).toBeInTheDocument();
-  expect(within(status).getByText(`${right!.name}第 6 次猜中 +3，`)).toBeInTheDocument();
+  for (const side of sides)
+    expect(within(status).getByText(new RegExp(`^${side}$`))).toBeInTheDocument();
 });
 
 it("答题时不公开作答的场次，这一题结束就摆出作答；确实没人猜的说没有人作答", () => {

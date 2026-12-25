@@ -215,7 +215,10 @@ it("窄屏上顶栏写出对局名，「回放」跟在旁边，游戏区不套�
 });
 
 it("进度条上的记号写明意思，只写这一题里有的", async () => {
-  show(at(2));
+  const solved = questions.find(({ question }) =>
+    question.outcomes.some(({ kind }) => kind === "exact")
+  )!;
+  show(at(solved.number));
   const shown = await theater();
   await waitFor(() => expect(within(shown).getByText("揭晓")).toBeInTheDocument());
   expect(within(shown).getByText("猜中")).toBeInTheDocument();
