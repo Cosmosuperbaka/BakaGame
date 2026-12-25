@@ -1,0 +1,123 @@
+import { useState } from "react";
+import type { CEETournamentCrew, CEETournamentMatchView } from "@bakagame/shared";
+import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
+import { SettingTextArea } from "@/components/common/room/settings/TextFields";
+import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
+import { awardDraft, awardProblem, rankingOf } from "@/lib/tournament/Schedule";
+import { CEETournamentAwardFields } from "../manage/CEETournamentAwardFields";
+import { CEETournamentCrewFields } from "../manage/CEETournamentCrewFields";
+import { CEETournamentStepFrame } from "../CEETournamentStepFrame";
+
+// 裁判台上要先填点什么的几步，各是弹窗里的一页。裁判不止一位时，提交的是一项等人表态的裁决。
+
+/** 题号在点开时定下：写原因的工夫比赛可能已经到了下一题，那时由服务端拒绝，不会作废到别的题上。 */
+export function CEETournamentVoidStep({ number, onDone }: { number: number; onDone: () => void }) {
+  const form = useCEETournamentForm(onDone);
+  const [note, setNote] = useState("");
+  return (
+    <CEETournamentStepFrame
+      title={`作废第 ${number} 题`}
+      description="这一题不计分，也不锁系列，接着开下一题就行。"
+      problem={note.trim() ? null : "写一下原因"}
+      error={form.error}
+      busy={form.busy}
+      submitLabel="作废"
+      onBack={null}
+      onSubmit={async () =>
+        void (await form.submit("cee.tournament.ruling", {
+          ruling: { kind: "void", number, note: note.trim() },
+        }))
+      }
+    >
+      <SettingTextArea
+        label="原因"
+        description="选手与观众都看得到。"
+        placeholder="例如：题目资料有误"
+        value={note}
+        maxLength={LIMITS.noteLength}
+        onChange={setNote}
+      />
+    </CEETournamentStepFrame>
+  );
+}
+
+export function CEETournamentRulingAwardStep({
+  match,
+  onDone,
+}: {
+  match: CEETournamentMatchView;
+  onDone: () => void;
+}) {
+  const form = useCEETournamentForm(onDone);
+  const { entrants, seats, board } = match;
+  const [draft, setDraft] = useState(() =>
+    awardDraft(
+      entrants.map(({ id }) => id),
+      null
+    )
+  );
+  const submit = async () => {
+    if (!draft.order) return;
+    await form.submit("cee.tournament.ruling", {
+      ruling: {
+        kind: "award",
+        ranking: rankingOf(draft.order, draft.tied, board.cuts),
+        note: draft.note.trim(),
+      },
+    });
+  };
+  return (
+    <CEETournamentStepFrame
+      title="裁定赛果"
+      description="这场马上按这个结果结束，正在打的也停下。"
+      problem={awardProblem(draft)}
+      error={form.error}
+      busy={form.busy}
+      submitLabel="裁定"
+      onBack={null}
+      onSubmit={submit}
+    >
+      <CEETournamentAwardFields
+        sides={entrants.map(({ id, name }) => ({
+          id,
+          name,
+          members: seats
+            .filter(({ entrantId, label }) => entrantId === id && label !== name)
+            .map(({ label }) => label),
+        }))}
+        cuts={board.cuts}
+        draft={draft}
+        onChange={setDraft}
+      />
+    </CEETournamentStepFrame>
+  );
+}
+
+/** 临时换裁判或导播。 */
+export function CEETournamentSwapCrewStep({
+  match: { id, tournamentId, staff },
+  crew: saved,
+  onDone,
+}: {
+  match: CEETournamentMatchView;
+  crew: CEETournamentCrew;
+  onDone: () => void;
+}) {
+  const form = useCEETournamentForm(onDone);
+  const [crew, setCrew] = useState(saved);
+  return (
+    <CEETournamentStepFrame
+      title="裁判与导播"
+      description="打到一半也能换，保存后马上生效。"
+      error={form.error}
+      busy={form.busy}
+      submitLabel="保存"
+      onBack={null}
+      onSubmit={async () =>
+        void (await form.submit("cee.tournament.matchCrew", { tournamentId, matchId: id, crew }))
+      }
+    >
+      <CEETournamentCrewFields staff={staff} crew={crew} onChange={setCrew} />
+    </CEETournamentStepFrame>
+  );
+}
