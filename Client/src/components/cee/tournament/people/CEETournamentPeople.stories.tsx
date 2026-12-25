@@ -32,14 +32,6 @@ const pasting = (text: string): Story =>
     await userEvent.paste(text);
   });
 export const 加人: Story = adding();
-export const 接连加了几个人: Story = adding(async () => {
-  const page = within(document.body);
-  for (const [index, name] of ["冬青", "Baka Cirno", "阿满"].entries()) {
-    await userEvent.type(await page.findByRole("textbox", { name: "QQ 号" }), `${10001 + index}`);
-    await userEvent.type(page.getByRole("textbox", { name: "参赛名" }), `${name}{Enter}`);
-    await page.findByText(name);
-  }
-});
 export const 批量加人: Story = pasting("");
 export const 加人预览: Story = pasting(
   "10001 冬青 青空文库\n10002，阿满，青空文库\n10003 Baka Cirno 夜行列车\n10004 三月"
