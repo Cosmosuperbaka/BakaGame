@@ -37,7 +37,7 @@ export const wind = {
 export const flakeFade = 0.9;
 
 /** 积雪从无到厚的全程，以及扫空的地方重新积满的时长。 */
-export const ledgeGrowth = { settle: 150, refill: 36 } as const;
+export const ledgeGrowth = { settle: 36, refill: 12 } as const;
 
 /** 指针扫雪。 */
 export const snowSweep = {

@@ -108,8 +108,8 @@ export function SnowField({ density }: { density: SnowDensity }) {
   return useReducedMotion() ? null : <FallingSnow density={density} />;
 }
 
-/** 重新积雪时多久更新一次轮廓：积得很慢，这个间隔里涨的高度不到十分之一像素，看不出跳动。 */
-const REFILL_STEP_MS = 200;
+/** 重新积雪时多久更新一次轮廓：这个间隔里涨的高度只有十分之一像素上下，看不出跳动。 */
+const REFILL_STEP_MS = 80;
 /** 受光面到背光面的落差（像素）：横线上的雪薄，按卡片的落差取色会整条发蓝。 */
 const LIGHT_SPAN = {
   card: { top: -7, foot: 5 },
