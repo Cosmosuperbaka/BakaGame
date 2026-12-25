@@ -170,18 +170,28 @@ export function getCEEUnit(room: CEERoom, player: CEEPlayerRecord): CEEUnit | un
   const unit = room.round?.units.get(ceeUnitId(player));
   return unit?.memberIds.includes(player.id) ? unit : undefined;
 }
+export interface CEEActionProblem {
+  readonly code: string;
+  readonly message: string;
+}
+/** 玩家此刻为什么不能作答；可以时为 null。 */
+export function ceeActionProblem(room: CEERoom, player: CEEPlayerRecord): CEEActionProblem | null {
+  if (room.phase !== "guessing" || !room.round)
+    return { code: "INVALID_PHASE", message: "当前不在猜测阶段" };
+  const unit = getCEEUnit(room, player);
+  if (!player.online || !unit || unit.ended || player.status !== "playing")
+    return { code: "CANNOT_GUESS", message: "你本局已结束或正在观战" };
+  if (room.round.settings.syncMode && unit.completed)
+    return { code: "SYNC_WAITING", message: "请等待本轮其他玩家" };
+  return null;
+}
 export function requireCEEAction(
   room: CEERoom,
   player: CEEPlayerRecord
 ): { round: CEERound; unit: CEEUnit } {
-  if (room.phase !== "guessing" || !room.round)
-    throw new AppError("INVALID_PHASE", "当前不在猜测阶段");
-  const unit = getCEEUnit(room, player);
-  if (!player.online || !unit || unit.ended || player.status !== "playing")
-    throw new AppError("CANNOT_GUESS", "你本局已结束或正在观战");
-  if (room.round.settings.syncMode && unit.completed)
-    throw new AppError("SYNC_WAITING", "请等待本轮其他玩家");
-  return { round: room.round, unit };
+  const problem = ceeActionProblem(room, player);
+  if (problem) throw new AppError(problem.code, problem.message);
+  return { round: room.round!, unit: getCEEUnit(room, player)! };
 }
 function copyUnit(room: CEERoom, unit: CEEUnit): void {
   for (const id of unit.memberIds) {
@@ -208,18 +218,12 @@ function finishUnit(
   }
   copyUnit(room, unit);
 }
-/** 一次有效猜测的完整输入：房间、行动玩家、提交的角色、当前局与该玩家所属单位。 */
-type CEEGuessAction = {
-  room: CEERoom;
-  player: CEEPlayerRecord;
-  character: CEECharacterView;
-  round: CEERound;
-  unit: CEEUnit;
-  now: number;
-};
 /** 全局 BP 只拦其他玩家猜过的角色：本人重复提交不算违规，答案本身在同步与血战下豁免。 */
-function rejectBannedPick(action: CEEGuessAction): void {
-  const { round, player, character } = action;
+function rejectBannedPick(
+  round: CEERound,
+  player: CEEPlayerRecord,
+  character: CEECharacterView
+): void {
   const banned = isCharacterBanned(
     round.guesses,
     {
@@ -233,15 +237,16 @@ function rejectBannedPick(action: CEEGuessAction): void {
   );
   if (banned) throw new AppError("CHARACTER_BANNED", "该角色已被其他玩家猜过");
 }
-/** 服务端权威生成的猜测记录：判定与反馈都按冻结答案计算，不接受客户端提交的判中结果。 */
-function createCEEGuess(action: CEEGuessAction): CEEGuess {
-  const { player, character, round, now } = action;
-  const correct = character.id === round.answer.id;
-  const feedback = buildCEEFeedback(character, round.answer, round.settings);
+/** 一次猜测的判定：只取决于猜的角色、答案与规则，不接受客户端提交的判中结果。 */
+export type CEEVerdict = Pick<CEEGuess, "character" | "correct" | "partial" | "feedback">;
+export function judgeCEEGuess(
+  character: CEECharacterView,
+  answer: CEECharacterView,
+  settings: CEESettings
+): CEEVerdict {
+  const correct = character.id === answer.id;
+  const feedback = buildCEEFeedback(character, answer, settings);
   return {
-    id: crypto.randomUUID(),
-    playerId: player.id,
-    playerName: player.name,
     character: {
       id: character.id,
       name: character.name,
@@ -250,8 +255,6 @@ function createCEEGuess(action: CEEGuessAction): CEEGuess {
     },
     correct,
     partial: !correct && feedback.sharedAppearances.length > 0,
-    syncRound: round.syncRound,
-    createdAt: now,
     feedback,
   };
 }
@@ -289,8 +292,12 @@ function markUnitSolved(room: CEERoom, unit: CEEUnit, player: CEEPlayerRecord): 
   }
 }
 /** 猜中者入榜：名次与基础分按模式冻结，血战即时加分、普通模式留到结算统一记分。 */
-function awardCEEWinner(action: CEEGuessAction): void {
-  const { room, player, round, unit } = action;
+function awardCEEWinner(
+  room: CEERoom,
+  player: CEEPlayerRecord,
+  round: CEERound,
+  unit: CEEUnit
+): void {
   unit.ended = true;
   unit.deadlineAt = null;
   const rank = round.settings.syncMode ? round.roundStartRank : round.winners.length + 1;
@@ -322,21 +329,37 @@ export function applyCEEGuess(
   character: CEECharacterView,
   now: number
 ): CEEGuess {
+  const { round } = requireCEEAction(room, player);
+  rejectBannedPick(round, player, character);
+  const guess: CEEGuess = {
+    id: crypto.randomUUID(),
+    playerId: player.id,
+    playerName: player.name,
+    ...judgeCEEGuess(character, round.answer, round.settings),
+    syncRound: round.syncRound,
+    createdAt: now,
+  };
+  recordCEEGuess(room, player, guess, now);
+  return guess;
+}
+/** 记下一次判定好的猜测并推进回合；锦标赛重放日志时直接从这里进来，不再判一遍。 */
+export function recordCEEGuess(
+  room: CEERoom,
+  player: CEEPlayerRecord,
+  guess: CEEGuess,
+  now: number
+): void {
   const { round, unit } = requireCEEAction(room, player);
-  const action: CEEGuessAction = { room, player, character, round, unit, now };
-  rejectBannedPick(action);
-  const guess = createCEEGuess(action);
   round.guesses.push(guess);
   unit.attempts++;
   unit.marks += guessMark(guess);
   if (round.settings.tagBan) registerMatchedTags(round, unit, guess.feedback);
   unit.completed = true;
   unit.deadlineAt = guess.correct ? null : nextUnitDeadlineAt(round.settings, now);
-  if (guess.correct) awardCEEWinner(action);
+  if (guess.correct) awardCEEWinner(room, player, round, unit);
   else if (unit.attempts >= round.settings.maxAttempts) finishUnit(room, unit, "exhausted", "💀");
   copyUnit(room, unit);
   advanceCEERound(room, now);
-  return guess;
 }
 export function surrenderCEE(room: CEERoom, player: CEEPlayerRecord, now: number): void {
   if (room.phase !== "guessing" || !room.round)

@@ -10,6 +10,7 @@ export * from "./Account";
 export * from "./Badges";
 export * from "./Status";
 export * from "./CEERanked";
+export * from "./CEETournament";
 export type { AdminRuntimeSetting } from "./RuntimeSettings";
 export type { SiteFeatures } from "./SiteFeatures";
 export type { AdminBangumiMirrorStatus } from "./BangumiMirror";
