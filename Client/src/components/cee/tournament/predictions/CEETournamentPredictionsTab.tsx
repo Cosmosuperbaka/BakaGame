@@ -21,9 +21,8 @@ const openIn = (rows: readonly { status: string }[]) =>
 function coinNote(rows: readonly PickemPrediction[]): string {
   const open = openIn(rows);
   if (open) return `${open} 个可以挑`;
-  return rows.some(({ status }) => status === "waiting")
-    ? PREDICTION_STATUS_TEXT.waiting
-    : "都截止了";
+  if (rows.some(({ status }) => status === "waiting")) return PREDICTION_STATUS_TEXT.waiting;
+  return rows.every(({ status }) => status === "void") ? "都作废了" : "都截止了";
 }
 function betNote(rows: readonly BetPrediction[], wallet: CEETournamentWalletView | null): string {
   if (wallet?.claimable) return "保底还没捡";
@@ -42,7 +41,8 @@ function Predictions({ data }: { data: CEETournamentPredictionsView }) {
   const betting = (
     <CEETournamentBetPage data={data} predictions={bets} late={late} wallet={wallet} />
   );
-  if (!coin) return betting;
+  // 开着，但阶段都从赛制里去掉了、又没人参加过：重新放进来之前没有东西可看。
+  if (!coin || !picks.length) return betting;
   return (
     <CEETournamentPlays
       label="玩哪一种"

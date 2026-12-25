@@ -110,7 +110,8 @@ function guide(predictions: readonly PickemPrediction[]): string {
   const any = (wanted: string) => predictions.some(({ status }) => status === wanted);
   if (any("open")) return "挑出每个阶段会出线的，点名字放进格子，挑好了记得保存。";
   if (any("waiting")) return "下一个阶段的人选定下来，就能接着挑。";
-  return any("closed") ? "都截止了，打完自动结算。" : "都打完了。";
+  if (any("closed")) return "都截止了，打完自动结算。";
+  return any("settled") ? "都打完了。" : "放进来的阶段都作废了。";
 }
 
 /** 硬币竞猜：上面是手里的硬币，下面一次看一个阶段，像 Major 的竞猜那样挑。 */
@@ -138,7 +139,13 @@ export function CEETournamentCoinPage({
   );
   return (
     <div className="space-y-6">
-      <CEETournamentCoinCard tiers={tiers} predictions={predictions} wallet={wallet} />
+      {/* 钱包比预测晚到一步：到了再从头画，才比得出这枚和上次看到的是不是同一枚。 */}
+      <CEETournamentCoinCard
+        key={wallet ? "own" : "guest"}
+        tiers={tiers}
+        predictions={predictions}
+        wallet={wallet}
+      />
       <CEETournamentHowTo rules={RULES}>{guide(predictions)}</CEETournamentHowTo>
       {predictions.length > 1 && shown ? (
         <Tabs

@@ -120,7 +120,7 @@ export function openCEETournamentMarket(
     for (const { predictionId, picks: chosen } of picks)
       back(predictionId, [...chosen.advance, ...chosen.perfect], 0);
   }
-  return { entries, tiers: readCEETournamentCoinTiers(record) };
+  return { entries, tiers: readCEETournamentCoinTiers(record, [...entries.values()]) };
 }
 
 /**
@@ -230,13 +230,13 @@ function openedAt(record: CEETournamentRecord, now: number): number | null {
   ]);
   return Math.min(record.info.startAt, ...begun, now);
 }
-/** 结束的时刻：名次全部决出的那一场，或约好的日子。 */
+/** 保底最晚领到什么时候：名次全部决出的那一场，或约好的结束时间。拖过了日子还在打的，那几天未必都领得到。 */
 function finishedAt(record: CEETournamentRecord): number {
   const ends = record.matches.flatMap(({ draft, result }) =>
     draft.contest.mode === "node" && result ? [result.endedAt] : []
   );
   return ceeTournamentScheduleOf(record).finished && ends.length > 0
-    ? Math.max(...ends)
+    ? Math.min(record.info.endAt, Math.max(...ends))
     : record.info.endAt;
 }
 /**
@@ -246,8 +246,7 @@ function finishedAt(record: CEETournamentRecord): number {
 export function readCEETournamentKillLine(record: CEETournamentRecord, now: number): number {
   const opened = openedAt(record, now);
   if (opened === null) return PURSE.start;
-  const until =
-    ceeTournamentPhaseOf(record, now) === "finished" ? Math.min(now, finishedAt(record)) : now;
+  const until = Math.min(now, finishedAt(record));
   const days = (Date.parse(beijingDay(until)) - Date.parse(beijingDay(opened))) / DAY;
   return PURSE.start + PURSE.daily * Math.max(0, days);
 }

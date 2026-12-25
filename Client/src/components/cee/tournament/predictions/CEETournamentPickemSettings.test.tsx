@@ -2,7 +2,11 @@ import { manage, sent } from "@/test/TournamentManageKit";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { CEETournamentPickem, CEETournamentView } from "@bakagame/shared";
+import type {
+  CEETournamentPickem,
+  CEETournamentPredictionsView,
+  CEETournamentView,
+} from "@bakagame/shared";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
 import {
@@ -15,11 +19,12 @@ import {
 async function settings(
   moment: TournamentMoment,
   panel: PanelMoment | null,
-  alter?: (view: CEETournamentView) => CEETournamentView
+  alter?: (view: CEETournamentView) => CEETournamentView,
+  held: (data: CEETournamentPredictionsView) => CEETournamentPredictionsView = (data) => data
 ) {
   const view = await manage(moment, "predictions", alter);
   const { predictions } = panelScene(panel ?? "betting");
-  const data = panel ? predictions : { ...predictions, coin: null, predictions: [] };
+  const data = held(panel ? predictions : { ...predictions, coin: null, predictions: [] });
   act(() => useCEETournamentStore.setState({ predictions: data }));
   await userEvent.click(screen.getByRole("tab", { name: /硬币竞猜/ }));
   return { view, data };
@@ -42,6 +47,12 @@ const saved = () =>
   sent("cee.tournament.pickem") as Array<{ revision: number; pickem: CEETournamentPickem | null }>;
 /** 还没开打的赛事：阶段都能改。 */
 const unbegun = (view: CEETournamentView) => ({ ...view, matches: [] });
+/** 参加竞猜的只剩前几个阶段，升级线是给定的那几级。 */
+const only = (count: number, tiers: number[]) => (data: CEETournamentPredictionsView) => ({
+  ...data,
+  coin: { tiers },
+  predictions: data.predictions.filter(({ spec }) => spec.kind === "pickem").slice(0, count),
+});
 
 describe("开硬币竞猜", () => {
   it("打开开关就照赛制排好，保存的就是看到的；存完说一声", async () => {
@@ -145,17 +156,43 @@ describe("已经开着的", () => {
     expect(saved()).toEqual([expect.objectContaining({ revision: data.revision, pickem: null })]);
   });
 
-  it("有阶段开打之后不能关、升级线不能动；没开打的阶段还能改", async () => {
+  it("有阶段开打之后不能关、升级线不能动，阶段不能少到升不满；没开打的还能改", async () => {
     await settings("major", "pickem");
     expect(power()).toBeDisabled();
     expect(toggle("瑞士轮")).toBeDisabled();
     expect(amount("瑞士轮", "出线几方")).toBeDisabled();
     for (const input of screen.getAllByRole("spinbutton", { name: /^升到/ }))
       expect(input).toBeDisabled();
-    expect(toggle("八强")).toBeEnabled();
+    expect(toggle("八强")).toBeDisabled();
+    expect(screen.getByText("8 方参加；升到金币要过 2 个阶段，不能再少")).toBeInTheDocument();
     await more("八强", "猜对几个算过");
     await userEvent.click(save());
     expect(saved()[0]!.pickem!.stages.at(-1)).toMatchObject({ cut: 4, pass: 3 });
+  });
+
+  it("有阶段开打之后还能再放一个阶段进来，升级线照旧", async () => {
+    await settings("major", "pickem", undefined, only(1, [1]));
+    expect(toggle("八强")).not.toBeChecked();
+    await userEvent.click(toggle("八强"));
+    expect(tiers()).toEqual(["1"]);
+    // 刚放进来、还没存的，可以再拿掉。
+    expect(toggle("八强")).toBeEnabled();
+    await userEvent.click(save());
+    expect(saved()[0]!.pickem).toMatchObject({ tiers: [1], stages: [{}, { cut: 4 }] });
+  });
+
+  it("改赛制去掉过阶段：升级线压到够得着，改别的也存得下", async () => {
+    await settings("major", "pickemOpen", unbegun, only(1, [1, 2]));
+    expect(tiers()).toEqual(["1"]);
+    await more("瑞士轮", "猜对几个算过");
+    await userEvent.click(save());
+    expect(saved()[0]!.pickem).toMatchObject({ tiers: [1], stages: [{ pass: 6 }] });
+  });
+
+  it("阶段全被去掉了：页签上说要重新放，设置里说至少放一个", async () => {
+    await settings("major", "pickemOpen", unbegun, only(0, [1, 2]));
+    expect(screen.getByRole("tab", { name: /硬币竞猜/ })).toHaveTextContent("要重新放阶段");
+    expect(screen.getByText("至少放一个阶段")).toBeInTheDocument();
   });
 
   it("升级线一级比一级高：碰到上一级或下一级就停", async () => {

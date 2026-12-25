@@ -67,11 +67,8 @@ export function changeCEETournamentPickem(
 ): CEETournamentRecord {
   const live = record.predictions.filter(isPickem).filter(({ cancelled }) => !cancelled);
   const rest = record.predictions.filter((prediction) => !isPickem(prediction));
-  requireUntouched(
-    record,
-    live.filter(({ closed }) => closed),
-    pickem
-  );
+  const begun = live.filter(({ closed }) => closed);
+  requireUntouched(record, begun, pickem);
   if (!pickem) {
     const { coin: _coin, ...others } = record;
     return replaceCEETournament(others, revision, { predictions: rest });
@@ -79,7 +76,8 @@ export function changeCEETournamentPickem(
   const { tiers, stages } = pickem;
   if (new Set(stages.map(({ stageId }) => stageId)).size < stages.length)
     throw invalid("同一个阶段只能放一次");
-  requireTiers(tiers, stages.length);
+  // 开打之后赛制被强行改过、剩下的本来就不够升满，升级线又动不了：不比眼下更少就行。
+  if (!begun.length || stages.length < live.length) requireTiers(tiers, stages.length);
   requireCEETournamentPredictionRoom(rest.length + stages.length);
   const predictions = stages.map((stage) => {
     const spec = { kind: "pickem" as const, ...stage };
@@ -97,15 +95,15 @@ export function changeCEETournamentPickem(
   });
 }
 
-/** 眼下的升级线；没开硬币竞猜为 null。 */
-export const readCEETournamentCoinTiers = ({
-  coin,
-  predictions,
-}: CEETournamentRecord): number[] | null =>
+/** 眼下的升级线；没开硬币竞猜为 null。作废的阶段不算在内，赛制改动撤掉的、赛事结束时没打完的都一样。 */
+export const readCEETournamentCoinTiers = (
+  { coin }: Pick<CEETournamentRecord, "coin">,
+  states: readonly CEETournamentPredictionState[]
+): number[] | null =>
   coin
     ? ceeTournamentCoinTiers(
         coin.tiers,
-        predictions.filter((entry) => isPickem(entry) && !entry.cancelled).length
+        states.filter(({ prediction, status }) => isPickem(prediction) && status !== "void").length
       )
     : null;
 

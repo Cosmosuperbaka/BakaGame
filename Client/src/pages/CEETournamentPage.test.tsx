@@ -410,6 +410,33 @@ describe("硬币竞猜", () => {
     expect(screen.getByText("猜对 5 个，过了")).toBeInTheDocument();
   });
 
+  it("不在时升的级：钱包比预测晚到一步，也先画上次那一枚再翻过去", async () => {
+    const { view } = tournamentScene("major");
+    localStorage.setItem(`cee_tournament_coin:${view.id}`, "bronze");
+    open("major", "pickemFinished", "predictions", () => null);
+    const held = (name: string) => coin().queryByText(name, { selector: "p" });
+    expect(held("还没有硬币")).toBeInTheDocument();
+    push("pickemFinished");
+    expect(held("铜币")).toBeInTheDocument();
+    await waitFor(() => expect(held("铜币")).toBeNull());
+    expect(held("还没有硬币")).toBeNull();
+  });
+
+  it("放进来的阶段都作废了就照实说，不说成打完了；一个都没有就先不给看这一页", () => {
+    open("major", "pickemOpen", "predictions");
+    const { predictions } = panelScene("pickemOpen");
+    const show = (rows: CEETournamentPredictionsView["predictions"]) =>
+      act(() =>
+        useCEETournamentStore.setState({ predictions: { ...predictions, predictions: rows } })
+      );
+    show(predictions.predictions.map((entry) => ({ ...entry, status: "void" as const })));
+    expect(screen.getByRole("tab", { name: /硬币竞猜/ })).toHaveTextContent("都作废了");
+    expect(screen.getByText("放进来的阶段都作废了。")).toBeInTheDocument();
+    expect(screen.queryByText("都打完了。")).toBeNull();
+    show([]);
+    expect(screen.queryByRole("tablist", { name: "玩哪一种" })).toBeNull();
+  });
+
   it("没登录的先给他看要挑什么，点登录去登录", async () => {
     open("major", "pickemOpen", "predictions", () => null);
     const before = useCEEStore.getState().requestLoginAt;

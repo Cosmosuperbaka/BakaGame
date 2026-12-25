@@ -23,6 +23,9 @@ export type PickemSpec = Extract<CEETournamentPredictionSpec, { kind: "pickem" }
 export type PickemPrediction = CEETournamentPredictionView & { spec: PickemSpec };
 const isPickem = (prediction: CEETournamentPredictionView): prediction is PickemPrediction =>
   prediction.spec.kind === "pickem";
+/** 有阶段开打之后，大家照着现在的要求在猜：不能关掉，升级线也不能再动。 */
+export const isPickemLocked = (predictions: readonly CEETournamentPredictionView[]): boolean =>
+  predictions.filter(isPickem).some(({ status }) => status === "closed" || status === "settled");
 
 /** 参加竞猜的各阶段，按赛制图上的次序；阶段已经不在的排最后。 */
 export function pickemStages(
@@ -51,15 +54,16 @@ export interface CoinStep {
   /** 升上来发多少积分。 */
   reward: number;
 }
-/** 从铜币起，每种硬币怎么来。 */
+/** 从铜币起，每种硬币怎么来。作废的阶段不算在内。 */
 export const coinSteps = (
   tiers: readonly number[],
   predictions: readonly PickemPrediction[]
 ): CoinStep[] => [
   { coin: COINS[0], need: 0, reward: 0 },
-  ...ceeTournamentCoinTiers(tiers, predictions.filter(({ cancelled }) => !cancelled).length).map(
-    (need, index) => ({ coin: COINS[index + 1]!, need, reward: PURSE.upgrades[index]! })
-  ),
+  ...ceeTournamentCoinTiers(
+    tiers,
+    predictions.filter(({ status }) => status !== "void").length
+  ).map((need, index) => ({ coin: COINS[index + 1]!, need, reward: PURSE.upgrades[index]! })),
 ];
 
 export type OwnPick = CEETournamentWalletView["picks"][number];
@@ -74,6 +78,7 @@ export function coinHint(
   predictions: readonly PickemPrediction[],
   wallet: Pick<CEETournamentWalletView, "coin" | "picks">
 ): string {
+  if (predictions.every(({ status }) => status === "void")) return "眼下没有能挑的阶段";
   // 还有机会过的：没截止的，与截止了、自己挑过的。
   const hopeful = predictions.filter(
     (prediction) =>
@@ -188,24 +193,28 @@ export function fitTiers(tiers: readonly number[], before: number, after: number
   }
   return fitted;
 }
-/** 眼下存着的设置；没开为 null。 */
+/**
+ * 眼下存着的设置；没开为 null。改赛制去掉过阶段、最高一级够不着了的，还能改就先压到够得着：
+ * 不然每一级都被上下两级夹住，哪个都调不动，也存不下。
+ */
 export function pickemOf({
   coin,
   predictions,
 }: Pick<CEETournamentPredictionsView, "coin" | "predictions">): CEETournamentPickem | null {
-  return (
-    coin && {
-      tiers: coin.tiers,
-      stages: predictions
-        .filter(isPickem)
-        .filter(({ cancelled }) => !cancelled)
-        .map(({ spec: { stageId, cut, perfect, winless, pass } }) => ({
-          stageId,
-          cut,
-          perfect,
-          winless,
-          pass,
-        })),
-    }
-  );
+  if (!coin) return null;
+  const stages = predictions
+    .filter(isPickem)
+    .filter(({ cancelled }) => !cancelled)
+    .map(({ spec: { stageId, cut, perfect, winless, pass } }) => ({
+      stageId,
+      cut,
+      perfect,
+      winless,
+      pass,
+    }));
+  const short = coin.tiers.at(-1)! > stages.length && !isPickemLocked(predictions);
+  return {
+    tiers: short ? fitTiers(coin.tiers, stages.length, stages.length) : coin.tiers,
+    stages,
+  };
 }

@@ -90,6 +90,7 @@ function Panel({ data }: { data: CEETournamentPredictionsView }) {
   const stages = predictions.filter(
     ({ spec, cancelled }) => spec.kind === "pickem" && !cancelled
   ).length;
+  const coinNote = stages ? `猜 ${stages} 个阶段` : "要重新放阶段";
   const waiting = count("answer");
   const openable = pickableStages(view).some(({ id }) => !isStageBegun(view, id));
   return (
@@ -98,7 +99,7 @@ function Panel({ data }: { data: CEETournamentPredictionsView }) {
       first={waiting || (!coin && !openable) ? "bet" : "coin"}
       pages={{
         coin: {
-          note: coin ? `猜 ${stages} 个阶段` : "还没开",
+          note: coin ? coinNote : "还没开",
           unsaved,
           content: <CEETournamentPickemSettings data={data} />,
         },

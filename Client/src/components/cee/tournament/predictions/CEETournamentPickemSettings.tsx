@@ -24,6 +24,7 @@ import {
   defaultTiers,
   fitPickemStage,
   fitTiers,
+  isPickemLocked,
   isStageBegun,
   pickableStages,
   pickCount,
@@ -49,12 +50,15 @@ const Warning = ({ children }: { children: string }) => (
 function StageFields({
   stage,
   entry,
+  needed,
   prediction,
   onChange,
 }: {
   stage: CEETournamentStageView;
   /** 没放进来为 undefined。 */
   entry: CEETournamentPickemStage | undefined;
+  /** 不能再去掉阶段的缘由，还能去掉为 null。 */
+  needed: string | null;
   /** 已经开着的那一项。 */
   prediction: PickemPrediction | undefined;
   onChange: (entry: CEETournamentPickemStage | null) => void;
@@ -63,6 +67,8 @@ function StageFields({
   const seats = stage.seats.length;
   const begun = isStageBegun(view, stage.id);
   const advancing = advancingOf(stage, view.stages);
+  const kept = entry && needed;
+  const note = begun ? (entry ? "已经开打，不能再改" : "已经开打，放不进来了") : kept;
   const shown = entry ?? defaultPickemStage(stage, view.stages);
   const set = (patch: Partial<CEETournamentPickemStage>) =>
     onChange(fitPickemStage({ ...shown, ...patch }, seats));
@@ -83,15 +89,9 @@ function StageFields({
       <SettingSwitchRow
         label={stage.name}
         icon={begun ? Lock : undefined}
-        description={
-          begun
-            ? entry
-              ? `${seats} 方参加；已经开打，不能再改`
-              : `${seats} 方参加；已经开打，放不进来了`
-            : `${seats} 方参加`
-        }
+        description={note ? `${seats} 方参加；${note}` : `${seats} 方参加`}
         checked={!!entry}
-        disabled={begun}
+        disabled={begun || !!kept}
         onCheckedChange={(checked) => onChange(checked ? shown : null)}
       />
       <CollapsibleRegion open={!!entry}>
@@ -201,8 +201,13 @@ export function CEETournamentPickemSettings({ data }: { data: CEETournamentPredi
   const draft = useCEETournamentDraft(view.id, "pickem", saved, data.revision);
   const { value, change, form, revision } = draft;
   const running = pickemStages(data.predictions, view.stages).filter(({ cancelled }) => !cancelled);
-  // 有阶段开打之后，大家照着现在的要求在猜，不能关、升级线也不能再动。
-  const locked = running.some(({ status }) => status === "closed" || status === "settled");
+  const locked = isPickemLocked(running);
+  // 升级线动不了，去掉阶段就不能少到升不满。
+  const top = value?.tiers.at(-1) ?? 0;
+  const needed =
+    locked && value && value.stages.length <= Math.min(top, saved?.stages.length ?? 0)
+      ? `升到${COIN_TEXT[COINS[value.tiers.length]!]}要过 ${top} 个阶段，不能再少`
+      : null;
   const stages = pickableStages(view);
   const fresh = stages.filter(({ id }) => !isStageBegun(view, id));
   const problem = value && !value.stages.length ? "至少放一个阶段" : null;
@@ -225,7 +230,7 @@ export function CEETournamentPickemSettings({ data }: { data: CEETournamentPredi
       {
         stages: next,
         tiers:
-          next.length === value.stages.length
+          locked || next.length === value.stages.length
             ? value.tiers
             : fitTiers(value.tiers, value.stages.length, next.length),
       },
@@ -293,6 +298,7 @@ export function CEETournamentPickemSettings({ data }: { data: CEETournamentPredi
                     key={stage.id}
                     stage={stage}
                     entry={value.stages.find(({ stageId }) => stageId === stage.id)}
+                    needed={needed}
                     prediction={running.find(({ spec }) => spec.stageId === stage.id)}
                     onChange={(entry) => setStage(stage.id, entry)}
                   />

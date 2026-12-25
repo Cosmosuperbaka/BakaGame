@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { freezeCEETournamentMatch } from "../src/domain/tournament/CEETournamentArrangement";
+import { changeCEETournamentStages } from "../src/domain/tournament/CEETournamentDirectory";
 import {
   closeCEETournamentPrediction,
   removeCEETournamentPrediction,
@@ -106,6 +107,20 @@ describe("硬币", () => {
     expect(booth.record.predictions).toHaveLength(1);
     expect(booth.purse("我").coin).toBeNull();
   });
+
+  test("赛事到点了还没打完的阶段作废，升级的要求一样跟着降", () => {
+    const booth = major();
+    const [s, b, c] = booth.pickem(PLAN, [1, 2, 3]) as [string, string, string];
+    booth.pick("我", s, { advance: ["team2"], perfect: ["team1"], winless: ["team4"] });
+    booth.playStage("s");
+    booth.pick("我", b, { advance: ["team1"] });
+    booth.playStage("b");
+    expect(booth.purse("我")).toMatchObject({ coin: "gold", balance: 1_600 });
+    booth.now = booth.record.info.endAt + HOUR;
+    expect(booth.read(c).status).toBe("void");
+    expect(booth.market().tiers).toEqual([1, 2, 2]);
+    expect(booth.purse("我")).toMatchObject({ coin: "diamond", balance: 2_400 });
+  });
 });
 
 describe("设置", () => {
@@ -166,6 +181,21 @@ describe("设置", () => {
     late.pickem(PLAN.slice(1));
   });
 
+  test("开打之后赛制被强行去掉一个阶段，剩下的不够升满也还能改，只是不能再少", () => {
+    const booth = major();
+    booth.pickem(PLAN, [1, 2, 3]);
+    booth.place("m1", nodeContest("s-r1-0"));
+    booth.begin("m1");
+    booth.change((record) =>
+      changeCEETournamentStages(record, record.revision, STAGES.slice(0, 2), "forced")
+    );
+    const left = [swissPicks, duel("b")];
+    expect(booth.pickem(left, [1, 2, 3])).toHaveLength(2);
+    expect(booth.record.coin).toEqual({ tiers: [1, 2, 3] });
+    expect(setCode(booth, left, [1, 2])).toBe("INVALID_PREDICTION");
+    expect(setCode(booth, [swissPicks], [1, 2, 3])).toBe("INVALID_PREDICTION");
+  });
+
   test("各阶段只跟着整份设置走，不能单独截止或删掉", () => {
     const booth = major();
     const [s] = booth.pickem(PLAN) as [string];
@@ -215,4 +245,21 @@ test("斩杀线从开赛那天起每过一天涨一次保底，赛事结束就�
   booth.playStage("b");
   booth.playStage("c");
   expect(line(endAt)).toBe(1_100);
+});
+
+test("拖过约好的结束时间才打完：那几天未必领得到保底，斩杀线不往上涨", () => {
+  const booth = major();
+  const { endAt } = booth.record.info;
+  const line = () => readCEETournamentKillLine(booth.record, booth.now);
+  booth.playStage("s");
+  booth.playStage("b");
+  booth.now = endAt;
+  const last = line();
+  expect(last).toBeGreaterThan(1_000);
+  booth.now = endAt + 72 * HOUR;
+  booth.place("late", nodeContest("c-u1-0"), { startAt: booth.now, endAt: booth.now + HOUR });
+  booth.begin("late");
+  expect(line()).toBe(last);
+  booth.finish("late", ["team3", "team4"]);
+  expect(line()).toBe(last);
 });

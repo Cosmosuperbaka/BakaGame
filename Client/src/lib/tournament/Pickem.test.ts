@@ -29,12 +29,7 @@ const [swiss, finals] = view.stages as [CEETournamentStageView, CEETournamentSta
 /** 几个阶段的竞猜，按次序给状态；编号就是 s0、s1…… */
 const stages = (...statuses: CEETournamentPredictionStatus[]) =>
   statuses.map(
-    (status, index) =>
-      ({
-        id: `s${index}`,
-        status,
-        cancelled: status === "void" ? { place: "", names: [] } : null,
-      }) as unknown as PickemPrediction
+    (status, index) => ({ id: `s${index}`, status, cancelled: null }) as unknown as PickemPrediction
   );
 type Hand = Pick<CEETournamentWalletView, "coin" | "picks">;
 /** 手里的硬币，与挑过的各阶段过没过。 */
@@ -58,7 +53,7 @@ describe("硬币怎么升级", () => {
     ]);
   });
 
-  it("有阶段作废，要求跟着降到剩下的个数", () => {
+  it("有阶段作废，要求跟着降到剩下的个数；赛事到点没打完的也算作废", () => {
     const needs = coinSteps([1, 2, 3], stages("settled", "void", "settled")).map(
       ({ need }) => need
     );
@@ -81,6 +76,12 @@ describe("接下来怎么办", () => {
   it("还没参加：能挑的教他怎么拿铜币，都截止了就说没赶上", () => {
     expect(hint(["open", "waiting"], holding(null))).toContain("就有一枚铜币");
     expect(hint(["closed", "settled"], holding(null))).toContain("没赶上");
+  });
+
+  it("放进来的阶段都作废了，不说成没赶上，也不说不够升", () => {
+    expect(hint(["void", "void"], holding(null))).toBe("眼下没有能挑的阶段");
+    expect(hint(["void"], holding("bronze", { s0: false }))).toBe("眼下没有能挑的阶段");
+    expect(hint([], holding(null))).toBe("眼下没有能挑的阶段");
   });
 
   it("还差几个阶段升到哪一种", () => {
@@ -211,5 +212,15 @@ describe("主办方的设置", () => {
       ],
     });
     expect(pickemOf(panelScene("betting").predictions)).toBeNull();
+  });
+
+  it("改赛制去掉过阶段：升级线先压到够得着；有阶段开打、升级线锁住了的照原样", () => {
+    const { predictions } = panelScene("pickemOpen").predictions;
+    const [m, f] = predictions as [PickemPrediction, PickemPrediction];
+    const tiers = (rows: PickemPrediction[]) =>
+      pickemOf({ coin: { tiers: [1, 2, 3] }, predictions: rows })!.tiers;
+    expect(tiers([m, f])).toEqual([1, 2]);
+    expect(tiers([])).toEqual([1]);
+    expect(tiers([{ ...m, status: "closed" }, f])).toEqual([1, 2, 3]);
   });
 });
