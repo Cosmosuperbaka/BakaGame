@@ -39,6 +39,19 @@ describe("角色索引按需同步", () => {
     db.close();
   });
 
+  test("资料变了就再写一次，哪怕旧资料刚写过、或者正在写", async () => {
+    const { sync, release, updates, db } = makeSync();
+    const stale = sync.syncCharacterIndexOnce(1);
+    const fresh = sync.syncChangedCharacter(1);
+    expect(updates()).toBe(1);
+    release();
+    await Promise.all([stale, fresh]);
+    expect(updates()).toBe(2);
+    await sync.syncChangedCharacter(1);
+    expect(updates()).toBe(3);
+    db.close();
+  });
+
   test("同步失败不记为已同步，下次还会再试", async () => {
     const { sync, release, updates, db } = makeSync({ fail: true });
     release();

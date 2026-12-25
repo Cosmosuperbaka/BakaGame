@@ -39,6 +39,13 @@ export class CEEIndexSync {
     return request;
   }
 
+  /** 资料刚变过：写过的也再写一次；正在写的还是旧资料，等它写完。 */
+  async syncChangedCharacter(id: number): Promise<void> {
+    await Promise.allSettled([this.syncing.get(id)]);
+    this.syncedCharacters.delete(id);
+    await this.syncCharacterIndexOnce(id);
+  }
+
   private async syncCharacterIndexAndRemember(id: number): Promise<void> {
     await this.syncCharacterIndex(id);
     if (this.syncedCharacters.size >= SYNCED_CHARACTER_CAP) {

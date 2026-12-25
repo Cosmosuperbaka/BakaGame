@@ -147,7 +147,9 @@ export class CEECharacterRepository implements CEEDataProvider {
   async getCharacter(id: number, settings: CEESettings): Promise<CEECharacterView> {
     this.assertOpen();
     await this.ready;
-    return this.reader.getCharacter(id, settings);
+    const character = await this.reader.getCharacter(id, settings);
+    this.supplementProfile(id);
+    return character;
   }
 
   async chooseRandomCharacter(
@@ -156,7 +158,17 @@ export class CEECharacterRepository implements CEEDataProvider {
   ): Promise<CEECharacterView> {
     this.assertOpen();
     await this.ready;
-    return this.picker.chooseRandomCharacter(settings, random);
+    const character = await this.picker.chooseRandomCharacter(settings, random);
+    this.supplementProfile(character.id);
+    return character;
+  }
+
+  /** 在后台补资料，补到的译名与别名跟着写进检索；这一次用的还是库里现有的，不等它。 */
+  private supplementProfile(id: number): void {
+    this.enrichment
+      .loadProfileOnce(id)
+      .then((loaded) => (loaded ? this.indexSync.syncChangedCharacter(id) : undefined))
+      .catch((error: unknown) => this.onBackgroundError?.("角色资料补充失败", error));
   }
 
   async listRankedCandidates(settings: CEESettings): Promise<CEERankedCandidate[]> {

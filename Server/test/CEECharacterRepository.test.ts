@@ -6,6 +6,7 @@ import { createDefaultCEESettings } from "../src/shared/CEE";
 import { createCEECharacterFixture } from "./CEECharacterFixtures";
 import type { CEEDataOptions } from "../src/infrastructure/CEEData";
 import { BangumiSearchIndex } from "../src/infrastructure/BangumiSearchIndex";
+import { EnrichmentStore } from "../src/infrastructure/EnrichmentStore";
 import { selectCEEExtraTags } from "../src/infrastructure/CEECharacterDerivation";
 import { requestUrlText } from "./RequestFixtures";
 
@@ -324,6 +325,73 @@ describe("CEE 本地角色资料", () => {
     } finally {
       await reopened.close();
     }
+  });
+
+  describe("图片已经成批补好的角色", () => {
+    /** 上游此刻的资料：入库之后才有人填上性别、译名，人气也涨了。 */
+    const live = () =>
+      Response.json({
+        name: "Quiet hero",
+        gender: "female",
+        images: { large: "https://lain.bgm.tv/pic/crt/l/5.jpg" },
+        infobox: [{ key: "简体中文名", value: "新译名" }],
+        stat: { collects: 1500, comments: 200 },
+      });
+    const withPicture = (options: Partial<CEEDataOptions>) => {
+      const created = create({ apiBase: "https://bgm.invalid", ...options });
+      const store = new EnrichmentStore(created.enrichmentPath);
+      store.merge("character", 5, { image: "https://lain.bgm.tv/pic/crt/l/5.jpg" }, now);
+      store.close();
+      return created.repository;
+    };
+
+    test("头一次用到时在后台补上资料，不让人等；补过就不再问", async () => {
+      let calls = 0;
+      let answer = (_: Response) => {};
+      const repository = withPicture({
+        fetcher: () => {
+          calls++;
+          return new Promise((resolve) => (answer = resolve));
+        },
+      });
+      // 上游还没回，这次照样拿得到，用的是库里现有的。
+      expect(await repository.getCharacter(5, settings())).toMatchObject({
+        gender: "?",
+        nameCn: "安静角色",
+        popularity: 5,
+      });
+      await Bun.sleep(0);
+      answer(live());
+      await Bun.sleep(0);
+      expect(await repository.getCharacter(5, settings())).toMatchObject({
+        gender: "female",
+        nameCn: "新译名",
+        popularity: 1700,
+      });
+      expect((await repository.searchCharacters("新译名")).map(({ id }) => id)).toEqual([5]);
+      expect(calls).toBe(1);
+    });
+
+    test("抽到的答案也补；一次只问一个，问不到不影响这一局，下次用到再问", async () => {
+      const asked: string[] = [];
+      const failures: string[] = [];
+      const repository = withPicture({
+        fetcher: async (input) => {
+          asked.push(requestUrlText(input).split("/").at(-1)!);
+          throw new Error("上游没有回应");
+        },
+        onBackgroundError: (message) => failures.push(message),
+      });
+      const only = { ...settings(), topNSubjects: 0, addedSubjects: [18] };
+      expect((await repository.chooseRandomCharacter(only, () => 0)).id).toBe(5);
+      await repository.getCharacter(1, settings());
+      await Bun.sleep(0);
+      expect(asked).toEqual(["5"]);
+      expect(failures).toEqual(["角色资料补充失败"]);
+      await repository.getCharacter(5, settings());
+      await Bun.sleep(0);
+      expect(asked).toEqual(["5", "5"]);
+    });
   });
 
   test("目录回源失败保留上一完整快照，不污染已有本地资料", async () => {

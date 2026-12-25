@@ -155,6 +155,29 @@ export class CEEEnrichment {
     return this.imageUrl(raw);
   }
 
+  /**
+   * 头一次用到某个角色时，去问一次它眼下的资料，返回这次有没有问到。角色图是成批补的，不带性别、
+   * 译名与人气，而刚入库的新角色这几样往往还没人填，不问就一直缺着。
+   * 只趁没有别的请求时问，不跟等着图的玩家抢位置；没轮到、没问成的，下次用到再问。
+   */
+  async loadProfileOnce(id: number): Promise<boolean> {
+    const key = `character:${id}`;
+    const busy = this.queue.pending + this.queue.size > 0;
+    const held =
+      this.upstream.cooldownRemainingMs() > 0 || (this.misses.get(key) ?? 0) > this.now();
+    if (!this.apiBase || this.closed || busy || held || this.hasProfile(id)) return false;
+    await this.track(key, this.loadCharacter(id, "large"));
+    return this.hasProfile(id);
+  }
+
+  private hasProfile(id: number): boolean {
+    return (
+      this.db
+        .query("SELECT 1 FROM cee_character_enrichment WHERE id=? AND schema_version=1")
+        .get(id) !== null
+    );
+  }
+
   resolveCharacterImage(id: number, size: CEEImageSize = "large"): Promise<string | undefined> {
     return this.resolveImage("character", id, size, () => this.loadCharacter(id, size));
   }
@@ -209,9 +232,14 @@ export class CEEEnrichment {
     // 搭别人的便车：那次回源写完后两个尺寸都在表里，这里按自己的尺寸重读。
     if (running)
       return { source: "shared", value: running.then(() => this.readImage(id, entity, size)) };
-    const request = load().finally(() => this.inFlight.delete(key));
+    return { source: "upstream", value: this.track(key, load()) };
+  }
+
+  /** 记下正在回源的一项，同一项的后来者搭它的便车。 */
+  private track(key: string, loading: Promise<string | undefined>): Promise<string | undefined> {
+    const request = loading.finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, request);
-    return { source: "upstream", value: request };
+    return request;
   }
 
   /** 上游 404 记作缺图（短期负缓存）；其余失败原样抛出，不固化。 */
