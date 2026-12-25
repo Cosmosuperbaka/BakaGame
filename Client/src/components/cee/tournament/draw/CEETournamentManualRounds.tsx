@@ -119,7 +119,7 @@ function Refusal({ error, blocking }: { error: string; blocking: string | null }
 /** 怎么在各个位置上坐：战绩相同的才会碰上，或者排的是签位。 */
 function seatingHint(stage: CEETournamentStageView, pools: readonly number[]): string | null {
   if (pools.length > 1) return "战绩相同的才会碰上，只能在他们之间对调。";
-  return drawsPlaces(stage) ? "排的是签位，各轮对手跟着签位定下来，一次排完。" : null;
+  return drawsPlaces(stage) ? "排的是签位，一次排完，各轮对手跟着定。" : null;
 }
 
 function Round({

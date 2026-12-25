@@ -412,7 +412,7 @@ describe("对局列表", () => {
 
   it("还没排赛制时，指个去处", async () => {
     await manage("signup", "matches", (view) => ({ ...view, stages: [], matches: [] }));
-    expect(screen.getByText("排好赛制之后，能安排的对局会列在这里。")).toBeInTheDocument();
+    expect(screen.getByText("排好赛制后才能安排对局。")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "去排赛制" }));
     expect(await screen.findByText("都不合适，自己从头搭")).toBeInTheDocument();
   });

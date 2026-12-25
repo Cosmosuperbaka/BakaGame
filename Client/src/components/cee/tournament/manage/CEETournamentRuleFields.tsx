@@ -63,7 +63,7 @@ const WIN_OPTIONS: { value: CEETournamentWin["mode"]; label: string }[] = [
 ];
 const WIN_NOTE: Record<CEETournamentWin["mode"], string> = {
   matchPoint: "先到约定分数的一方获胜。",
-  clock: "只累计答题中的时间，准备和出题不算。到点后打完手上这一题，分高者胜。",
+  clock: "只累计答题时间，到点后打完手上这一题，分高者胜。",
   questions: "打满约定的题数，分高者胜。",
 };
 const OVERTIME_OPTIONS: { value: CEETournamentScoring["overtime"]["mode"]; label: string }[] = [
@@ -319,8 +319,8 @@ function QuestionFields({ rules: { settings, clues }, onChange }: FieldProps) {
           label="出题方式"
           description={
             settings.answerMode === "manual"
-              ? "每一题由裁判从题库里选角色，游戏角色也能出；同一场出过的不能再出。"
-              : "从下面的范围里随机抽，同一场里不会重复。"
+              ? "裁判从题库里选，游戏角色也能出；同一场不能重复。"
+              : "从下面的范围里随机抽，同一场不重复。"
           }
           value={settings.answerMode}
           options={ANSWER_OPTIONS}
@@ -397,8 +397,8 @@ function FlowFields({ rules: { settings, flow }, onChange }: FieldProps) {
         label="人齐自动开题"
         description={
           settings.answerMode === "manual"
-            ? "这里由裁判出题，要等裁判选好角色才开题，开着也不起作用。"
-            : "各方都有人在场就自动开下一题，不必等裁判逐题点。"
+            ? "由裁判出题时不起作用。"
+            : "各方都有人在场就自动开下一题。"
         }
         checked={flow.autoStart}
         onCheckedChange={(autoStart) => patch({ autoStart })}
@@ -413,8 +413,8 @@ function FlowFields({ rules: { settings, flow }, onChange }: FieldProps) {
         label="观众看到作答"
         description={
           flow.spectate === "live"
-            ? "观众边打边看，更热闹；但选手另开一个没登录的页面，也看得到对手怎么猜。"
-            : "答题中观众只看得到各方猜了几次，没人能在场外给选手报点；想看热闹的话选「实时」。"
+            ? "边打边看。选手另开没登录的页面，也看得到对手怎么猜。"
+            : "答题中只看得到各方猜了几次，防场外报点。"
         }
         value={flow.spectate}
         options={[
@@ -426,9 +426,7 @@ function FlowFields({ rules: { settings, flow }, onChange }: FieldProps) {
       <SettingSegmented
         label="公布答案"
         description={
-          flow.reveal === "settled"
-            ? undefined
-            : "本题结束也不公布，等导播打开 X 光才看得到；打完后回放里都能看。"
+          flow.reveal === "settled" ? undefined : "导播打开 X 光才看得到；打完后回放里都能看。"
         }
         value={flow.reveal}
         options={[

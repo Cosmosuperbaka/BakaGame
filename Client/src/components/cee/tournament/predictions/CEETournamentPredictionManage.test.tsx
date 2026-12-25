@@ -140,7 +140,7 @@ describe("推荐开哪些", () => {
       () => [],
       (view) => ({ ...view, matches: [], stages: [], players: [] })
     );
-    expect(screen.getByText(/^还没有开过预测。/)).toBeInTheDocument();
+    expect(screen.getByText(/^还没有开过预测/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "推荐" })).toBeNull();
     await userEvent.click(screen.getByRole("link", { name: "去排对局" }));
     expect(screen.getByRole("tab", { name: /对局/ })).toHaveAttribute("aria-selected", "true");

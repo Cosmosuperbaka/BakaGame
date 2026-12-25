@@ -112,7 +112,7 @@ export function CEETournamentInviteList({
           </Button>
         }
       >
-        还没有发过邀请码。每个码只能用一次，用它加入的人不用再审核。
+        还没有发过邀请码。
       </CEETournamentEmpty>
     );
   return (

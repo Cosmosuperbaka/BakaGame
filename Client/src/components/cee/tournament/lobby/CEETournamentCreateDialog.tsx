@@ -24,7 +24,7 @@ function CreateForm({ onClose }: { onClose: () => void }) {
   return (
     <CEETournamentStepFrame
       title="新建赛事"
-      description="先定名字、时间和怎么报名；赛制、规则与公告建好以后再填，随时能改。"
+      description="赛制、规则与公告建好以后再填。"
       problem={problem?.message}
       error={error}
       busy={busy}

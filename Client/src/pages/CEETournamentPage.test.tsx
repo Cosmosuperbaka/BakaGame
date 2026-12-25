@@ -493,9 +493,9 @@ describe("赛事通行证", () => {
 
   it("上面那句只说眼下能做的：能挑时教怎么挑，不能挑了说在等什么", () => {
     open("major", "pickemOpen", "predictions");
-    expect(screen.getByText(/挑好了记得保存/)).toBeInTheDocument();
+    expect(screen.getByText(/挑好记得保存/)).toBeInTheDocument();
     push("pickem");
-    expect(screen.queryByText(/挑好了记得保存/)).toBeNull();
+    expect(screen.queryByText(/挑好记得保存/)).toBeNull();
     expect(screen.getByText("下一个阶段的人选定下来，就能接着挑。")).toBeInTheDocument();
     push("pickemFinished");
     expect(screen.getByText("都打完了。")).toBeInTheDocument();

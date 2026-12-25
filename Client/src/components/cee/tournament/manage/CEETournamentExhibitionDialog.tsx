@@ -31,7 +31,7 @@ function ExhibitionForm({ onClose }: { onClose: () => void }) {
   return (
     <CEETournamentStepFrame
       title="加一场表演赛"
-      description="不影响晋级与名次。选手和工作人员都能上场，不同队伍的可以混编。"
+      description="不影响晋级与名次。选手和工作人员都能上场，可以混编。"
       problem={arrangeProblem(draft, [], now)}
       error={form.error}
       busy={form.busy}

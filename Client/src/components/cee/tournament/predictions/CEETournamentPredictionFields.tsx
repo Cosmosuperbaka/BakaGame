@@ -56,7 +56,7 @@ function LineField({ draft, onChange }: FieldProps) {
       value={draft.line}
       onChange={(line) => onChange({ line })}
       placeholder="例如 12.5"
-      description="大家猜高于还是低于这个数。正好等于就全部退回，所以一般填半个数。"
+      description="正好等于就全部退回，一般填半个数。"
       error={draft.line && parseLine(draft.line) === null ? "填一个数，最多两位小数" : null}
     />
   );

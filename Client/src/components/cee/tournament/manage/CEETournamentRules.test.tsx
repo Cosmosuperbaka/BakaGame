@@ -101,7 +101,7 @@ describe("线索与赛场", () => {
     await choose("观众看到作答", "实时");
     expect(screen.getByText(/也看得到对手怎么猜/)).toBeInTheDocument();
     await choose("公布答案", "导播开 X 光时");
-    expect(screen.getByText(/等导播打开 X 光才看得到/)).toBeInTheDocument();
+    expect(screen.getByText(/导播打开 X 光才看得到/)).toBeInTheDocument();
     await flip("人齐自动开题");
     await flip("选手掉线时暂停");
     expect((await save()).flow).toEqual({

@@ -1,28 +1,24 @@
 import { useRef } from "react";
+import { Layers, Swords } from "lucide-react";
 import type { CEETournamentMatchRules } from "@bakagame/shared";
 import { FormAlert } from "@/components/account/FormAlert";
 import type { CEETournamentDraft } from "@/hooks/UseCEETournamentDraft";
 import { tournamentManagePath } from "@/lib/tournament/Labels";
 import { tournamentRuleExceptions } from "@/lib/tournament/RuleExceptions";
-import {
-  RULE_SECTION_TEXT,
-  RULE_SECTIONS,
-  rulesProblem,
-  type RuleSection,
-} from "@/lib/tournament/Rules";
+import { RULE_SECTION_TEXT, RULE_SECTIONS, rulesProblem } from "@/lib/tournament/Rules";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentDraftBar } from "./CEETournamentDraftBar";
 import { CEETournamentFieldSection } from "./CEETournamentFieldSection";
 import { CEETournamentRuleExceptions } from "./CEETournamentRuleExceptions";
 import { CEETournamentRuleFields } from "./CEETournamentRuleFields";
 import { useCEETournamentScope } from "../CEETournamentScope";
+import { CEETournamentTips, type CEETournamentTip } from "../CEETournamentTips";
 
-const HINT: Record<RuleSection, string> = {
-  scoring: "怎么得分、怎么算赢、打平了怎么办。",
-  settings: "从哪里出题、每题能猜几次。",
-  clues: "猜错后告诉选手什么。",
-  flow: "谁来开题、观众能看到什么。",
-};
+/** 哪里能单独规定。 */
+const TIPS: readonly CEETournamentTip[] = [
+  { icon: Layers, lead: "某个阶段", text: "在赛制图上点开它单独规定" },
+  { icon: Swords, lead: "某一场", text: "在安排那场对局时单独规定" },
+];
 
 /** 哪些阶段、哪些对局另有规定；点阶段名直接去改。 */
 function Specials({ rules }: { rules: CEETournamentMatchRules }) {
@@ -37,9 +33,10 @@ function Specials({ rules }: { rules: CEETournamentMatchRules }) {
           stagePath={(stageId) => `${tournamentManagePath(view.id, "format")}?stage=${stageId}`}
         />
       ) : (
-        <p className="pt-3 text-sm leading-relaxed text-muted-foreground">
-          每个阶段、每场对局都照这份规则打。想让某个阶段不一样，就在赛制图上点开它单独规定；某一场不一样，就在安排那场对局时单独规定。
-        </p>
+        <div className="space-y-3 pt-3 text-sm text-muted-foreground">
+          <p>还没有，都照这份规则打。</p>
+          <CEETournamentTips tips={TIPS} className="sm:grid-cols-1" />
+        </div>
       )}
     </aside>
   );
@@ -83,7 +80,6 @@ export function CEETournamentRulesPanel({
               key={section}
               ref={section === "settings" ? wrong : undefined}
               title={RULE_SECTION_TEXT[section]}
-              hint={HINT[section]}
             >
               {section === "settings" && problem ? <FormAlert>{problem}</FormAlert> : null}
               <CEETournamentRuleFields

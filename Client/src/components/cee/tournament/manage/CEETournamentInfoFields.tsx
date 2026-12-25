@@ -110,7 +110,7 @@ function RegistrationFields({ info, onChange, headed }: CEETournamentInfoFieldsP
       <SettingReveal open={mode !== "closed"}>
         <SettingSwitchRow
           label="到时间自动截止"
-          description="不设的话一直收到赛事结束，或者你改成不收报名。"
+          description="不设就一直收到赛事结束。"
           checked={until !== null}
           onCheckedChange={(on) => patch({ until: on ? info.startAt : null })}
         />

@@ -127,7 +127,7 @@ export function CEETournamentTeamEditor({ draft }: { draft: CEETournamentDraft<T
         </div>
       ) : (
         <CEETournamentEmpty icon={Users} className="mt-6" action={add}>
-          还没有队伍。按队伍比赛的赛制，要先建队伍，再到名单里把选手分进去。
+          还没有队伍。先建队伍，再到名单里把选手分进去。
         </CEETournamentEmpty>
       )}
     </div>

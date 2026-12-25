@@ -61,9 +61,7 @@ export function CEETournamentLockBar({
   const texts: Record<LockState, string> = {
     open: "整个赛制排好后锁定，才能抽签、排对阵和安排对局。",
     blocked: open ?? "",
-    locked: booked
-      ? "赛制已锁定。要改可以先解锁，约好的直播抽签会一起取消。"
-      : "赛制已锁定，可以抽签、排对阵和安排对局了。要改可以先解锁。",
+    locked: booked ? "赛制已锁定。解锁会取消约好的直播抽签。" : "赛制已锁定，要改先解锁。",
     settled: "赛程已经定下，只能改阶段的名字和规则，以及还没用上的阶段的种子。",
     forcing: "正在强行修改：保存之前会列出哪些对阵和对局要作废。",
   };

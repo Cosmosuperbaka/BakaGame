@@ -109,9 +109,7 @@ function Content({ view }: { view: CEETournamentLobbyView }) {
       <Entries entries={current} />
     ) : (
       <CEETournamentEmpty icon={Trophy}>
-        {view.canCreate
-          ? "现在没有赛事，新建一个吧。"
-          : "现在没有赛事。拥有「共建者」徽章的玩家可以办赛。"}
+        {view.canCreate ? "现在没有赛事，新建一个吧。" : "现在没有赛事。"}
       </CEETournamentEmpty>
     ),
     official: official.length ? (

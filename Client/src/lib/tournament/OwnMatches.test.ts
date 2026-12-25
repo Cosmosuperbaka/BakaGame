@@ -107,7 +107,7 @@ describe("为什么退不了", () => {
 
   it("上过场的、排进赛程的说明原因；都没有的可以退", () => {
     expect(withdrawBlock(view, { id, seated: true })).toMatch(/上过场/);
-    expect(withdrawBlock(view, { id, seated: false })).toMatch(/名单锁住了/);
+    expect(withdrawBlock(view, { id, seated: false })).toMatch(/名单已经锁定/);
     const open = { stages: [{ ...stage, locked: false }] };
     expect(withdrawBlock(open, { id, seated: false })).toBeNull();
     expect(withdrawBlock(view, { id: "候补", seated: false })).toBeNull();

@@ -82,8 +82,8 @@ describe("成绩排名", () => {
     expect(rows()[gone]).toHaveTextContent("已离开");
   });
 
-  it("参赛名单还没定时说清楚什么时候会有", () => {
+  it("参赛名单还没定时说清楚", () => {
     show("signup", { alter: (view) => ({ ...view, boards: [] }) });
-    expect(screen.getByText("参赛名单定下来后，排名会出现在这里。")).toBeInTheDocument();
+    expect(screen.getByText("参赛名单还没定下来。")).toBeInTheDocument();
   });
 });

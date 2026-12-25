@@ -40,7 +40,7 @@ describe("锁定整个赛制", () => {
       ...cup,
       stages: cup.stages.map((stage) => ({ ...stage, locked: false })),
     }));
-    expect(bar().getByText(/约好的直播抽签会一起取消/)).toBeInTheDocument();
+    expect(bar().getByText(/解锁会取消约好的直播抽签/)).toBeInTheDocument();
     await userEvent.click(button("解锁"));
     expect(sent("cee.tournament.lock")).toEqual([
       { tournamentId: view.id, revision: view.revision, locked: false },

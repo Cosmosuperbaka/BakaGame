@@ -1,8 +1,15 @@
-import { CornerDownRight, Plus } from "lucide-react";
+import { Cable, CornerDownRight, MousePointerClick, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { exitTexts, freeSeatsText, stageSteps, type StageCard } from "@/lib/tournament/StageCards";
 import { StageChartCard } from "../bracket/CEETournamentStageChart";
+import { CEETournamentTips, type CEETournamentTip } from "../CEETournamentTips";
 import { CEETournamentLinkButton } from "./CEETournamentLinkButton";
+
+const TIPS: readonly CEETournamentTip[] = [
+  { icon: MousePointerClick, lead: "点卡片", text: "改这个阶段" },
+  { icon: Plus, lead: "点加号", text: "往后接一个" },
+  { icon: Cable, lead: "从别的阶段接人", text: "在它的「参赛方」里加来源" },
+];
 
 /** 窄屏上的赛制图：横着的图一屏只露得出一张卡，改成按先后竖着排，每张卡下面写打完去哪。 */
 export function CEETournamentStageList({
@@ -64,9 +71,7 @@ export function CEETournamentStageList({
             <Plus aria-hidden="true" />
             新阶段
           </Button>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            点卡片改这个阶段，点右边的加号往后接一个。要从别的阶段接人，在它的「参赛方」里加来源。
-          </p>
+          <CEETournamentTips inline tips={TIPS} />
         </>
       )}
     </div>

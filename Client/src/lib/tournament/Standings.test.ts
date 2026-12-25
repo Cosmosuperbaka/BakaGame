@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CEETournamentTableRow } from "@bakagame/shared";
 import { tournamentScene, type TournamentMoment } from "@/stories/fixtures/CEETournament";
-import { exitLines, reachOf, tableGoal, tableStarted, tieText } from "./Standings";
+import { exitLines, reachOf, tableGoal, tableStarted, tieOrder } from "./Standings";
 
 describe("打到哪一轮", () => {
   const read = (moment: TournamentMoment) => {
@@ -59,10 +59,13 @@ describe("积分榜的去向", () => {
     expect(tableStarted(played([1, 1, 0]))).toBe(true);
   });
 
-  it("同分怎么排照打法写", () => {
+  it("名次依次比哪几样照打法写，最后都看种子；对阵图没有积分榜", () => {
     const of = (id: string, moment: TournamentMoment) =>
-      tieText(tournamentScene(moment).view.stages.find((stage) => stage.id === id)!);
-    expect(of("m", "major")).toContain("对手分");
-    expect(of("c", "league")).toMatch(/拿第一|同分几方之间/);
+      tieOrder(tournamentScene(moment).view.stages.find((stage) => stage.id === id)!);
+    expect(of("m", "major")!.steps).toEqual(["胜场多", "负场少", "对手分", "种子"]);
+    const league = of("c", "league")!.steps;
+    expect(league.join()).toMatch(/拿第一|同分几方之间/);
+    expect(league.at(-1)).toBe("种子");
+    expect(of("p", "playoffs")).toBeNull();
   });
 });

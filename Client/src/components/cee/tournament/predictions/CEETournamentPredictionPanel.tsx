@@ -42,7 +42,7 @@ function Bets({ predictions }: { predictions: readonly BetPrediction[] }) {
     <div className="space-y-6">
       <div className="flex items-center gap-4">
         <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-          大家拿积分押，按截止时的倍率派回；积分只在这个赛事里有用。
+          大家拿积分押，按截止时的倍率派回。
         </p>
         <Button
           variant="outline"
@@ -67,7 +67,7 @@ function Bets({ predictions }: { predictions: readonly BetPrediction[] }) {
             </Button>
           }
         >
-          还没有开过预测。排好一场对局，这里就会有推荐。
+          还没有开过预测，排好对局就有推荐。
         </CEETournamentEmpty>
       )}
       <CEETournamentPredictionAdd

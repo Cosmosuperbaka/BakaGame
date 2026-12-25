@@ -27,9 +27,7 @@ function Created({ codes, onClose }: { codes: readonly string[]; onClose: () => 
     <>
       <DialogHeader>
         <DialogTitle className="tabular-nums">生成了 {codes.length} 个邀请码</DialogTitle>
-        <DialogDescription>
-          一人发一个，打开链接就能加入。之后在列表里也能再复制。
-        </DialogDescription>
+        <DialogDescription>一人一个，打开链接就能加入。</DialogDescription>
       </DialogHeader>
       <ul className="scrollbar-hidden grid cee-short-list grid-cols-2 gap-x-4 gap-y-1 overflow-y-auto rounded-md border px-3 py-2 font-mono text-sm">
         {codes.map((code) => (
@@ -74,7 +72,7 @@ function InviteForm({ onClose }: { onClose: () => void }) {
     >
       <DialogHeader>
         <DialogTitle>生成邀请码</DialogTitle>
-        <DialogDescription>每个码只能用一次，用它加入的人不用再审核。</DialogDescription>
+        <DialogDescription>每个码只能用一次，加入不用审核。</DialogDescription>
       </DialogHeader>
       <SettingStepper
         label="生成几个"

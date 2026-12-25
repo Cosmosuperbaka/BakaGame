@@ -26,7 +26,7 @@ import { useCEETournamentScope } from "../CEETournamentScope";
 const HINT: Record<InfoSection, string> = {
   basic: "写在主页最前面的内容。",
   time: "到了结束时间，没打的对局就不能再打了。",
-  registration: "中途随时能改，已经在名单里的人不受影响。",
+  registration: "改了不影响已经在名单里的人。",
   visibility: "决定谁能看对阵、观战与数据。",
 };
 /** 往届赛事不收报名，时间只写到日子。 */

@@ -181,7 +181,7 @@ describe("新建赛事", () => {
     const promptLogin = vi.fn();
     useCEEStore.setState({ promptLogin });
     open({ lobby: { tournaments: [], canCreate: false } });
-    expect(screen.getByText(/拥有「共建者」徽章的玩家可以办赛/)).toBeInTheDocument();
+    expect(screen.getByText("现在没有赛事。")).toBeInTheDocument();
     await press("新建赛事");
     const dialog = within(await screen.findByRole("dialog", { name: "还没有办赛权限" }));
     expect(dialog.getByText(/进入官方 QQ 群申请权限/)).toBeInTheDocument();

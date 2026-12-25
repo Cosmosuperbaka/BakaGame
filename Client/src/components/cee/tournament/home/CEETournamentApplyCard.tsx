@@ -183,7 +183,7 @@ function InviteForm({
               ，代表 <span className="text-foreground">{offer.team}</span>
             </>
           ) : null}
-          。每个邀请码只能用一次。
+          。
         </p>
       ) : null}
       <SettingsFields>
@@ -312,7 +312,7 @@ function Pending({ member }: { member: CEETournamentMemberView }) {
             ，想去 <span className="text-foreground">{member.teamWish}</span>
           </>
         ) : null}
-        。主办方审核后，结果会显示在这里。
+        ，等主办方审核。
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" onClick={() => edit({ form: "edit" })}>

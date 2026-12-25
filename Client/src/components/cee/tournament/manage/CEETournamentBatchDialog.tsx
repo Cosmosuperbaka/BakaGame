@@ -64,7 +64,7 @@ function BatchForm({
   return (
     <CEETournamentStepFrame
       title={`一起安排 ${rows.length} 场`}
-      description="照下面的次序依次开打，排好后每一场还能单独改。"
+      description="依次开打，排好后每一场还能单独改。"
       problem={problem}
       error={form.error}
       busy={form.busy}

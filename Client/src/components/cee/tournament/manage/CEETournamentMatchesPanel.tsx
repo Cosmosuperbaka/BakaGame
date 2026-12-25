@@ -186,7 +186,7 @@ export function CEETournamentMatchesPanel() {
           }
         >
           {show === "open"
-            ? "排好赛制之后，能安排的对局会列在这里。"
+            ? "排好赛制后才能安排对局。"
             : `没有${TOURNAMENT_MANAGE_STATUS_TEXT[show]}的对局。`}
         </CEETournamentEmpty>
       )}

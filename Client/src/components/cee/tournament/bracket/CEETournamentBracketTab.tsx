@@ -83,11 +83,7 @@ export function CEETournamentBracketTab() {
   const stage = view.stages.find(({ id }) => id === card?.id);
   const draw = useStageDraw(stage);
   if (!card || !stage)
-    return (
-      <CEETournamentEmpty icon={Network}>
-        主办方还没有排好赛制，排好后对阵会出现在这里。
-      </CEETournamentEmpty>
-    );
+    return <CEETournamentEmpty icon={Network}>赛制还没排好。</CEETournamentEmpty>;
   const special = ruleVariants(view.rules, stage.rules, stageContest(stage));
   const headStarts = headStartTexts(stage.entries, view.stages);
   const chart =

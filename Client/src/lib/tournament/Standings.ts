@@ -64,12 +64,21 @@ export function exitLines(exits: ReadonlyMap<number, string>): Map<number, strin
   return lines;
 }
 
-/** 同分怎么排先后，次序与服务端排榜的一致。 */
-export function tieText({ format }: Pick<CEETournamentStageView, "format">): string {
+/** 名次依次比哪几样，次序与服务端排榜的一致；没有积分榜的阶段为 null。 */
+export function tieOrder({ format }: Pick<CEETournamentStageView, "format">): {
+  lead: string;
+  steps: string[];
+  note?: string;
+} | null {
   if (format.kind === "swiss")
-    return "胜场多的在前，胜场相同时负场少的在前；战绩一样的比对手分（打过的对手胜场减负场，加在一起），再一样按种子。";
-  if (format.kind !== "league") return "";
-  if (format.size > 2) return "同分时依次比拿第一、第二……的次数，都一样按种子。";
-  const games = format.bestOf > 1 ? "、局分净胜、赢下的局数" : "";
-  return `同分时依次比胜场、同分几方之间的胜场${games}，都一样按种子。`;
+    return {
+      lead: "名次依次比",
+      steps: ["胜场多", "负场少", "对手分", "种子"],
+      note: "对手分是打过的对手胜场减负场之和",
+    };
+  if (format.kind !== "league") return null;
+  const lead = "同分依次比";
+  if (format.size > 2) return { lead, steps: ["拿第一的次数", "拿第二的次数", "……", "种子"] };
+  const games = format.bestOf > 1 ? ["局分净胜", "赢下的局数"] : [];
+  return { lead, steps: ["胜场", "同分几方之间的胜场", ...games, "种子"] };
 }

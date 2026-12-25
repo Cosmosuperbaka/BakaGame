@@ -258,7 +258,7 @@ export function CEETournamentPickemSettings({ data }: { data: CEETournamentPredi
       >
         {stages.length
           ? "各阶段都已经开打，这次来不及开赛事通行证了。"
-          : "赛事通行证要猜每个阶段谁出线。先把赛制排好，这里就能开。"}
+          : "先把赛制排好，这里就能开。"}
       </CEETournamentEmpty>
     );
   return (
@@ -274,7 +274,7 @@ export function CEETournamentPickemSettings({ data }: { data: CEETournamentPredi
         </p>
       </CEETournamentDraftBar>
       <div className="divide-y">
-        <CEETournamentFieldSection title="赛事通行证" hint="开了之后，「立刻捡钱」里会多出一页。">
+        <CEETournamentFieldSection title="赛事通行证">
           <SettingSwitchRow
             label="开赛事通行证"
             description={locked ? "有阶段已经开打，不能再关掉" : undefined}
@@ -288,10 +288,7 @@ export function CEETournamentPickemSettings({ data }: { data: CEETournamentPredi
         </CEETournamentFieldSection>
         {value ? (
           <>
-            <CEETournamentFieldSection
-              title="猜哪几个阶段"
-              hint="每个阶段在第一场开打时截止，打完看猜对几个。"
-            >
+            <CEETournamentFieldSection title="猜哪几个阶段" hint="每个阶段第一场开打时截止。">
               <ul>
                 {stages.map((stage) => (
                   <StageFields

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { LayoutTemplate, Plus } from "lucide-react";
+import { Cable, LayoutTemplate, MousePointerClick, Plus } from "lucide-react";
 import { useLocation } from "react-router";
 import {
   CEE_TOURNAMENT_FORMATS,
@@ -47,6 +47,7 @@ import { CEETournamentStageList } from "./CEETournamentStageList";
 import { CEETournamentStageNotes } from "./CEETournamentStageNotes";
 import { CEETournamentStagePanel } from "./CEETournamentStagePanel";
 import { CEETournamentTemplates } from "./CEETournamentTemplates";
+import { CEETournamentTips, type CEETournamentTip } from "../CEETournamentTips";
 import { useCEEStageLinking, type StageLinking, type StagePull } from "./UseCEEStageLinking";
 
 // ==================== 赛制图编辑器 ====================
@@ -54,6 +55,15 @@ import { useCEEStageLinking, type StageLinking, type StagePull } from "./UseCEES
 // 改的都是草稿，保存前别人看不到；每一步都能撤销。
 
 /** 图上最后一张虚线卡：另起一条赛程。它不是真的阶段，不会进草稿。 */
+const LOOK_TIPS: readonly CEETournamentTip[] = [
+  { icon: MousePointerClick, lead: "点卡片", text: "看这个阶段怎么打" },
+];
+const EDIT_TIPS: readonly CEETournamentTip[] = [
+  { icon: MousePointerClick, lead: "点卡片", text: "改这个阶段" },
+  { icon: Plus, lead: "点加号", text: "往后接一个" },
+  { icon: Cable, lead: "拖加号", text: "连到别的阶段" },
+];
+
 const NEW = "+";
 const NEW_CARD: StageCard = {
   id: NEW,
@@ -242,9 +252,7 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
       <div className="space-y-6 pt-6">
         <div className="space-y-1">
           <h2 className="text-lg font-semibold">从一套常见赛制开始</h2>
-          <p className="text-sm text-muted-foreground">
-            挑好后每一处都能再改：加小组、接淘汰赛、混着打几方混战都可以。
-          </p>
+          <p className="text-sm text-muted-foreground">挑好后每一处都能再改。</p>
         </div>
         <CEETournamentTemplates counts={counts} onPick={pick} />
         <Button variant="outline" onClick={() => add()}>
@@ -363,11 +371,7 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
                   </svg>
                 }
               />
-              <p className="pb-4 text-xs leading-relaxed text-muted-foreground">
-                {frozen
-                  ? "点卡片看这个阶段怎么打。"
-                  : "点卡片改这个阶段；点卡片右边的加号往后接一个，按住它拖到别的卡片上就能连过去。"}
-              </p>
+              <CEETournamentTips inline tips={frozen ? LOOK_TIPS : EDIT_TIPS} className="pb-4" />
             </>
           ) : (
             <CEETournamentStageList

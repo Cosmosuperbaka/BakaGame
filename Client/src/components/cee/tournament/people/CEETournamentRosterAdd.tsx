@@ -212,7 +212,7 @@ const MODES: { value: Mode; label: string }[] = [
   { value: "batch", label: "批量粘贴" },
 ];
 const MODE_TEXT: Record<Mode, string> = {
-  single: "填好一个按回车，接着填下一个。还没注册的先占着位置，等他用这个 QQ 号登录。",
+  single: "按回车接着填下一个。没注册的先占位，等他用这个 QQ 号登录。",
   batch: "一行一个：QQ 号、参赛名、队伍（可以不写），用逗号隔开，从表格里复制也行。",
 };
 const NOBODY: RosterPerson = { qqNumber: "", label: "" };

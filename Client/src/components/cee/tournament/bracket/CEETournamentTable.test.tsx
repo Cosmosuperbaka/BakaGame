@@ -46,5 +46,5 @@ it("出线线写成一句话，表下说明同分怎么排", () => {
   render(<Table moment="league" stageId="c" />);
   const line = screen.getByText(/^(第 1 名|前 \d+ 名)进「.+」$/);
   expect(screen.getByRole("table")).toContainElement(line);
-  expect(screen.getByText(/^同分时依次比/)).toBeVisible();
+  expect(screen.getByText("同分依次比")).toBeVisible();
 });

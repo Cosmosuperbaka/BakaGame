@@ -2,11 +2,15 @@ import { useState } from "react";
 import {
   Ban,
   Check,
+  CircleCheck,
   CircleDashed,
   Clock,
+  HandCoins,
   Hourglass,
   Minus,
   Pencil,
+  Swords,
+  Timer,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -28,15 +32,20 @@ import { PREDICTION_STATUS_TEXT } from "@/lib/tournament/Predictions";
 import { cn } from "@/lib/Utils";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentCoinCard } from "./CEETournamentCoinCard";
+import type { CEETournamentTip } from "../CEETournamentTips";
 import { CEETournamentHowTo } from "./CEETournamentHowTo";
 import { CEETournamentPickem } from "./CEETournamentPickem";
 
-const RULES = [
-  "不押积分，免费参加。每个阶段在第一场开打前挑好，截止前随时能改。",
-  "猜对够多，这个阶段就算过；过的阶段越多，硬币越高级。",
-  `参加就有铜币；升到银币、金币、钻石币，分别发 ${PURSE.upgrades.join("、")} 积分。`,
-  "全胜要一场没输，全败要一场没赢；挑了全胜但输过的，出了线也不算猜对。",
-  "有阶段作废时，升级的要求跟着降到剩下的个数。",
+const TIPS: readonly CEETournamentTip[] = [
+  { icon: Timer, lead: "截止", text: "每个阶段第一场开打前挑好，之前随时能改。" },
+  { icon: CircleCheck, lead: "过关", text: "猜对够多，这个阶段就算过；过得越多，硬币越高级。" },
+  {
+    icon: HandCoins,
+    lead: "奖励",
+    text: `升到银币、金币、钻石币，分别发 ${PURSE.upgrades.join("、")} 积分。`,
+  },
+  { icon: Swords, lead: "全胜全败", text: "全胜要一场没输，全败要一场没赢，差一场都不算。" },
+  { icon: Ban, lead: "作废", text: "有阶段作废，升级要求跟着降到剩下的个数。" },
 ];
 
 interface StageState {
@@ -108,7 +117,7 @@ function StageTab({
 /** 上面那句说眼下该做什么，都没有能挑的就说在等什么。 */
 function guide(predictions: readonly PickemPrediction[]): string {
   const any = (wanted: string) => predictions.some(({ status }) => status === wanted);
-  if (any("open")) return "挑出每个阶段会出线的，点名字放进格子，挑好了记得保存。";
+  if (any("open")) return "点名字放进格子，挑好记得保存。";
   if (any("waiting")) return "下一个阶段的人选定下来，就能接着挑。";
   if (any("closed")) return "都截止了，打完自动结算。";
   return any("settled") ? "都打完了。" : "放进来的阶段都作废了。";
@@ -146,7 +155,7 @@ export function CEETournamentCoinPage({
         predictions={predictions}
         wallet={wallet}
       />
-      <CEETournamentHowTo rules={RULES}>{guide(predictions)}</CEETournamentHowTo>
+      <CEETournamentHowTo tips={TIPS}>{guide(predictions)}</CEETournamentHowTo>
       {predictions.length > 1 && shown ? (
         <Tabs
           value={shown.id}

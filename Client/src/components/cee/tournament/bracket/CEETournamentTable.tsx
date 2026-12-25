@@ -1,8 +1,9 @@
 import type { CEETournamentStageView, CEETournamentTableRow } from "@bakagame/shared";
 import { stageExits } from "@/lib/tournament/Labels";
-import { exitLines, tableGoal, tableStarted, tieText } from "@/lib/tournament/Standings";
+import { exitLines, tableGoal, tableStarted } from "@/lib/tournament/Standings";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentScoreTable, type ScoreColumn } from "./CEETournamentScoreTable";
+import { CEETournamentTieOrder } from "./CEETournamentTieOrder";
 
 const NO_LINES: ReadonlyMap<number, string> = new Map();
 const NARROW_HIDDEN = "max-sm:hidden";
@@ -51,7 +52,7 @@ export function CEETournamentTable({ stage }: { stage: CEETournamentStageView })
         tail={{ header: "去向", of: (row) => (started ? goalOf(row) : null) }}
       />
       {!started && lines.size ? <p className="text-sm">{[...lines.values()].join("，")}</p> : null}
-      <p className="text-xs text-muted-foreground">{tieText(stage)}</p>
+      <CEETournamentTieOrder stage={stage} />
     </div>
   );
 }

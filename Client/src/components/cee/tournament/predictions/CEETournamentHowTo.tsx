@@ -2,13 +2,14 @@ import { useId, useState } from "react";
 import { CircleQuestionMark } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
+import { CEETournamentTips, type CEETournamentTip } from "../CEETournamentTips";
 
 /** 一句话说清这一栏怎么办，细则展开看。 */
 export function CEETournamentHowTo({
-  rules,
+  tips,
   children,
 }: {
-  rules: readonly string[];
+  tips: readonly CEETournamentTip[];
   children: string;
 }) {
   const id = useId();
@@ -31,11 +32,7 @@ export function CEETournamentHowTo({
         </Button>
       </div>
       <CollapsibleRegion open={open} id={id}>
-        <ul className="space-y-2 border-l py-1 pl-4 text-sm text-muted-foreground">
-          {rules.map((rule) => (
-            <li key={rule}>{rule}</li>
-          ))}
-        </ul>
+        <CEETournamentTips tips={tips} className="border-l py-1 pl-4" />
       </CollapsibleRegion>
     </div>
   );

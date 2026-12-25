@@ -128,9 +128,7 @@ export function CEETournamentStandingsTab() {
   );
   const board = view.boards[index];
   if (!board?.rows.length)
-    return (
-      <CEETournamentEmpty icon={Medal}>参赛名单定下来后，排名会出现在这里。</CEETournamentEmpty>
-    );
+    return <CEETournamentEmpty icon={Medal}>参赛名单还没定下来。</CEETournamentEmpty>;
   const settled = board.rows.every((row) => row.settled);
   return (
     <div className="mx-auto max-w-3xl space-y-8">

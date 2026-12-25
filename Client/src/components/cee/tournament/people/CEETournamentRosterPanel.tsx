@@ -100,7 +100,7 @@ export function CEETournamentRosterPanel({
             </Button>
           }
         >
-          还没有选手。可以把名单直接贴进来，也可以等人报名，或者发邀请码。
+          还没有选手。贴名单、发邀请码，或者等人报名。
         </CEETournamentEmpty>
       ) : rows.length ? null : (
         <CEETournamentEmpty icon={SearchX}>没有找到这样的人。</CEETournamentEmpty>

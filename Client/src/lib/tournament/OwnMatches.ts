@@ -84,5 +84,5 @@ export function withdrawBlock(
     ({ locked, entries }) =>
       locked && entries.some((entry) => entry.kind === "seeds" && entry.entrantIds.includes(id))
   );
-  return locked ? "赛程已经排了，名单锁住了，不能自己退出。来不了就联系主办方。" : null;
+  return locked ? "名单已经锁定，来不了就联系主办方。" : null;
 }

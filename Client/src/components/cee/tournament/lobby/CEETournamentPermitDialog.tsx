@@ -29,9 +29,7 @@ export function CEETournamentPermitDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>还没有办赛权限</DialogTitle>
-          <DialogDescription>
-            新建赛事要有「共建者」徽章。进入官方 QQ 群申请权限，开通后就能在这里办赛。
-          </DialogDescription>
+          <DialogDescription>办赛要有「共建者」徽章，进入官方 QQ 群申请权限。</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           {signedIn ? null : (

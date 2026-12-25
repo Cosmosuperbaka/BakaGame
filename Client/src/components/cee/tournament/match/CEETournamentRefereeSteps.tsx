@@ -47,7 +47,7 @@ export function CEETournamentPickStep({
   return (
     <CEETournamentStepFrame
       title={`出第 ${number} 题`}
-      description="选好的角色就是这一题的答案，开题之后选手才开始猜。"
+      description="选好的角色就是这一题的答案。"
       problem={pick ? null : "先选一个角色"}
       error={absence ? `${form.error}。${absence}` : form.error}
       remedy={

@@ -51,7 +51,7 @@ function PlanForm({
   return (
     <CEETournamentStepFrame
       title={`${plan ? "改" : "约"}${drawTitle(round, stage)}`}
-      description="所有人都能在对阵图上看抽签，抽出来就不能重抽。"
+      description="大家在对阵图上看，抽出来就不能重抽。"
       problem={at <= now ? "时间要晚于现在" : null}
       error={form.error}
       busy={form.busy}
@@ -170,7 +170,7 @@ export function CEETournamentDrawPlans({ stage }: { stage: CEETournamentStageVie
         origin={origin}
         onOpenChange={(next) => next || close()}
         title={shown ? `现在就${drawTitle(shown.entry.round, stage)}？` : ""}
-        description="结果马上公布给所有人，不能重抽。想让大家看着揭晓，可以约个时间直播抽签。"
+        description="结果马上公布，不能重抽。"
         cancelLabel="先不抽"
         confirmLabel="直接抽"
         onConfirm={() =>

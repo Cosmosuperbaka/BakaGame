@@ -77,8 +77,7 @@ export function CEETournamentWallet({
     return (
       <section aria-label="我的钱包" className="cee-wallet border-b pb-5">
         <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">
-          登录就有 {PURSE.start} 积分，押中了拿回押的积分 ×
-          倍率。只在这个赛事里有用，充不了也提不出来。
+          登录就有 {PURSE.start} 积分，只在这个赛事里有用。
         </p>
         <Button onClick={() => useCEEStore.getState().promptLogin()}>登录参加</Button>
       </section>

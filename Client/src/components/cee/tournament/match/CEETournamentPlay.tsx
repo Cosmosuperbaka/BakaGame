@@ -23,11 +23,11 @@ import "../CEETournamentLive.css";
 const CLIENT_ISSUE = {
   required: {
     title: "这一场要在 BakaGame 客户端里打",
-    text: "网页上只看得到比分，不能作答，也不算到场。打开客户端，登录同一个账号再进这一场就行。",
+    text: "网页上不能作答，也不算到场。用客户端登录同一个账号再进来。",
   },
   outdated: {
     title: "客户端要先更新",
-    text: "现在的版本太低，不能作答，也不算到场。更新之后重新打开这一场就行。",
+    text: "版本太低，不能作答，也不算到场。更新后重新进来。",
   },
 } as const;
 
@@ -63,7 +63,7 @@ function ProofRenewal() {
           {failed ? "还没认出这个客户端" : "正在确认客户端"}
         </h2>
         <p className="text-sm text-muted-foreground">
-          {failed ? "可能是网络断了一下，再试一次通常就好。" : "确认好就算到场，也能作答。"}
+          {failed ? "可能是网络断了一下，再试一次。" : "确认好就算到场，也能作答。"}
         </p>
       </div>
       {failed ? (
