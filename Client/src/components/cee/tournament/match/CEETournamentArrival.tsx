@@ -8,6 +8,11 @@ import { tournamentPath } from "@/lib/tournament/Labels";
 import { noShowText, openingWait, overdueText } from "@/lib/tournament/Live";
 import { cn } from "@/lib/Utils";
 
+const arrivalText = (present: number, size: number): string => {
+  if (!size) return "还没有队员";
+  if (!present) return "还没到场";
+  return present === size ? "已到场" : `到了 ${present} / ${size} 人`;
+};
 /** 到场没有：到了打勾，没到写出来；一队只到了一部分写到了几人。`brief` 时到场的只留勾。 */
 export function CEETournamentArrivalMark({
   present,
@@ -18,8 +23,8 @@ export function CEETournamentArrivalMark({
   size: number;
   brief?: boolean;
 }) {
-  const here = present === size;
-  const text = here ? "已到场" : present ? `到了 ${present} / ${size} 人` : "还没到场";
+  const here = size > 0 && present === size;
+  const text = arrivalText(present, size);
   return (
     <AnimatePresence initial={false} mode="popLayout">
       <motion.span
