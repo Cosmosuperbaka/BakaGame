@@ -1,6 +1,13 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { AnimatePresence, motion } from "framer-motion";
 import { Search } from "lucide-react";
 import { Spinner } from "@/components/ui/Spinner";
 import {
@@ -9,7 +16,7 @@ import {
   type SearchItem,
   type SearchStatus,
 } from "@/components/common/search/SearchPanel";
-import { popover } from "@/lib/motion/Choreography";
+import { useLastValue } from "@/hooks/UseLastValue";
 import { cn } from "@/lib/Utils";
 
 export interface SearchComboboxProps<T> {
@@ -239,57 +246,53 @@ export function SearchCombobox<T>({
           ) : null}
         </div>
       </Popover.Anchor>
-      <AnimatePresence>
-        {open ? (
-          <Popover.Portal forceMount>
-            <Popover.Content
-              forceMount
-              asChild
-              role={undefined}
-              side="bottom"
-              align="start"
-              sideOffset={6}
-              collisionPadding={12}
-              avoidCollisions={!below}
-              onOpenAutoFocus={(event) => event.preventDefault()}
-              onCloseAutoFocus={(event) => event.preventDefault()}
-              onInteractOutside={(event) => {
-                // 点回输入框、点右侧的搜索按钮都算在搜索框里面，不收起。
-                if (event.target instanceof Node && rootRef.current?.contains(event.target))
-                  event.preventDefault();
+      {/* 开合由样式表按 data-state 过渡（与 Select、Tooltip 同一套）：能不能点只看开没开着，不经过动画脚本，
+          改词时面板一收一开也不会停在「看得见、点不动」。 */}
+      <Popover.Portal>
+        <Popover.Content
+          role={undefined}
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          avoidCollisions={!below}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          onInteractOutside={(event) => {
+            // 点回输入框、点右侧的搜索按钮都算在搜索框里面，不收起。
+            if (event.target instanceof Node && rootRef.current?.contains(event.target))
+              event.preventDefault();
+          }}
+          // 面板里没有可聚焦的东西，按下也不能把焦点从输入框带走，否则失焦会先把面板关掉。
+          onMouseDown={(event) => event.preventDefault()}
+          className="z-popover w-(--radix-popover-trigger-width) sm:min-w-80 origin-(--radix-popover-content-transform-origin) overflow-hidden floating-surface shadow-md"
+        >
+          <HeldContent open={open}>
+            <SearchPanel
+              items={items}
+              listId={listId}
+              listKey={listKey}
+              label={label}
+              status={status}
+              activeIndex={activeIndex}
+              pendingKey={pendingKey}
+              optionId={optionId}
+              unavailable={unavailable}
+              agentControlPrefix={agentControlPrefix}
+              renderOption={renderOption}
+              onHighlight={(index) => {
+                if (index !== activeIndex) highlight(index, false);
               }}
-              // 面板里没有可聚焦的东西，按下也不能把焦点从输入框带走，否则失焦会先把面板关掉。
-              onMouseDown={(event) => event.preventDefault()}
-            >
-              <motion.div
-                variants={popover}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="z-popover w-(--radix-popover-trigger-width) sm:min-w-80 origin-(--radix-popover-content-transform-origin) overflow-hidden floating-surface shadow-md"
-              >
-                <SearchPanel
-                  items={items}
-                  listId={listId}
-                  listKey={listKey}
-                  label={label}
-                  status={status}
-                  activeIndex={activeIndex}
-                  pendingKey={pendingKey}
-                  optionId={optionId}
-                  unavailable={unavailable}
-                  agentControlPrefix={agentControlPrefix}
-                  renderOption={renderOption}
-                  onHighlight={(index) => {
-                    if (index !== activeIndex) highlight(index, false);
-                  }}
-                  onChoose={choose}
-                />
-              </motion.div>
-            </Popover.Content>
-          </Popover.Portal>
-        ) : null}
-      </AnimatePresence>
+              onChoose={choose}
+            />
+          </HeldContent>
+        </Popover.Content>
+      </Popover.Portal>
     </Popover.Root>
   );
+}
+
+/** 收起的这一小段继续画收起前的内容：选中后关键词清空、结果先没了，面板不能先空掉再淡出。 */
+function HeldContent({ open, children }: { open: boolean; children: ReactElement }) {
+  return useLastValue(open ? children : null);
 }

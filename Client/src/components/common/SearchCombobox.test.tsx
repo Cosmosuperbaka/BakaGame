@@ -64,24 +64,18 @@ function Harness({
 }
 
 describe("SearchCombobox", () => {
-  it("收起途中又展开，结果照样点得动", async () => {
-    // 与 index.css 里「收起中的浮层不接收指针」是同一条规则，测试环境不加载样式表，这里补上。
-    const sheet = document.createElement("style");
-    sheet.textContent =
-      '[data-radix-popper-content-wrapper] > [data-state="closed"] { pointer-events: none !important; }';
-    document.head.append(sheet);
-    onTestFinished(() => sheet.remove());
-
+  it("收起后马上又展开，结果照样点得动", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     render(<Harness onSelect={onSelect} />);
     const input = screen.getByRole("combobox", { name: "搜索角色" });
     await user.click(input);
-    const list = screen.getByRole("listbox");
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(getComputedStyle(list).pointerEvents).toBe("none"));
     await user.click(input);
-    expect(screen.getByRole("listbox")).toBe(list);
+    // 能不能点由样式表按开合状态决定：面板自己身上不留「不接收指针」，也就没有漏改回来的可能。
+    const panel = screen.getByRole("listbox").closest<HTMLElement>("[data-state]");
+    expect(panel).toHaveAttribute("data-state", "open");
+    expect(panel?.style.pointerEvents).toBe("");
     await user.click(screen.getByRole("option", { name: /后藤一里/ }));
     expect(onSelect).toHaveBeenCalledWith(ITEMS[1]);
   });
