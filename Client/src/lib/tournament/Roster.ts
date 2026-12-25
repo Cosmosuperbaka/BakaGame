@@ -36,17 +36,18 @@ export interface RosterLine {
 }
 
 /**
- * 拆成「QQ 号、参赛名、队伍」三格。表格里复制出来的按制表符分，手写的按逗号分，这两种名字里都可以有空格；
- * 只用空格隔开的，末尾若是现有队伍的名字就整个认作队伍，否则第三格起都算队伍。
+ * 拆成「QQ 号、参赛名、队伍」三格。表格里复制出来的按制表符分，手写的按逗号或顿号分。
+ * 只用空格隔开的，末尾若是现有队伍的名字就认作队伍，其余都算名字：名字里有空格很常见，
+ * 猜成一支还没有的队伍，这个人就加不进来。
  */
 function cells(text: string, teams: readonly CEETournamentTeam[]): string[] {
-  for (const separator of ["\t", /[,，]/])
-    if (text.search(separator) >= 0) return text.split(separator).map((cell) => cell.trim());
+  for (const separator of [/\t/, /[,，、]/])
+    if (separator.test(text)) return text.split(separator).map((cell) => cell.trim());
   const [qqNumber = "", ...rest] = text.split(/\s+/);
   for (let from = 1; from < rest.length; from++)
     if (teamNamed(teams, rest.slice(from).join(" ")))
       return [qqNumber, rest.slice(0, from).join(" "), rest.slice(from).join(" ")];
-  return [qqNumber, rest[0] ?? "", rest.slice(1).join(" ")];
+  return [qqNumber, rest.join(" ")];
 }
 
 /** 表头那一行：第一格不是号码，写着 QQ。 */
@@ -103,9 +104,23 @@ export function missingTeams(lines: readonly RosterLine[]): string[] {
   return [...names.values()];
 }
 
+/** 一个一个填时正在填的那个人。 */
+export type RosterPerson = Pick<RosterLine, "qqNumber" | "label">;
+/** 填到一半的号码先不挑剔；写了别的字、写得太长，或已经接着填名字了才说。 */
+export const isWrongQqNumber = ({ qqNumber, label }: RosterPerson): boolean => {
+  const typed = qqNumber.trim();
+  const typing = !label.trim() && /^\d{0,11}$/.test(typed);
+  return typed !== "" && !typing && !QQ_NUMBER_PATTERN.test(typed);
+};
+/** 还差什么才能加这个人；能加了为 null。 */
+export function personProblem({ qqNumber, label }: RosterPerson): string | null {
+  if (!QQ_NUMBER_PATTERN.test(qqNumber.trim())) return "先填他的 QQ 号";
+  return label.trim() ? null : "再填参赛名";
+}
+
 /** 要交上去的样子：没写队伍的用整批设定的那一支，不是选手的不分队。 */
 export const rosterEntries = (
-  lines: readonly RosterLine[],
+  lines: readonly Pick<RosterLine, "qqNumber" | "label" | "teamId">[],
   grant: CEETournamentGrant
 ): CEETournamentRosterEntry[] =>
   lines.map(({ qqNumber, label, teamId }) => ({

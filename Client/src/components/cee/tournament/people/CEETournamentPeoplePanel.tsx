@@ -12,7 +12,7 @@ import type { TeamDraft } from "@/lib/tournament/Roster";
 import { formatTournamentTime } from "@/lib/tournament/Time";
 import { CEETournamentInviteDialog } from "./CEETournamentInviteDialog";
 import { CEETournamentInviteList } from "./CEETournamentInviteList";
-import { CEETournamentRosterImport } from "./CEETournamentRosterImport";
+import { CEETournamentRosterAdd } from "./CEETournamentRosterAdd";
 import { CEETournamentRosterPanel } from "./CEETournamentRosterPanel";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentTeamEditor } from "./CEETournamentTeamEditor";
@@ -115,7 +115,7 @@ export function CEETournamentPeoplePanel({ teams }: { teams: CEETournamentDraft<
       {active === "roster" ? <CEETournamentRosterPanel onAdd={adding.show} /> : null}
       {active === "teams" ? <CEETournamentTeamEditor draft={teams} /> : null}
       {active === "invites" ? <CEETournamentInviteList onAdd={inviting.show} /> : null}
-      <CEETournamentRosterImport {...adding.props} />
+      <CEETournamentRosterAdd {...adding.props} />
       <CEETournamentInviteDialog {...inviting.props} />
     </div>
   );

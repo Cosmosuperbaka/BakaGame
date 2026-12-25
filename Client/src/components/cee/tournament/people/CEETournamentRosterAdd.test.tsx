@@ -9,16 +9,60 @@ import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
 import { watched } from "@/stories/StorePresets";
 import { chooseOption } from "@/test/ChooseOption";
 
-/** 打开「加人」，把这些行贴进去。 */
-async function importing(lines: (view: CEETournamentView) => string[]) {
+async function adding() {
   const view = await manage("signup", "people");
   await userEvent.click(screen.getByRole("button", { name: "加人" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "加人" }));
+  return { view, dialog: within(await screen.findByRole("dialog", { name: "加人" })) };
+}
+/** 打开「加人」，换到批量，把这些行贴进去。 */
+async function importing(lines: (view: CEETournamentView) => string[]) {
+  const { view, dialog } = await adding();
+  await userEvent.click(dialog.getByRole("radio", { name: "批量粘贴" }));
   await userEvent.click(dialog.getByRole("textbox", { name: "名单" }));
   await userEvent.paste(lines(view).join("\n"));
   return { view, dialog, submit: () => dialog.getByRole("button", { name: /^加入/ }) };
 }
 const added = () => sent("cee.tournament.rosterAdd")[0].entries;
+
+describe("一个一个加", () => {
+  it("填好按回车就加进去，接着填下一个；身份与队伍沿用上一个的", async () => {
+    const { view, dialog } = await adding();
+    const [team] = view.teams;
+    const qqNumber = dialog.getByRole("textbox", { name: "QQ 号" });
+    const label = dialog.getByRole("textbox", { name: "参赛名" });
+    expect(qqNumber).toHaveFocus();
+    await chooseOption(dialog.getByRole("combobox", { name: "队伍" }), team!.name);
+    await userEvent.type(qqNumber, "700001");
+    await userEvent.type(label, "Ave Mujica 的 Oblivionis{Enter}");
+    const names = await dialog.findByRole("list", { name: "刚加进名单的" });
+    expect(names).toHaveTextContent("Ave Mujica 的 Oblivionis");
+    expect([qqNumber, label].map((field) => (field as HTMLInputElement).value)).toEqual(["", ""]);
+    expect(qqNumber).toHaveFocus();
+    await userEvent.type(qqNumber, "700002");
+    await userEvent.type(label, "二号{Enter}");
+    await waitFor(() => expect(names).toHaveTextContent("二号Ave Mujica 的 Oblivionis"));
+    const grant = { player: true, staff: [], teamId: team!.id };
+    expect(sent("cee.tournament.rosterAdd").map(({ entries }) => entries)).toEqual([
+      [{ qqNumber: "700001", label: "Ave Mujica 的 Oblivionis", grant }],
+      [{ qqNumber: "700002", label: "二号", grant }],
+    ]);
+  });
+
+  it("没加成的留在原处；号码写错时说明该怎么写", async () => {
+    const { dialog } = await adding();
+    const qqNumber = dialog.getByRole("textbox", { name: "QQ 号" });
+    await userEvent.type(qqNumber, "7000");
+    expect(dialog.queryByRole("alert")).toBeNull();
+    await userEvent.type(dialog.getByRole("textbox", { name: "参赛名" }), "一号");
+    expect(dialog.getByText("QQ 号是 5 到 11 位数字")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "加入名单" })).toBeDisabled();
+    await userEvent.type(qqNumber, "01");
+    send.mockRejectedValueOnce(new Error("一号已经在名单上了"));
+    await userEvent.click(dialog.getByRole("button", { name: "加入名单" }));
+    expect(await dialog.findByText("一号已经在名单上了")).toBeInTheDocument();
+    expect(qqNumber).toHaveValue("700001");
+  });
+});
 
 describe("一次加好几个人", () => {
   it("写了队伍的各归各队，没写的归到整批选的那一支", async () => {
@@ -48,7 +92,7 @@ describe("一次加好几个人", () => {
   it("只当工作人员的不分队；一样身份都没选时先要选", async () => {
     const { dialog, submit } = await importing(({ teams }) => [`700001 一号 ${teams[0]!.name}`]);
     await userEvent.click(dialog.getByRole("button", { name: "选手" }));
-    expect(dialog.getByText("先选他们是什么身份")).toBeInTheDocument();
+    expect(dialog.getByText("先选是什么身份")).toBeInTheDocument();
     expect(submit()).toBeDisabled();
     await userEvent.click(dialog.getByRole("button", { name: "裁判" }));
     await userEvent.click(submit());
@@ -59,9 +103,9 @@ describe("一次加好几个人", () => {
 
   it("还没有的队伍当场建好：原有的一支不少，推送到了名单自己对上", async () => {
     const { view, dialog, submit } = await importing(() => [
-      "700001 一号 蓝色列车",
-      "700002 二号 蓝色列车",
-      "700003 三号 红色列车",
+      "700001，一号，蓝色列车",
+      "700002，二号，蓝色列车",
+      "700003，三号，红色列车",
     ]);
     expect(dialog.getByText("还没有这些队伍：蓝色列车、红色列车")).toBeInTheDocument();
     expect(dialog.getByText("还有 3 行要改")).toBeInTheDocument();
@@ -112,7 +156,8 @@ describe("一次加好几个人", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(send).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "加人" }));
-    expect(await screen.findByRole("textbox", { name: "名单" })).toHaveValue("");
+    await userEvent.click(await screen.findByRole("radio", { name: "批量粘贴" }));
+    expect(screen.getByRole("textbox", { name: "名单" })).toHaveValue("");
   });
 
   it("没加成：原因写在弹窗里，贴的名单还在", async () => {

@@ -7,10 +7,12 @@ import type {
 import {
   inviteBatches,
   isOwnAdminRow,
+  isWrongQqNumber,
   lockedAdminText,
   memberChange,
   missingTeams,
   parseRoster,
+  personProblem,
   rosterEntries,
   rosterRows,
   teamDrafts,
@@ -42,6 +44,13 @@ describe("读粘贴进来的名单", () => {
     ]);
   });
 
+  it("只用空格隔开、末尾不是现有队伍的，整个算名字", () => {
+    expect(parse("10001 Ave Mujica 的 Oblivionis\n10002 雾切 响子 青空文库")).toMatchObject([
+      { label: "Ave Mujica 的 Oblivionis", teamName: null, problem: null },
+      { label: "雾切 响子", teamId: "t1", problem: null },
+    ]);
+  });
+
   it("表头与空行跳过，行号仍按原文", () => {
     expect(parse("QQ号\t参赛名\t队伍\n\n10001\t雾切\t")).toMatchObject([
       { line: 3, qqNumber: "10001", label: "雾切", teamName: null },
@@ -50,9 +59,14 @@ describe("读粘贴进来的名单", () => {
 
   it("有错的行各写各的原因", () => {
     const problems = parse(
-      ["雾切 10001", "10001", "10002 小满", "10002 阿绫", "10003 小满", "10004 豆沙包 新队伍"].join(
-        "\n"
-      )
+      [
+        "雾切 10001",
+        "10001",
+        "10002 小满",
+        "10002 阿绫",
+        "10003 小满",
+        "10004，豆沙包，新队伍",
+      ].join("\n")
     ).map(({ problem }) => problem);
     expect(problems).toEqual([
       expect.stringContaining("QQ 号"),
@@ -65,7 +79,7 @@ describe("读粘贴进来的名单", () => {
   });
 
   it("还没有的队伍各列一次；建好之后同一份名单就对得上了", () => {
-    const text = "10001 雾切 星屑航线\n10002 小满 星屑航线";
+    const text = "10001、雾切、星屑航线\n10002、小满、星屑航线";
     expect(missingTeams(parse(text))).toEqual(["星屑航线"]);
     const created = parseRoster(text, [...TEAMS, { id: "t3", name: "星屑航线" }]);
     expect(created.every(({ teamId, problem }) => teamId === "t3" && !problem)).toBe(true);
@@ -79,6 +93,28 @@ describe("读粘贴进来的名单", () => {
       );
     expect(teams(true)).toEqual(["t1", "t2"]);
     expect(teams(false)).toEqual([null, null]);
+  });
+});
+
+describe("一个一个填", () => {
+  it("号码、名字填齐了才能加，名字里可以有空格", () => {
+    const problems = [
+      { qqNumber: "", label: "" },
+      { qqNumber: "1000", label: "雾切" },
+      { qqNumber: " 10001 ", label: "  " },
+      { qqNumber: " 10001 ", label: "Baka Cirno" },
+    ].map(personProblem);
+    expect(problems).toEqual(["先填他的 QQ 号", "先填他的 QQ 号", "再填参赛名", null]);
+  });
+
+  it.each([
+    ["1000", "", false],
+    ["1000", "雾切", true],
+    ["雾切", "", true],
+    ["123456789012", "", true],
+    ["10001", "雾切", false],
+  ])("号码填成「%s」、名字填成「%s」", (qqNumber, label, wrong) => {
+    expect(isWrongQqNumber({ qqNumber, label })).toBe(wrong);
   });
 });
 

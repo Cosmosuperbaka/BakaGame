@@ -4,7 +4,7 @@ import { CEETournamentStoryScope } from "@/stories/CEETournamentStoryScope";
 import { tournamentScene } from "@/stories/fixtures/CEETournament";
 import { CEETournamentInviteDialog } from "./CEETournamentInviteDialog";
 import { CEETournamentMemberDialog } from "./CEETournamentMemberDialog";
-import { CEETournamentRosterImport } from "./CEETournamentRosterImport";
+import { CEETournamentRosterAdd } from "./CEETournamentRosterAdd";
 
 const noop = () => {};
 type Scene = ReturnType<typeof tournamentScene>;
@@ -16,27 +16,36 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const paste =
-  (text: string): NonNullable<Story["play"]> =>
-  async () => {
-    const field = await within(document.body).findByRole("textbox", { name: "名单" });
-    await userEvent.click(field);
-    await userEvent.paste(text);
-  };
-const importing = (text?: string): Story => ({
+const adding = (play?: Story["play"]): Story => ({
   render: () => (
     <CEETournamentStoryScope scene={tournamentScene("signup", "manager")}>
-      <CEETournamentRosterImport open origin={null} onClose={noop} />
+      <CEETournamentRosterAdd open origin={null} onClose={noop} />
     </CEETournamentStoryScope>
   ),
-  ...(text && { play: paste(text) }),
+  play,
 });
-export const 加人: Story = importing();
-export const 加人预览: Story = importing(
-  "10001 冬青 青空文库\n10002 阿满 青空文库\n10003，Baka Cirno，夜行列车\n10004 三月"
+const pasting = (text: string): Story =>
+  adding(async () => {
+    const page = within(document.body);
+    await userEvent.click(await page.findByRole("radio", { name: "批量粘贴" }));
+    await userEvent.click(await page.findByRole("textbox", { name: "名单" }));
+    await userEvent.paste(text);
+  });
+export const 加人: Story = adding();
+export const 接连加了几个人: Story = adding(async () => {
+  const page = within(document.body);
+  for (const [index, name] of ["冬青", "Baka Cirno", "阿满"].entries()) {
+    await userEvent.type(await page.findByRole("textbox", { name: "QQ 号" }), `${10001 + index}`);
+    await userEvent.type(page.getByRole("textbox", { name: "参赛名" }), `${name}{Enter}`);
+    await page.findByText(name);
+  }
+});
+export const 批量加人: Story = pasting("");
+export const 加人预览: Story = pasting(
+  "10001 冬青 青空文库\n10002，阿满，青空文库\n10003 Baka Cirno 夜行列车\n10004 三月"
 );
-export const 加人有错行: Story = importing(
-  "10001 冬青 青空文库\n冬青 10001\n10002\n10001 三月\n10005 橘子 蓝色列车\n10006 柚子 蓝色列车"
+export const 加人有错行: Story = pasting(
+  "10001 冬青 青空文库\n冬青 10001\n10002\n10001 三月\n10005，橘子，蓝色列车\n10006，柚子，蓝色列车"
 );
 
 const editing = (pick: (scene: Scene) => string): Story => ({
