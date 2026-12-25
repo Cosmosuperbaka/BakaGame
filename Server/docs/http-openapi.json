@@ -1463,7 +1463,7 @@
           "System"
         ],
         "summary": "读取站点配置",
-        "description": "返回各模式入口的可用性，由后台的功能开关控制（排位入口还要求当前有进行中的赛季）；响应不缓存，开关改完即生效。关掉的入口在页面上仍然呈现，置灰并标注「暂时关闭」。",
+        "description": "返回各模式入口的可用性，由后台的功能开关控制（排位入口还要求当前有进行中的赛季，锦标赛入口还要求配置了数据库）；响应不缓存，开关改完即生效。关掉的入口在页面上仍然呈现，置灰并标注「暂时关闭」。",
         "responses": {
           "200": {
             "description": "Response for status 200",
@@ -1476,7 +1476,8 @@
                     "songSoloEntry",
                     "songMultiplayerEntry",
                     "ceeMultiplayerEntry",
-                    "ceeRankedEntry"
+                    "ceeRankedEntry",
+                    "ceeTournamentEntry"
                   ],
                   "properties": {
                     "fakerEntry": {
@@ -1497,6 +1498,10 @@
                     },
                     "ceeRankedEntry": {
                       "description": "排位赛入口是否可用（功能开关打开且有进行中的赛季）",
+                      "type": "boolean"
+                    },
+                    "ceeTournamentEntry": {
+                      "description": "锦标赛入口是否可用（功能开关打开且配置了数据库）",
                       "type": "boolean"
                     }
                   }
@@ -2711,6 +2716,7 @@
                             "enum": [
                               "owner",
                               "contributor",
+                              "builder",
                               "pioneer"
                             ]
                           },
@@ -4615,6 +4621,7 @@
                         "enum": [
                           "owner",
                           "contributor",
+                          "builder",
                           "pioneer"
                         ]
                       }
@@ -4718,6 +4725,7 @@
                         "enum": [
                           "owner",
                           "contributor",
+                          "builder",
                           "pioneer"
                         ]
                       }
@@ -4840,6 +4848,7 @@
                                   "enableSongMultiplayerEntry",
                                   "enableCeeMultiplayerEntry",
                                   "enableCeeRankedEntry",
+                                  "enableCeeTournamentEntry",
                                   "enableTestRooms"
                                 ]
                               },
@@ -4972,6 +4981,7 @@
                           "enableSongMultiplayerEntry",
                           "enableCeeMultiplayerEntry",
                           "enableCeeRankedEntry",
+                          "enableCeeTournamentEntry",
                           "enableTestRooms"
                         ]
                       },
@@ -5021,6 +5031,7 @@
                                   "enableSongMultiplayerEntry",
                                   "enableCeeMultiplayerEntry",
                                   "enableCeeRankedEntry",
+                                  "enableCeeTournamentEntry",
                                   "enableTestRooms"
                                 ]
                               },
@@ -7433,6 +7444,1457 @@
         }
       }
     },
+    "/api/rpc/admin/tournaments/list": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "admin.tournaments.list",
+        "summary": "admin.tournaments.list",
+        "description": "分页查赛事，从最近创建的往前，不公开的也列出；`query` 按赛事名称包含匹配，或填整个赛事编号。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "query": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "finished": {
+                        "type": "boolean"
+                      },
+                      "official": {
+                        "type": "boolean"
+                      },
+                      "limit": {
+                        "default": 20,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                      },
+                      "offset": {
+                        "default": 0,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100000
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "official": {
+                                "type": "boolean"
+                              },
+                              "visibility": {
+                                "type": "string",
+                                "enum": [
+                                  "members",
+                                  "link",
+                                  "public"
+                                ]
+                              },
+                              "registration": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "invite",
+                                  "closed"
+                                ]
+                              },
+                              "phase": {
+                                "type": "string",
+                                "enum": [
+                                  "upcoming",
+                                  "running",
+                                  "finished"
+                                ]
+                              },
+                              "chronicle": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "precision": {
+                                        "type": "string",
+                                        "enum": [
+                                          "day",
+                                          "year"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "precision"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "players": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "champions": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "owner": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "qqNumber": {
+                                        "type": "string"
+                                      },
+                                      "image": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "qqNumber",
+                                      "image"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "startAt": {
+                                "type": "string"
+                              },
+                              "endAt": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "official",
+                              "visibility",
+                              "registration",
+                              "phase",
+                              "chronicle",
+                              "players",
+                              "champions",
+                              "owner",
+                              "startAt",
+                              "endAt",
+                              "createdAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "total"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
+    "/api/rpc/admin/tournaments/get": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "admin.tournaments.get",
+        "summary": "admin.tournaments.get",
+        "description": "赛事详情：可以修改的基本信息、版本号与对局进度。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "tournamentId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16
+                      }
+                    },
+                    "required": [
+                      "tournamentId"
+                    ]
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "official": {
+                          "type": "boolean"
+                        },
+                        "visibility": {
+                          "type": "string",
+                          "enum": [
+                            "members",
+                            "link",
+                            "public"
+                          ]
+                        },
+                        "registration": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "invite",
+                            "closed"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "upcoming",
+                            "running",
+                            "finished"
+                          ]
+                        },
+                        "chronicle": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "precision": {
+                                  "type": "string",
+                                  "enum": [
+                                    "day",
+                                    "year"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "precision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "players": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "champions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "owner": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "qqNumber": {
+                                  "type": "string"
+                                },
+                                "image": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "qqNumber",
+                                "image"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "startAt": {
+                          "type": "string"
+                        },
+                        "endAt": {
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "info": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            },
+                            "notice": {
+                              "type": "string",
+                              "maxLength": 4000
+                            },
+                            "startAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799999
+                            },
+                            "endAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799999
+                            },
+                            "visibility": {
+                              "type": "string",
+                              "enum": [
+                                "members",
+                                "link",
+                                "public"
+                              ]
+                            },
+                            "registration": {
+                              "type": "object",
+                              "properties": {
+                                "mode": {
+                                  "type": "string",
+                                  "enum": [
+                                    "open",
+                                    "invite",
+                                    "closed"
+                                  ]
+                                },
+                                "until": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 253402300799999
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "approval": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "mode",
+                                "until",
+                                "approval"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "notice",
+                            "startAt",
+                            "endAt",
+                            "visibility",
+                            "registration"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "matches": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "finishedMatches": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "official",
+                        "visibility",
+                        "registration",
+                        "phase",
+                        "chronicle",
+                        "players",
+                        "champions",
+                        "owner",
+                        "startAt",
+                        "endAt",
+                        "createdAt",
+                        "revision",
+                        "info",
+                        "matches",
+                        "finishedMatches"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
+    "/api/rpc/admin/tournaments/create": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "admin.tournaments.create",
+        "summary": "admin.tournaments.create",
+        "description": "新建赛事；`ownerUserId` 是创建者，缺省为自己。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "info": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "notice": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "startAt": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 253402300799999
+                          },
+                          "endAt": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 253402300799999
+                          },
+                          "visibility": {
+                            "type": "string",
+                            "enum": [
+                              "members",
+                              "link",
+                              "public"
+                            ]
+                          },
+                          "registration": {
+                            "type": "object",
+                            "properties": {
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "invite",
+                                  "closed"
+                                ]
+                              },
+                              "until": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 253402300799999
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "approval": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "mode",
+                              "until",
+                              "approval"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "notice",
+                          "startAt",
+                          "endAt",
+                          "visibility",
+                          "registration"
+                        ]
+                      },
+                      "official": {
+                        "type": "boolean"
+                      },
+                      "ownerUserId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "info",
+                      "official"
+                    ]
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "official": {
+                          "type": "boolean"
+                        },
+                        "visibility": {
+                          "type": "string",
+                          "enum": [
+                            "members",
+                            "link",
+                            "public"
+                          ]
+                        },
+                        "registration": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "invite",
+                            "closed"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "upcoming",
+                            "running",
+                            "finished"
+                          ]
+                        },
+                        "chronicle": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "precision": {
+                                  "type": "string",
+                                  "enum": [
+                                    "day",
+                                    "year"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "precision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "players": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "champions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "owner": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "qqNumber": {
+                                  "type": "string"
+                                },
+                                "image": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "qqNumber",
+                                "image"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "startAt": {
+                          "type": "string"
+                        },
+                        "endAt": {
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "info": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            },
+                            "notice": {
+                              "type": "string",
+                              "maxLength": 4000
+                            },
+                            "startAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799999
+                            },
+                            "endAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799999
+                            },
+                            "visibility": {
+                              "type": "string",
+                              "enum": [
+                                "members",
+                                "link",
+                                "public"
+                              ]
+                            },
+                            "registration": {
+                              "type": "object",
+                              "properties": {
+                                "mode": {
+                                  "type": "string",
+                                  "enum": [
+                                    "open",
+                                    "invite",
+                                    "closed"
+                                  ]
+                                },
+                                "until": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 253402300799999
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "approval": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "mode",
+                                "until",
+                                "approval"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "notice",
+                            "startAt",
+                            "endAt",
+                            "visibility",
+                            "registration"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "matches": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "finishedMatches": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "official",
+                        "visibility",
+                        "registration",
+                        "phase",
+                        "chronicle",
+                        "players",
+                        "champions",
+                        "owner",
+                        "startAt",
+                        "endAt",
+                        "createdAt",
+                        "revision",
+                        "info",
+                        "matches",
+                        "finishedMatches"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
+    "/api/rpc/admin/tournaments/update": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "admin.tournaments.update",
+        "summary": "admin.tournaments.update",
+        "description": "修改基本信息、官方标记与创建者，打开着的赛事页马上跟着变。`revision` 取自详情，期间别处改过时报 `TOURNAMENT_CHANGED`。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "tournamentId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "info": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "notice": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "startAt": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 253402300799999
+                          },
+                          "endAt": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 253402300799999
+                          },
+                          "visibility": {
+                            "type": "string",
+                            "enum": [
+                              "members",
+                              "link",
+                              "public"
+                            ]
+                          },
+                          "registration": {
+                            "type": "object",
+                            "properties": {
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "invite",
+                                  "closed"
+                                ]
+                              },
+                              "until": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 253402300799999
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "approval": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "mode",
+                              "until",
+                              "approval"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "notice",
+                          "startAt",
+                          "endAt",
+                          "visibility",
+                          "registration"
+                        ]
+                      },
+                      "official": {
+                        "type": "boolean"
+                      },
+                      "ownerUserId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "tournamentId",
+                      "revision",
+                      "info",
+                      "official",
+                      "ownerUserId"
+                    ]
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "official": {
+                          "type": "boolean"
+                        },
+                        "visibility": {
+                          "type": "string",
+                          "enum": [
+                            "members",
+                            "link",
+                            "public"
+                          ]
+                        },
+                        "registration": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "invite",
+                            "closed"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "upcoming",
+                            "running",
+                            "finished"
+                          ]
+                        },
+                        "chronicle": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "precision": {
+                                  "type": "string",
+                                  "enum": [
+                                    "day",
+                                    "year"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "precision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "players": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "champions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "owner": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "qqNumber": {
+                                  "type": "string"
+                                },
+                                "image": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "qqNumber",
+                                "image"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "startAt": {
+                          "type": "string"
+                        },
+                        "endAt": {
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "info": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 80
+                            },
+                            "notice": {
+                              "type": "string",
+                              "maxLength": 4000
+                            },
+                            "startAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799999
+                            },
+                            "endAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799999
+                            },
+                            "visibility": {
+                              "type": "string",
+                              "enum": [
+                                "members",
+                                "link",
+                                "public"
+                              ]
+                            },
+                            "registration": {
+                              "type": "object",
+                              "properties": {
+                                "mode": {
+                                  "type": "string",
+                                  "enum": [
+                                    "open",
+                                    "invite",
+                                    "closed"
+                                  ]
+                                },
+                                "until": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 253402300799999
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "approval": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "mode",
+                                "until",
+                                "approval"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "notice",
+                            "startAt",
+                            "endAt",
+                            "visibility",
+                            "registration"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "matches": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "finishedMatches": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "official",
+                        "visibility",
+                        "registration",
+                        "phase",
+                        "chronicle",
+                        "players",
+                        "champions",
+                        "owner",
+                        "startAt",
+                        "endAt",
+                        "createdAt",
+                        "revision",
+                        "info",
+                        "matches",
+                        "finishedMatches"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
+    "/api/rpc/admin/tournaments/remove": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "admin.tournaments.remove",
+        "summary": "admin.tournaments.remove",
+        "description": "删除赛事，连同全部对局记录、选手数据与预测；打过的也能删，不能恢复。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "tournamentId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16
+                      }
+                    },
+                    "required": [
+                      "tournamentId"
+                    ]
+                  }
+                },
+                "required": [
+                  "json"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调用成功；业务数据在 `json` 字段内。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "ok"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "json"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccountDisabled"
+          }
+        }
+      }
+    },
     "/api/rpc/admin/games/list": {
       "post": {
         "tags": [
@@ -7941,6 +9403,7 @@
                   "enum": [
                     "owner",
                     "contributor",
+                    "builder",
                     "pioneer"
                   ]
                 },
@@ -7971,6 +9434,7 @@
                 "enum": [
                   "owner",
                   "contributor",
+                  "builder",
                   "pioneer"
                 ]
               },
@@ -8034,6 +9498,7 @@
                   "enum": [
                     "owner",
                     "contributor",
+                    "builder",
                     "pioneer"
                   ]
                 },
@@ -8064,6 +9529,7 @@
                 "enum": [
                   "owner",
                   "contributor",
+                  "builder",
                   "pioneer"
                 ]
               },
@@ -8413,6 +9879,7 @@
                   "enum": [
                     "owner",
                     "contributor",
+                    "builder",
                     "pioneer"
                   ]
                 },
@@ -8443,6 +9910,7 @@
                 "enum": [
                   "owner",
                   "contributor",
+                  "builder",
                   "pioneer"
                 ]
               },
@@ -8524,6 +9992,7 @@
                   "enum": [
                     "owner",
                     "contributor",
+                    "builder",
                     "pioneer"
                   ]
                 },
@@ -8554,6 +10023,7 @@
                 "enum": [
                   "owner",
                   "contributor",
+                  "builder",
                   "pioneer"
                 ]
               },
@@ -9863,12 +11333,44 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "clues": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "gender": {
+                            "type": "boolean"
+                          },
+                          "year": {
+                            "type": "boolean"
+                          },
+                          "rating": {
+                            "type": "boolean"
+                          },
+                          "popularity": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "gender",
+                          "year",
+                          "rating",
+                          "popularity"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "syncMode",
                   "nonstopMode",
-                  "maxAttempts"
+                  "maxAttempts",
+                  "clues"
                 ],
                 "additionalProperties": false
               },

@@ -18,6 +18,7 @@ export const finalStages = [
   // 快照必须赶在排空之前写完：排空要等对局记录收尾，而进程不能等到那时才落盘。
   "persist",
   "drain.faker",
+  "drain.cee",
   "drain.records",
   "stop",
   "dispose",
@@ -92,9 +93,9 @@ export async function createIndexShutdownHarness(
     notifyShutdown: () => execute(`notify.${game}`),
     runHousekeeping: () => options.housekeeping?.(game) ?? Promise.resolve(),
     getHealthSnapshot: () => health[game],
-    // 只有谁是卧底自带可排队写入队列；猜歌与 CEE 的落库都汇进共享的对局记录队列，
-    // 因此它们没有 drainPendingWrites —— 出现即为凭空造 API。
-    ...(game === "faker" ? { drainPendingWrites: () => execute("drain.faker") } : {}),
+    // 谁是卧底有自己的词对落库队列，CEE 有锦标赛的；猜歌的落库都汇进共享的对局记录队列，
+    // 因此它没有 drainPendingWrites —— 出现即为凭空造 API。
+    ...(game === "song" ? {} : { drainPendingWrites: () => execute(`drain.${game}`) }),
   });
   const games = { faker: service("faker"), song: service("song"), cee: service("cee") };
   class Logger {

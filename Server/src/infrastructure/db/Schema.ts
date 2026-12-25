@@ -473,6 +473,78 @@ export const ceeRankedGuess = mysqlTable(
   ]
 );
 
+// ==================== 锦标赛 ====================
+
+/**
+ * 一个赛事一行。赛程、名次与各种状态都由 `record` 推导，其余列是从它抄出来供筛选与翻页的，
+ * 每次随它一起写。
+ *
+ * - 开发与生产共用一个库时各读各的行，`environment` 与状态页历史同一口径。
+ * - 下面三张表按 `tournament_id` 归属赛事但不设外键：一个赛事的对局日志可能有几十兆，
+ *   级联删除会超出托管库的单事务上限，由仓储分批删。
+ */
+export const ceeTournament = mysqlTable(
+  "cee_tournament",
+  {
+    id: varchar("id", { length: 16 }).primaryKey(),
+    environment: varchar("environment", { length: 24 }).notNull(),
+    title: varchar("title", { length: 80 }).notNull(),
+    ownerUserId: varchar("owner_user_id", { length: 64 }).notNull(),
+    finished: boolean("finished").notNull(),
+    official: boolean("official").notNull(),
+    /** 谁都看得到，会列在大厅里；其余的只列给名单上的人。 */
+    listed: boolean("listed").notNull(),
+    endAt: datetime("end_at", { mode: "date", fsp: 3 }).notNull(),
+    record: json("record").notNull(),
+    /** 大厅条目里与看的人无关的部分。 */
+    card: json("card").notNull(),
+    /** 名单上每个账号的身份，键是账号编号。 */
+    people: json("people").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("cee_tournament_finished_idx").on(table.environment, table.finished, table.endAt),
+  ]
+);
+
+/** 对局日志：一场对局从第一题起的全部事件，`seq` 从 0 连续递增，按次序重放即还原局面。 */
+export const ceeTournamentEvent = mysqlTable(
+  "cee_tournament_event",
+  {
+    matchId: varchar("match_id", { length: 36 }).notNull(),
+    seq: int("seq").notNull(),
+    tournamentId: varchar("tournament_id", { length: 16 }).notNull(),
+    event: json("event").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.matchId, table.seq] }),
+    index("cee_tournament_event_tournament_idx").on(table.tournamentId),
+  ]
+);
+
+/** 一场打完的对局里每名选手的数据：由日志算出来的，存一份是为了看榜时不用重放全部对局。 */
+export const ceeTournamentStat = mysqlTable(
+  "cee_tournament_stat",
+  {
+    matchId: varchar("match_id", { length: 36 }).primaryKey(),
+    tournamentId: varchar("tournament_id", { length: 16 }).notNull(),
+    stats: json("stats").notNull(),
+  },
+  (table) => [index("cee_tournament_stat_tournament_idx").on(table.tournamentId)]
+);
+
+/** 「立即捡钱」里一个人在一个赛事的钱包：领过几次、押了什么。余额由它和赛果推导，不另存。 */
+export const ceeTournamentWallet = mysqlTable(
+  "cee_tournament_wallet",
+  {
+    tournamentId: varchar("tournament_id", { length: 16 }).notNull(),
+    userId: varchar("user_id", { length: 64 }).notNull(),
+    wallet: json("wallet").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.tournamentId, table.userId] })]
+);
+
 export const auditLog = mysqlTable(
   "audit_log",
   {

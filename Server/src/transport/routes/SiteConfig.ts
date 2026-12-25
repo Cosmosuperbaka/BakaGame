@@ -29,7 +29,7 @@ export const siteConfigRoutes = ({ features }: SiteConfigRoutesDependencies = {}
         tags: ["System"],
         summary: "读取站点配置",
         description:
-          "返回各模式入口的可用性，由后台的功能开关控制（排位入口还要求当前有进行中的赛季）；响应不缓存，开关改完即生效。关掉的入口在页面上仍然呈现，置灰并标注「暂时关闭」。",
+          "返回各模式入口的可用性，由后台的功能开关控制（排位入口还要求当前有进行中的赛季，锦标赛入口还要求配置了数据库）；响应不缓存，开关改完即生效。关掉的入口在页面上仍然呈现，置灰并标注「暂时关闭」。",
       },
       response: {
         200: t.Object({
@@ -38,6 +38,7 @@ export const siteConfigRoutes = ({ features }: SiteConfigRoutesDependencies = {}
           songMultiplayerEntry: flag("Songuessr 多人模式是否开放"),
           ceeMultiplayerEntry: flag("那个游戏多人模式是否开放"),
           ceeRankedEntry: flag("排位赛入口是否可用（功能开关打开且有进行中的赛季）"),
+          ceeTournamentEntry: flag("锦标赛入口是否可用（功能开关打开且配置了数据库）"),
         }),
       },
     }

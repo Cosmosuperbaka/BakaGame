@@ -3,6 +3,10 @@ import type { Where } from "better-auth";
 import type { AdminRoomControl, AdminRoomView } from "../domain/AdminRoom";
 import { AppError } from "../domain/Errors";
 import { beijingDay } from "../domain/BeijingDay";
+import type { CEETournamentRecord } from "../domain/tournament/CEETournamentRecord";
+import type { CEETournamentAdmin } from "./tournament/CEETournamentAdmin";
+import { createTournamentId } from "./tournament/CEETournamentIds";
+import type { CEETournamentFolder } from "./tournament/CEETournamentStore";
 import { capTimeline } from "./GameRecordService";
 import { RECORDED_GAMES } from "../domain/GameRecord";
 import type { BadgeRepository } from "../infrastructure/db/BadgeRepository";
@@ -12,6 +16,7 @@ import { SENTRY_NOT_CONFIGURED, type SentryApiClient } from "../infrastructure/S
 import type { RecordedGame } from "../domain/GameRecord";
 import type { Auth } from "../infrastructure/auth/Auth";
 import type { AppSettings } from "./AppSettings";
+import type { CEETournamentInfo } from "../shared/CEETournament";
 import type { AdminRuntimeSetting, RuntimeSettingKey } from "../shared/RuntimeSettings";
 import type { AdminBangumiMirrorStatus } from "../shared/BangumiMirror";
 import type { AuditLogRepository } from "../infrastructure/db/AuditLogRepository";
@@ -47,6 +52,8 @@ import type {
   AdminOverview,
   AdminRoom,
   AdminFeedbackDetail,
+  AdminTournament,
+  AdminTournamentDetail,
   AdminUser,
   AdminUserDetail,
   AuditEntry,
@@ -82,6 +89,8 @@ export interface AdminServiceOptions {
   reviews: CEEAntiCheatReviewBoard;
   /** 三款游戏的实时房间控制口；房间不落库，后台只经由它们读写。 */
   rooms: Record<RecordedGame, AdminRoomControl>;
+  /** 锦标赛的控制口；没有启用锦标赛的实例缺省，`admin.tournaments.*` 回 503。 */
+  tournaments?: CEETournamentAdmin | undefined;
   siteStats: SiteStatsRepository;
   /** 身份徽章的授予关系；目录由启动时补齐，这里只读写账号与徽章的关系。 */
   badges: BadgeRepository;
@@ -332,13 +341,13 @@ export class AdminService {
     return { ok: true };
   }
 
-  /** 主理人由系统授予最高管理员，先行者由系统按注册顺序授予；后台只能手动管理贡献者。 */
+  /** 主理人由系统授予最高管理员，先行者由系统按注册顺序授予；其余由管理员手动管理。 */
   private requireManualBadge(badge: BadgeKind): void {
     if (badge === "owner") throw new AppError("FORBIDDEN", "主理人由系统自动授予最高管理员");
     if (badge === "pioneer") throw new AppError("FORBIDDEN", "先行者由系统按注册顺序自动授予");
   }
 
-  /** 贡献者只由人授予；重复授予保持一枚，审计每次留痕。 */
+  /** 重复授予保持一枚，审计每次留痕。 */
   async grantBadge(
     actorId: string,
     input: { userId: string; badge: BadgeKind }
@@ -572,6 +581,136 @@ export class AdminService {
       throw new AppError("BANGUMI_DATA_UNAVAILABLE", "作品资料库没有启用");
     }
     return this.options.bangumiMirror.status();
+  }
+
+  // ==================== 赛事 ====================
+
+  private requireTournaments(): CEETournamentAdmin {
+    if (!this.options.tournaments) throw new AppError("TOURNAMENT_DISABLED", "锦标赛没有启用");
+    return this.options.tournaments;
+  }
+  private async toAdminTournaments(
+    folders: readonly CEETournamentFolder[]
+  ): Promise<AdminTournament[]> {
+    const owners = await this.usersById(folders.map((folder) => folder.ownerAccountId));
+    return folders.map(({ card, ownerAccountId, createdAt }) => ({
+      id: card.id,
+      title: card.title,
+      official: card.official,
+      visibility: card.visibility,
+      registration: card.registration,
+      phase: card.phase,
+      chronicle: card.chronicle && { precision: card.chronicle.precision },
+      players: card.players,
+      champions: card.tracks.map(({ finishers }) => finishers[0]!.name),
+      owner: owners.get(ownerAccountId) ?? null,
+      startAt: new Date(card.startAt).toISOString(),
+      endAt: new Date(card.endAt).toISOString(),
+      createdAt: new Date(createdAt).toISOString(),
+    }));
+  }
+  private async tournamentDetail(record: CEETournamentRecord): Promise<AdminTournamentDetail> {
+    const [item] = await this.toAdminTournaments([this.requireTournaments().folderOf(record)]);
+    return {
+      ...item!,
+      revision: record.revision,
+      info: record.info,
+      matches: record.matches.length,
+      finishedMatches: record.matches.filter((match) => match.result).length,
+    };
+  }
+
+  async listTournaments(input: {
+    query?: string;
+    finished?: boolean;
+    official?: boolean;
+    limit: number;
+    offset: number;
+  }): Promise<{ items: AdminTournament[]; total: number }> {
+    const { items, total } = await this.requireTournaments().search({
+      query: input.query || null,
+      finished: input.finished ?? null,
+      official: input.official ?? null,
+      limit: input.limit,
+      offset: input.offset,
+    });
+    return { items: await this.toAdminTournaments(items), total };
+  }
+
+  async getTournament(tournamentId: string): Promise<AdminTournamentDetail> {
+    return this.tournamentDetail(await this.requireTournaments().read(tournamentId));
+  }
+
+  async createTournament(
+    actorId: string,
+    input: { info: CEETournamentInfo; official: boolean; ownerUserId?: string }
+  ): Promise<AdminTournamentDetail> {
+    const tournaments = this.requireTournaments();
+    const owner = await this.requireUser(input.ownerUserId ?? actorId);
+    const draft = {
+      id: createTournamentId(),
+      ownerAccountId: owner.id,
+      ownerName: owner.name,
+      official: input.official,
+      info: input.info,
+    };
+    tournaments.check(draft);
+    await this.audit(actorId, "tournament.create", "tournament", draft.id, {
+      title: input.info.title,
+      official: input.official,
+      owner: owner.name,
+    });
+    return this.tournamentDetail(await tournaments.create(draft));
+  }
+
+  /** 先核对改不改得成，再写审计，最后才改：被拒的改动不会留下一条没发生的审计。 */
+  async updateTournament(
+    actorId: string,
+    input: {
+      tournamentId: string;
+      revision: number;
+      info: CEETournamentInfo;
+      official: boolean;
+      ownerUserId: string;
+    }
+  ): Promise<AdminTournamentDetail> {
+    const tournaments = this.requireTournaments();
+    const { id, name, qqNumber } = await this.requireUser(input.ownerUserId);
+    const change = {
+      revision: input.revision,
+      info: input.info,
+      official: input.official,
+      owner: { accountId: id, name, qqNumber },
+    };
+    const { before, after } = await tournaments.preview(input.tournamentId, change);
+    await this.audit(actorId, "tournament.update", "tournament", input.tournamentId, {
+      title: before.info.title,
+      changes: [
+        ...(Object.keys(after.info) as Array<keyof CEETournamentInfo>).filter(
+          (key) => JSON.stringify(before.info[key]) !== JSON.stringify(after.info[key])
+        ),
+        ...(before.official === after.official ? [] : ["official"]),
+        ...(before.ownerAccountId === after.ownerAccountId ? [] : ["owner"]),
+      ],
+      official: after.official,
+      owner: name,
+    });
+    return this.tournamentDetail(await tournaments.update(input.tournamentId, change));
+  }
+
+  async removeTournament(actorId: string, tournamentId: string): Promise<{ ok: true }> {
+    const tournaments = this.requireTournaments();
+    const folder = await tournaments.find(tournamentId);
+    if (!folder) throw new AppError("NOT_FOUND", "赛事不存在，可能已经删除");
+    const [item] = await this.toAdminTournaments([folder]);
+    await this.audit(actorId, "tournament.remove", "tournament", tournamentId, {
+      title: item!.title,
+      phase: item!.phase,
+      players: item!.players,
+      owner: item!.owner?.name ?? null,
+    });
+    await tournaments.remove(tournamentId);
+    return { ok: true };
   }
 
   // ==================== 运行期设置（T3） ====================

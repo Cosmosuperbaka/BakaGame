@@ -19,6 +19,7 @@ import type {
   ConnectionRecord,
 } from "../shared/Index";
 import type { CEERankedCommand } from "../shared/CEERanked";
+import type { CEETournamentCommand, CEETournamentMatchDraft } from "../shared/CEETournament";
 import { CEE_LOBBY_ROOMS_EVENT } from "../shared/CEE";
 import { AppError } from "../domain/Errors";
 import type { BangumiImageBases } from "../infrastructure/BangumiImagePaths";
@@ -37,6 +38,7 @@ import { CEERankedService } from "./CEERankedService";
 import type { CEERankedPoolProvider } from "./CEERankedPool";
 import type { CEERankedStore } from "./CEERankedStore";
 import { CEESearchQuota, isCEESearchCommand } from "./CEESearchQuota";
+import { CEETournamentService, type CEETournamentWiring } from "./tournament/CEETournamentService";
 import type { CEEUpstreamRoom } from "./CEEOriginalModel";
 import { CEEOriginalService } from "./CEEOriginalService";
 import { CEERoomDirectory, type CEERoomTarget } from "./CEERoomDirectory";
@@ -50,8 +52,18 @@ const REMOTE_ROOMS_TTL_MS = 5000;
 type CEERankedClientMessage = Extract<CEEClientMessage, { type: CEERankedCommand }>;
 const isCEERankedMessage = (message: CEEClientMessage): message is CEERankedClientMessage =>
   message.type.startsWith("cee.ranked.");
+/** 赛事命令同样按前缀分流。 */
+type CEETournamentClientMessage = Extract<CEEClientMessage, { type: CEETournamentCommand }>;
+const isCEETournamentMessage = (message: CEEClientMessage): message is CEETournamentClientMessage =>
+  message.type.startsWith("cee.tournament.");
 
-/** 入口要过敏感词的展示字段：房名、昵称、自填提示。聊天按会话另判，不在这里取。 */
+/** 一场赛事对局里会公开的名称：标题，以及表演赛各方的名字。 */
+const matchTextsOf = ({ title, contest }: CEETournamentMatchDraft): string[] => [
+  title,
+  ...(contest.mode === "exhibition" ? contest.sides.map((side) => side.name) : []),
+];
+
+/** 入口要过敏感词的展示字段：房名、昵称、自填提示，以及赛事里会公开的名称与说明。聊天按会话另判，不在这里取。 */
 const textFieldsOf = (message: CEEClientMessage): string[] => {
   switch (message.type) {
     case "cee.room.create":
@@ -62,6 +74,36 @@ const textFieldsOf = (message: CEEClientMessage): string[] => {
       return [message.payload.name];
     case "cee.game.setAnswer":
       return message.payload.hints;
+    case "cee.tournament.create":
+    case "cee.tournament.info":
+      return [message.payload.info.title, message.payload.info.notice];
+    case "cee.tournament.apply":
+      return [message.payload.label, message.payload.teamWish ?? ""];
+    case "cee.tournament.join":
+    case "cee.tournament.member":
+      return [message.payload.label];
+    case "cee.tournament.rosterAdd":
+      return message.payload.entries.map((entry) => entry.label);
+    case "cee.tournament.teams":
+      return message.payload.teams.map((team) => team.name);
+    case "cee.tournament.stages":
+      return message.payload.stages.map((stage) => stage.name);
+    case "cee.tournament.matchCreate":
+      return message.payload.matches.flatMap(({ match }) => matchTextsOf(match));
+    case "cee.tournament.matchUpdate":
+      return matchTextsOf(message.payload.match);
+    case "cee.tournament.matchAward":
+      return [message.payload.note];
+    case "cee.tournament.predictionCreate":
+      return message.payload.specs.flatMap((spec) =>
+        spec.kind === "custom" ? [spec.title, ...spec.options] : []
+      );
+    case "cee.tournament.predictionAnswer":
+      return [message.payload.answer?.note ?? ""];
+    case "cee.tournament.ruling": {
+      const { ruling } = message.payload;
+      return "note" in ruling ? [ruling.note] : [];
+    }
     default:
       return [];
   }
@@ -71,6 +113,8 @@ export class CEEService implements GameService<CEEClientMessage> {
   readonly native: CEENativeService;
   readonly original: CEEOriginalService;
   readonly ranked: CEERankedService;
+  /** 没有数据库时不存在，赛事命令一律回「没有开启」。 */
+  readonly tournament: CEETournamentService | undefined;
   /** 统一房号目录：增强房与原版房共用一个 4 位号空间，客户端只见到这一个号。 */
   readonly directory: CEERoomDirectory;
   private readonly connections = new Map<string, ConnectionRecord>();
@@ -124,6 +168,8 @@ export class CEEService implements GameService<CEEClientMessage> {
       rankedPool?: CEERankedPoolProvider;
       /** 取账号昵称作为排位显示名。 */
       resolveRankedName?: (userId: string) => Promise<string | null>;
+      /** 锦标赛的存储、账号查询与系列推算；未注入时锦标赛整体不可用。 */
+      tournament?: CEETournamentWiring;
     }
   ) {
     this.now = options.now ?? Date.now;
@@ -148,6 +194,15 @@ export class CEEService implements GameService<CEEClientMessage> {
       now: options.now,
       random: options.random,
     });
+    this.tournament =
+      options.tournament &&
+      new CEETournamentService({
+        ...options.tournament,
+        data: options.data,
+        logger: options.eventLogger,
+        now: options.now,
+        random: options.random,
+      });
     this.lobbyFanout = new LobbyFanout({
       event: CEE_LOBBY_ROOMS_EVENT,
       now: () => this.now(),
@@ -179,6 +234,7 @@ export class CEEService implements GameService<CEEClientMessage> {
     this.original.unregisterConnection(id);
     this.native.unregisterConnection(id);
     this.ranked.unregisterConnection(id);
+    this.tournament?.unregisterConnection(id);
     this.provenance.forget(id);
     this.connections.delete(id);
   }
@@ -215,6 +271,10 @@ export class CEEService implements GameService<CEEClientMessage> {
       if (message.type === "cee.ranked.characterSearch")
         this.provenance.note(connection.id, ceeCharacterIdsOf(result));
       return result;
+    }
+    if (isCEETournamentMessage(message)) {
+      if (!this.tournament) throw new AppError("TOURNAMENT_DISABLED", "锦标赛没有开启");
+      return this.tournament.execute(connection, message);
     }
     if (message.type === "cee.lobby.subscribeRooms") {
       if (connection.roomId) throw new AppError("ALREADY_IN_ROOM", "请先离开当前房间");
@@ -312,6 +372,7 @@ export class CEEService implements GameService<CEEClientMessage> {
     this.native.runHousekeeping();
     this.original.runHousekeeping();
     this.ranked.runHousekeeping();
+    this.tournament?.runHousekeeping();
     if (
       [...this.connections.values()].some(
         (connection) => connection.lobbySubscribed && !connection.roomId
@@ -323,6 +384,11 @@ export class CEEService implements GameService<CEEClientMessage> {
   notifyShutdown(): void {
     this.native.notifyShutdown();
     this.ranked.notifyShutdown();
+    this.tournament?.notifyShutdown();
+  }
+  /** 停机时要等写完的只有赛事：对局记录与排位各有自己的队列。 */
+  async drainPendingWrites(): Promise<void> {
+    await this.tournament?.drainPendingWrites();
   }
   /** 只有本地原生房间进快照；原版房是上游代理，恢复时按上游重新同步即可。 */
   exportSnapshots(): SnapshottedRoom[] {
@@ -333,6 +399,7 @@ export class CEEService implements GameService<CEEClientMessage> {
   }
   async close(): Promise<void> {
     this.ranked.close();
+    this.tournament?.close();
     this.native.close();
     this.original.close();
     this.directory.clear();

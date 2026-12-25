@@ -286,6 +286,66 @@ describe("验证码登录", () => {
       role: "admin",
     });
   });
+
+  test("查得到账号的管理身份、QQ 号与昵称，账号不存在时没有结果", async () => {
+    const { rpc, service, signIn } = createAccountTestApp({ adminQqNumbers: [QQ] });
+    const identityOf = async (qqNumber: string, name: string) => {
+      const { cookie } = await signIn(qqNumber, name);
+      const { body } = await rpc("account/me", undefined, cookie);
+      return service.identityOf((body as { id: string }).id);
+    };
+    expect(await identityOf(QQ, "站长")).toEqual({
+      admin: true,
+      builder: false,
+      qqNumber: QQ,
+      name: "站长",
+    });
+    expect(await identityOf("987654321", "老玩家")).toEqual({
+      admin: false,
+      builder: false,
+      qqNumber: "987654321",
+      name: "老玩家",
+    });
+    expect(await service.identityOf("missing")).toBeNull();
+  });
+
+  test("被封禁的账号在锦标赛里没有任何身份，解封后恢复", async () => {
+    const { auth, rpc, service, signIn } = createAccountTestApp();
+    const { cookie } = await signIn(QQ, "老玩家");
+    const { id } = (await rpc("account/me", undefined, cookie)).body as { id: string };
+    const { internalAdapter } = await auth.$context;
+    await internalAdapter.updateUser(id, { banned: true });
+    expect(await service.identityOf(id)).toBeNull();
+    await internalAdapter.updateUser(id, { banned: false });
+    expect(await service.identityOf(id)).toMatchObject({ builder: false, qqNumber: QQ });
+  });
+
+  test("有共建者徽章才能办赛，收回后立刻失效", async () => {
+    const { badges, rpc, service, signIn } = createAccountTestApp();
+    const { cookie } = await signIn(QQ, "老玩家");
+    const { id } = (await rpc("account/me", undefined, cookie)).body as { id: string };
+    await badges.grant(id, "contributor", null, new Date());
+    expect(await service.identityOf(id)).toMatchObject({ builder: false });
+    await badges.grant(id, "builder", null, new Date());
+    expect(await service.identityOf(id)).toMatchObject({ builder: true });
+    await badges.revoke(id, "builder");
+    expect(await service.identityOf(id)).toMatchObject({ builder: false });
+  });
+
+  test("按 QQ 号批量找账号：没注册的与被封禁的不在结果里", async () => {
+    const { auth, rpc, service, signIn } = createAccountTestApp();
+    const idOf = async (qqNumber: string) => {
+      const { cookie } = await signIn(qqNumber, `玩家${qqNumber.slice(-3)}`);
+      return ((await rpc("account/me", undefined, cookie)).body as { id: string }).id;
+    };
+    const first = await idOf(QQ);
+    const banned = await idOf("987654321");
+    const { internalAdapter } = await auth.$context;
+    await internalAdapter.updateUser(banned, { banned: true });
+    const found = await service.idsOfQqNumbers([QQ, "987654321", "555666777"]);
+    expect([...found]).toEqual([[QQ, first]]);
+    expect(await service.idsOfQqNumbers([])).toEqual(new Map());
+  });
 });
 
 describe("通行密钥端点", () => {

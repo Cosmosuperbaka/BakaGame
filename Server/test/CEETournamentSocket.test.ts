@@ -1,0 +1,245 @@
+// 锦标赛接在真实长连接上的样子：入口校验、回执、差量推送与选手的客户端限制。
+import { afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { CEEService } from "../src/application/CEEService";
+import type { ClientChannel } from "../src/infrastructure/ClientChannel";
+import { warmUpSensitiveText } from "../src/infrastructure/SensitiveText";
+import {
+  CEE_TOURNAMENT_LOBBY_EVENT,
+  CEE_TOURNAMENT_MATCH_EVENT,
+  CEE_TOURNAMENT_SELF_EVENT,
+  CEE_TOURNAMENT_STATE_EVENT,
+  type CEETournamentCommand,
+  type CEETournamentPayload,
+} from "../src/shared/CEETournament";
+import { accountWithLookup, createSocketCollector, startTestServer } from "./support/AppServer";
+import { createArenaData, ORGANIZER } from "./support/CEETournamentArena";
+import { CEETournamentDisk, CEETournamentMemoryStore } from "./support/CEETournamentMemoryStore";
+import { ANY_CREW, matchDraft, tournamentInfo } from "./support/CEETournamentRecords";
+
+// 真实连接，机器忙时一条用例可能要好几秒。
+setDefaultTimeout(20_000);
+beforeAll(warmUpSensitiveText);
+
+type Packet = {
+  type: string;
+  id?: string;
+  event?: string;
+  payload?: Record<string, unknown>;
+  error?: { code: string };
+};
+/** 这里走真实时钟，赛事与对局都从刚才开始、一小时后结束。 */
+const window = () => ({ startAt: Date.now() - 1_000, endAt: Date.now() + 3_600_000 });
+const cleanups: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** 官方客户端握手时带的凭据；网页没有。 */
+const APP_TICKET = "official-app";
+const clientChannel = {
+  consume: (ticket: string | undefined) =>
+    ticket === APP_TICKET
+      ? {
+          clientId: "client-1",
+          clientType: "desktop",
+          clientVersion: "2.0.0",
+          keyProtection: "hardware",
+        }
+      : undefined,
+} as unknown as ClientChannel;
+
+/** 起一台真服务器：身份取自 Cookie 里的账号名，锦标赛按需启用。 */
+function startSite({ enabled = true } = {}) {
+  const cee = new CEEService({
+    data: createArenaData(() => 801),
+    tournament: enabled
+      ? {
+          store: new CEETournamentMemoryStore(new CEETournamentDisk()),
+          accounts: {
+            identify: async (userId) => ({
+              admin: false,
+              builder: userId === ORGANIZER,
+              qqNumber: null,
+              name: userId,
+            }),
+            findByQqNumbers: async () => new Map(),
+          },
+          franchiseOf: async () => null,
+        }
+      : undefined,
+  });
+  const server = startTestServer({
+    cee,
+    clientChannel,
+    account: accountWithLookup(async (headers) => {
+      const userId = /user=([\w-]+)/.exec(headers.get("cookie") ?? "")?.[1];
+      return userId ? { userId, image: null } : undefined;
+    }),
+  });
+  cleanups.push(() => server.stop());
+
+  return async (user?: string, { app = false } = {}) => {
+    const path = app ? `/api/ws?ticket=${APP_TICKET}` : "/api/ws";
+    const socket = new WebSocket(`ws://127.0.0.1:${server.port}${path}`, {
+      headers: user ? { cookie: `user=${user}` } : {},
+    } as unknown as string[]);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener("open", resolve, { once: true });
+      socket.addEventListener("error", reject, { once: true });
+    });
+    cleanups.push(() => socket.close());
+    const find = createSocketCollector(socket);
+    const send = async <K extends CEETournamentCommand>(
+      type: K,
+      payload: CEETournamentPayload<K>
+    ): Promise<Packet> => {
+      const id = crypto.randomUUID();
+      socket.send(JSON.stringify({ id, type, payload }));
+      return (await find((packet) => (packet as Packet).id === id)) as Packet;
+    };
+    /** 等一条内容合得上的推送，返回它的原文。 */
+    const event = async (name: string, pattern: RegExp): Promise<string> => {
+      const packet = await find(
+        (entry) => (entry as Packet).event === name && pattern.test(JSON.stringify(entry))
+      );
+      return JSON.stringify(packet);
+    };
+    return { socket, send, event };
+  };
+}
+type Client = Awaited<ReturnType<ReturnType<typeof startSite>>>;
+const createCup = async (owner: Client): Promise<string> => {
+  const created = await owner.send("cee.tournament.create", { info: tournamentInfo(window()) });
+  expect(created.error).toBeUndefined();
+  return (created.payload as { tournamentId: string }).tournamentId;
+};
+
+test("命令走统一连接：每条都有回执，状态先发全量、之后只发变化，大厅跟着实时更新", async () => {
+  const connect = startSite();
+  const owner = await connect(ORGANIZER);
+  const tournamentId = await createCup(owner);
+  expect((await owner.send("cee.tournament.open", { tournamentId })).payload).toEqual({});
+  await owner.event(CEE_TOURNAMENT_STATE_EVENT, /夏季赛/);
+  const guest = await connect();
+  await guest.send("cee.tournament.lobbyOpen", {});
+  await guest.event(CEE_TOURNAMENT_LOBBY_EVENT, /夏季赛.*"players":0/);
+
+  const player = await connect("player-1");
+  const application = { tournamentId, label: "选手甲", teamWish: null };
+  expect((await player.send("cee.tournament.apply", application)).payload).toEqual({});
+  // 差量只带报名名单，没有变的公告与规则不重发。
+  expect(await owner.event(CEE_TOURNAMENT_STATE_EVENT, /选手甲/)).not.toContain("夏季赛");
+  expect(await guest.event(CEE_TOURNAMENT_LOBBY_EVENT, /"seq"|"players"|\[/)).toBeDefined();
+  expect((await guest.send("cee.tournament.apply", application)).error?.code).toBe(
+    "LOGIN_REQUIRED"
+  );
+});
+
+test("多余字段、不雅名称与数据库存不下的时刻在入口就被拒绝", async () => {
+  const connect = startSite();
+  const owner = await connect(ORGANIZER);
+  const payload = { info: tournamentInfo(window()) };
+  const extra = { ...payload, official: true };
+  expect((await owner.send("cee.tournament.create", extra)).error?.code).toBe("INVALID_MESSAGE");
+  const late = { info: { ...payload.info, endAt: Date.UTC(10_000, 0, 1) } };
+  expect((await owner.send("cee.tournament.create", late)).error?.code).toBe("INVALID_MESSAGE");
+  const rude = { info: { ...payload.info, title: "操你妈杯" } };
+  expect((await owner.send("cee.tournament.create", rude)).error?.code).toBe("TEXT_SENSITIVE");
+  const tournamentId = await createCup(owner);
+  const match = matchDraft({
+    mode: "exhibition",
+    stageId: null,
+    sides: [
+      { name: "操你妈队", memberIds: ["a"] },
+      { name: "红队", memberIds: ["b"] },
+    ],
+  });
+  const arranged = await owner.send("cee.tournament.matchCreate", {
+    tournamentId,
+    matches: [{ match, crew: ANY_CREW }],
+  });
+  expect(arranged.error?.code).toBe("TEXT_SENSITIVE");
+  const custom = {
+    kind: "custom",
+    title: "谁先掉线",
+    closeAt: Date.now() + 3_600_000,
+  } as const;
+  for (const spec of [
+    { ...custom, options: ["红队", "操你妈队"] },
+    { ...custom, title: "操你妈谁赢", options: ["红队", "蓝队"] },
+  ])
+    expect(
+      (await owner.send("cee.tournament.predictionCreate", { tournamentId, specs: [spec] })).error
+        ?.code
+    ).toBe("TEXT_SENSITIVE");
+  const answered = await owner.send("cee.tournament.predictionAnswer", {
+    tournamentId,
+    predictionId: "missing",
+    answer: { winners: [], note: "操你妈的作废" },
+  });
+  expect(answered.error?.code).toBe("TEXT_SENSITIVE");
+});
+
+test("选手从客户端连进来才能比赛；关掉页面就算离场，别人立刻看得到", async () => {
+  const connect = startSite();
+  const owner = await connect(ORGANIZER);
+  const tournamentId = await createCup(owner);
+  await owner.send("cee.tournament.open", { tournamentId });
+  const [first, second] = [
+    await connect("player-1", { app: true }),
+    await connect("player-2", { app: true }),
+  ];
+  const sides: { name: string; memberIds: string[] }[] = [];
+  for (const [index, player] of [first, second].entries()) {
+    const label = `选手${index + 1}`;
+    await player.send("cee.tournament.apply", { tournamentId, label, teamWish: null });
+    await player.send("cee.tournament.open", { tournamentId });
+    const self = await player.event(CEE_TOURNAMENT_SELF_EVENT, /"member":\{/);
+    const [, memberId] = /"member":\{"id":"([^"]+)"/.exec(self)!;
+    sides.push({ name: label, memberIds: [memberId!] });
+  }
+  const { payload } = await owner.send("cee.tournament.matchCreate", {
+    tournamentId,
+    matches: [
+      {
+        match: matchDraft({ mode: "exhibition", stageId: null, sides }, window()),
+        crew: ANY_CREW,
+      },
+    ],
+  });
+  const [matchId] = (payload as { matchIds: string[] }).matchIds;
+  const target = { tournamentId, matchId: matchId! };
+  const start = () =>
+    owner.send("cee.tournament.ruling", { ruling: { kind: "start", number: 1, force: false } });
+  const web = await connect("player-2");
+  for (const client of [owner, first, web])
+    expect((await client.send("cee.tournament.matchOpen", target)).error).toBeUndefined();
+  // 二号选手只开着网页，不算到场。
+  expect((await start()).error?.code).toBe("INVALID_PHASE");
+  await second.send("cee.tournament.matchOpen", target);
+  expect((await start()).payload).toEqual({ pending: false });
+
+  const search = { keyword: "101" };
+  const found = await second.send("cee.tournament.characterSearch", search);
+  expect(found.payload).toMatchObject({ results: [{ id: 101 }] });
+  const denied = [
+    await web.send("cee.tournament.characterSearch", search),
+    await web.send("cee.tournament.guess", { number: 1, characterId: 101 }),
+    await owner.send("cee.tournament.characterSearch", search),
+  ];
+  expect(denied.map((packet) => packet.error?.code)).toEqual([
+    "CLIENT_REQUIRED",
+    "CLIENT_REQUIRED",
+    "FORBIDDEN",
+  ]);
+
+  second.socket.close();
+  await owner.event(CEE_TOURNAMENT_MATCH_EVENT, /waitingFor[^\]]*选手2/);
+});
+
+test("没有启用锦标赛时，命令一律回「没有开启」", async () => {
+  const connect = startSite({ enabled: false });
+  const visitor = await connect(ORGANIZER);
+  const reply = await visitor.send("cee.tournament.lobbyOpen", {});
+  expect(reply.error?.code).toBe("TOURNAMENT_DISABLED");
+});

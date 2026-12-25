@@ -1,0 +1,87 @@
+// ==================== 赛事：「立即捡钱」视图 ====================
+// 预测与财富榜大家看到的是同一份；余额、还能选哪几项因人而异，只推给本人。
+import {
+  CEE_TOURNAMENT_LIMITS,
+  type CEETournamentPredictionsView,
+  type CEETournamentWalletView,
+} from "../../shared/CEETournament";
+import { limitCEETournamentPrediction } from "../../domain/tournament/CEETournamentPredictions";
+import {
+  ceeTournamentPhaseOf,
+  type CEETournamentRecord,
+} from "../../domain/tournament/CEETournamentRecord";
+import {
+  blankCEETournamentWallet,
+  canClaimCEETournament,
+  readCEETournamentPurse,
+  type CEETournamentMarket,
+  type CEETournamentRankedPurse,
+} from "../../domain/tournament/CEETournamentWallets";
+import { ceeTournamentGamblerOf, type CEETournamentVisitor } from "./CEETournamentAccess";
+import type { CEETournamentRuntime } from "./CEETournamentRuntime";
+
+export const ceeTournamentPredictionsView = (
+  { id }: CEETournamentRecord,
+  market: CEETournamentMarket,
+  ranked: ReadonlyMap<string, CEETournamentRankedPurse>
+): CEETournamentPredictionsView => ({
+  tournamentId: id,
+  predictions: [...market.values()].map(
+    ({ prediction, status, closesAt, pools, backers, outcome }) => ({
+      id: prediction.id,
+      spec: prediction.spec,
+      createdAt: prediction.createdAt,
+      status,
+      closesAt,
+      options: [...pools].map(([option, pool]) => ({
+        id: option,
+        pool: pool.amount,
+        backers: pool.backers,
+      })),
+      backers,
+      winners: [...(outcome?.winners ?? [])],
+      perfect: [...(outcome?.perfect ?? [])],
+      winless: [...(outcome?.winless ?? [])],
+      note: outcome?.note ?? null,
+      cancelled: prediction.cancelled && {
+        place: prediction.cancelled.place,
+        names: prediction.cancelled.names,
+      },
+    })
+  ),
+  board: [...ranked.values()]
+    .slice(0, CEE_TOURNAMENT_LIMITS.purseBoard)
+    .map(({ name, rank, worth, purse: { won, settled } }) => ({ name, rank, worth, won, settled })),
+  gamblers: ranked.size,
+});
+
+export function ceeTournamentWalletView(
+  { record, wallets }: CEETournamentRuntime,
+  market: CEETournamentMarket,
+  ranked: ReadonlyMap<string, CEETournamentRankedPurse>,
+  visitor: CEETournamentVisitor & { readonly accountId: string },
+  now: number
+): CEETournamentWalletView {
+  const own = ranked.get(visitor.accountId);
+  // 还没参加过的人手里也有起手的钱，只是没上榜。
+  const wallet = wallets.get(visitor.accountId) ?? blankCEETournamentWallet("");
+  const { balance, staked, bets, picks } = own?.purse ?? readCEETournamentPurse(market, wallet);
+  const gambler = ceeTournamentGamblerOf(record, visitor);
+  return {
+    tournamentId: record.id,
+    balance,
+    staked,
+    claimable:
+      canClaimCEETournament(wallet, now) && ceeTournamentPhaseOf(record, now) !== "finished",
+    rank: own?.rank ?? null,
+    name: own?.name ?? null,
+    bets: [...bets],
+    picks: [...picks],
+    limits: Object.fromEntries(
+      [...market].flatMap(([id, state]) => {
+        const allowed = limitCEETournamentPrediction(record, state, gambler);
+        return allowed === null ? [] : [[id, allowed]];
+      })
+    ),
+  };
+}

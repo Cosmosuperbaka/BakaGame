@@ -189,12 +189,13 @@ export const SHUTDOWN_BUDGET_MS =
   SHUTDOWN_BUFFER_MS + SENTRY_EXIT_BUDGET_MS * 2 + SHUTDOWN_CLEANUP_HEADROOM_MS;
 /**
  * 停机排空集合：每项一个阶段名，逐项单独执行（阶段名进日志与失败名单），一项失败不跳过其余。
- * `drain.faker` 是谁是卧底自己的词对落库队列；`drain.records` 是三款游戏共用的对局记录队列 ——
- * 猜歌与 CEE 没有服务内写队列，落库都汇进这一条，所以不再按款重复等待。
+ * `drain.faker` 是谁是卧底自己的词对落库队列，`drain.cee` 是锦标赛的赛事落库队列；
+ * `drain.records` 是三款游戏共用的对局记录队列，猜歌没有服务内写队列，落库都汇进这一条。
  * 新增可排队写入的服务时往这张表里加，不在编排里散写。
  */
 const drainTargets: ReadonlyArray<readonly [stage: string, drain: () => unknown]> = [
   ["drain.faker", () => games.faker.drainPendingWrites()],
+  ["drain.cee", () => games.cee.drainPendingWrites()],
   ["drain.records", () => gameRecords?.close()],
 ];
 

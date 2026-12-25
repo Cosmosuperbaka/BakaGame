@@ -26,6 +26,8 @@ export type {
   FeedbackStatus,
   RecordedGameKind,
   AdminUser,
+  AdminTournament,
+  AdminTournamentDetail,
   AdminUserDetail,
   GameRecordItem,
   GameRecordDetail,

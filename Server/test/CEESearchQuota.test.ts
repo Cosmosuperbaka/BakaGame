@@ -108,6 +108,17 @@ describe("CEESearchQuota", () => {
     expect(quota.trackedKeys).toBeLessThanOrEqual(16 * 6);
   });
 
+  test("排位、赛事与普通房间的同名检索共用一个桶，不能换着命令把额度翻几倍", () => {
+    const { quota } = harness(3);
+    const record = connection("c1", "1.1.1.1");
+    expect(attempt(quota, "cee.character.search", record)).toBe("allowed");
+    expect(attempt(quota, "cee.ranked.characterSearch", record)).toBe("allowed");
+    expect(attempt(quota, "cee.tournament.characterSearch", record)).toBe("allowed");
+    expect(attempt(quota, "cee.tournament.characterSearch", record)).toBe("limited");
+    expect(attempt(quota, "cee.tournament.subjectSearch", record)).toBe("allowed");
+    expect(attempt(quota, "cee.tournament.subjectCharacters", record)).toBe("allowed");
+  });
+
   test("reset 清空全部桶", () => {
     const { quota } = harness(1);
     const record = connection("c1", "1.1.1.1");
@@ -117,10 +128,12 @@ describe("CEESearchQuota", () => {
     expect(attempt(quota, "cee.character.search", record)).toBe("allowed");
   });
 
-  test("只有三条枚举命令参与配额", () => {
+  test("只有枚举角色与作品的命令参与配额", () => {
     expect(isCEESearchCommand("cee.character.search")).toBe(true);
     expect(isCEESearchCommand("cee.subject.search")).toBe(true);
     expect(isCEESearchCommand("cee.subject.characters")).toBe(true);
+    expect(isCEESearchCommand("cee.tournament.subjectCharacters")).toBe(true);
+    expect(isCEESearchCommand("cee.tournament.guess")).toBe(false);
     expect(isCEESearchCommand("cee.subject.lookup")).toBe(false);
     expect(isCEESearchCommand("cee.game.guess")).toBe(false);
   });
