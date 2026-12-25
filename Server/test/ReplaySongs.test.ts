@@ -89,7 +89,7 @@ describe("回放里的歌", () => {
   });
 });
 
-describe("早先的记录没存封面", () => {
+describe("回放里的封面", () => {
   const ids = { song: song.id, anime: "42" };
   const round = (saved: { pictureUrl?: string; imageUrl?: string } = {}) =>
     ({
@@ -98,12 +98,13 @@ describe("早先的记录没存封面", () => {
     }) as unknown as SongReplayRound;
   const imagesOf = ({ song, anime }: SongReplayRound) => [song?.pictureUrl, anime?.imageUrl];
 
-  test("按编号现查补上，用看的人的账号；存了的不动，也不去查", async () => {
+  test("早先没存的歌曲封面用看的人的账号现查，存了的不查；动画封面不看记录，一律现取", async () => {
     const { songs, getSongMetadata } = open();
     expect(imagesOf(await songs.withCovers("me", round(), ids))).toEqual([PICTURE, POSTER]);
     expect(getSongMetadata).toHaveBeenCalledWith(song.id, { qq: "cookie-of-me" });
-    const saved = round({ pictureUrl: "https://img.example/saved.jpg", imageUrl: "saved" });
-    expect(await songs.withCovers("me", saved, ids)).toBe(saved);
+    const pictureUrl = "https://img.example/saved.jpg";
+    const saved = round({ pictureUrl, imageUrl: "https://old.example/moved.jpg" });
+    expect(imagesOf(await songs.withCovers("me", saved, ids))).toEqual([pictureUrl, POSTER]);
     expect(getSongMetadata).toHaveBeenCalledTimes(1);
   });
 

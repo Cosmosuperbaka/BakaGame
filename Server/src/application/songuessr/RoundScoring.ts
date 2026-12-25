@@ -173,7 +173,6 @@ export function recordRound(
               id: anime.id,
               name: anime.name,
               nameCn: anime.nameCn,
-              imageUrl: anime.imageUrl,
               year: anime.year,
               rating: anime.rating,
               tags: anime.tags,

@@ -15,7 +15,12 @@ import {
   blankCEETournamentStats,
   type CEETournamentMatchStats,
 } from "../src/shared/CEETournamentStats";
-import { TOURNAMENT_NOW, tournamentRecord, withPlayers } from "./support/CEETournamentRecords";
+import {
+  TOURNAMENT_NOW,
+  tournamentCharacter,
+  tournamentRecord,
+  withPlayers,
+} from "./support/CEETournamentRecords";
 
 const setup = () => {
   const stub = createDrizzleStub();
@@ -26,6 +31,15 @@ const rowOf = (): CEETournamentRow => ceeTournamentRowOf(RECORD, TOURNAMENT_NOW)
 const paused = (at: number): CEETournamentEvent => ({ type: "paused", at });
 const eventsOf = (count: number) =>
   Array.from({ length: count }, (_, seq) => ({ matchId: "m1", seq, event: paused(seq) }));
+/** 一道题的开始；角色带着图片地址，进出数据库都该被去掉。 */
+const startedWith = (imageUrl?: string): CEETournamentEvent => ({
+  type: "started",
+  at: 3,
+  answer: tournamentCharacter(100, imageUrl ? { imageUrl } : {}),
+  franchise: null,
+  by: [],
+  waived: null,
+});
 const LINES = [{ ...blankCEETournamentStats(), memberId: "a", entrantId: "a", rating: 1.2 }];
 const STATS: CEETournamentMatchStats = {
   matchId: "m1",
@@ -101,6 +115,16 @@ describe("赛事仓储：读", () => {
     expect(await repository.events("m1")).toEqual([paused(1), paused(2)]);
     expect(stub.queryAt(0).statement).toEndWith("order by `cee_tournament_event`.`seq` asc");
     await expect(repository.events("m1")).rejects.toThrow("对局日志缺少第 1 条");
+  });
+
+  test("日志里不留角色图地址：写进去时去掉，早先存着的读出来也不带", async () => {
+    const { stub, repository } = setup();
+    const event = startedWith("https://old.example/100.jpg");
+    await repository.save("cup", batchOf({ events: [{ matchId: "m1", seq: 0, event }] }));
+    expect(stub.queryAt(1).params.at(-1)).toBe(JSON.stringify(startedWith()));
+    stub.reply([tupleOf(0, event)]);
+    const [read] = await repository.events("m1");
+    expect(JSON.stringify(read)).toBe(JSON.stringify(startedWith()));
   });
 
   test("后台查找：名称里的通配符按原字匹配，条件都落在自己的部署环境里", async () => {

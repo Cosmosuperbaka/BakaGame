@@ -396,7 +396,6 @@ export function projectSongRound(round: StoredGameRecordRound): SongReplayRound 
         ? {
             name: text(anime.name) || text(anime.nameCn),
             nameCn: text(anime.nameCn),
-            imageUrl: optionalText(anime.imageUrl),
             year: optionalNumber(anime.year),
             rating: optionalNumber(anime.rating),
             tags: strings(anime.tags),

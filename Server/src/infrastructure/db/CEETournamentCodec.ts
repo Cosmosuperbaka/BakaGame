@@ -45,8 +45,16 @@ function requireShape<T extends TSchema>(
 
 export const checkCEETournamentRecord = (record: CEETournamentRecord): CEETournamentRecord =>
   requireShape(recordShape(), record, "赛事记录");
+/** 图片地址看的时候按角色编号现取：图床会换，存进日志的旧地址到时就是一张破图。 */
+const withoutImages = (event: CEETournamentEvent): CEETournamentEvent => {
+  if (event.type === "started")
+    return { ...event, answer: { ...event.answer, imageUrl: undefined } };
+  if (event.type === "guessed")
+    return { ...event, character: { ...event.character, imageUrl: undefined } };
+  return event;
+};
 export const checkCEETournamentEvent = (event: CEETournamentEvent): CEETournamentEvent =>
-  requireShape(eventShape(), event, "对局事件");
+  withoutImages(requireShape(eventShape(), event, "对局事件"));
 export const checkCEETournamentStats = (stats: CEETournamentMatchStats): CEETournamentMatchStats =>
   requireShape(statsShape(), stats, "选手数据");
 export const checkCEETournamentWallet = (wallet: CEETournamentWallet): CEETournamentWallet =>
@@ -93,5 +101,5 @@ export const readCEETournamentEvents = (
 ): CEETournamentEvent[] =>
   rows.map(({ seq, event }, index) => {
     if (seq !== index) throw new CEETournamentUnreadable(`对局日志缺少第 ${index} 条`);
-    return requireShape(eventShape(), event, "对局事件");
+    return withoutImages(requireShape(eventShape(), event, "对局事件"));
   });

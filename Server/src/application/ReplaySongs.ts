@@ -60,7 +60,10 @@ export class ReplaySongs {
     });
   }
 
-  /** 早先的记录只有编号、没存封面：现查补上。查不到、查得慢或额度用完就空着，回合照看。 */
+  /**
+   * 动画封面一律按编号现取：图床地址会换，记录里不留。歌曲封面只有早先没存的记录才现查，
+   * 那要问音源，另算额度。查不到、查得慢或额度用完就空着，回合照看。
+   */
   async withCovers(
     userId: string,
     round: SongReplayRound,
@@ -69,10 +72,10 @@ export class ReplaySongs {
     const { source, animeCover, cookiesOf } = this.options;
     const { song, anime } = round;
     const songId = song && !song.pictureUrl ? ids.song : undefined;
-    const animeId = anime && !anime.imageUrl ? ids.anime : undefined;
-    if ((!songId && !animeId) || !this.coverLimiter.allow(userId)) return round;
+    const animeId = anime ? ids.anime : undefined;
     const [pictureUrl, imageUrl] = await Promise.all([
       songId &&
+        this.coverLimiter.allow(userId) &&
         this.cover(async () => {
           const cookies = await cookiesOf(userId);
           const details = await musicIpScope.run(`player:${userId}`, () =>
@@ -85,7 +88,7 @@ export class ReplaySongs {
     return {
       ...round,
       song: song && { ...song, pictureUrl: song.pictureUrl ?? (pictureUrl || undefined) },
-      anime: anime && { ...anime, imageUrl: anime.imageUrl ?? (imageUrl || undefined) },
+      anime: anime && { ...anime, imageUrl: imageUrl || undefined },
     };
   }
 
