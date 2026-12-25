@@ -79,26 +79,25 @@
   --info-foreground: oklch(1 0 0);
   --questioner: oklch(0.484 0.15 300);
   --questioner-foreground: oklch(1 0 0);
-  /* 正文与表单保留文楷，生僻字回落新致宋。中文分片不含西文，正文与标题里的英文统一用 Libre。 */
+  /* 正文与表单保留文楷，缺字回落思源宋体；中文分片不含西文，正文与标题里的英文统一由思源宋体画。 */
   --font-kai:
-    "LXGW WenKai", "LXGW Neo ZhiSong Plus", "Libre Baskerville Variable", serif,
-    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+    "LXGW WenKai", "Noto Serif SC", "Source Serif 4 Variable", serif, "Apple Color Emoji",
+    "Segoe UI Emoji", "Noto Color Emoji";
   --font-serif:
-    "LXGW Neo ZhiSong Plus", "Libre Baskerville Variable", serif, "Apple Color Emoji",
+    "Noto Serif SC", "Source Serif 4 Variable", "LXGW WenKai", serif, "Apple Color Emoji",
     "Segoe UI Emoji", "Noto Color Emoji";
   /* 控件与标题同栈，密集标注另用黑体。 */
   --font-ui: var(--font-serif);
   --font-sans:
-    "LXGW Neo XiHei Plus", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Noto Sans SC", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
     "Noto Color Emoji";
   --font-mono: "JetBrains Mono Variable", "LXGW WenKai Mono", "LXGW WenKai", monospace;
-  /* 文楷使用原生中等字重。新致宋的细横画与撇捺保留边缘的灰阶过渡。 */
-  --weight-medium: 460;
-  --weight-semibold: 520;
-  --weight-bold: 660;
-  --ink-medium: none;
-  --ink-control: 0 0 0 color-mix(in srgb, currentColor 18%, transparent);
-  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 45%, transparent);
+  /* 文楷只有常规与中等两档，常规档盖到中等档之前：正文里的汉字仍是常规，英文与数字加重到和文楷同样的墨色。
+     控件与标题的粗细由思源宋体拉开，页面大标题用到最重一档，像铅字压在纸上。 */
+  --weight-normal: 480;
+  --weight-medium: 580;
+  --weight-semibold: 700;
+  --weight-bold: 900;
   --radius: 0.25rem;
   --radius-step: 2px;
   --shadow-2xs: 2px 3px 5px 0px hsl(28 13% 20% / 0.06);
@@ -128,9 +127,6 @@
 .dark[data-theme="v1"],
 .dark [data-theme="v1"] {
   color-scheme: dark;
-  --ink-medium: none;
-  --ink-control: 0 0 0 color-mix(in srgb, currentColor 12%, transparent);
-  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 30%, transparent);
   --background: oklch(0.2747 0.0139 57.6523);
   --foreground: oklch(0.9239 0.019 83.0636);
   --card: oklch(0.3237 0.0155 59.0603);

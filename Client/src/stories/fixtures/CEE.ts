@@ -820,6 +820,25 @@ export function ceeSettledRoom(): CEERoomScenario {
     privateState: ceePrivateState({ playerId: HOST.id, answer: CEE_CHARACTERS.nijika, guesses }),
   };
 }
+/** 原版房结算：Kanade 是局中加入、刚转成玩家，路人一直在旁观，两人都还没准备，房主暂时开不了下一局。 */
+export function ceeOriginalSettledRoom(viewer: "host" | "late"): CEERoomScenario {
+  const { snapshot, privateState } = ceeSettledRoom();
+  const pending = new Set<string>([KANADE.id, PASSERBY.id]);
+  return {
+    snapshot: {
+      ...snapshot,
+      roomId: CEE_ORIGINAL_ROOM_ID,
+      source: "original",
+      players: snapshot.players.map((player) => ({ ...player, ready: !pending.has(player.id) })),
+    },
+    privateState: {
+      ...privateState,
+      playerId: viewer === "host" ? HOST.id : KANADE.id,
+      canStart: false,
+    },
+  };
+}
+
 /**
  * 原版房房主视角：上游连接中断，服务端不下发手动出题候选；Kanade 断线。
  * 原版房聊天只在增强版玩家之间互通，没有系统提示。

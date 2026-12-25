@@ -3,6 +3,7 @@ import { DEFAULT_DEPLOYMENT_ENVIRONMENT } from "../config/env/Observability";
 import { warmUpSensitiveText } from "../infrastructure/SensitiveText";
 import { CEEService } from "./CEEService";
 import { SonGuessrService } from "./SonGuessrService";
+import type { ReplaySongsOptions } from "./ReplaySongs";
 import { WhoIsFakerService } from "./WhoIsFakerService";
 import type { GameServices } from "./GameRegistry";
 import { DatabaseWordBankRepository } from "../infrastructure/WordBankRepository";
@@ -32,6 +33,8 @@ import { createMailer } from "../infrastructure/auth/Mailer";
 import { QQAvatarService } from "../infrastructure/auth/QQAvatar";
 import { AccountService } from "./AccountService";
 import type { GameRecordService } from "./GameRecordService";
+import { GameReplayService } from "./GameReplayService";
+import type { ReplayCharacterSource } from "./ReplayCharacters";
 import { UserDataService } from "./UserDataService";
 import { AdminService } from "./AdminService";
 import type { AppSettings } from "./AppSettings";
@@ -67,7 +70,7 @@ export function createServer(
   options: Omit<AppDependencies, "games" | "disposeResources"> & {
     database?: Database;
     gameRecords?: GameRecordService;
-    /** 运行期旋钮快照：由入口创建，测试房策略与它的开关同源。 */
+    /** 运行期设置快照：由入口创建，测试房策略与它的开关同源。 */
     settings: AppSettings;
     /** 测试房策略：三款玩法共用同一份，与 `settings` 的开关同源。 */
     testRooms: TestRoomPolicy;
@@ -145,7 +148,7 @@ export function createServer(
         },
       })
     : undefined;
-  // 运行期旋钮（T3）：值存 app_setting，环境变量项退成缺省。没有数据库时这里不接仓储，
+  // 运行期设置（T3）：值存 app_setting，环境变量项退成缺省。没有数据库时这里不接仓储，
   // 快照永远是缺省值，行为与引入本表之前逐字一致。
   const local = data.song;
   const netease = new NeteaseMusicProvider({
@@ -190,6 +193,9 @@ export function createServer(
     : new InMemoryAntiCheatReviewQueue();
   const cee = new CEEService({
     data: data.cee,
+    images: env.bangumiPublicImageUrl
+      ? { site: env.bangumiImageUrl, public: env.bangumiPublicImageUrl }
+      : undefined,
     eventLogger: logger,
     serverUrl: env.ceeOriginalServerUrl,
     aesSecret: env.ceeOriginalAesSecret,
@@ -216,6 +222,9 @@ export function createServer(
     rooms: games,
     reviews: antiCheatReviews,
     settings,
+    characters: data.cee,
+    animeCover: (subjectId) => bangumi.resolveSubjectImage(subjectId),
+    music,
     statusEvents,
     statusEnvironment,
     bangumiMirror: new BangumiMirrorMonitor({
@@ -260,7 +269,7 @@ export function createServer(
     clientChannel,
     clientArtifacts,
     clientWebBundle,
-    // 入口可见性读运行期旋钮的同步快照：没库时就是环境变量缺省，与其它 T3 项同一口径。
+    // 入口可见性读运行期设置的同步快照：没库时就是环境变量缺省，与其它 T3 项同一口径。
     // 同一份快照还给建房闸门用：关掉的模式不能新开房间。
     siteFeatures: () => settings.siteFeatures(),
     disposeResources: async () => {
@@ -308,6 +317,11 @@ interface AccountWiring {
   rooms: Record<RecordedGame, AdminRoomControl>;
   reviews: CEEAntiCheatReviewBoard;
   settings: AppSettings;
+  /** 猜角色的回放靠题库重算反馈。 */
+  characters: ReplayCharacterSource;
+  animeCover: ReplaySongsOptions["animeCover"];
+  /** 猜歌的回放按编号现取播放地址。 */
+  music: AggregatedMusicProvider;
   statusEvents: DatabaseStatusEventRepository | undefined;
   statusEnvironment: string;
   bangumiMirror: BangumiMirrorMonitor;
@@ -322,6 +336,9 @@ const createAccount = (wiring: AccountWiring) => {
     rooms,
     reviews,
     settings,
+    characters,
+    animeCover,
+    music,
     statusEvents,
     statusEnvironment,
     bangumiMirror,
@@ -389,6 +406,7 @@ const createAccount = (wiring: AccountWiring) => {
       .catch((error: unknown) => logger.error("管理员引导失败", { error: String(error) }));
   });
   const feedback = new DatabaseFeedbackRepository(database);
+  const gameRecords = new DatabaseGameRecordRepository(database);
   const userData = new UserDataService({
     settings: new DatabaseUserSettingRepository(database),
     feedback,
@@ -397,11 +415,22 @@ const createAccount = (wiring: AccountWiring) => {
     feedbackSink: captureServerFeedback,
     logger,
   });
+  const replays = new GameReplayService({
+    records: gameRecords,
+    ranked: new CEERankedRepository(database),
+    characters,
+    songs: {
+      source: music,
+      animeCover,
+      cookiesOf: (userId) => userData.musicCookies(userId),
+      logger,
+    },
+  });
   const siteStats = new DatabaseSiteStatsRepository(database);
   const admin = new AdminService({
     auth,
     feedback,
-    gameRecords: new DatabaseGameRecordRepository(database),
+    gameRecords,
     audit: new DatabaseAuditLogRepository(database),
     reviews,
     rooms,
@@ -430,7 +459,7 @@ const createAccount = (wiring: AccountWiring) => {
     logger,
   });
   visits.start();
-  return { auth, service, userData, admin, visits, ready: database.ready };
+  return { auth, service, userData, replays, admin, visits, ready: database.ready };
 };
 
 const createClientDistribution = (options: {

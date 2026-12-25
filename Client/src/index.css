@@ -1,9 +1,8 @@
-@import "@fontsource-variable/libre-baskerville";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/jetbrains-mono";
 @import "tailwindcss";
 
-/* 霞鹜字体的 @font-face 在 fonts.css，由 index.html 非阻塞加载。 */
+/* 中文字体与衬线西文的 @font-face 在 fonts.css，由 index.html 非阻塞加载。 */
 
 /* 暗色主题变量只挂在 .dark 上，dark: 工具类必须跟随同一个开关；
    否则系统暗色偏好会单独触发 dark: 颜色，与亮色主题变量混在一起。 */
@@ -12,7 +11,7 @@
 /* 只把字号对齐到物理像素。保留根字号和间距的 rem 比例，避免换屏或缩放时整个布局跟着取整。
    常规档沿用 Tailwind 的字号比例，微型标记独立于根字号，行高沿用所在元素。 */
 @theme {
-  --text-2xs: round(11px, var(--device-pixel));
+  --text-2xs: round(12px, var(--device-pixel));
   --text-xs: round(0.75rem, var(--device-pixel));
   --text-sm: round(0.875rem, var(--device-pixel));
   --text-base: round(1rem, var(--device-pixel));
@@ -89,6 +88,7 @@
   --font-serif: var(--font-serif);
   --font-ui: var(--font-ui);
   --font-mono: var(--font-mono);
+  --font-weight-normal: var(--weight-normal);
   --font-weight-medium: var(--weight-medium);
   --font-weight-semibold: var(--weight-semibold);
   --font-weight-bold: var(--weight-bold);
@@ -523,6 +523,9 @@ html {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-kai);
     font-size: var(--text-base);
+    font-weight: var(--weight-normal);
+    /* 汉字与相邻的字母、数字之间留一线空隙；原文已有空格的地方不重复加。 */
+    text-autospace: normal;
     letter-spacing: var(--tracking-normal);
     /* 不写字号档的文字继承这里：底数与 Tailwind 预设的根行高相同，随主题的行高倍率放开。 */
     line-height: calc(1.5 * var(--leading-scale));
@@ -539,24 +542,9 @@ html {
   :where(.font-semibold, .font-bold, .font-black) {
     font-family: var(--font-serif);
   }
-  /* 新致宋、新晰黑只有常规字形。中间档保留字形轮廓，在同一原点用当前字色补足
-     抗锯齿边缘的覆盖率，始终零偏移、零模糊。西文由可变字体取对应字重。 */
-  :where(.font-medium, .font-semibold) {
-    font-synthesis-weight: none;
-  }
-  :where(.font-medium) {
-    text-shadow: var(--ink-medium);
-  }
-  :where(.font-medium:is(.font-ui, .font-sans, .font-serif)) {
-    text-shadow: var(--ink-control);
-  }
-  :where(.font-semibold) {
-    text-shadow: var(--ink-semibold);
-  }
-  /* 字重嵌套时不要把上一层的补偿传给正文、等宽数据或粗体。 */
-  :where(.font-normal, .font-mono, .font-bold, .font-black, strong, b) {
-    font-synthesis-weight: auto;
-    text-shadow: none;
+  /* 等宽文本按格子对齐，不参与中西文自动留隙。 */
+  :where(.font-mono, code, kbd, pre, samp) {
+    text-autospace: no-autospace;
   }
   /* 纸纹理仅应用于整页底层画布（body），见 DesignGuide §3。
      所有业务表面（卡片 .bg-card、面板 .bg-panel、按钮 .bg-secondary、弹窗 .bg-popover 等）

@@ -35,6 +35,64 @@ pub fn path_allowed(raw_path: &str, prefixes: &[String]) -> bool {
     })
 }
 
+/// 白名单目录之外的模块的结论，带上用于本地诊断的那条路径
+#[derive(Debug, PartialEq, Eq)]
+pub enum OutsideModules<'a> {
+    /// 全部模块都在白名单目录里
+    None,
+    /// 有白名单之外的模块，但每一个都带有效签名
+    Signed(&'a str),
+    /// 至少有一个白名单之外的模块没有有效签名
+    Unsigned(&'a str),
+}
+
+/// 判定白名单目录之外的模块：结论按最坏的那个定，一个带签名的模块不能替旁边没签名的打掩护。
+///
+/// `is_signed` 由调用方给（真正的校验要读整个文件）：只对白名单之外的模块调用，遇到没签名的就停。
+pub fn judge_outside_modules<'a>(
+    paths: impl IntoIterator<Item = &'a str>,
+    prefixes: &[String],
+    mut is_signed: impl FnMut(&str) -> bool,
+) -> OutsideModules<'a> {
+    let mut verdict = OutsideModules::None;
+    for path in paths {
+        if path_allowed(path, prefixes) {
+            continue;
+        }
+        if !is_signed(path) {
+            return OutsideModules::Unsigned(path);
+        }
+        if verdict == OutsideModules::None {
+            verdict = OutsideModules::Signed(path);
+        }
+    }
+    verdict
+}
+
+/// 服务端对每个自检 id 的长度上限（按 UTF-16 码元数），超长会让整次请求被拒
+const ID_MAX_LENGTH: usize = 64;
+
+/// 自检 id 带上命中模块的文件名：`module_not_allowed:foo.dll`。服务端只按冒号前的部分判定，
+/// 后缀进日志，用来看出是哪个软件的模块。
+///
+/// 只取文件名，不带目录：目录里会有系统用户名。取不到文件名时只报 id。
+pub fn id_with_file_name(id: &str, path: &str) -> String {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    if name.is_empty() {
+        return id.to_string();
+    }
+    let mut out = format!("{id}:");
+    let mut length = out.encode_utf16().count();
+    for ch in name.chars() {
+        length += ch.len_utf16();
+        if length > ID_MAX_LENGTH {
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// 白名单前缀：系统目录、自身安装目录、WebView2 运行时目录，外加追加项
 pub fn build_prefixes(sources: &PrefixSources) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -242,6 +300,85 @@ mod tests {
             "盘符根目录追加项应覆盖整盘"
         );
         assert!(!path_allowed(r"D:\Tools\one.dll.evil", &prefixes));
+    }
+
+    const SYSTEM: &str = r"C:\Windows\System32\kernel32.dll";
+    const IME: &str = r"C:\Program Files\SomeIME\1.0\tsf-core.dll";
+    const OVERLAY: &str = r"D:\Tools\Overlay\hook64.dll";
+    const INJECTED: &str = r"C:\Users\me\Downloads\x.dll";
+
+    /// 白名单里的模块不验签：每次自检都要跑，几十个系统模块逐个读文件太慢，也没有意义
+    #[test]
+    fn allowed_modules_are_never_sent_to_signature_check() {
+        let prefixes = build_prefixes(&sources());
+        let verdict = judge_outside_modules([SYSTEM], &prefixes, |path| {
+            panic!("白名单内的模块不该验签：{path}")
+        });
+        assert_eq!(verdict, OutsideModules::None);
+        assert_eq!(
+            judge_outside_modules([], &prefixes, |_| false),
+            OutsideModules::None
+        );
+    }
+
+    #[test]
+    fn signed_modules_outside_are_distinguished_from_unsigned_ones() {
+        let prefixes = build_prefixes(&sources());
+        assert_eq!(
+            judge_outside_modules([SYSTEM, IME, OVERLAY], &prefixes, |_| true),
+            OutsideModules::Signed(IME)
+        );
+        assert_eq!(
+            judge_outside_modules([SYSTEM, INJECTED], &prefixes, |_| false),
+            OutsideModules::Unsigned(INJECTED)
+        );
+    }
+
+    /// 签名有效的模块排在前面或后面，都不能盖过没签名的那个；取不到路径的模块按没签名算
+    #[test]
+    fn one_unsigned_module_decides_regardless_of_order() {
+        let prefixes = build_prefixes(&sources());
+        let is_signed = |path: &str| path == IME;
+        for paths in [[IME, INJECTED], [INJECTED, IME]] {
+            assert_eq!(
+                judge_outside_modules(paths, &prefixes, is_signed),
+                OutsideModules::Unsigned(INJECTED)
+            );
+        }
+        assert_eq!(
+            judge_outside_modules([IME, ""], &prefixes, is_signed),
+            OutsideModules::Unsigned("")
+        );
+    }
+
+    /// 上报的只有文件名：目录里带着系统用户名，不能离开本机
+    #[test]
+    fn reported_id_carries_file_name_but_never_the_directory() {
+        assert_eq!(
+            id_with_file_name("module_not_allowed", INJECTED),
+            "module_not_allowed:x.dll"
+        );
+        assert_eq!(
+            id_with_file_name("module_not_allowed", "C:/Users/me/钩子.dll"),
+            "module_not_allowed:钩子.dll"
+        );
+        assert_eq!(
+            id_with_file_name("module_not_allowed", ""),
+            "module_not_allowed"
+        );
+        assert_eq!(
+            id_with_file_name("module_not_allowed", r"C:\Users\me\"),
+            "module_not_allowed"
+        );
+    }
+
+    /// 上限按 UTF-16 码元算：与服务端数法一致，占两个码元的字符也不会切坏或超长
+    #[test]
+    fn reported_id_is_cut_to_the_length_the_server_accepts() {
+        let id = id_with_file_name("module_not_allowed", &format!("{}.dll", "a".repeat(200)));
+        assert_eq!(id.encode_utf16().count(), ID_MAX_LENGTH);
+        let id = id_with_file_name("module_not_allowed", &"😀".repeat(200));
+        assert_eq!(id.encode_utf16().count(), ID_MAX_LENGTH - 1);
     }
 
     /// 可重试错误码遇到时重试直到成功；其它错误码当场放弃；用尽次数后仍失败才返回 None

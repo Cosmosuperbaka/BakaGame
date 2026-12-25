@@ -14,7 +14,7 @@ test("未装配可见性依赖时全部开放，且响应不缓存", async () =>
   expect(response.headers.get("cache-control")).toBe("no-store");
 });
 
-test("旋钮关掉后回报入口关闭，且每次都现读而不是装配时定死", async () => {
+test("功能开关关掉后回报入口关闭，且每次都现读而不是装配时定死", async () => {
   let fakerOpen = true;
   const app = new Elysia().use(
     siteConfigRoutes({

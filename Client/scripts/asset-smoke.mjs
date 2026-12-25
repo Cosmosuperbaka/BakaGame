@@ -4,7 +4,7 @@ import { preview as createPreview } from "vite";
 import process from "node:process";
 import sharp from "sharp";
 import { create as decodeFont } from "fontkit";
-import { FONT_LICENSES, FAMILIES } from "./font-subset-plan.mjs";
+import { FAMILIES, FONT_LICENSES, fontFileName } from "./font-subset-plan.mjs";
 
 const clientDir = process.cwd();
 const distDir = path.join(clientDir, "dist");
@@ -92,8 +92,10 @@ try {
   for (const license of FONT_LICENSES) await assertAsset(`/assets/fonts/${license}`, "text/plain");
   const fontFiles = relativeFiles.filter((file) => file.endsWith(".woff2"));
   for (const prefix of [
-    ...FAMILIES.flatMap(({ id, weights }) => weights.map(({ weight }) => `lxgw-${id}-${weight}-`)),
-    "libre-baskerville-latin-",
+    ...FAMILIES.flatMap(({ id, weights }) =>
+      weights.map(({ weight }) => fontFileName(id, weight, 0).replace(/00\.woff2$/, ""))
+    ),
+    "source-serif-4-latin-",
     "geist-latin-",
   ]) {
     if (!fontFiles.some((file) => file.startsWith(`/assets/${prefix}`)))

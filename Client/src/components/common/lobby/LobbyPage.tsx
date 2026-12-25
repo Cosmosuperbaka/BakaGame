@@ -8,6 +8,7 @@ import { BACK_TO_HOME_CLASS } from "@/components/common/BackToHomeButton";
 import { CollapsibleRegion } from "@/components/ui/Collapsible";
 import { Input } from "@/components/ui/Input";
 import { Seo } from "@/components/common/Seo";
+import { SnowCap } from "@/components/common/snow/SnowSlots";
 import { SettingsEntry } from "@/components/settings/SettingsEntry";
 import { RoomCardSkeleton } from "@/components/common/lobby/RoomCardSkeleton";
 import {
@@ -100,7 +101,7 @@ export function LobbyPage({
     >
       <Seo path={path} />
       {/* 顶栏与正文同一种写法：外层只限宽居中，留边写在同一层，返回按钮与列表标题左缘对齐。 */}
-      <header className="border-b border-border">
+      <header className="relative border-b border-border">
         <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 pb-4 pt-6 md:px-10 md:pt-8">
           <Button asChild variant="ghost" size="sm" className={BACK_TO_HOME_CLASS}>
             <motion.a href="/" onClick={linkClick("/")} {...pressable}>
@@ -129,6 +130,7 @@ export function LobbyPage({
             <SettingsEntry />
           </div>
         </div>
+        <SnowCap kind="line" />
       </header>
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-6 pb-10 pt-6 md:px-10">
@@ -181,7 +183,7 @@ export function LobbyPage({
         {children}
 
         {/* 骨架与列表叠在同一格：数据到达时骨架原地淡出，房间卡片在骨架卡片的位置上推出来（两者共用 RoomCardLayout，高度一致），
-            不是先清空再出现。列表后渲染、叠在骨架之上，淡出期间的点击都落在真实卡片上。
+            不是先清空再出现。骨架一开始退场就不接指针，淡出期间的点击都落在真实卡片上。
             列宽固定为 minmax(0,1fr)：隐式的 auto 列会被卡片的最小内容宽撑开，窄屏上整列比容器还宽。 */}
         <div className="grid grid-cols-1">
           <AnimatePresence initial={false}>

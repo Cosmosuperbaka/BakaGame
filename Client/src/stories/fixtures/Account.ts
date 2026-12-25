@@ -9,6 +9,19 @@ import { useAccountStore } from "@/stores/UseAccountStore";
 /** 一个接口的答复：固定值、按请求体算出的值、一直不回，或网络失败。 */
 export type StubReply = unknown | "pending" | "error" | ((input: unknown) => unknown);
 
+/** 服务端明确拒绝的一次答复，例如没有权限的 404。 */
+export class StubDenial {
+  readonly code: string;
+  readonly status: number;
+  /** 服务端给人看的那句话；不给就由页面自己兜底。 */
+  readonly message: string;
+  constructor(code: string, status: number, message = "") {
+    this.code = code;
+    this.status = status;
+    this.message = message;
+  }
+}
+
 const PENDING = "pending";
 const ERROR = "error";
 
@@ -48,6 +61,13 @@ export function stubApi(routes: Record<string, StubReply>): () => void {
       typeof reply === "function"
         ? (reply as (body: unknown) => unknown)(await readInput(input, init))
         : reply;
+    if (value instanceof StubDenial) {
+      const { code, status, message } = value;
+      return new Response(JSON.stringify({ json: { defined: false, code, status, message } }), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    }
     return new Response(JSON.stringify(rpc ? { json: value ?? null, meta: [] } : value), {
       headers: { "content-type": "application/json" },
     });

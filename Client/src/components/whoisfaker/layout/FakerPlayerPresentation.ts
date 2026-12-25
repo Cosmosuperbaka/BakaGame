@@ -6,6 +6,8 @@ export interface StatusInfo {
   tone: PlayerStatusTone;
 }
 
+export const SPEAKING_STATUS: StatusInfo = { label: "发言", tone: "warning" };
+
 export function buildKnownRoleMap(
   players: PublicPlayerView[],
   privateState?: WhoIsFakerPrivateState | null,

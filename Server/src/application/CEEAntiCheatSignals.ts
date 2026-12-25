@@ -226,6 +226,8 @@ export interface CEEAntiCheatReviewBoard {
     items: CEEAntiCheatReviewItem[];
     total: number;
   }>;
+  /** 待人复核的条数，只计数不取条目，供后台概览提示。 */
+  countOpen(): Promise<number>;
   /** 同身份近期条目的原始条目，供 `aggregateCEEAntiCheatReviews` 算均值。 */
   aggregateFor(itemId: string, since: number): Promise<CEEAntiCheatReviewItem[]>;
   setStatus(id: string, status: CEEAntiCheatReviewStatus): Promise<void>;
@@ -311,6 +313,9 @@ export class InMemoryAntiCheatReviewQueue
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const offset = Math.max(options.offset ?? 0, 0);
     return { items: filtered.slice(offset, offset + limit), total: filtered.length };
+  }
+  async countOpen(): Promise<number> {
+    return this.reviews.filter((item) => item.status === "open").length;
   }
   async aggregateFor(itemId: string, since: number): Promise<CEEAntiCheatReviewItem[]> {
     const base = this.reviews.find((item) => item.id === itemId);

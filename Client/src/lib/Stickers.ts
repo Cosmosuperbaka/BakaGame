@@ -1,8 +1,5 @@
-import { isRecord } from "@bakagame/shared/values";
+import { isRecord, STICKER_PREFIX } from "@bakagame/shared/values";
 import { loadChunk } from "@/lib/ChunkRecovery";
-
-/** 贴纸消息前缀，用于识别聊天消息是贴纸而非普通文本 */
-export const STICKER_PREFIX = "@@sticker@@";
 
 /** 校验贴纸资源路径是否安全合法（允许 /stickers/ 与 /emojis/ 下合法静态图片，阻止外部 URL 注入与路径穿越） */
 export const isValidStickerPath = (path: unknown): path is string => {
@@ -86,6 +83,17 @@ export async function loadStickerPacks(): Promise<StickerPack[]> {
   } catch {
     return [];
   }
+}
+
+/** 表情消息的全名「包名_表情名」，给看不到图的地方用；不是表情、或清单里没有这一张时为空。 */
+export async function stickerNameOf(text: string): Promise<string | undefined> {
+  if (!text.startsWith(STICKER_PREFIX)) return undefined;
+  const path = text.slice(STICKER_PREFIX.length);
+  for (const pack of await loadStickerPacks()) {
+    const item = pack.items.find((entry) => entry.path === path);
+    if (item) return `${pack.name}_${item.label}`;
+  }
+  return undefined;
 }
 
 /** 表情资源路径到表情名的索引 */

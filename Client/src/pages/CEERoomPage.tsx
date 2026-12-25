@@ -10,27 +10,26 @@ import { CEEPlayerList } from "@/components/cee/CEEPlayerList";
 import { CEEGameArea } from "@/components/cee/CEEGameArea";
 import { useCEESecureScreen } from "@/components/cee/UseCEESecureScreen";
 import { CEE_PASSWORD_ERROR_CODES, useCEERoomLifecycle } from "@/hooks/UseCEERoomLifecycle";
-import { useCEERoundHistory } from "@/hooks/UseCEERoundHistory";
 import { useMinWidth } from "@/hooks/UseMinWidth";
 import { useUnreadCount } from "@/hooks/UseUnreadCount";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
-import { isCeeReplayEnabled } from "@/lib/CeeReplay";
 import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
+import { stickerNameOf } from "@/lib/Stickers";
 import { CEE_SOURCE_LABELS, ceeDisplayRound, ceePerspective, ceeRoomPath } from "@/lib/CEESession";
 
 export default function CEERoomPage() {
   const lifecycle = useCEERoomLifecycle();
   const snapshot = useCEEStore((state) => state.snapshot);
   const privateState = useCEEStore((state) => state.privateState);
-  // 整局回放的历史要在房间页累积：游戏区按局数重挂载，放进去会被换局清空。
-  // 回放目前对玩家关闭（见 lib/CeeReplay），关闭时不累积，避免每个房间白存整局猜测。
-  const [replayEnabled] = useState(() => isCeeReplayEnabled());
-  const replayRounds = useCEERoundHistory(replayEnabled ? snapshot : null);
   const [panel, setPanel] = useState<"players" | "chat" | null>(null);
   const showError = (error: unknown) =>
     useCEEStore.getState().showToast(ceeErrorMessage(error), "error");
   const sendChat = async (text: string) => {
-    await useCEEStore.getState().sendCommand("cee.chat.send", { text });
+    // 原版网页看不到表情图，只能显示名字；名字在前端的表情清单里，随消息一起交给服务端转成原版留言。
+    const sticker = snapshot?.source === "original" ? await stickerNameOf(text) : undefined;
+    await useCEEStore
+      .getState()
+      .sendCommand("cee.chat.send", sticker ? { text, sticker } : { text });
   };
   const ready = snapshot && privateState && snapshot.roomId === lifecycle.roomId;
   // 反作弊房要挡录屏与投屏：只在确认进了该房间后开启；断线保留画面时照常挡着，换房、离开与让出房间都会恢复。
@@ -135,13 +134,7 @@ export default function CEERoomPage() {
             <CEEPlayerList snapshot={snapshot} privateState={privateState} />
           </PlayerColumn>
         }
-        game={
-          <CEEGameArea
-            snapshot={snapshot}
-            privateState={privateState}
-            replayRounds={replayRounds}
-          />
-        }
+        game={<CEEGameArea snapshot={snapshot} privateState={privateState} />}
         chat={<ChatColumn>{chatPanel}</ChatColumn>}
         openDrawer={panel}
         onDrawerChange={(key) => setPanel(key as "players" | "chat" | null)}

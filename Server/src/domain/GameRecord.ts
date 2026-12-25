@@ -1,3 +1,4 @@
+import type { RoundRecordRef } from "../shared/Model";
 import { GAME_IDS, type GameId } from "../shared/Protocol";
 import type { TestRoomPolicy } from "./TestRooms";
 
@@ -5,7 +6,7 @@ import type { TestRoomPolicy } from "./TestRooms";
  * 对局记录端口：一款游戏的一个房间从创建到销毁记为一局，局内每次结算上交一个回合，
  * 房间销毁时收尾。由基础设施异步落库，记录永久保留。
  *
- * 记录只服务后台复盘与统计（回放系统暂缓），因此写入失败只记日志，绝不影响对局本身。
+ * 记录供后台统计与赛后回放读取，写入失败只记日志，绝不影响对局本身。
  */
 /** 记录口径与协议的游戏标识同一份：新增玩法时不会有一处静默漏算。 */
 export type RecordedGame = GameId;
@@ -55,12 +56,16 @@ export interface GameRoomEnd {
 }
 
 export interface GameRecorder {
-  record(round: GameRoundRecord): void;
+  /**
+   * 交一个回合，返回它记在哪份记录的第几回合，供结算画面引出回放；没有收下（测试房、未接数据库、
+   * 重复或迟到的回合）返回 null。落库是异步的，拿到引用不代表已经读得到。
+   */
+  record(round: GameRoundRecord): RoundRecordRef | null;
   finishRoom(room: GameRoomEnd): void;
 }
 
 /** 未配置数据库或隔离测试时使用：丢弃记录。 */
-export const NOOP_GAME_RECORDER: GameRecorder = { record() {}, finishRoom() {} };
+export const NOOP_GAME_RECORDER: GameRecorder = { record: () => null, finishRoom() {} };
 
 /**
  * 测试房的记录与关房收尾直接丢弃：测试房用于手动调试，局面不代表真实对局，
@@ -68,8 +73,8 @@ export const NOOP_GAME_RECORDER: GameRecorder = { record() {}, finishRoom() {} }
  */
 export const skipTestRooms = (recorder: GameRecorder, policy: TestRoomPolicy): GameRecorder => ({
   record(round) {
-    if (policy.isTestRoom(round.roomId)) return;
-    recorder.record(round);
+    if (policy.isTestRoom(round.roomId)) return null;
+    return recorder.record(round);
   },
   finishRoom(room) {
     if (policy.isTestRoom(room.roomId)) return;

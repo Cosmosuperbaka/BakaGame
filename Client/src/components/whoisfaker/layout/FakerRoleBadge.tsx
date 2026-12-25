@@ -1,5 +1,6 @@
+import { FAKER_ROLE_LABELS } from "@bakagame/shared/values";
 import { PLAYER_BADGE_BASE } from "@/components/common/PlayerListLayout";
-import { ROLE_COLORS, ROLE_LABELS } from "@/config/WhoIsFakerPresentation";
+import { ROLE_COLORS } from "@/config/WhoIsFakerPresentation";
 import { cn } from "@/lib/Utils";
 import type { WhoIsFakerRole } from "@bakagame/shared";
 
@@ -33,7 +34,7 @@ export function FakerRoleBadge({
       )}
     >
       {predicted ? <span className="sr-only">预测</span> : null}
-      {ROLE_LABELS[role]}
+      {FAKER_ROLE_LABELS[role]}
     </span>
   );
 }

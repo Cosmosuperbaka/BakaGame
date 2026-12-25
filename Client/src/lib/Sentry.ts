@@ -8,6 +8,7 @@ import { resolveServerUrl } from "@/lib/ServerEndpoint";
 import { getChunkFailure, isChunkRecoveryReloading, loadChunk } from "@/lib/ChunkRecovery";
 import { bakaChannel, bakaClientType } from "@/lib/BakaChannel";
 import { formatReleaseName } from "@/lib/ReleaseName";
+import { whenIdle } from "@/lib/WhenIdle";
 
 export type ClientLogLevel = "info" | "warning" | "error";
 
@@ -199,19 +200,6 @@ const startEarlyErrorBuffer = (): void => {
     window.removeEventListener("unhandledrejection", onRejection);
     stopEarlyErrorBuffer = undefined;
   };
-};
-
-/** 页面载入完成后、浏览器空闲时再开始下载 SDK，不与首屏资源抢带宽与主线程。 */
-const whenIdle = (task: () => void): void => {
-  const run = (): void => {
-    if (typeof window.requestIdleCallback === "function") {
-      window.requestIdleCallback(task, { timeout: 3000 });
-    } else {
-      window.setTimeout(task, 1);
-    }
-  };
-  if (document.readyState === "complete") run();
-  else window.addEventListener("load", run, { once: true });
 };
 
 const replayEarlyErrors = (driver: SentrySdkDriver): void => {

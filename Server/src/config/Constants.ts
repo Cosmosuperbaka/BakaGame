@@ -97,8 +97,11 @@ export const WS_IN_FLIGHT_MAX_ENTRIES = 4096;
  */
 export const CLIENT_DEVICE_IDLE_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 export const CLIENT_DEVICE_PURGE_INTERVAL_MS = 60 * 60 * 1000;
-/** 同一设备反复自检不过时，告警级日志的间隔：窗口内只记一条，其余降为信息级。 */
-export const CLIENT_UNTRUSTED_WARN_INTERVAL_MS = 60 * 60 * 1000;
+/**
+ * 同一设备的完整性日志间隔。自检不过：窗口内只记一条告警，其余降为信息级；
+ * 可疑但放行：窗口内只记一条信息，其余不记（每次换票都会走到，照记会刷屏）。
+ */
+export const CLIENT_INTEGRITY_LOG_INTERVAL_MS = 60 * 60 * 1000;
 /** 握手名额租约的确认时限：占位后这么久还没等到连接打开，就当升级已经失败并自动归还。 */
 export const WS_HANDSHAKE_LEASE_MS = 10_000;
 /** 公开状态页实时通道的单来源在途连接上限：一个页面只需要一条，远小于游戏通道的额度。 */
@@ -164,6 +167,12 @@ export const BANGUMI_DISCOVERY_REQUEST_TIMEOUT_MS = 10_000;
 
 /** 新条目发现：一次每日任务的总时间预算，超出后不再处理剩余候选，避免上游拖慢时任务不返回。 */
 export const BANGUMI_DISCOVERY_TOTAL_BUDGET_MS = 30 * 60 * 1000;
+
+/**
+ * 新条目发现：单次请求瞬时失败后，每次重试前的等待。一轮要连发几百个请求，任何一页搜索失败都会
+ * 让整轮作废，不重试的话千分之几的超时率就足以让它隔三差五跑不成。
+ */
+export const BANGUMI_DISCOVERY_RETRY_DELAYS_MS: readonly number[] = [2_000, 8_000];
 
 /** 新条目发现：同一部作品内角色与关联详情的并发上限（上游是公益服务）。 */
 export const BANGUMI_DISCOVERY_CONCURRENCY = 3;

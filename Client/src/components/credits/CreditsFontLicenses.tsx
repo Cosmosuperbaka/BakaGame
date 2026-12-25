@@ -9,10 +9,10 @@ import { reflowLicenseText } from "./LicenseText";
 
 const FONT_LICENSES = [
   {
-    family: "霞鹜新致宋 Plus 与新晰黑 Plus",
-    title: "IPA 字体许可 1.0",
-    note: "含原版字体替换说明",
-    source: "/assets/fonts/lxgw-neo/IPA.txt",
+    family: "思源宋体与思源黑体",
+    title: "SIL 开放字体许可 1.1",
+    note: "含版权与保留字体名",
+    source: "/assets/fonts/noto-cjk/OFL.txt",
     Icon: Type,
   },
   {
@@ -35,7 +35,7 @@ const documents = createPromiseCache<string, string>(async (source) => {
   return text.replaceAll("\r\n", "\n");
 });
 
-/** 按原文分段。替换字体用的 CSS 保留缩进，段落与网址可以在窄屏折行。 */
+/** 按原文分段，段落与网址可以在窄屏折行。 */
 function FontLicenseText({ text }: { text: string }) {
   // OFL 的小标题和各家版权行紧挨正文，先分段，避免重排时和下一句连读。
   const blocks = text
@@ -46,21 +46,7 @@ function FontLicenseText({ text }: { text: string }) {
   return (
     <article className="space-y-4 font-sans text-sm leading-relaxed wrap-anywhere">
       {blocks.map((block, index) => {
-        if (block.startsWith("@font-face")) {
-          return (
-            <pre
-              key={index}
-              className="rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap"
-            >
-              <code>{block}</code>
-            </pre>
-          );
-        }
-        if (
-          /^([A-Z][A-Z &]{2,}$|替换为原版字体|IPAフォント|IPA Font License|第\d+条|Article \d+)/.test(
-            block
-          )
-        ) {
+        if (/^[A-Z][A-Z &]{2,}$/.test(block)) {
           return (
             <h3 key={index} className="border-t pt-4 font-semibold">
               {block}

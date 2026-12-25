@@ -59,7 +59,7 @@ export function FakerPrivilegedActionPreview({ mode }: Props) {
                 {/* 票数随投票逐位滚动，读作「又多了一票」 */}
                 <AnimatedNumber
                   value={voteCounts.get(player.id) ?? 0}
-                  className="shrink-0 rounded-md bg-background px-2 py-0.5 text-sm font-bold"
+                  className="shrink-0 rounded-md bg-background px-2 py-0.5 text-sm font-semibold"
                 />
               </div>
             );
@@ -78,7 +78,7 @@ export function FakerPrivilegedActionPreview({ mode }: Props) {
                 <span>弃票</span>
                 <AnimatedNumber
                   value={abstainCount}
-                  className="rounded-md bg-background px-2 py-0.5 font-bold text-foreground"
+                  className="rounded-md bg-background px-2 py-0.5 font-semibold text-foreground"
                 />
               </motion.div>
             ) : null}

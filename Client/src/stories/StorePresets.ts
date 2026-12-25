@@ -1,3 +1,4 @@
+import { clearQueries } from "@/lib/QueryCache";
 import { useCEEStore, type CEEStore } from "@/stores/UseCEEStore";
 import { useSonGuessrStore, type SonGuessrStore } from "@/stores/UseSonGuessrStore";
 import { useWhoIsFakerStore, type WhoIsFakerGameState } from "@/stores/UseWhoIsFakerStore";
@@ -24,4 +25,5 @@ export function resetAllStores() {
   presetWhoIsFaker();
   presetSonGuessr();
   presetCEE();
+  clearQueries();
 }

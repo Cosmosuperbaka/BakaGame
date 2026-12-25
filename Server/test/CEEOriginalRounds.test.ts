@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { CEEOriginalService } from "../src/application/CEEOriginalService";
+import { aesDecrypt } from "../src/infrastructure/CEEOriginalCipher";
 import { encodeOriginalCharacter } from "../src/infrastructure/CEEOriginalProtocol";
 import type { CEEDataProvider, CEERawCharacter } from "../src/infrastructure/CEEData";
 import {
@@ -12,6 +13,7 @@ import {
   type CEERoomEnterResult,
 } from "../src/shared/CEE";
 import type { CEERankedCommand } from "../src/shared/CEERanked";
+import type { PlayerAccount } from "../src/shared/Model";
 import { FixtureRoom, originalCharacter as character, originalData } from "./CEEOriginalFixtures";
 import { deferred } from "./support/Deferred";
 import { createTestConnection } from "./support/Connection";
@@ -35,9 +37,10 @@ async function setup(
   const tokens = new Map<string, string>();
   const states = new Map<string, CEEPrivateState>();
   const listeners = new Set<() => void>();
-  const connect = (id: string) =>
+  const connect = (id: string, account?: PlayerAccount) =>
     service.registerConnection(
       createTestConnection(id, {
+        account,
         send(value) {
           const event = value as { event?: string; payload?: CEEPrivateState };
           if (event.event === "cee.game.privateState") states.set(id, event.payload!);
@@ -76,8 +79,8 @@ async function setup(
       })
     ).sessionToken
   );
-  const join = async (id: string) => {
-    connect(id);
+  const join = async (id: string, account?: PlayerAccount) => {
+    connect(id, account);
     tokens.set(id, (await service.join(id, target, { userName: id })).sessionToken);
   };
   const sync = (id = "one") => send(id, "cee.room.requestSync", {}) as Promise<CEERoomEnterResult>;
@@ -203,6 +206,192 @@ describe("原版房间对局代数", () => {
     await h.join("late");
     expect((await h.sync("late")).snapshot.roundNumber).toBe(1);
     expect((await h.sync()).snapshot.roundNumber).toBe(1);
+  });
+
+  test("同房的本站玩家带上账号，从原版站点进来的人没有；断开等待重连期间仍认得", async () => {
+    const h = await setup();
+    const account = { userId: "user-late", image: "/avatar/late" };
+    await h.join("late", account);
+    h.upstream.players.push({ ...h.upstream.players[0], id: "outsider", username: "原版玩家" });
+    const accounts = async () => {
+      h.upstream.broadcast("updatePlayers", { players: h.upstream.players, isPublic: true });
+      const { players } = (await h.sync()).snapshot;
+      return players.map((player) => [player.name, player.account]);
+    };
+    const expected = [
+      ["one", undefined],
+      ["late", account],
+      ["原版玩家", undefined],
+    ];
+    expect(await accounts()).toEqual(expected);
+    h.service.unregisterConnection("late");
+    expect(await accounts()).toEqual(expected);
+  });
+
+  test("局中加入的人结算后还没准备，房主开不了下一局；他能当场准备，旁观者同理", async () => {
+    const h = await setup();
+    h.upstream.broadcast("gameStart", h.start({ id: 900, name: "第一局", appearances: [] }));
+    await h.join("late");
+    const late = h.upstream.players.at(-1)!;
+    const settle = (team: string | null) => {
+      Object.assign(late, { ready: false, team });
+      h.upstream.broadcast("updatePlayers", { players: h.upstream.players, isPublic: true });
+    };
+    settle("0");
+    h.upstream.broadcast("gameEnded", h.end());
+    // 上游在一局结束时把他从观众转成玩家，但仍是未准备；一直旁观的人也同样挡住开局。
+    for (const team of [null, "0"]) {
+      settle(team);
+      expect((await h.sync()).privateState.canStart).toBe(false);
+      await h.send("late", "cee.player.ready", { ready: true });
+      const { snapshot, privateState } = await h.sync();
+      expect(snapshot.phase).toBe("settled");
+      expect(privateState.canStart).toBe(true);
+    }
+  });
+
+  describe("和原版互通的角色图", () => {
+    const images = { site: "/api/bangumi", public: "https://img.example.com" };
+    const large = "/r/400/pic/crt/l/ab/cd/901_crt_x.jpg";
+    const grid = "/pic/crt/g/ab/cd/901_crt_x.jpg";
+    const withImages = () => {
+      const own = (id?: number) => ({ ...character(id), imageUrl: images.site + large });
+      return setup(
+        {
+          getCharacter: async (id) => own(id),
+          chooseRandomCharacter: async () => own(),
+          resolveCharacterImage: async (_id, size) =>
+            images.site + (size === "grid" ? grid : large),
+        },
+        { images }
+      );
+    };
+
+    test("发出去的答案与猜测都是公开图床地址，答案另带公布时显示的方格图", async () => {
+      const h = await withImages();
+      await h.join("two");
+      await h.send("one", "cee.game.start", {});
+      await h.send("one", "cee.game.guess", { characterId: 901 });
+      const sent = (event: string) =>
+        h.upstream.sockets[0].sent.find((item) => item.event === event)!.payload as {
+          character: string;
+          guessResult: { guessData: { image: string } };
+        };
+      expect(JSON.parse(aesDecrypt(sent("gameStart").character, "round-key"))).toMatchObject({
+        image: images.public + large,
+        imageGrid: images.public + grid,
+      });
+      expect(sent("playerGuess").guessResult.guessData.image).toBe(images.public + large);
+    });
+
+    test("资料里还没有图时，猜测发出去前补上；补不到也照常提交", async () => {
+      let broken = false;
+      const h = await setup(
+        {
+          getCharacter: async (id) => ({ ...character(id), imageUrl: undefined }),
+          resolveCharacterImage: async () => {
+            if (broken) throw new Error("取图失败");
+            return images.site + large;
+          },
+        },
+        { images }
+      );
+      const answer = encodeOriginalCharacter(character(900), "round-key");
+      h.upstream.broadcast("gameStart", h.start(answer));
+      await h.send("one", "cee.game.guess", { characterId: 901 });
+      broken = true;
+      await h.send("one", "cee.game.guess", { characterId: 902 });
+      const sent = h.upstream.sockets[0].sent
+        .filter((item) => item.event === "playerGuess")
+        .map((item) => {
+          const { guessResult } = item.payload as {
+            guessResult: { guessData: { id: number; image?: string } };
+          };
+          return [guessResult.guessData.id, guessResult.guessData.image];
+        });
+      expect(sent).toEqual([
+        [901, images.public + large],
+        [902, undefined],
+      ]);
+    });
+
+    test("原版送来的图换回自建图床，官方图床与公开图床一视同仁，别处的图不动", async () => {
+      const h = await withImages();
+      const answer = { ...character(900), imageUrl: `https://lain.bgm.tv${large}` };
+      h.upstream.broadcast("gameStart", h.start(encodeOriginalCharacter(answer, "round-key")));
+      const guess = (id: number, image: string) => ({
+        guessData: { id, name: `角色${id}`, appearances: [], image },
+        isCorrect: false,
+      });
+      const guesses = [
+        {
+          username: "one",
+          guesses: [
+            guess(11, images.public + large),
+            guess(12, `https://lain.bgm.tv${large}`),
+            guess(13, "https://elsewhere.example/13.png"),
+          ],
+        },
+      ];
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses });
+      const { roundSummary } = (await h.sync()).snapshot;
+      expect(roundSummary!.answer.imageUrl).toBe(images.site + large);
+      expect(roundSummary!.guesses.map((item) => item.character.imageUrl)).toEqual([
+        images.site + large,
+        images.site + large,
+        "https://elsewhere.example/13.png",
+      ]);
+    });
+  });
+
+  describe("全场猜测的先后", () => {
+    const character = { id: 900, name: "答案", appearances: [] };
+    const guess = (id: number) => ({
+      guessData: { id, name: `角色${id}`, appearances: [] },
+      isCorrect: false,
+    });
+    const guessedIds = async (h: Awaited<ReturnType<typeof setup>>, id?: string) =>
+      (await h.sync(id)).snapshot.roundSummary!.guesses.map((item) => item.character.id);
+
+    test("上游按人分组送来，展示按真实先后；局中加入的人看到同一个先后", async () => {
+      let now = 1_000;
+      const h = await setup({}, { now: () => now });
+      h.upstream.broadcast("gameStart", h.start(character));
+      const history = ["one", "two"].map((username) => ({
+        username,
+        guesses: [] as ReturnType<typeof guess>[],
+      }));
+      for (const [player, id] of [
+        [1, 11],
+        [0, 12],
+        [0, 13],
+        [1, 14],
+      ] as const) {
+        now += 1_000;
+        history[player]!.guesses.push(guess(id));
+        h.upstream.broadcast("guessHistoryUpdate", { guesses: history });
+      }
+      now += 1_000;
+      await h.join("late");
+      const late = h.upstream.sockets.at(-1)!;
+      late.receive("gameStart", h.start(character));
+      late.receive("guessHistoryUpdate", { guesses: history });
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses: history });
+      expect(await guessedIds(h)).toEqual([11, 12, 13, 14]);
+      expect(await guessedIds(h, "late")).toEqual([11, 12, 13, 14]);
+    });
+
+    test("一次收到一整段历史时分不出时刻，按轮次与各人第几次交错排，不按人成段", async () => {
+      const h = await setup();
+      h.upstream.broadcast("gameStart", h.start(character));
+      const round = (id: number, value: number) => ({ ...guess(id), round: value });
+      const guesses = [
+        { username: "one", guesses: [round(21, 1), round(23, 2), round(26, 3)] },
+        { username: "two", guesses: [round(22, 1), round(24, 2), round(25, 2)] },
+      ];
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses });
+      expect(await guessedIds(h)).toEqual([21, 22, 23, 24, 25, 26]);
+    });
   });
 
   test("相同载荷新局开始后旧查询返回不能提交或占用新局资料缓存", async () => {

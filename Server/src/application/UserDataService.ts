@@ -84,6 +84,12 @@ export class UserDataService {
     };
   }
 
+  /** 服务端替本人取歌时用的平台 cookie；只用在他自己发起的请求里。 */
+  async musicCookies(userId: string): Promise<{ netease?: string; qq?: string }> {
+    const { music } = await this.settings(userId);
+    return { netease: music.netease?.cookie, qq: music.qq?.cookie };
+  }
+
   async savePreferences(
     userId: string,
     value: Record<string, unknown>

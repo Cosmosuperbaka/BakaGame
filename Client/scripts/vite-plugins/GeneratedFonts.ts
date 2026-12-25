@@ -1,5 +1,5 @@
-/** 按需生成霞鹜子集并注入 fonts.css。 */
-// ==================== Vite 插件：霞鹜字体子集 ====================
+/** 按需生成中文字体子集并注入 fonts.css。 */
+// ==================== Vite 插件：中文字体子集 ====================
 // 源 TTF 从固定版本的上游仓库或 Release 拉取并核对 SHA-256，woff2、CSS 与清单都在
 // dev / build / Storybook 启动时生成到 Git 忽略的目录。fonts.css 只留一个占位注释，
 // 这里在载入时替换成真实 @font-face，避免源码 import 一个尚未生成的文件。
@@ -8,7 +8,7 @@ import { type Plugin } from "vite";
 import path from "path";
 import fs from "fs";
 
-const FONT_FACE_MARKER = "/* __LXGW_FONT_FACES__ */";
+const FONT_FACE_MARKER = "/* __CJK_FONT_FACES__ */";
 // 构建产物里的字体样式表：分块名取自源文件名 fonts.css，哈希在中间。
 const FONTS_ASSET_PATTERN = /^assets\/fonts-[^/]+\.css$/;
 const APP_INDEX_HTML = path.resolve(import.meta.dirname, "../../index.html");
@@ -60,7 +60,7 @@ export function generatedFontsPlugin({ readOnly = false } = {}): Plugin {
       if (path.resolve(id.split("?")[0]) !== FONTS_CSS_PATH) return null;
       const code = await fs.promises.readFile(FONTS_CSS_PATH, "utf8");
       if (!code.includes(FONT_FACE_MARKER)) {
-        throw new Error("src/fonts.css 缺少霞鹜 @font-face 占位注释");
+        throw new Error("src/fonts.css 缺少中文 @font-face 占位注释");
       }
       const { css } = await ensure();
       return code.replace(FONT_FACE_MARKER, css.trim());

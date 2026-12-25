@@ -10,6 +10,7 @@ import type { CEECharacterView } from "../shared/CEE";
 import {
   cancelPreparation,
   publish,
+  reasonOf,
   requireHost,
   selfOf,
   upstreamRequest,
@@ -97,6 +98,20 @@ export function leaveChoosingSetter(session: CEEOriginalSession): void {
   delete session.choosingSetterFrom;
 }
 
+/** 出题要带两张图：原版的图片提示用大图，公布答案用方格图。 */
+async function encodeAnswer(
+  ctx: CEEOriginalContext,
+  session: CEEOriginalSession,
+  operation: ReturnType<typeof beginPreparation>,
+  character: CEECharacterView
+): Promise<string> {
+  const { data, images } = ctx.options;
+  character.imageUrl ||= await data.resolveCharacterImage(character.id);
+  const grid = await data.resolveCharacterImage(character.id, "grid");
+  requirePreparation(ctx, session, operation);
+  return encodeOriginalCharacter(character, ctx.options.aesSecret!, { images, grid });
+}
+
 export async function startRound(
   ctx: CEEOriginalContext,
   session: CEEOriginalSession
@@ -108,13 +123,10 @@ export async function startRound(
   try {
     const character = await ctx.options.data.chooseRandomCharacter(operation.settings);
     requirePreparation(ctx, session, operation);
-    if (!character.imageUrl) {
-      character.imageUrl = await ctx.options.data.resolveCharacterImage(character.id);
-      requirePreparation(ctx, session, operation);
-    }
+    const answer = await encodeAnswer(ctx, session, operation, character);
     return await upstreamRequest(ctx, session.socket, "gameStart", {
       roomId: session.roomId,
-      character: encodeOriginalCharacter(character, ctx.options.aesSecret!),
+      character: answer,
       settings: toOriginalSettings(operation.settings),
     });
   } finally {
@@ -137,19 +149,23 @@ export async function submitAnswer(
   try {
     const character = await ctx.options.data.getCharacter(id, operation.settings);
     requirePreparation(ctx, session, operation);
-    if (!character.imageUrl) {
-      character.imageUrl = await ctx.options.data.resolveCharacterImage(id);
-      requirePreparation(ctx, session, operation);
-    }
+    const answer = await encodeAnswer(ctx, session, operation, character);
     return await upstreamRequest(ctx, session.socket, "setAnswer", {
       roomId: session.roomId,
-      character: encodeOriginalCharacter(character, ctx.options.aesSecret!),
+      character: answer,
       hints,
     });
   } finally {
     if (session.preparation?.id === operation.id) cancelPreparation(session);
   }
 }
+
+/** 本站页面缺图会自己再取，原版网页不会，猜测发出去时就得带上；取不到图不该拦下猜测。 */
+const guessImage = (ctx: CEEOriginalContext, id: number): Promise<string | undefined> =>
+  ctx.options.data.resolveCharacterImage(id).catch((error: unknown) => {
+    ctx.options.logger?.warn("原版房猜测取图失败", { characterId: id, reason: reasonOf(error) });
+    return undefined;
+  });
 
 export async function submitGuess(
   ctx: CEEOriginalContext,
@@ -164,9 +180,10 @@ export async function submitGuess(
   const data = roundData(ctx, session);
   if (ctx.chats.get(session.roomId)!.round!.phase !== "guessing")
     throw new AppError("CEE_ROUND_CHANGED", "本局状态已变化");
-  const [answer, character] = await Promise.all([
+  const [answer, character, image] = await Promise.all([
     supplementAnswer(ctx, session),
     data.getCharacter(id, session.settings),
+    guessImage(ctx, id),
   ]);
   if (
     !isCurrentRound(ctx, session, roundKey) ||
@@ -184,7 +201,10 @@ export async function submitGuess(
     guessResult: {
       isCorrect: id === answer.id,
       isPartialCorrect: feedback.sharedAppearances.length > 0,
-      guessData: toOriginalCharacter(character),
+      guessData: toOriginalCharacter(
+        { ...character, imageUrl: character.imageUrl ?? image },
+        { images: ctx.options.images }
+      ),
     },
     sharedMetaTags: tags,
   });

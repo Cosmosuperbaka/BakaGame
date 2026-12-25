@@ -58,7 +58,7 @@ function SeatPlate({
       </div>
       <div
         className={cn(
-          "flex items-center gap-2 text-xs text-muted-foreground",
+          "flex max-w-full items-center gap-2 text-xs text-muted-foreground",
           side === "opponent" && "flex-row-reverse"
         )}
       >

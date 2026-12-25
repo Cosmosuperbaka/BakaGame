@@ -41,17 +41,18 @@ const make = (
     now,
   });
 
-describe("AppSettings 运行期旋钮", () => {
+describe("AppSettings 运行期设置", () => {
   it("没有数据库时全部按环境变量缺省，写入被明确拒绝", async () => {
     const settings = make(undefined);
     expect(settings.version("clientMinDesktopVersion")).toBe("0.1.1");
     expect(settings.boolean("enableGeneralUnblock")).toBe(true);
-    // 没库不等于没配：报错要说清是缺 DATABASE_URL，而不是含糊的「不支持」。
+    // 报错要说清是没连数据库，而不是含糊的「不支持」。
     const error = await settings
       .update("clientMinDesktopVersion", "0.2.0", "actor")
       .catch((caught) => caught);
     expect(error).toBeInstanceOf(AppError);
     expect((error as AppError).code).toBe("CONFIG_ERROR");
+    expect((error as AppError).message).toContain("没有连接数据库");
   });
 
   it("库里的值覆盖缺省，读取始终同步走内存快照", async () => {
@@ -151,7 +152,7 @@ describe("AppSettings 运行期旋钮", () => {
     });
     const mobile = settings.snapshot().find((item) => item.key === "clientMinMobileVersion");
     expect(mobile).toMatchObject({ storedValue: null, effectiveValue: "" });
-    // 一项不漏：后台列表就是这份快照，新增旋钮忘了进列表等于线上没法改。
+    // 一项不漏：后台列表就是这份快照，新增一项忘了进列表等于线上没法改。
     expect(settings.snapshot()).toHaveLength(RUNTIME_SETTING_KEYS.length);
   });
 
@@ -172,7 +173,7 @@ describe("AppSettings 运行期旋钮", () => {
     expect(settings.boolean("enableCeeRankedEntry")).toBe(false);
   });
 
-  it("排位入口生效值合并赛季窗口：旋钮开着但赛季之外仍是关", async () => {
+  it("排位入口生效值合并赛季窗口：功能开关开着但赛季之外仍是关", async () => {
     const repository = new FakeRepository();
     const inSeason = Date.parse("2026-12-01T12:00:00+08:00");
     const beforeSeason = Date.parse("2026-11-18T00:00:00+08:00");
@@ -184,10 +185,10 @@ describe("AppSettings 运行期旋钮", () => {
     expect(make(repository, undefined, () => afterSeason).siteFeatures().ceeRankedEntry).toBe(
       false
     );
-    // 赛季只影响排位入口，其余入口照旧按旋钮读。
+    // 赛季只影响排位入口，其余入口照旧按功能开关读。
     expect(before.siteFeatures().fakerEntry).toBe(true);
     expect(before.siteFeatures().ceeMultiplayerEntry).toBe(true);
-    // 旋钮关掉时，赛季内也是关：两个条件缺一不可。
+    // 功能开关关掉时，赛季内也是关：两个条件缺一不可。
     await during.update("enableCeeRankedEntry", "false", "actor-1");
     expect(during.siteFeatures().ceeRankedEntry).toBe(false);
   });

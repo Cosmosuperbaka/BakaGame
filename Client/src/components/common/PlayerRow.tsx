@@ -32,11 +32,14 @@ export interface PlayerRowAction {
   /** 不可执行时禁用：命令执行中，或目标玩家已掉线等 */
   disabled?: boolean;
   onClick: () => void;
+  /** 指针移上来或键盘聚焦：多半要点了，可以先把点开后要用的东西取好 */
+  onIntent?: () => void;
 }
 
 export interface PlayerRowProps {
   name: string;
-  score: number;
+  /** 旧的对局记录没有存总分，回放里就不写分数，不拿 0 充数。 */
+  score?: number;
   /** 本人：底色与左端竖条同时区分，不只靠颜色 */
   me?: boolean;
   host?: boolean;
@@ -308,13 +311,15 @@ function PlayerRowInfo({
           ) : null}
           {account ? <PlayerBadges account={account} /> : null}
           {badges}
-          <span
-            aria-label={`${score} 分`}
-            className="ml-auto flex shrink-0 items-baseline gap-0.5 pl-2 tabular-nums"
-          >
-            <AnimatedNumber value={score} gain="above" className="text-base leading-none" />
-            <span className="font-sans text-2xs text-muted-foreground">分</span>
-          </span>
+          {score === undefined ? null : (
+            <span
+              aria-label={`${score} 分`}
+              className="ml-auto flex shrink-0 items-baseline gap-0.5 pl-2 tabular-nums"
+            >
+              <AnimatedNumber value={score} gain="above" className="text-base leading-none" />
+              <span className="font-sans text-2xs text-muted-foreground">分</span>
+            </span>
+          )}
         </span>
         {hasSecondLine ? (
           <span className="flex min-w-0 items-center gap-x-2.5">
@@ -371,6 +376,7 @@ export function PlayerActionButton({
   destructive = false,
   disabled = false,
   onClick,
+  onIntent,
 }: PlayerRowAction) {
   return (
     <Popover.Close asChild>
@@ -379,6 +385,8 @@ export function PlayerActionButton({
         disabled={disabled}
         {...tappable}
         onClick={onClick}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
         className={cn(
           "flex w-full items-center gap-2 px-4 py-2.5 text-xs font-medium transition-colors focus-visible:-outline-offset-2",
           "border-t first:border-t-0",

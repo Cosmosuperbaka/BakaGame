@@ -66,6 +66,76 @@ describe("共享上游部件", () => {
     ).rejects.toMatchObject({ name: "TimeoutError" });
   });
 
+  test("给了重试等待时，超时与 5xx 逐次重试，成功即返回", async () => {
+    const clock = fakeClock();
+    let attempt = 0;
+    const fetcher = fakeFetch(async () => {
+      attempt += 1;
+      if (attempt === 1) throw new DOMException("超时", "TimeoutError");
+      return new Response(null, { status: attempt === 2 ? 503 : 200 });
+    });
+    const upstream = new BangumiUpstream({ fetcher, now: clock.now, sleep: clock.sleep });
+    const response = await upstream.fetch("https://api.invalid/a", {
+      timeoutMs: 1000,
+      priority: "background",
+      retryDelaysMs: [2000, 8000],
+    });
+    expect(response.status).toBe(200);
+    expect(attempt).toBe(3);
+    expect(clock.sleeps).toEqual([2000, 8000]);
+  });
+
+  test("重试次数用完后交出最后一次的结果；4xx 是确定结论，不重试", async () => {
+    const clock = fakeClock();
+    const { calls, fetcher } = fakeUpstream((url) => (url.endsWith("/missing") ? 404 : 502));
+    const upstream = new BangumiUpstream({ fetcher, now: clock.now, sleep: clock.sleep });
+    const request = {
+      timeoutMs: 1000,
+      priority: "background" as const,
+      retryDelaysMs: [2000, 8000],
+    };
+    expect((await upstream.fetch("https://api.invalid/down", request)).status).toBe(502);
+    expect(calls).toHaveLength(3);
+    expect((await upstream.fetch("https://api.invalid/missing", request)).status).toBe(404);
+    expect(calls).toHaveLength(4);
+  });
+
+  test("限流与调用方取消都不重试", async () => {
+    const clock = fakeClock();
+    const { calls, fetcher } = fakeUpstream(() => 429);
+    const limited = new BangumiUpstream({ fetcher, now: clock.now, sleep: clock.sleep });
+    await expect(
+      limited.fetch("https://api.invalid/a", {
+        timeoutMs: 1000,
+        priority: "background",
+        retryDelaysMs: [2000],
+      })
+    ).rejects.toMatchObject({ code: "BANGUMI_RATE_LIMITED" });
+    expect(calls).toHaveLength(1);
+
+    const budget = new AbortController();
+    let attempt = 0;
+    const cancelled = new BangumiUpstream({
+      now: clock.now,
+      sleep: clock.sleep,
+      fetcher: fakeFetch(async () => {
+        attempt += 1;
+        budget.abort(new Error("总预算用尽"));
+        throw new Error("请求被中止");
+      }),
+    });
+    await expect(
+      cancelled.fetch("https://api.invalid/b", {
+        timeoutMs: 1000,
+        priority: "background",
+        retryDelaysMs: [2000],
+        signal: budget.signal,
+      })
+    ).rejects.toThrow("请求被中止");
+    expect(attempt).toBe(1);
+    expect(clock.sleeps).toEqual([]);
+  });
+
   test("收到限流进入冷却：玩家请求在冷却期内不发出，到期恢复", async () => {
     const clock = fakeClock();
     const { calls, fetcher } = fakeUpstream((url) => (url.endsWith("/limited") ? 429 : 200));
@@ -136,19 +206,25 @@ describe("共享上游部件", () => {
   });
 
   test("并发调用共用同一个限速时隙：按速率逐个排开", async () => {
-    const sentAt: number[] = [];
-    const fetcher = fakeFetch(async () => {
-      sentAt.push(performance.now());
-      return Response.json({});
+    const { calls, fetcher } = fakeUpstream();
+    // 时钟停在三个调用同时到达的那一刻，直接看各自要等多久。不能拿真实发出时刻算间隔：
+    // 定时器会晚触发，前一个晚了，后一段间隔就偏短。
+    const waits: number[] = [];
+    const upstream = new BangumiUpstream({
+      fetcher,
+      rate: () => 20,
+      now: () => 0,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
     });
-    // 20 req/s：相邻请求至少隔 50ms。用真实时钟，只断言下界（定时器不会提前触发）。
-    const upstream = new BangumiUpstream({ fetcher, rate: () => 20 });
-    const run = (name: string) =>
-      upstream.fetch(`https://api.invalid/${name}`, { timeoutMs: 1000, priority: "background" });
-    await Promise.all([run("a"), run("b"), run("c")]);
-    expect(sentAt).toHaveLength(3);
-    expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(45);
-    expect(sentAt[2]! - sentAt[1]!).toBeGreaterThanOrEqual(45);
+    await Promise.all(
+      ["a", "b", "c"].map((name) =>
+        upstream.fetch(`https://api.invalid/${name}`, { timeoutMs: 1000, priority: "background" })
+      )
+    );
+    expect(calls).toHaveLength(3);
+    expect(waits).toEqual([50, 100]);
   });
 
   test("没有给速率时不排时隙", async () => {

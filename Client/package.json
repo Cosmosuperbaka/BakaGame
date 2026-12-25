@@ -31,7 +31,7 @@
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@fontsource-variable/libre-baskerville": "5.3.0",
+    "@fontsource-variable/source-serif-4": "5.3.2",
     "@icons-pack/react-simple-icons": "^13.16.0",
     "@lobehub/icons-static-svg": "^1.106.0",
     "@orpc/client": "1.16.7",

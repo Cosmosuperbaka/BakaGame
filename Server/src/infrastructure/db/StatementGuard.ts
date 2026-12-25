@@ -2,13 +2,15 @@
 // drizzle 的 mysql2 会话只用到客户端的 query / execute / getConnection 三个成员：普通语句走
 // query / execute，事务与流式迭代器经 getConnection 借一条连接（`"getConnection" in client` 决定按
 // 连接池处理；有 `promise` 方法会被当成回调式客户端转换，所以包装对象不能有它）。这里把 mysql2 连接池
-// 包一层，补上驱动没有的两件事：
+// 包一层，补上驱动没有的三件事：
 // - 每条语句都有截止时间：到点销毁那条连接（它离开连接池，服务端随之回滚未提交的事务），并以
 //   `DB_STATEMENT_TIMEOUT` 拒绝调用方。托管库的跨境链路会被中途静默掐断，mysql2 自身不设查询超时，
 //   只能等 TCP 重传耗尽，一条语句能挂十几分钟。不用 mysql2 自带的查询 `timeout` 选项：它到点只拒绝
 //   回调，连接带着在途命令回到池里，下一个借到它的调用方接着挂。
 // - 非事务的只读语句遇到连接级失败，在新连接上自动重试一次。写语句不重试（可能已在服务端生效，重放会
 //   重复写）；事务内的语句不重试（连接一断，整个事务已由服务端回滚，单条重放没有意义）。
+// - 任何一条连接出现连接级失败后，在那之前就闲在池里的连接都不再使用：掐断往往同时波及全部空闲连接，
+//   而 mysql2 有空闲连接就不会新建，不清掉的话重试会接着借到下一条死连接。
 
 /**
  * 单条语句的截止时间（非事务语句含从池里借连接的等待）。
@@ -165,6 +167,45 @@ const destroyQuietly = (connection: PooledConnection): void => {
   }
 };
 
+/** 语句守卫对连接的借、还与报废；所有路径共用一份，一处发现链路断了，别处不会再借到死连接。 */
+interface ConnectionLender {
+  borrow(): Promise<PooledConnection>;
+  giveBack(connection: PooledConnection): void;
+  /** 语句在这条连接上遇到连接级失败：销毁它，并让此前归还的空闲连接全部失去信任。 */
+  condemn(connection: PooledConnection): void;
+}
+
+/** promise 连接池每次借出都新建包装对象，底层的回调式连接才是同一条连接的稳定标识。 */
+const identityOf = (connection: PooledConnection): object => {
+  const { connection: core } = connection;
+  return typeof core === "object" && core !== null ? core : connection;
+};
+
+const createLender = (source: ConnectionSource): ConnectionLender => {
+  let failures = 0;
+  /** 每条连接归还时的失败次数；与当前次数不等，说明它闲置期间链路出过事。 */
+  const returnedAt = new WeakMap<object, number>();
+  return {
+    borrow: async () => {
+      for (;;) {
+        const connection = await source.getConnection();
+        const mark = returnedAt.get(identityOf(connection));
+        // 没有记录的是刚建好的连接。
+        if (mark === undefined || mark === failures) return connection;
+        destroyQuietly(connection);
+      }
+    },
+    giveBack: (connection) => {
+      returnedAt.set(identityOf(connection), failures);
+      connection.release();
+    },
+    condemn: (connection) => {
+      failures += 1;
+      destroyQuietly(connection);
+    },
+  };
+};
+
 /** 归一化截止时间：缺省取 {@link STATEMENT_TIMEOUT_MS}，非正数与非有限值一律视为不限。 */
 const normalizeTimeout = (timeoutMs: number | null | undefined): number | null => {
   if (timeoutMs === null) return null;
@@ -175,17 +216,17 @@ const normalizeTimeout = (timeoutMs: number | null | undefined): number | null =
 /**
  * 借一条连接，等待有截止时间。到点先拒绝调用方；之后才借到的连接本身完好，原样归还，不泄漏。
  */
-const acquire = (source: ConnectionSource, timeoutMs: number | null): Promise<PooledConnection> =>
+const acquire = (lender: ConnectionLender, timeoutMs: number | null): Promise<PooledConnection> =>
   new Promise<PooledConnection>((resolve, reject) => {
     let settled = false;
     const timer = startTimer(timeoutMs, () => {
       settled = true;
       reject(new StatementTimeoutError(timeoutMs ?? 0));
     });
-    source.getConnection().then(
+    lender.borrow().then(
       (connection) => {
         if (settled) {
-          connection.release();
+          lender.giveBack(connection);
           return;
         }
         settled = true;
@@ -203,6 +244,7 @@ const acquire = (source: ConnectionSource, timeoutMs: number | null): Promise<Po
 
 /** 把一条连接包成事务连接：每条语句有截止时间，连接级失败后不再在它上面发语句。 */
 const guardConnection = (
+  lender: ConnectionLender,
   connection: PooledConnection,
   timeoutMs: number | null
 ): GuardedConnection => {
@@ -213,6 +255,12 @@ const guardConnection = (
     if (destroyed) return;
     destroyed = true;
     destroyQuietly(connection);
+  };
+  const condemn = (failure: Error): void => {
+    broken = failure;
+    if (destroyed) return;
+    destroyed = true;
+    lender.condemn(connection);
   };
   const run = (method: Method, options: unknown, values: unknown): Promise<unknown> => {
     if (broken !== undefined) {
@@ -227,8 +275,7 @@ const guardConnection = (
       const timer = startTimer(timeoutMs, () => {
         settled = true;
         const timedOut = new StatementTimeoutError(timeoutMs ?? 0);
-        broken = timedOut;
-        destroy();
+        condemn(timedOut);
         reject(timedOut);
       });
       invoke(connection, method, options, values).then(
@@ -243,10 +290,7 @@ const guardConnection = (
           settled = true;
           clearTimeout(timer);
           const failure = toError(error);
-          if (isConnectionFailure(failure)) {
-            broken = failure;
-            destroy();
-          }
+          if (isConnectionFailure(failure)) condemn(failure);
           reject(failure);
         }
       );
@@ -257,7 +301,7 @@ const guardConnection = (
     execute: (options, values) => run("execute", options, values),
     // 坏掉的连接不能回池：归还时改为销毁（重复销毁是空操作）。
     release: () => {
-      if (broken === undefined && !destroyed) connection.release();
+      if (broken === undefined && !destroyed) lender.giveBack(connection);
       else destroy();
     },
     destroy,
@@ -273,6 +317,7 @@ export const guardPool = (
   options: StatementGuardOptions = {}
 ): GuardedPool => {
   const timeoutMs = normalizeTimeout(options.timeoutMs);
+  const lender = createLender(source);
 
   /** 借连接 + 执行共用一份截止时间：调用方最多等这么久。 */
   const runOnce = async (
@@ -282,17 +327,17 @@ export const guardPool = (
     allowance: number | null
   ): Promise<unknown> => {
     const startedAt = performance.now();
-    const connection = await acquire(source, allowance);
+    const connection = await acquire(lender, allowance);
     const budgetMs = allowance === null ? null : allowance - (performance.now() - startedAt);
     if (budgetMs !== null && budgetMs <= 0) {
-      connection.release();
+      lender.giveBack(connection);
       throw new StatementTimeoutError(allowance ?? 0);
     }
     return new Promise<unknown>((resolve, reject) => {
       let settled = false;
       const timer = startTimer(budgetMs, () => {
         settled = true;
-        destroyQuietly(connection);
+        lender.condemn(connection);
         reject(new StatementTimeoutError(allowance ?? 0));
       });
       invoke(connection, method, statement, values).then(
@@ -300,7 +345,7 @@ export const guardPool = (
           if (settled) return;
           settled = true;
           clearTimeout(timer);
-          connection.release();
+          lender.giveBack(connection);
           resolve(result);
         },
         (error: unknown) => {
@@ -308,8 +353,8 @@ export const guardPool = (
           settled = true;
           clearTimeout(timer);
           // 连接级失败的连接 mysql2 已自行移出池子，这里再销毁一次确保不会被归还复用。
-          if (isConnectionFailure(error)) destroyQuietly(connection);
-          else connection.release();
+          if (isConnectionFailure(error)) lender.condemn(connection);
+          else lender.giveBack(connection);
           reject(toError(error));
         }
       );
@@ -338,6 +383,6 @@ export const guardPool = (
     query: (statement, values) => run("query", statement, values),
     execute: (statement, values) => run("execute", statement, values),
     // 事务借连接也有截止时间；借到的连接上的语句不重试。
-    getConnection: async () => guardConnection(await acquire(source, timeoutMs), timeoutMs),
+    getConnection: async () => guardConnection(lender, await acquire(lender, timeoutMs), timeoutMs),
   };
 };

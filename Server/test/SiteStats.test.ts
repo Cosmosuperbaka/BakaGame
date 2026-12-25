@@ -127,9 +127,10 @@ describe("后台概览", () => {
     const overview = await ctx.rpc("admin/stats/overview", { days: 3 }, admin.cookie);
     expect(overview.status).toBe(200);
     expect(overview.body).toMatchObject({
-      // Better Auth 以真实时间写 createdAt，固定时钟下「今日新增」不可断言，由 TiDB 冒烟覆盖。
+      // Better Auth 以真实时间写 createdAt，「今日新增」在下一个用例里用固定行断言。
       users: { total: 2, admins: 1, banned: 0 },
       feedback: { open: 1, processing: 0, resolved: 0, closed: 0 },
+      antiCheatOpen: 0,
       live: { faker: { rooms: 0, onlinePlayers: 0 } },
       pages: [{ path: "/cee", views: 1 }],
     });
@@ -149,6 +150,47 @@ describe("后台概览", () => {
     expect((await ctx.rpc("admin/stats/sentry", undefined, admin.cookie)).body).toMatchObject({
       configured: false,
     });
+  });
+});
+
+describe("后台概览的计数", () => {
+  const clock = Date.parse("2026-10-20T04:00:00Z");
+
+  test("今日新增从北京时间零点算起，账号计数与待复核条数进概览", async () => {
+    const ctx = createAccountTestApp({ now: () => clock });
+    const dayStart = Date.parse("2026-10-20T00:00:00+08:00");
+    ctx.db.user.push(
+      { id: "a", role: "admin", banned: false, createdAt: new Date(dayStart - 1) },
+      { id: "b", role: "admin", banned: true, createdAt: new Date(dayStart) },
+      { id: "c", role: null, banned: null, createdAt: new Date(clock) },
+      { id: "d", role: "user", banned: true, createdAt: new Date(dayStart - 86_400_000) }
+    );
+    for (const roundNumber of [1, 2, 3])
+      ctx.antiCheatReviews.add({
+        roomId: "1234",
+        roomCreatedAt: clock,
+        roundNumber,
+        playerId: "p1",
+        playerName: "Alice",
+        userId: null,
+        clientType: "web",
+        recordedAt: clock,
+        score: 5,
+        reasons: [],
+        features: {
+          intervals: [],
+          cv: null,
+          noSearchGuesses: 0,
+          unmatchedSearches: 0,
+          guesses: 1,
+          firstGuessCorrect: false,
+        },
+      });
+    await ctx.antiCheatReviews.setStatus(ctx.antiCheatReviews.reviews[0]!.id, "cleared");
+
+    const overview = await ctx.admin.overview(1);
+    expect(overview.users).toEqual({ total: 4, admins: 2, banned: 2, newToday: 2 });
+    expect(overview.antiCheatOpen).toBe(2);
   });
 });
 
@@ -213,7 +255,7 @@ describe("Sentry 概览", () => {
       errors24h: 17,
       unresolvedIssues: 42,
       transactions: null,
-      warnings: ["性能：HTTP 403"],
+      warnings: ["接口耗时没取到（HTTP 403）"],
       issues: [{ shortId: "WEB-1", count: 12, project: "web" }],
     });
     expect(JSON.stringify(overview)).not.toContain("tok");

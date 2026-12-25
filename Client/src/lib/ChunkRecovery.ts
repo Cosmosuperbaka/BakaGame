@@ -7,6 +7,10 @@ const CHUNK_RECOVERY_KEY = "bakagame:chunk-retry";
 /** 自愈重载已经发起：页面马上会重新加载，此后的分块失败与它们的连带错误都不再当真。 */
 let reloading = false;
 
+/** 正等着用的分块加载数，与只是提前取一取的加载数。 */
+let wanted = 0;
+let prefetching = 0;
+
 interface ChunkFailure {
   kind: "chunk_js" | "chunk_css";
   status?: number;
@@ -99,6 +103,8 @@ export const isChunkRecoveryReloading = (): boolean => reloading;
 /** 单测重置辅助函数：「重载进行中」是模块级状态，真实页面只会随重载清空。 */
 export const resetChunkRecoveryForTest = (): void => {
   reloading = false;
+  wanted = 0;
+  prefetching = 0;
 };
 
 /**
@@ -124,6 +130,8 @@ export const installChunkLoadRecovery = (fetcher: typeof fetch = fetch): (() => 
       event.preventDefault();
       return;
     }
+    // 只是提前取一取的失败不值得整页重载：人还没点，刷新反而打断他。真点下去时照常恢复。
+    if (prefetching && !wanted) return;
     const error: unknown = (event as Event & { payload?: unknown }).payload;
     if (error !== undefined) {
       if (!(error instanceof Error && DOWNLOAD_FAILURE.test(error.message))) return;
@@ -203,6 +211,7 @@ export async function loadChunk<T>(load: () => Promise<T>): Promise<T> {
   // 浏览器的动态导入可能没有帧，CSS 错误也可能只指向打包助手。跨异步边界前留下业务调用点。
   const origin = new Error("页面分块加载入口");
   const pending = new Promise<T>(() => {});
+  wanted += 1;
   try {
     const module = await downloadChunk(load);
     return module === undefined && reloading ? pending : module;
@@ -217,5 +226,22 @@ export async function loadChunk<T>(load: () => Promise<T>): Promise<T> {
       Object.defineProperty(error, "cause", { value: origin, configurable: true, writable: true });
     }
     throw error;
+  } finally {
+    wanted -= 1;
+  }
+}
+
+/**
+ * 多半马上要用时提前下载分块（悬停、聚焦入口），浏览器随后的正式导入直接命中。
+ * 失败不声张：不重试、不触发自愈重载、不留下未处理的拒绝，正式打开时再走 {@link loadChunk} 的恢复。
+ */
+export async function prefetchChunk(load: () => Promise<unknown>): Promise<void> {
+  prefetching += 1;
+  try {
+    await load();
+  } catch {
+    // 见上。
+  } finally {
+    prefetching -= 1;
   }
 }

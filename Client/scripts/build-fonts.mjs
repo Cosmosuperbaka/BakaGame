@@ -14,15 +14,18 @@ import {
   GENERATED_MANIFEST_NAME,
   MONO_BASE_RANGES,
   CJK_BASE_RANGES,
+  big5Codepoints,
   buildChunkPlan,
   buildFontCss,
+  chunkVariationAxes,
   codepointsFromRanges,
   fontFileName,
   gb2312Codepoints,
   hashText,
   isCjkCodepoint,
-  isChineseFontCodepoint,
+  jisCodepoints,
   sha256,
+  splitCoverage,
 } from "./font-subset-plan.mjs";
 
 const clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -41,7 +44,7 @@ const packageJsonPath = path.join(clientDir, "package.json");
 const FONT_TOOL_NAMES = ["fontkit", "subset-font", "subtlex-ch-chr"];
 const DOWNLOAD_HEADER_TIMEOUT_MS = 30_000;
 const DOWNLOAD_STALL_TIMEOUT_MS = 120_000;
-const MANIFEST_VERSION = 5;
+const MANIFEST_VERSION = 6;
 const SUBSET_WORKER_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "font-subset-worker.mjs"
@@ -191,6 +194,20 @@ function intersect(sets) {
   return new Set([...first].filter((codepoint) => rest.every((set) => set.has(codepoint))));
 }
 
+/** 静态字体核对自身字重，可变字体核对 wght 轴能盖住声明的区间。 */
+function assertWeight(font, weight, file) {
+  if (!Array.isArray(weight)) {
+    const actual = font["OS/2"]?.usWeightClass;
+    if (actual !== weight) fail(`${file} 的字重是 ${actual}，预期 ${weight}`);
+    return;
+  }
+  const [min, max] = weight;
+  const axis = font.variationAxes.wght;
+  if (!axis || axis.min > min || axis.max < max) {
+    fail(`${file} 的字重轴是 ${axis ? `${axis.min}–${axis.max}` : "空"}，盖不住 ${min}–${max}`);
+  }
+}
+
 function parseSources(buffers) {
   const sources = new Map();
   for (const family of FAMILIES) {
@@ -204,9 +221,7 @@ function parseSources(buffers) {
       if (!String(font.version).includes(family.release.version)) {
         fail(`${file} 的版本是 "${font.version}"，预期包含 ${family.release.version}`);
       }
-      if (font["OS/2"]?.usWeightClass !== weight) {
-        fail(`${file} 的字重是 ${font["OS/2"]?.usWeightClass}，预期 ${weight}`);
-      }
+      assertWeight(font, weight, file);
       sources.set(file, { buffer, characters: new Set(font.characterSet) });
     }
   }
@@ -218,7 +233,7 @@ function planFont(sources) {
     .map((entry) => entry.Character.codePointAt(0))
     .filter((codepoint) => isCjkCodepoint(codepoint));
   const chunks = {};
-  for (const { id, coverage, weights } of FAMILIES) {
+  for (const { id, coverage, weights, latin, yields } of FAMILIES) {
     const characters = intersect(weights.map(({ file }) => sources.get(file).characters));
     if (coverage === "data") {
       const baseCodepoints = codepointsFromRanges(MONO_BASE_RANGES).filter((cp) =>
@@ -228,16 +243,20 @@ function planFont(sources) {
       continue;
     }
 
-    const available = new Set([...characters].filter(isChineseFontCodepoint));
-    // 基础块取走的字符不能再进扩展块；先划定语种，再按字频、国标顺序与剩余码位分片。
+    const split = splitCoverage(characters, { latin, yields });
+    const available = new Set(split.chinese);
+    // 基础块取走的字符不能再进扩展块；先划定语种，再按字频、各标准字表与剩余码位分片。
     const baseCodepoints = codepointsFromRanges(CJK_BASE_RANGES).filter((cp) =>
       available.delete(cp)
     );
     chunks[id] = buildChunkPlan({
+      latinCodepoints: split.latin,
       baseCodepoints,
       extendedCodepoints: [...available],
       frequencyOrder,
       gb2312Order: gb2312Codepoints(),
+      jisOrder: jisCodepoints(),
+      big5Order: big5Codepoints(),
     });
   }
   return chunks;
@@ -323,7 +342,8 @@ async function subsetInWorkers(jobs) {
         cursor += 1;
         const job = jobs[id];
         const text = job.chunk.cps.map((codepoint) => String.fromCodePoint(codepoint)).join("");
-        worker.postMessage({ id, file: job.file, text });
+        const variationAxes = chunkVariationAxes(job.weight, job.chunk.kind);
+        worker.postMessage({ id, file: job.file, text, variationAxes });
       };
       worker.on("message", ({ id, data, error }) => {
         const job = jobs[id];

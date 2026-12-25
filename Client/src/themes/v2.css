@@ -3,8 +3,8 @@
  *
  * 出发点是一款对话式 AI 产品界面那种温和的书卷气：像在读一页排得很松的书，对面有人轻声说话。
  * 每一项都问「温和、安静、偏书页」要，并且和 v1（旧纸、褐墨、楷体、纸纹、偏方转角）明显分开：
- * - 字：正文、标题与聊天共用新致宋与 Libre Baskerville，行距按倍率放开一档。
- *   控件与密集标注用新晰黑配 Geist，像书页边上的铅笔标注，和阅读层分开。
+ * - 字：正文、标题与聊天共用思源宋体，行距按倍率放开一档。
+ *   控件与密集标注用思源黑体配 Geist，像书页边上的铅笔标注，和阅读层分开。
  * - 形：中等圆角，柔和但不圆滚；档距不大，小控件与大卡片的圆角是同一种弧度，不会出现胶囊配直角。
  * - 线：极细的暖灰描边分区，像书页上的栏线淡到几乎看不见；输入框的框线重一档，读作可以落笔的地方。
  * - 影：几乎不用。流内一律无影（写成透明投影而不是 none，才能与 ring 工具类叠用）；浮层只有一层
@@ -70,22 +70,20 @@
   --questioner-foreground: oklch(0.99 0.004 88);
   /* 阅读层只分字重，中西文与标点的分工由生成的中文分片决定。 */
   --font-serif:
-    "LXGW Neo ZhiSong Plus", "Libre Baskerville Variable", serif, "Apple Color Emoji",
+    "Noto Serif SC", "Source Serif 4 Variable", "LXGW WenKai", serif, "Apple Color Emoji",
     "Segoe UI Emoji", "Noto Color Emoji";
   --font-kai: var(--font-serif);
   /* 控件和数据里的中文使用同一款黑体。 */
   --font-sans:
-    "LXGW Neo XiHei Plus", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Noto Sans SC", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
     "Noto Color Emoji";
   --font-ui: var(--font-sans);
-  --font-mono: "JetBrains Mono Variable", "LXGW Neo XiHei Plus", monospace;
-  /* 宋体正文强调与标题保留边缘的灰阶过渡，黑体控件单独标定。 */
-  --weight-medium: 465;
-  --weight-semibold: 520;
-  --weight-bold: 660;
-  --ink-medium: 0 0 0 color-mix(in srgb, currentColor 18%, transparent);
-  --ink-control: 0 0 0 color-mix(in srgb, currentColor 42%, transparent);
-  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 45%, transparent);
+  --font-mono: "JetBrains Mono Variable", "Noto Sans SC", monospace;
+  /* 正文也是宋体：小字号的横画不足一个物理像素，400 在普通屏上会淡成灰线，加重到横画落得实为止。 */
+  --weight-normal: 480;
+  --weight-medium: 580;
+  --weight-semibold: 700;
+  --weight-bold: 850;
   --radius: 0.5rem;
   --radius-step: 2px;
   /* 流内无影；浮层只有一层很轻、很散的暖影，菜单与提示比弹窗更贴近页面。 */
@@ -111,9 +109,6 @@
 .dark[data-theme="v2"],
 .dark [data-theme="v2"] {
   color-scheme: dark;
-  --ink-medium: 0 0 0 color-mix(in srgb, currentColor 12%, transparent);
-  --ink-control: 0 0 0 color-mix(in srgb, currentColor 30%, transparent);
-  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 30%, transparent);
   --background: oklch(0.255 0.004 85);
   --foreground: oklch(0.945 0.006 88);
   --card: oklch(0.3 0.005 85);

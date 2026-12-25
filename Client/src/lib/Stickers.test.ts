@@ -27,7 +27,7 @@ vi.mock("virtual:sticker-manifest", () => ({
   },
 }));
 
-import { isValidStickerPath, loadStickerLabels, loadStickerPacks } from "./Stickers";
+import { isValidStickerPath, loadStickerLabels, loadStickerPacks, stickerNameOf } from "./Stickers";
 
 describe("isValidStickerPath", () => {
   it("允许合法的本地表情包路径", () => {
@@ -50,6 +50,16 @@ describe("isValidStickerPath", () => {
     expect(isValidStickerPath("javascript:alert(1)")).toBe(false);
     expect(isValidStickerPath(null)).toBe(false);
     expect(isValidStickerPath(undefined)).toBe(false);
+  });
+});
+
+describe("stickerNameOf", () => {
+  it("给出「包名_表情名」；普通文字与清单里没有的图不给名字", async () => {
+    expect(await stickerNameOf("@@sticker@@/emojis/nightwish/audience_clap.gif")).toBe(
+      "夜愿华章_鼓掌"
+    );
+    expect(await stickerNameOf("@@sticker@@/emojis/nightwish/unknown.gif")).toBeUndefined();
+    expect(await stickerNameOf("鼓掌")).toBeUndefined();
   });
 });
 

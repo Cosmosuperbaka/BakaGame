@@ -39,6 +39,19 @@ export function formatRelativeTime(dateStr: string): string {
   return rtf.format(-Math.floor(months / 12), "year");
 }
 
+/**
+ * 粗略的时长：`45 分钟`、`2 小时`、`1 小时 30 分`、`7 天`、`1 天 12 小时`。
+ * 只留最大的两档，为零的那档不写；不足一分钟按一分钟算。
+ */
+export function formatRoughSpan(milliseconds: number): string {
+  const minutes = Math.max(1, Math.round(milliseconds / 60_000));
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} 小时 ${minutes % 60} 分` : `${hours} 小时`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days} 天 ${hours % 24} 小时` : `${days} 天`;
+}
+
 /** 绝对时间一律按北京时间写（与后台、构建时间同口径），格式器建一次复用，不随系统时区变化。 */
 const ABSOLUTE_FORMAT = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
@@ -50,6 +63,34 @@ const ABSOLUTE_FORMAT = new Intl.DateTimeFormat("zh-CN", {
   // h23：午夜写 00:00，不写 24:00。
   hourCycle: "h23",
 });
+
+const CLOCK_FORMAT = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/** 当天的钟点，到秒：回放里一件事发生的时刻。 */
+export const formatClockTime = (timestamp: number): string => CLOCK_FORMAT.format(timestamp);
+
+const DAY_TIME_FORMAT = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** 哪天的几点几分：对局列表与回放标题。 */
+export const formatDayTime = (timestamp: number): string => {
+  const parts = Object.fromEntries(
+    DAY_TIME_FORMAT.formatToParts(timestamp).map((part) => [part.type, part.value])
+  );
+  return `${parts.month} 月 ${parts.day} 日 ${parts.hour}:${parts.minute}`;
+};
 
 /**
  * 格式化绝对时间，用相对时间的悬停提示。

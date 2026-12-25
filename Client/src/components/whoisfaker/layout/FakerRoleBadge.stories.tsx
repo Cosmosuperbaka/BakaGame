@@ -1,6 +1,6 @@
+import { FAKER_ROLE_LABELS } from "@bakagame/shared/values";
 import type { ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { ROLE_LABELS } from "@/config/WhoIsFakerPresentation";
 import { cn } from "@/lib/Utils";
 import type { WhoIsFakerRole } from "@bakagame/shared";
 import { FakerRoleBadge } from "./FakerRoleBadge";
@@ -16,7 +16,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = { name: "调试", tags: ["no-shot"] };
 
-const ROLES = Object.keys(ROLE_LABELS) as WhoIsFakerRole[];
+const ROLES = Object.keys(FAKER_ROLE_LABELS) as WhoIsFakerRole[];
 
 function Row({
   label,

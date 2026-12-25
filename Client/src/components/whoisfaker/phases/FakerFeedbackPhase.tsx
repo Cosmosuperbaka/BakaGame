@@ -8,22 +8,21 @@ import { sunrise } from "@/lib/motion/NamedMoves";
 import { feedbackNextLabel, playerNameOf, tallyVotes } from "@/lib/WhoIsFakerHistory";
 import { useWhoIsFakerStore } from "@/stores/UseWhoIsFakerStore";
 import { ABSTAIN_TARGET_ID } from "@bakagame/shared/values";
-import type { RoundFeedback, WhoIsFakerRoomSnapshot } from "@bakagame/shared";
+import type { PublicPlayerView, RoundFeedback } from "@bakagame/shared";
 import { useFakerPhaseAction } from "./UseFakerPhaseAction";
 import { GuessReadout } from "./FakerBlankGuessPhase";
 import { OutcomeLine, VoteRow } from "../layout/FakerVoteLines";
 
-/** 投票反馈：每个人投给了谁、各自得票，以及最终谁出局或进入平票 PK。 */
-function VoteFeedback({
-  feedback,
-  snapshot,
-}: {
+interface FeedbackResultProps {
   feedback: RoundFeedback;
-  snapshot: WhoIsFakerRoomSnapshot;
-}) {
+  players: PublicPlayerView[];
+}
+
+/** 投票反馈：每个人投给了谁、各自得票，以及最终谁出局或进入平票 PK。 */
+function VoteFeedback({ feedback, players }: FeedbackResultProps) {
   const votes = feedback.votes ?? [];
   const tally = tallyVotes(votes);
-  const nameOf = (id: string) => playerNameOf(snapshot.players, id);
+  const nameOf = (id: string) => playerNameOf(players, id);
   const eliminated = feedback.eliminatedPlayerIds.map(nameOf);
   const candidates = (feedback.tieBreakCandidateIds ?? []).map(nameOf);
 
@@ -104,14 +103,8 @@ function VoteFeedback({
 }
 
 /** 夜晚反馈即「天亮」：只公布谁在夜里出局，凶手留到结算历史里再揭晓。 */
-function NightFeedback({
-  feedback,
-  snapshot,
-}: {
-  feedback: RoundFeedback;
-  snapshot: WhoIsFakerRoomSnapshot;
-}) {
-  const eliminated = feedback.eliminatedPlayerIds.map((id) => playerNameOf(snapshot.players, id));
+function NightFeedback({ feedback, players }: FeedbackResultProps) {
+  const eliminated = feedback.eliminatedPlayerIds.map((id) => playerNameOf(players, id));
   return (
     <div className="space-y-5">
       <div className="flex min-h-22 flex-col items-center justify-start text-center">
@@ -133,15 +126,9 @@ function NightFeedback({
 }
 
 /** 白板猜词反馈：猜词过程全房已实时看过，这里只把最终两词与对错摆出来。 */
-function BlankGuessFeedback({
-  feedback,
-  snapshot,
-}: {
-  feedback: RoundFeedback;
-  snapshot: WhoIsFakerRoomSnapshot;
-}) {
+function BlankGuessFeedback({ feedback, players }: FeedbackResultProps) {
   const record = feedback.blankGuess;
-  const guesser = record ? playerNameOf(snapshot.players, record.playerId) : "白板";
+  const guesser = record ? playerNameOf(players, record.playerId) : "白板";
   return (
     <div className="mx-auto max-w-md space-y-5">
       <PhaseHeader icon={CircleHelp} title="白板猜词结果" iconClassName="text-warning" />
@@ -157,6 +144,18 @@ function BlankGuessFeedback({
       </div>
     </div>
   );
+}
+
+/** 一次结算的结果，不含「继续」。对局里的阶段反馈与回放共用。 */
+export function FakerFeedbackResult(props: FeedbackResultProps) {
+  switch (props.feedback.kind) {
+    case "vote":
+      return <VoteFeedback {...props} />;
+    case "night":
+      return <NightFeedback {...props} />;
+    case "blankGuess":
+      return <BlankGuessFeedback {...props} />;
+  }
 }
 
 /**
@@ -179,13 +178,7 @@ export function FakerFeedbackPhase() {
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
-      {feedback.kind === "vote" ? (
-        <VoteFeedback feedback={feedback} snapshot={snapshot} />
-      ) : feedback.kind === "night" ? (
-        <NightFeedback feedback={feedback} snapshot={snapshot} />
-      ) : (
-        <BlankGuessFeedback feedback={feedback} snapshot={snapshot} />
-      )}
+      <FakerFeedbackResult feedback={feedback} players={snapshot.players} />
 
       <div className="flex justify-center pt-2">
         {canContinue ? (

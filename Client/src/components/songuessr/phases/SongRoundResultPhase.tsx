@@ -5,10 +5,13 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
+import { SettlementActions } from "@/components/common/room/SettlementActions";
 import { ScoreTable, type ScoreTableColumn } from "@/components/common/room/ScoreTable";
+import { SettledReplay } from "@/components/replay/SettledReplay";
 import { followDelay, listItem } from "@/lib/motion/Choreography";
 import { revealCard } from "@/lib/motion/NamedMoves";
 import { cn } from "@/lib/Utils";
+import { useSonGuessrStore } from "@/stores/UseSonGuessrStore";
 import type { SongRunCommand } from "@/components/songuessr/UseSongRoom";
 import {
   BANGUMI_TRACK_KIND_LABELS,
@@ -22,6 +25,7 @@ import type {
   SonGuessrPrivateState,
   SonGuessrRoomSnapshot,
   SonGuessrRoundSummary,
+  SongQuestionType,
 } from "@bakagame/shared";
 
 /**
@@ -47,7 +51,7 @@ export function SongSettlementDetails({
   trackKindBadge,
   variant = "answer",
 }: {
-  song: SonGuessrRoundSummary["song"];
+  song: AnswerSong;
   trackKindBadge?: ReactNode;
   variant?: "answer" | "related";
 }) {
@@ -98,6 +102,9 @@ export function SongSettlementDetails({
   );
 }
 
+/** 答案里歌曲的那一半：对局结算带全套资料，回放只有记录存下的几项。 */
+type AnswerSong = Omit<SonGuessrRoundSummary["song"], "id">;
+
 /** 累计得分在答案卡落定之后再滚，读作这一轮的分数落进了总分。 */
 const SOLO_ROLL_DELAY = revealCard.settle;
 
@@ -108,12 +115,12 @@ export function SoloRoundOutcome({
   rounds,
 }: {
   correct: boolean;
+  /** 累计得分与答对几轮取自这里；回放旧记录里没有这些数，不给就只说这一轮的结果 */
   me?: SonGuessrPlayerView;
   /** 本轮得分，累计得分从 `score - delta` 滚起 */
   delta: number;
   rounds: number;
 }) {
-  const score = me?.score ?? 0;
   const Icon = correct ? Check : X;
   return (
     <section className="rounded-md bg-muted p-4 text-center">
@@ -126,15 +133,22 @@ export function SoloRoundOutcome({
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         {correct ? "本轮答对" : "本轮未答对"}
       </p>
-      <div className="mt-2 flex items-center justify-center gap-4 text-sm text-muted-foreground">
-        <span>
-          累计得分{" "}
-          <AnimatedNumber value={score} from={score - delta} delay={SOLO_ROLL_DELAY} gain="above" />
-        </span>
-        <span data-testid="solo-correct-rounds">
-          答对 {me?.correctGuesses ?? 0}/{rounds} 轮
-        </span>
-      </div>
+      {me ? (
+        <div className="mt-2 flex items-center justify-center gap-4 text-sm text-muted-foreground">
+          <span>
+            累计得分{" "}
+            <AnimatedNumber
+              value={me.score}
+              from={me.score - delta}
+              delay={SOLO_ROLL_DELAY}
+              gain="above"
+            />
+          </span>
+          <span data-testid="solo-correct-rounds">
+            答对 {me.correctGuesses}/{rounds} 轮
+          </span>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -156,25 +170,28 @@ export function SongScoreTable({
   scores,
   contributors,
   breakdown,
+  totalsKnown = true,
 }: {
   scores: SonGuessrRoundSummary["scores"];
   /** 本轮答对的玩家：行落定后浮起浅底，与奖杯各说一件事 */
   contributors: string[];
   breakdown?: SonGuessrRoundSummary["breakdown"];
+  /** 旧的对局记录没有存总分与命中数，那时只出本轮得分，也不评第一名。 */
+  totalsKnown?: boolean;
 }) {
   const correctIds = new Set(contributors);
   const factors = new Map((breakdown?.players ?? []).map((factor) => [factor.playerId, factor]));
   return (
     <ScoreTable
       title={breakdown ? `得分统计 · 难度 ${breakdown.difficulty.toFixed(2)}` : "得分统计"}
-      columns={SONG_SCORE_COLUMNS}
+      columns={totalsKnown ? SONG_SCORE_COLUMNS : SONG_SCORE_COLUMNS.slice(0, 1)}
       ranked
       rows={scores.map((score, index) => {
         const factor = factors.get(score.playerId);
         return {
           key: score.playerId,
           name:
-            index === 0 && score.score > 0 ? (
+            totalsKnown && index === 0 && score.score > 0 ? (
               <span className="inline-flex items-center gap-1">
                 <Trophy className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
                 <span className="sr-only">第一名：</span>
@@ -215,12 +232,14 @@ export interface SongRoundResultPhaseProps {
 }
 
 /** 猜番的答案：番剧封面与资料，下面晚一拍推入关联歌曲（答案的从属信息）。 */
-function AnimeAnswerCard({
+export function AnimeAnswerCard({
   anime,
-  summary,
+  song,
+  trackKind,
 }: {
   anime: NonNullable<SonGuessrRoundSummary["anime"]>;
-  summary: SonGuessrRoundSummary;
+  song: AnswerSong | null;
+  trackKind?: string;
 }) {
   return (
     <>
@@ -252,28 +271,66 @@ function AnimeAnswerCard({
       </div>
 
       {/* 关联歌曲是答案的从属信息：分隔线随卡片就位，内容晚一拍推入 */}
-      <motion.div
-        variants={RELATED_SONG_REVEAL}
-        initial="initial"
-        animate="animate"
-        className="border-t border-background pt-4"
-      >
-        <motion.div variants={listItem} className="origin-left">
-          <div className="mb-3 flex items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground sm:justify-start">
-            <Music2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>关联歌曲</span>
-          </div>
-          <SongSettlementDetails
-            variant="related"
-            song={summary.song}
-            trackKindBadge={
-              <Badge variant="default">
-                {formatTrackKind(summary.animeTrack?.kind, summary.animeTrack, summary.song)}
-              </Badge>
-            }
-          />
+      {song ? (
+        <motion.div
+          variants={RELATED_SONG_REVEAL}
+          initial="initial"
+          animate="animate"
+          className="border-t border-background pt-4"
+        >
+          <motion.div variants={listItem} className="origin-left">
+            <div className="mb-3 flex items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground sm:justify-start">
+              <Music2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>关联歌曲</span>
+            </div>
+            <SongSettlementDetails
+              variant="related"
+              song={song}
+              trackKindBadge={trackKind ? <Badge variant="default">{trackKind}</Badge> : null}
+            />
+          </motion.div>
         </motion.div>
-      </motion.div>
+      ) : null}
+    </>
+  );
+}
+
+/** 「答案揭晓」与答案卡：整卡沉一下再抬起亮相、放回原位。对局结算与回放的揭晓共用。 */
+export function SongRoundAnswer({
+  questionType,
+  song,
+  anime,
+  trackKind,
+  sound,
+}: {
+  questionType: SongQuestionType;
+  song: AnswerSong | null;
+  anime?: SonGuessrRoundSummary["anime"];
+  /** 猜番时关联歌曲的类型（主题曲、原声带……） */
+  trackKind?: string;
+  /** 正在放的歌，摆在答案卡顶上。对局里不给：那时放什么由房间定，玩家不用管。 */
+  sound?: ReactNode;
+}) {
+  return (
+    <>
+      <PhaseHeader icon={questionType === "anime" ? Film : Music2} title="答案揭晓" />
+      <motion.section
+        initial={revealCard.initial}
+        animate={revealCard.animate}
+        transition={revealCard.transition}
+        className="reveal-lift space-y-4 rounded-md bg-muted p-4"
+      >
+        {sound}
+        {questionType === "anime" && anime ? (
+          <AnimeAnswerCard anime={anime} song={song} trackKind={trackKind} />
+        ) : song ? (
+          <SongSettlementDetails song={song} />
+        ) : (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            这一轮的答案没有留在记录里
+          </p>
+        )}
+      </motion.section>
     </>
   );
 }
@@ -283,14 +340,17 @@ function RoundActions({
   snapshot,
   run,
   isPending,
-}: Pick<SongRoundResultPhaseProps, "snapshot" | "run" | "isPending">) {
+  replay,
+}: Pick<SongRoundResultPhaseProps, "snapshot" | "run" | "isPending"> & {
+  replay: ReactNode;
+}) {
   const isNextRound = Boolean(isPending?.("song.game.nextRound"));
   const isFinishing = Boolean(isPending?.("song.game.finish"));
   const nextRoundBlocked =
     snapshot.settings.questionMode === "automatic" && !hasMusicAccount(snapshot);
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap justify-center gap-2">
+      <SettlementActions replay={replay}>
         <Button
           variant="outline"
           size="lg"
@@ -310,7 +370,7 @@ function RoundActions({
         >
           再来一轮
         </Button>
-      </div>
+      </SettlementActions>
       {/* 自动出题缺账号时「再来一轮」是灰的：说出原因和出路，否则房主只看到按钮按不动 */}
       {nextRoundBlocked ? (
         <p className="text-center text-xs text-muted-foreground">
@@ -332,26 +392,24 @@ export function SongRoundResultPhase({
 }: SongRoundResultPhaseProps) {
   const summary = snapshot.roundSummary;
   if (!summary) return null;
+  const played = summary.scores.some(({ playerId }) => playerId === me?.id);
+  const replay =
+    summary.record && played && me?.account ? (
+      <SettledReplay
+        game="song"
+        record={summary.record}
+        notify={useSonGuessrStore.getState().showToast}
+      />
+    ) : null;
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <PhaseHeader
-        icon={snapshot.settings.questionType === "anime" ? Film : Music2}
-        title="答案揭晓"
+      <SongRoundAnswer
+        questionType={snapshot.settings.questionType}
+        song={summary.song}
+        anime={summary.anime}
+        trackKind={formatTrackKind(summary.animeTrack?.kind, summary.animeTrack, summary.song)}
       />
-      {/* 答案卡：整卡沉一下再抬起亮相、放回原位；下方得分表在卡之外，两者各落各的 */}
-      <motion.section
-        initial={revealCard.initial}
-        animate={revealCard.animate}
-        transition={revealCard.transition}
-        className="reveal-lift space-y-4 rounded-md bg-muted p-4"
-      >
-        {snapshot.settings.questionType === "anime" && summary.anime ? (
-          <AnimeAnswerCard anime={summary.anime} summary={summary} />
-        ) : (
-          <SongSettlementDetails song={summary.song} />
-        )}
-      </motion.section>
       {snapshot.solo ? (
         <SoloRoundOutcome
           correct={summary.correctPlayerIds.includes(privateState.playerId)}
@@ -369,10 +427,10 @@ export function SongRoundResultPhase({
         />
       )}
       {isHost ? (
-        <RoundActions snapshot={snapshot} run={run} isPending={isPending} />
+        <RoundActions snapshot={snapshot} run={run} isPending={isPending} replay={replay} />
       ) : (
         // 自动出题同样由房主点「再来一轮」才开始，措辞不分出题方式
-        <p className="text-center text-sm text-muted-foreground">等待房主开始下一轮</p>
+        <SettlementActions replay={replay} note="等待房主开始下一轮" />
       )}
     </div>
   );

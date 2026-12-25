@@ -1,3 +1,4 @@
+import { FAKER_ROLE_LABELS } from "@bakagame/shared/values";
 import { useFakerPhaseAction } from "./UseFakerPhaseAction";
 import { useState, useCallback, useId } from "react";
 import { Send, PenLine, Dices } from "lucide-react";
@@ -9,7 +10,6 @@ import { SegmentedControl, type SegmentedOption } from "@/components/ui/Segmente
 import { SettingSwitchRow } from "@/components/common/room/settings/ChoiceFields";
 import { SettingTextField } from "@/components/common/room/settings/TextFields";
 import { useWhoIsFakerStore } from "@/stores/UseWhoIsFakerStore";
-import { ROLE_LABELS } from "@/config/WhoIsFakerPresentation";
 import { cn } from "@/lib/Utils";
 import type { WhoIsFakerRole } from "@bakagame/shared";
 
@@ -68,7 +68,7 @@ export function FakerWordSubmissionPhase({
   );
   const roleOptions: SegmentedOption<WhoIsFakerRole>[] = availableRoles.map((availableRole) => ({
     value: availableRole,
-    label: ROLE_LABELS[availableRole],
+    label: FAKER_ROLE_LABELS[availableRole],
   }));
 
   const handleRandomRoleChange = (randomRole: boolean) => {
@@ -195,7 +195,9 @@ export function FakerWordSubmissionPhase({
                         key={availableRole}
                         className="flex items-center justify-between gap-2 text-xs"
                       >
-                        <span className="text-muted-foreground">{ROLE_LABELS[availableRole]}</span>
+                        <span className="text-muted-foreground">
+                          {FAKER_ROLE_LABELS[availableRole]}
+                        </span>
                         <span
                           className={cn(
                             "font-semibold tabular-nums",

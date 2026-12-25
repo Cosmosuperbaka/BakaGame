@@ -43,6 +43,12 @@ const mine = (keys: CEECharacterKey[], answer: CEECharacterKey, start = 6) =>
   keys.map((character, index) =>
     ceeGuess({ player: ME, character, at: start + index * 14 }, answer)
   );
+/** 一局的起止：比第一次出手早几秒，到最后一次出手（或加时走完）为止。 */
+const span = (start: number, end: number) => ({
+  startedAt: STORY_EPOCH + start * 1000,
+  endedAt: STORY_EPOCH + end * 1000,
+});
+
 const theirs = (keys: CEECharacterKey[], answer: CEECharacterKey, start = 9) =>
   keys.map((character, index) =>
     ceeGuess({ player: OPPONENT, character, at: start + index * 17 }, answer)
@@ -67,6 +73,7 @@ const botSeat = (patch: Partial<CEERankedSeatView> = {}): CEERankedSeatView =>
 /** 第 1 局：对手先猜中伊地知虹夏。 */
 const GAME_ONE: CEERankedGameSummary = {
   number: 1,
+  ...span(0, 43),
   answer: CEE_CHARACTERS.nijika,
   winner: "opponent",
   reason: "solved",
@@ -78,6 +85,7 @@ const GAME_ONE: CEERankedGameSummary = {
 /** 第 2 局：本人猜中后藤一里。 */
 const GAME_TWO: CEERankedGameSummary = {
   number: 2,
+  ...span(112, 148),
   answer: CEE_CHARACTERS.hitori,
   winner: "self",
   reason: "solved",
@@ -89,6 +97,7 @@ const GAME_TWO: CEERankedGameSummary = {
 /** 第 3 局：双方都没猜中，加时后平局。 */
 const GAME_THREE: CEERankedGameSummary = {
   number: 3,
+  ...span(250, 475),
   answer: CEE_CHARACTERS.ryo,
   winner: null,
   reason: "draw",

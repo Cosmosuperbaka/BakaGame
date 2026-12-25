@@ -1,7 +1,7 @@
 import { schemaUnion } from "./SchemaUnion";
 import { Type as t, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
-import type { ChatMessage, PlayerAccount, RoomVisibility } from "./Model";
+import type { ChatMessage, PlayerAccount, RoomVisibility, RoundRecordRef } from "./Model";
 import type { ClientEnvelope } from "./Protocol";
 import {
   CEERankedPayloadSchemas,
@@ -16,6 +16,9 @@ export * from "./CEEDefaults";
 const strict = { additionalProperties: false } as const;
 const integer = (minimum: number, maximum: number) => t.Integer({ minimum, maximum });
 const bounded = (bounds: { min: number; max: number }) => integer(bounds.min, bounds.max);
+
+/** 一条聊天最多这么多字；原版玩家的留言转成聊天时按它截断。 */
+export const CEE_CHAT_TEXT_LENGTH = 500;
 export const CEESettingsSchema = t.Object(
   {
     startYear: bounded(SUBJECT_YEAR_BOUNDS),
@@ -217,6 +220,8 @@ export interface CEERoundSummary {
   scores: CEEScoreDetail[];
   guesses: CEEGuess[];
   winners: Array<{ playerId: string; rank: number; score: number }>;
+  /** 原版房不落库，恒为空。 */
+  record?: RoundRecordRef;
 }
 export interface CEESpectateRequest {
   playerId: string;
@@ -357,7 +362,14 @@ export const CEEPayloadSchemas = {
   "cee.player.approveSpectate": t.Object({ playerId, approved: t.Boolean() }, strict),
   "cee.room.kick": t.Object({ playerId }, strict),
   "cee.room.transferHost": t.Object({ playerId }, strict),
-  "cee.chat.send": t.Object({ text: t.String({ minLength: 1, maxLength: 500 }) }, strict),
+  "cee.chat.send": t.Object(
+    {
+      text: t.String({ minLength: 1, maxLength: CEE_CHAT_TEXT_LENGTH }),
+      /** 表情的全名「包名_表情名」：原版网页看不到图，只能显示名字；只有原版房用得到。 */
+      sticker: t.Optional(t.Union([t.String({ minLength: 1, maxLength: 60 }), t.Null()])),
+    },
+    strict
+  ),
   "cee.character.search": t.Object({ keyword: t.String({ minLength: 1, maxLength: 80 }) }, strict),
   "cee.subject.search": t.Object({ keyword: t.String({ minLength: 1, maxLength: 80 }) }, strict),
   "cee.subject.characters": t.Object({ subjectId: id }, strict),

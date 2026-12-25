@@ -79,6 +79,8 @@ export interface CEERankedGameView {
 /** 已结束的一局：双方猜测与答案完整公开。 */
 export interface CEERankedGameSummary {
   number: number;
+  startedAt: number;
+  endedAt: number;
   answer: CEECharacterView;
   winner: "self" | "opponent" | null;
   reason: CEERankedGameEndReason;

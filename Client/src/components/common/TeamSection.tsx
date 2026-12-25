@@ -23,12 +23,16 @@ export function TeamSection({
 }: {
   ref?: Ref<HTMLElement>;
   team: number | null;
-  scores: number[];
+  /** 不知道某人的总分（回放旧记录）时给 `undefined`，合计随之不出。 */
+  scores: ReadonlyArray<number | undefined>;
   detail: string;
   extra?: ReactNode;
   children: ReactNode;
 }) {
-  const total = scores.reduce((sum, score) => sum + score, 0);
+  const total = scores.reduce<number | undefined>(
+    (sum, score) => (sum === undefined || score === undefined ? undefined : sum + score),
+    0
+  );
   return (
     <motion.section
       ref={ref}
@@ -57,17 +61,19 @@ export function TeamSection({
             <span className="min-w-0 flex-1 truncate font-sans text-2xs leading-none text-muted-foreground">
               {detail}
             </span>
-            <span
-              aria-label={`合计 ${total} 分`}
-              className="flex shrink-0 items-baseline gap-0.5 font-sans text-2xs leading-none text-muted-foreground tabular-nums"
-            >
-              合计
-              <AnimatedNumber
-                value={total}
-                className="ml-0.5 text-sm font-medium leading-none text-foreground"
-              />
-              分
-            </span>
+            {total === undefined ? null : (
+              <span
+                aria-label={`合计 ${total} 分`}
+                className="flex shrink-0 items-baseline gap-0.5 font-sans text-2xs leading-none text-muted-foreground tabular-nums"
+              >
+                合计
+                <AnimatedNumber
+                  value={total}
+                  className="ml-0.5 text-sm font-medium leading-none text-foreground"
+                />
+                分
+              </span>
+            )}
           </div>
           {extra}
         </div>

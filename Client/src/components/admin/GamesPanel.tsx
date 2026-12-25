@@ -1,251 +1,129 @@
 import { useState } from "react";
-import type { GameRecordDetail, RecordedGameKind } from "@bakagame/shared";
-import { Badge } from "@/components/ui/Badge";
-import { Collapsible } from "@/components/ui/Collapsible";
-import { Hint } from "@/components/ui/Tooltip";
-import { SettingTextField } from "@/components/common/room/settings/TextFields";
+import { Swords } from "lucide-react";
+import type { GameRecordItem } from "@bakagame/shared";
 import {
-  AdminDetailDialog,
-  AdminFilterSelect,
-  AdminTable,
-  AdminToolbar,
-  ListState,
+  AdminLedger,
+  AdminLedgerRow,
+  AdminLedgerSkeleton,
+  AdminPanelHeader,
+  AdminSearchField,
+  AdminSegmentedFilter,
   Pager,
-  QueryStatus,
+  QueryState,
   RowButton,
+  SwitchingContent,
 } from "@/components/admin/AdminParts";
-import { useAdminQuery } from "@/hooks/UseAdminQuery";
+import { GameRecordDialog } from "@/components/admin/GameRecordDialog";
 import { useAdminList, useDebouncedValue } from "@/hooks/UseAdminList";
-import { api } from "@/lib/Api";
-import {
-  GAME_LABELS,
-  GAME_OPTIONS,
-  formatDateTime,
-  formatDuration,
-  formatShortDateTime,
-} from "@/lib/AdminFormat";
+import { usePanelDialog } from "@/hooks/UsePanelDialog";
+import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
+import { GAME_FILTER, formatDuration, formatMoment } from "@/lib/AdminFormat";
+import { GAME_LABELS } from "@/lib/GameLabels";
+import { ADMIN_PAGE_SIZE, adminQueries } from "@/lib/AdminQueries";
 
-const LIMIT = 20;
-const GAME_FILTER = [{ value: "", label: "全部游戏" }, ...GAME_OPTIONS];
+/** 一行里点名的人数，其余只报总数。 */
+const NAMED = 3;
 
-/** 时间线时刻写成距开局的「分:秒」。 */
-const offsetOf = (at: number, startedAt: string) => {
-  const seconds = Math.max(0, Math.round((at - Date.parse(startedAt)) / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-};
-
-const signed = (score: number) => `${score > 0 ? "+" : ""}${score}`;
-
-function GameDetail({ record }: { record: GameRecordDetail }) {
-  const players = [...record.players].sort((a, b) => b.score - a.score);
+/** 「小布丁、Kotone 等 12 人」：得分高的在前；名字太长时截名字，不截人数。 */
+function Attendance({ players }: { players: GameRecordItem["players"] }) {
+  const named = [...players].sort((a, b) => b.score - a.score).slice(0, NAMED);
   return (
-    <div className="grid gap-4">
-      <div className="text-sm text-muted-foreground">
-        {formatDateTime(record.startedAt)} 创建 · 历时{" "}
-        {formatDuration(record.startedAt, record.endedAt)} · 共 {record.roundCount} 回合
-      </div>
-      <AdminTable label="玩家" className="shadow-none [&_table]:min-w-0">
-        <thead>
-          <tr>
-            <th scope="col">玩家</th>
-            <th scope="col">账号</th>
-            <th scope="col" className="text-right">
-              本局总分
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {players.map((player) => (
-            <tr key={player.playerId}>
-              {/* 行表头默认继承表头的衬线体，玩家名改回正文无衬线，与其它表格里的昵称一致。 */}
-              <th scope="row" className="font-sans font-normal text-foreground">
-                {player.name}
-              </th>
-              <td className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-                {player.userId ?? "游客"}
-              </td>
-              <td className="text-right tabular-nums">{player.score}</td>
-            </tr>
-          ))}
-        </tbody>
-      </AdminTable>
-      <section aria-labelledby="game-rounds" className="grid gap-2">
-        <h3 id="game-rounds" className="text-sm font-semibold">
-          回合（{record.rounds.length}）
-        </h3>
-        {record.rounds.length ? (
-          <div className="grid max-h-80 gap-2 overflow-y-auto">
-            {record.rounds.map((round) => (
-              // 用站内折叠原语代替原生 details：浏览器默认的黑三角没有悬停与展开态，和弹窗里其它控件不是一套。
-              <div key={round.number} className="rounded-md border bg-card px-3 py-2">
-                <Collapsible
-                  size="sm"
-                  title={`第 ${round.number} 回合 · ${formatShortDateTime(round.startedAt)} · 历时 ${formatDuration(round.startedAt, round.endedAt)}`}
-                >
-                  <div className="grid gap-2 pb-1">
-                    {round.players.length ? (
-                      <p className="text-xs text-muted-foreground">
-                        本回合得分：
-                        {round.players
-                          .map((player) => `${player.name} ${signed(player.score)}`)
-                          .join(" · ")}
-                      </p>
-                    ) : null}
-                    <pre className="max-h-60 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-all">
-                      {JSON.stringify(round.summary, null, 2)}
-                    </pre>
-                  </div>
-                </Collapsible>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">没有回合记录</p>
-        )}
-      </section>
-      <section aria-labelledby="game-timeline" className="grid gap-2">
-        <h3 id="game-timeline" className="text-sm font-semibold">
-          关键事件（{record.timeline.length}）
-        </h3>
-        {record.timeline.length ? (
-          <ol className="grid max-h-72 gap-1 overflow-y-auto rounded-md border bg-card p-3 font-mono text-xs">
-            {record.timeline.map((event, index) => {
-              const { at, type, round, ...rest } = event;
-              return (
-                <li key={index} className="grid grid-cols-[3rem_4.5rem_7rem_minmax(0,1fr)] gap-2">
-                  <span className="tabular-nums text-muted-foreground">
-                    {offsetOf(at, record.startedAt)}
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {typeof round === "number" ? `第 ${round} 回合` : "—"}
-                  </span>
-                  <span className="truncate">{type}</span>
-                  <span className="break-all text-muted-foreground">
-                    {Object.keys(rest).length ? JSON.stringify(rest) : ""}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <p className="text-sm text-muted-foreground">没有记录事件</p>
-        )}
-      </section>
-    </div>
+    <span className="flex min-w-0 text-xs text-muted-foreground md:text-sm">
+      <span className="truncate">{named.map((player) => player.name).join("、")}</span>
+      {players.length > NAMED ? (
+        <span className="shrink-0 whitespace-pre"> 等 {players.length} 人</span>
+      ) : null}
+    </span>
   );
 }
 
-function GameLoader({ id }: { id: string }) {
-  const query = useAdminQuery(`game:${id}`, () => api.admin.games.get({ id }), "对局详情加载失败");
+function GameRow({ item, onOpen }: { item: GameRecordItem; onOpen: () => void }) {
   return (
-    <>
-      <QueryStatus query={query} />
-      {query.data ? <GameDetail record={query.data} /> : null}
-    </>
+    <AdminLedgerRow>
+      <RowButton onClick={onOpen} className="flex items-baseline gap-2 md:gap-3">
+        <span className="shrink-0 md:w-16">{GAME_LABELS[item.game]}</span>
+        <span className="truncate font-mono text-xs font-normal text-muted-foreground md:text-sm">
+          {item.roomId}
+        </span>
+      </RowButton>
+      <Attendance players={item.players} />
+      <span className="text-right text-xs tabular-nums text-muted-foreground">
+        {item.roundCount} 回合
+      </span>
+      {/* 窄屏放不下时长，点开的第一行就有。 */}
+      <span className="text-right text-xs tabular-nums text-muted-foreground max-md:hidden">
+        {formatDuration(item.startedAt, item.endedAt)}
+      </span>
+      <span className="text-right text-xs tabular-nums text-muted-foreground max-md:col-start-2 max-md:row-start-1">
+        {formatMoment(item.endedAt)}
+      </span>
+    </AdminLedgerRow>
   );
 }
 
+/** 对局：一个房间从创建到关闭是一局，点开看笔录。 */
 export function GamesPanel() {
-  const [game, setGame] = useState("");
+  const [filters, setFilters] = useTabFilters("games", { game: "" });
+  const game = knownOption(GAME_FILTER, filters.game, "");
   const [roomId, setRoomId] = useState("");
-  const [open, setOpen] = useState<{
-    id: string;
-    game: RecordedGameKind;
-    roomId: string;
-    roundCount: number;
-  } | null>(null);
+  const dialog = usePanelDialog<string>();
   // 房号是精确匹配，停止输入后再查：输入过程中的中间串不会各发一次请求。
   const room = useDebouncedValue(roomId.trim());
   const list = useAdminList({
-    name: "games",
+    query: adminQueries.games,
     filters: {
-      ...(game ? { game: game as RecordedGameKind } : {}),
+      ...(game ? { game } : {}),
       ...(room ? { roomId: room } : {}),
     },
-    limit: LIMIT,
-    fallback: "对局记录加载失败",
-    fetch: (input) => api.admin.games.list(input),
+    limit: ADMIN_PAGE_SIZE,
+    fallback: "对局记录没有读出来",
   });
-  const { items } = list;
+  const { items, query } = list;
+  const clearFilters = () => {
+    setRoomId("");
+    setFilters({ game: "" });
+  };
 
   return (
     <div>
-      <AdminToolbar title="对局记录" {...list.toolbar}>
-        <AdminFilterSelect
-          width="w-36"
+      <AdminPanelHeader title="对局" count={list.count} query={query}>
+        <AdminSegmentedFilter
           label="游戏"
           value={game}
           options={GAME_FILTER}
-          onChange={setGame}
+          onChange={(value) => setFilters({ game: value })}
         />
-        <div className="w-36">
-          <SettingTextField
-            label="房间号"
-            value={roomId}
-            onChange={(value) => setRoomId(value.slice(0, 32))}
-            placeholder="完整房间号"
-          />
-        </div>
-      </AdminToolbar>
-      <p className="mb-3 text-xs text-muted-foreground">
-        对局记录永久保留；一局 = 一个房间从创建到销毁。
-      </p>
-      <ListState list={list} emptyText="没有符合条件的对局" />
-      {items.length ? (
-        <AdminTable label="对局列表">
-          <thead>
-            <tr>
-              <th scope="col">房间</th>
-              <th scope="col">游戏</th>
-              <th scope="col">玩家</th>
-              <th scope="col">结束时间</th>
-              <th scope="col" className="text-right">
-                时长
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+        <AdminSearchField
+          label="房号"
+          placeholder="完整房号"
+          value={roomId}
+          onChange={setRoomId}
+          maxLength={32}
+        />
+      </AdminPanelHeader>
+      <SwitchingContent query={query}>
+        <QueryState
+          query={query}
+          empty={!items.length}
+          emptyIcon={Swords}
+          emptyText={game || room ? "没有符合条件的对局" : "还没有打完的对局"}
+          onClearFilters={game || room ? clearFilters : undefined}
+          skeleton={<AdminLedgerSkeleton rows={8} />}
+        />
+        {items.length ? (
+          <AdminLedger
+            label="对局"
+            columns="minmax(0,1fr) minmax(0,1.4fr) auto auto auto"
+            className="md:gap-x-6"
+          >
             {items.map((item) => (
-              <tr key={item.id}>
-                {/* 房号与游戏徽章不折行：窄屏时表格横向滚动，折行会把「谁是卧底」拆成两行。 */}
-                <td className="whitespace-nowrap">
-                  <RowButton onClick={() => setOpen(item)}>
-                    <span className="font-mono">{item.roomId}</span> · {item.roundCount} 回合
-                  </RowButton>
-                </td>
-                <td className="whitespace-nowrap">
-                  <Badge variant="outline" size="xs">
-                    {GAME_LABELS[item.game]}
-                  </Badge>
-                </td>
-                <Hint label={item.players.map((player) => player.name).join("、")}>
-                  <td className="max-w-64 truncate text-muted-foreground">
-                    {item.players.length} 人 ·{" "}
-                    {item.players.map((player) => player.name).join("、")}
-                  </td>
-                </Hint>
-                <td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                  {formatShortDateTime(item.endedAt)}
-                </td>
-                <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
-                  {formatDuration(item.startedAt, item.endedAt)}
-                </td>
-              </tr>
+              <GameRow key={item.id} item={item} onOpen={() => dialog.show(item.id)} />
             ))}
-          </tbody>
-        </AdminTable>
-      ) : null}
+          </AdminLedger>
+        ) : null}
+      </SwitchingContent>
       <Pager {...list.pager} />
-      <AdminDetailDialog
-        open={open !== null}
-        onClose={() => setOpen(null)}
-        title={
-          open ? `${GAME_LABELS[open.game]} · ${open.roomId} · ${open.roundCount} 回合` : "对局详情"
-        }
-        description="一局（房间）的回合摘要与全房关键事件时间线；不含歌词、音频与头像等大字段。"
-      >
-        {open ? <GameLoader key={open.id} id={open.id} /> : null}
-      </AdminDetailDialog>
+      <GameRecordDialog key={dialog.key} id={dialog.value} onClose={dialog.close} />
     </div>
   );
 }

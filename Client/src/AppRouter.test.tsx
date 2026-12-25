@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { DataRouteObject } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GAME_IDS, GAME_ROUTES } from "@bakagame/shared/values";
 import { GAME_CLIENT } from "@/config/GameClient";
@@ -20,6 +21,14 @@ vi.mock("framer-motion", () => ({
     span: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => (
       <span {...props}>{children}</span>
     ),
+  },
+}));
+// 打开 /admin 会顺带问会话与概览，这里只看路由出口，不让请求真的发出去。
+vi.mock("@/lib/Api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/Api")>()),
+  api: {
+    account: { me: async () => null },
+    admin: { stats: { overview: () => Promise.reject(new Error("403")) } },
   },
 }));
 vi.mock("@/components/ui/Tooltip", () => ({
@@ -48,6 +57,7 @@ vi.mock("@/pages/AdminPage", () => {
   throw new Error("Failed to fetch dynamically imported module: /a.js");
 });
 
+import { shellKey } from "../esa/shell-key.mjs";
 import App from "./App";
 import { createAppRouter } from "./AppRouter";
 
@@ -148,11 +158,28 @@ describe("玩法路由由登记表生成", () => {
       "/",
       ...GAME_IDS.map((game) => GAME_ROUTES[game].base),
       "/admin",
+      "/replay/:id",
       "/abouts",
       "/status",
       "/animecharguessr",
       "*",
     ]);
+  });
+
+  // 线上按地址表给页面外壳，没登记的直接回 404：漏了的页面在站内能进，刷新和转发出去的链接却说页面不存在。
+  it("路由表里的每个地址，线上的外壳地址表都认得", () => {
+    const addressesOf = (routes: DataRouteObject[], base = ""): string[] =>
+      routes
+        .filter(({ path }) => path !== "*")
+        .flatMap(({ path = "", children = [] }) => {
+          const address = path.startsWith("/") ? path : `${base}/${path}`;
+          return [address.replace(/:\w+/g, "x1"), ...addressesOf(children, address)];
+        });
+    const addresses = addressesOf(childrenAtRoot());
+    expect(addresses).toEqual(expect.arrayContaining(["/replay/x1", "/cee/room/x1"]));
+    expect(addresses.filter((address) => shellKey(address) === null)).toEqual([]);
+    for (const unknown of ["/replay", "/replay/x1/more", "/no-such-page"])
+      expect(shellKey(unknown)).toBeNull();
   });
 
   it("每款的子路由就是登记表里的那几条，末位兜底退回本款大厅", () => {

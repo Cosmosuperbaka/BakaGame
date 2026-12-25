@@ -374,4 +374,28 @@ describe("loadChunk：动态导入的统一入口", () => {
     );
     expect(reload).not.toHaveBeenCalled();
   });
+
+  describe("提前下载分块", () => {
+    it("失败不重载、不抛出，也不用掉那次重载机会", async () => {
+      await expect(recovery.prefetchChunk(() => failingImport())).resolves.toBeUndefined();
+      expect(reload).not.toHaveBeenCalled();
+
+      // 真点下去仍失败：照常自愈。
+      const opening = recovery.loadChunk(() => failingImport<object>());
+      expect(await settledWithin(opening)).toBe(false);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("预取途中已经点了进去：失败按正式打开处理", async () => {
+      let fail!: () => void;
+      const gate = new Promise<void>((resolve) => (fail = resolve));
+      const load = () => gate.then(() => failingImport<object>());
+      const prefetch = recovery.prefetchChunk(load);
+      const opening = recovery.loadChunk(load);
+      fail();
+      await prefetch;
+      expect(await settledWithin(opening)).toBe(false);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+  });
 });

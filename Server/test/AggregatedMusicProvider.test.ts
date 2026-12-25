@@ -464,6 +464,43 @@ describe("AggregatedMusicProvider", () => {
     expect(neteaseMock.getAlbumSongs).toHaveBeenCalledWith("20", "nc_cookie_123");
   });
 
+  test("getSongAudio 只向原平台要地址，拿不到才按给的曲目信息换到另一侧", async () => {
+    const getSongAudio = mock(async () => "https://cdn.example/netease.mp3");
+    const refreshSongAudio = mock(async () => "https://cdn.example/netease-fresh.mp3");
+    const netease = createMockProvider("netease", { getSongAudio, refreshSongAudio });
+    const hit = { id: "qq:hit", title: "晚风", artist: "小溪", durationMs: 200_000 };
+    const qq = createMockProvider("qq", {
+      search: mock(async () => [hit]),
+      getSong: mock(async () => ({
+        ...hit,
+        lyrics: [],
+        audioUrl: "https://cdn.example/qq.mp3",
+        encyclopedia: { tags: [] },
+      })),
+    });
+    const music = new AggregatedMusicProvider({ neteaseProvider: netease, qqProvider: qq });
+    const hint = { title: "晚风", artist: "小溪", durationMs: 200_500 };
+
+    expect(await music.getSongAudio("netease:7", undefined, { hint })).toBe(
+      "https://cdn.example/netease.mp3"
+    );
+    expect(await music.getSongAudio("netease:7", undefined, { hint, fresh: true })).toBe(
+      "https://cdn.example/netease-fresh.mp3"
+    );
+    expect(netease.getSong).not.toHaveBeenCalled();
+    expect(qq.search).not.toHaveBeenCalled();
+
+    getSongAudio.mockImplementation(() => Promise.reject(new Error("没有可用地址")));
+    expect(await music.getSongAudio("netease:7", undefined, { hint })).toBe(
+      "https://cdn.example/qq.mp3"
+    );
+    // 时长对不上就不是同一条录音：宁可放不出来，也不放错。
+    const other = { ...hint, durationMs: 90_000 };
+    await expect(music.getSongAudio("netease:7", undefined, { hint: other })).rejects.toThrow(
+      "没有可用地址"
+    );
+  });
+
   test("getSong 主平台失败时按歌名+歌手跨平台 Failover", async () => {
     const neteaseMock = createMockProvider("netease", {
       getSong: mock(async () => {

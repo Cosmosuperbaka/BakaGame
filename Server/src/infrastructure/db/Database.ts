@@ -45,6 +45,17 @@ export const CONNECT_RETRY_BASE_DELAY_MS = 1_000;
 /** 检查失败后到允许重新检查的间隔：既不让每个请求都去敲不可达的库，也不拖长恢复。 */
 export const CONNECT_RETRY_COOLDOWN_MS = 10_000;
 
+/**
+ * 连接池容量与空闲回收。
+ *
+ * 建一条跨境连接要好几个往返，后台一次打开会并行发多条查询，空闲连接留得太少就会每次重建。
+ * - `maxIdle` 必须小于 `connectionLimit`：驱动只在这种情况下才启动空闲回收，相等时死连接永远留在池里。
+ *   超出 `maxIdle` 的空闲连接在下一次巡检就被收掉，与空闲多久无关，所以它决定突发之后能留下几条。
+ * - `idleTimeout` 对 `maxIdle` 以内的连接同样生效，长时间没人用时池会收到空。链路多久会静默丢弃
+ *   空闲连接没有实测过，留得越久越容易借到死连接，而写语句与事务撞上就直接失败；没有实测依据不要调长。
+ */
+export const POOL_LIMITS = { connectionLimit: 5, maxIdle: 4, idleTimeout: 60_000 } as const;
+
 export interface CreateDatabaseOptions {
   attempts?: number;
   retryCooldownMs?: number;
@@ -65,7 +76,7 @@ export interface CreateDatabaseOptions {
  * 创建连接池并立即开始连通性检查（结果见 `ready`）。
  *
  * 托管数据库强制 TLS；本项目只连托管库，连接一律校验证书，不提供明文开关。
- * 连接池上限按托管额度保守取值，空闲连接主动回收，避免被服务端掐断后复用死连接。
+ * 连接池上限按托管额度保守取值，空闲回收的取舍见 `POOL_LIMITS`。
  * drizzle 拿到的是套了语句守卫的连接池：每条语句有截止时间，非事务只读语句遇连接级失败重试一次。
  */
 export const createDatabase = (url: string, options: CreateDatabaseOptions = {}): Database => {
@@ -83,9 +94,7 @@ export const createDatabase = (url: string, options: CreateDatabaseOptions = {})
     uri: url,
     ssl: { minVersion: "TLSv1.2", rejectUnauthorized: true },
     timezone: "Z",
-    connectionLimit: 5,
-    maxIdle: 2,
-    idleTimeout: 60_000,
+    ...POOL_LIMITS,
     enableKeepAlive: true,
     // 建连卡住时尽早释放池槽，为只读重试留出时间。
     connectTimeout: 4_000,

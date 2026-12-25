@@ -1,3 +1,4 @@
+import { Database as SqliteDatabase } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -131,6 +132,64 @@ describe("站点访问统计仓储（连接桩）", () => {
     );
     expect(query.statement).toContain("group by day order by day");
     expect(query.params).toEqual([stamp(T0)]);
+  });
+
+  test("四个账号计数合成一条语句", async () => {
+    const stub = createDrizzleStub();
+    const repository = new DatabaseSiteStatsRepository(stub.database);
+    stub.reply([tupleOf("9", "2", "1", "3")]);
+
+    expect(await repository.userTotals(new Date(T0))).toEqual({
+      total: 9,
+      admins: 2,
+      banned: 1,
+      newToday: 3,
+    });
+    expect(stub.queries).toHaveLength(1);
+    const query = stub.queryAt(0);
+    expect(query.statement).toBe(
+      "select count(*), count(case when `user`.`role` = ? then 1 end), count(case when `user`.`banned` = ? then 1 end), count(case when `user`.`created_at` >= ? then 1 end) from `user`"
+    );
+    expect(query.params).toEqual(["admin", true, stamp(T0)]);
+  });
+
+  test("账号计数的语句真跑一遍：空表直接得 0，条件为假或为空的行都不计", async () => {
+    // 这条语句只用到 COUNT 与 CASE，SQLite 与 MySQL 语义一致，可以拿内存库执行生成的原文。
+    const sqlite = new SqliteDatabase(":memory:");
+    try {
+      sqlite.run("create table `user` (`role` text, `banned` integer, `created_at` text)");
+      const raw: unknown[][] = [];
+      const stub = createDrizzleStub().fallback((query) => {
+        const rows = sqlite.prepare(query.sql).values(...(query.params as string[]));
+        raw.push(...rows);
+        return rows;
+      });
+      const repository = new DatabaseSiteStatsRepository(stub.database);
+
+      expect(await repository.userTotals(new Date(T0))).toEqual({
+        total: 0,
+        admins: 0,
+        banned: 0,
+        newToday: 0,
+      });
+      // 仓储会把 NULL 也转成 0，所以要看库里直接给出的值。
+      expect(raw).toEqual([[0, 0, 0, 0]]);
+
+      const insert = sqlite.prepare("insert into `user` values (?, ?, ?)");
+      insert.run("admin", 0, stamp(T0 - 1));
+      insert.run("admin", 1, stamp(T0));
+      insert.run(null, null, stamp(T0 + 1));
+      insert.run("user", 1, stamp(T0 - 86_400_000));
+      insert.run("user", 1, stamp(T0 - 86_400_000));
+      expect(await repository.userTotals(new Date(T0))).toEqual({
+        total: 5,
+        admins: 2,
+        banned: 3,
+        newToday: 2,
+      });
+    } finally {
+      sqlite.close();
+    }
   });
 
   test("数据库未就绪时统计写入整体失败", async () => {

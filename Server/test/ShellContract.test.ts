@@ -50,6 +50,7 @@ const rust = {
   device: read("Desktop/src-tauri/src/device.rs"),
   attest: read("Desktop/src-tauri/src/attest.rs"),
   selfcheck: read("Desktop/src-tauri/src/selfcheck.rs"),
+  selfcheckPure: read("Desktop/src-tauri/src/selfcheck/pure.rs"),
   bridge: read("Desktop/src-tauri/src/bridge.rs"),
   selfUpdate: read("Desktop/src-tauri/src/self_update.rs"),
   userAgent: read("Desktop/src-tauri/src/user_agent.rs"),
@@ -84,7 +85,7 @@ const rustCfgStrings = (source: string, name: string): string[] => {
   return found;
 };
 const rustNumber = (source: string, name: string): number => {
-  const match = new RegExp(`const ${name}: u64 = ([\\d_]+);`).exec(source);
+  const match = new RegExp(`const ${name}: (?:u64|usize) = ([\\d_]+);`).exec(source);
   if (!match) throw new Error(`Rust 源码里没有数值常量 ${name}`);
   return Number(match[1].replaceAll("_", ""));
 };
@@ -340,6 +341,7 @@ describe("取值与词表", () => {
       expect(item?.maxLength).toBe(CLIENT_SELF_CHECK_ID_MAX_LENGTH);
     }
     expect(jsNumber(mobileBridge, "ID_MAX_LENGTH")).toBe(CLIENT_SELF_CHECK_ID_MAX_LENGTH);
+    expect(rustNumber(rust.selfcheckPure, "ID_MAX_LENGTH")).toBe(CLIENT_SELF_CHECK_ID_MAX_LENGTH);
   });
 
   /** 壳里每个自检 id 与它放进的格子（硬/软）。`platform_unsupported` 是「标可疑」项，放哪格都不计分。 */
@@ -352,10 +354,15 @@ describe("取值与词表", () => {
     );
     const placed = [
       ...rust.selfcheck.matchAll(/report\.(hard_fail|soft_fail)\.push\((CHECK_\w+)\.into\(\)\)/g),
-    ].map((match) => ({
-      id: names.get(match[2]) ?? "",
-      cell: match[1] === "hard_fail" ? "hard" : "soft",
-    }));
+      // 带文件名后缀的写法：先拼 id，下一句放进格子
+      ...rust.selfcheck.matchAll(
+        /let id = pure::id_with_file_name\((?<check>CHECK_\w+), \w+\);\s*report\.(?<cell>hard_fail|soft_fail)\.push\(id\);/g
+      ),
+    ].map((match) => {
+      const cell = match.groups?.cell ?? match[1];
+      const check = match.groups?.check ?? match[2];
+      return { id: names.get(check) ?? "", cell: cell === "hard_fail" ? "hard" : "soft" };
+    });
     return { all: [...names.values()], placed };
   })();
   const mobileIds = [...selfCheckKt.matchAll(/\b(hard|soft)\.add\("([a-z0-9_]+)/g)].map(
@@ -367,6 +374,11 @@ describe("取值与词表", () => {
 
   test("桌面壳上报的 id 全部在服务端权重表里", () => {
     expect(desktopIds.all.length).toBeGreaterThan(0);
+    // 源码里每一处放进格子的写法都要被上面认出来，换一种写法也不能悄悄漏掉
+    expect(desktopIds.placed.length).toBe(
+      [...rust.selfcheck.matchAll(/report\.(?:hard_fail|soft_fail)\.push\(/g)].length
+    );
+    expect(desktopIds.placed.filter(({ id }) => id === "")).toEqual([]);
     expect(desktopIds.all.filter((id) => SELF_CHECK_WEIGHTS[id] === undefined)).toEqual([]);
     for (const id of desktopIds.all)
       expect(id.length).toBeLessThanOrEqual(CLIENT_SELF_CHECK_ID_MAX_LENGTH);

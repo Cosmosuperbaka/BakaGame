@@ -47,7 +47,12 @@ const statuses: Record<CEEPlayer["status"], CEEStatus> = {
  * 开局后服务端把出题人记为观战，这里按 `setterPlayerId` 标成「出题」，其余取本局行动状态。
  */
 function resolveCEEStatus(player: CEEPlayer, snapshot: CEERoomSnapshot): CEEStatus | null {
-  if (player.membership === "spectator") return null;
+  // 原版房里旁观的人不准备也开不了局，等待阶段照样标出准备状态。
+  if (
+    player.membership === "spectator" &&
+    !(snapshot.source === "original" && snapshot.phase === "waiting")
+  )
+    return null;
   if (snapshot.phase === "waiting" || snapshot.phase === "choosingSetter")
     return player.ready ? { label: "准备", tone: "success" } : { label: "等待", tone: "default" };
   if (snapshot.setterPlayerId === player.id) return { label: "出题", tone: "questioner" };
@@ -57,12 +62,19 @@ function resolveCEEStatus(player: CEEPlayer, snapshot: CEERoomSnapshot): CEEStat
   return statuses[player.status];
 }
 
+/** 用了几次、最多几次；回放旧记录时不知道上限（为 0），只写用了几次。 */
+const attemptsText = (attempts: number, { settings: { maxAttempts } }: CEERoomSnapshot) =>
+  maxAttempts > 0 ? `${attempts}/${maxAttempts} 次` : `${attempts} 次`;
+
 export function CEEPlayerList({
   snapshot,
   privateState,
+  unknownScores,
 }: {
   snapshot: CEERoomSnapshot;
   privateState: CEEPrivateState;
+  /** 不知道总分的人（回放旧记录）；对局里恒为空 */
+  unknownScores?: ReadonlySet<string>;
 }) {
   const me = snapshot.players.find((player) => player.id === privateState.playerId);
   const isHost = snapshot.hostPlayerId === privateState.playerId;
@@ -105,6 +117,7 @@ export function CEEPlayerList({
         <CEEPlayerRow
           key={rowKey(player.id)}
           player={player}
+          scoreUnknown={unknownScores?.has(player.id)}
           snapshot={snapshot}
           sharedInHeader={
             inTeam &&
@@ -130,7 +143,13 @@ export function CEEPlayerList({
         <PlayerTeamBlocks
           players={activePlayers}
           renderTeam={({ team, members }) => (
-            <CEETeamSection key={team ?? "solo"} team={team} members={members} snapshot={snapshot}>
+            <CEETeamSection
+              key={team ?? "solo"}
+              team={team}
+              members={members}
+              snapshot={snapshot}
+              unknownScores={unknownScores}
+            >
               {renderRows(members, team !== null)}
             </CEETeamSection>
           )}
@@ -258,18 +277,20 @@ function CEETeamSection({
   team,
   members,
   snapshot,
+  unknownScores,
   children,
 }: {
   ref?: Ref<HTMLElement>;
   team: number | null;
   members: CEEPlayer[];
   snapshot: CEERoomSnapshot;
+  unknownScores?: ReadonlySet<string>;
   children: ReactNode;
 }) {
   const shared = team !== null && snapshot.phase === "guessing" ? sharedProgress(members) : null;
   const detail = [
     `${members.length} 人`,
-    shared ? `${shared.attempts}/${snapshot.settings.maxAttempts} 次` : null,
+    shared ? attemptsText(shared.attempts, snapshot) : null,
     shared && snapshot.settings.syncMode && shared.syncCompleted ? "已提交" : null,
   ]
     .filter(Boolean)
@@ -278,7 +299,7 @@ function CEETeamSection({
     <TeamSection
       ref={ref}
       team={team}
-      scores={members.map((player) => player.score)}
+      scores={members.map(({ id, score }) => (unknownScores?.has(id) ? undefined : score))}
       detail={detail}
       extra={shared?.marks ? <CEEMarks marks={shared.marks} name={`${team} 队`} /> : null}
     >
@@ -290,6 +311,7 @@ function CEETeamSection({
 interface CEEPlayerRowProps {
   ref?: Ref<HTMLDivElement>;
   player: CEEPlayer;
+  scoreUnknown?: boolean;
   snapshot: CEERoomSnapshot;
   /** 次数、同步提交与进度已由队伍标题给出，行内不再重复 */
   sharedInHeader: boolean;
@@ -303,6 +325,7 @@ interface CEEPlayerRowProps {
 function CEEPlayerRow({
   ref,
   player,
+  scoreUnknown = false,
   snapshot,
   sharedInHeader,
   self,
@@ -315,7 +338,7 @@ function CEEPlayerRow({
   const progress =
     !sharedInHeader && snapshot.phase === "guessing" && player.status !== "observing";
   const detail = [
-    progress ? `${player.attempts}/${snapshot.settings.maxAttempts} 次` : null,
+    progress ? attemptsText(player.attempts, snapshot) : null,
     progress && snapshot.settings.syncMode && player.syncCompleted ? "已提交" : null,
   ]
     .filter(Boolean)
@@ -334,7 +357,7 @@ function CEEPlayerRow({
   return (
     <PlayerRow
       name={player.name}
-      score={player.score}
+      score={scoreUnknown ? undefined : player.score}
       me={self}
       host={snapshot.hostPlayerId === player.id}
       online={player.online}

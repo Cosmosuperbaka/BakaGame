@@ -23,6 +23,21 @@ const bitmap = async () => {
 const decode = (url: string) => Buffer.from(url.slice("data:image/webp;base64,".length), "base64");
 
 describe("CEE 服务端图片提示", () => {
+  test("站内图床是相对地址，换成公开地址再抓图", async () => {
+    const asked: string[] = [];
+    const png = await bitmap();
+    const hints = new CEEImageHints({
+      images: { site: "/api/bangumi", public: "https://img.example.com" },
+      fetcher: async (input) => {
+        asked.push(input as string);
+        return new Response(png);
+      },
+    });
+    const url = await hints.render("/api/bangumi/r/400/pic/crt/l/ab/cd/1_crt_x.jpg", 10);
+    expect(url.startsWith("data:image/webp;base64,")).toBe(true);
+    expect(asked).toEqual(["https://img.example.com/r/400/pic/crt/l/ab/cd/1_crt_x.jpg"]);
+  });
+
   test("真实解码缩图并模糊，返回自含WebP且不会泄漏原图地址", async () => {
     const png = await bitmap();
     const hints = new CEEImageHints({ fetcher: async () => new Response(png) });

@@ -17,6 +17,7 @@ Disallow: /cee/room/
 Disallow: /songuessr/solo
 Disallow: /cee/ranked
 Disallow: /status
+Disallow: /replay/
 
 # 管理后台
 Disallow: /admin

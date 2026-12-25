@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
+import { clearQueries } from "@/lib/QueryCache";
 
 class MemoryStorage implements Storage {
   private store = new Map<string, string>();
@@ -153,6 +154,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // 先卸载再清：查询缓存是模块级的，上一个用例读到的数据不能留给下一个。
+  clearQueries();
   window.localStorage.clear();
   window.sessionStorage.clear();
 });

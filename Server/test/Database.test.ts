@@ -1,10 +1,16 @@
 import { describe, expect, it } from "bun:test";
-import { createDatabase } from "../src/infrastructure/db/Database";
+import { createDatabase, POOL_LIMITS } from "../src/infrastructure/db/Database";
 import { splitStatements } from "../scripts/RunOneOffSql";
 import { until } from "./support/Until";
 
 // 端口 1 必然被拒，连接失败是瞬时的：既能触发重试，又不会拖慢用例。
 const UNREACHABLE_URL = "mysql://user:pass@127.0.0.1:1/bakagame";
+
+describe("连接池容量", () => {
+  it("空闲上限小于连接上限：相等时驱动不启动空闲回收，死连接会一直留在池里", () => {
+    expect(POOL_LIMITS.maxIdle).toBeLessThan(POOL_LIMITS.connectionLimit);
+  });
+});
 
 describe("Database（启动连通性检查的失败语义）", () => {
   it("连不上时按 attempts 重试，耗尽后才把 ready 钉死为失败", async () => {

@@ -71,6 +71,9 @@ export interface MusicProvider {
     cookie?: MusicCookieInput,
     options?: { allowFailover?: boolean; hint?: SongFailoverHint }
   ): Promise<SongDetails>;
+  /** 只要播放地址：不取歌词与资料，冷缓存下比 `getSong` 快得多。 */
+  getSongAudio?(songId: string, cookie?: MusicCookieInput): Promise<string>;
+  /** 绕过地址缓存重取一条，上一条放不出来时用。 */
   refreshSongAudio?(songId: string, cookie?: MusicCookieInput): Promise<string>;
   /**
    * 按玩家选的音质取播放地址，拿不到时按 `AUDIO_QUALITY_ATTEMPTS` 往下退，回报实际档位；

@@ -1,6 +1,6 @@
 /*
  * 主题 v0：shadcn/ui 默认样式（new-york · neutral），项目最早上线时的样子。
- * 中性灰白、无纸纹理、无暖色；一副自托管的无衬线（中文霞鹜新晰黑，拉丁字母取 shadcn 与 v0 默认的 Geist），
+ * 中性灰白、无纸纹理、无暖色；一副自托管的无衬线（中文思源黑体，拉丁字母取 shadcn 与 v0 默认的 Geist），
  * 正文、标题与控件同一副面孔；阴影取 Tailwind 默认档，
  * 层级主要靠一层浅灰描边。核心令牌沿用 shadcn 官方取值，项目扩展令牌按同一气质补齐。
  *
@@ -62,19 +62,16 @@
   --questioner-foreground: oklch(0.985 0 0);
   /* 各层共用一副无衬线，中文分片让出拉丁字母与数字；数据层的西文另用等宽体。 */
   --font-sans:
-    "LXGW Neo XiHei Plus", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Noto Sans SC", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
     "Noto Color Emoji";
   --font-kai: var(--font-sans);
   --font-serif: var(--font-sans);
   --font-ui: var(--font-sans);
-  --font-mono: "Geist Mono Variable", "LXGW Neo XiHei Plus", monospace;
-  /* 新晰黑本身比宋体饱满，Geist 的中间档只需轻微收细。 */
-  --weight-medium: 480;
-  --weight-semibold: 545;
-  --weight-bold: 680;
-  --ink-medium: var(--ink-control);
-  --ink-control: 0 0 0 color-mix(in srgb, currentColor 42%, transparent);
-  --ink-semibold: 0 0 0 currentColor;
+  --font-mono: "Geist Mono Variable", "Noto Sans SC", monospace;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
   --radius: 0.625rem;
   --radius-step: 2px;
   /* Tailwind 默认阴影档：纯黑低透明度、自上而下，不偏移。 */
@@ -100,9 +97,6 @@
 .dark[data-theme="v0"],
 .dark [data-theme="v0"] {
   color-scheme: dark;
-  --ink-medium: var(--ink-control);
-  --ink-control: 0 0 0 color-mix(in srgb, currentColor 30%, transparent);
-  --ink-semibold: 0 0 0 color-mix(in srgb, currentColor 75%, transparent);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

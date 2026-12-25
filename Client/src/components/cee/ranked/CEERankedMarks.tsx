@@ -206,9 +206,13 @@ export function RankedAttemptMeter({
     <span
       role="img"
       aria-label={`已猜 ${used} / ${allowance}`}
-      className={cn("inline-flex items-center gap-1.5", side === "opponent" && "flex-row-reverse")}
+      // 加时后格子变多，窄屏排不下时格子收窄，数字不被压住
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1.5",
+        side === "opponent" && "flex-row-reverse"
+      )}
     >
-      <span className={cn("flex gap-0.5", side === "opponent" && "flex-row-reverse")}>
+      <span className={cn("flex min-w-0 gap-0.5", side === "opponent" && "flex-row-reverse")}>
         {Array.from({ length: slots }, (_, index) => (
           <span
             key={index}
@@ -223,7 +227,7 @@ export function RankedAttemptMeter({
           />
         ))}
       </span>
-      <span className="font-mono text-2xs text-muted-foreground tabular-nums">
+      <span className="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
         {used}/{allowance}
       </span>
     </span>

@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { FAMILIES as LXGW_FAMILIES } from "../../scripts/font-subset-plan.mjs";
+import { FAMILIES as CJK_FAMILIES } from "../../scripts/font-subset-plan.mjs";
 
 import { readFontsCss, readIndexCss, themeBlocks, tokensOf } from "@/test/ThemeCss";
 import { THEMES } from "@/themes/Registry";
@@ -136,7 +136,7 @@ const requiredRatio = (theme: ThemeModeSpec, name: string) =>
 
 /**
  * 令牌全集按 index.css 的映射推出：`@theme inline` 里引用的每个变量（动效变量由脚本生成，除外），
- * 加上基础层直接引用的楷体栈、笔画补偿与纸纹理。字体栈、字重、圆角与档距、字距与行高倍率，以及首页海报的材料
+ * 加上基础层直接引用的楷体栈与纸纹理。字体栈、字重、圆角与档距、字距与行高倍率，以及首页海报的材料
  * （海报在亮暗页面上是同一张图）随主题不随明暗，只写在亮色块；
  * 其余（颜色、阴影、纸纹理）随明暗变化，亮暗两块都必须写全。
  */
@@ -146,6 +146,7 @@ const THEME_LEVEL_TOKENS = [
   "font-serif",
   "font-ui",
   "font-mono",
+  "weight-normal",
   "weight-medium",
   "weight-semibold",
   "weight-bold",
@@ -169,7 +170,7 @@ function mappedTokens(): string[] {
       .map((match) => match[1])
       .filter((name) => !name.startsWith("motion-"))
   );
-  for (const name of ["font-kai", "paper-grain", "ink-medium", "ink-control", "ink-semibold"]) {
+  for (const name of ["font-kai", "paper-grain"]) {
     expect(css, `index.css 不再引用 --${name}`).toContain(`var(--${name})`);
     names.add(name);
   }
@@ -195,23 +196,20 @@ describe("主题令牌完整性", () => {
       expect(darkNames).toEqual(modeTokens);
     });
 
-    it(`${id}：字重逐档递增，笔画补偿至多一层且不产生位移或模糊`, () => {
-      const { light, dark } = themeBlocks(id);
-      const weights = tokensOf(light);
-      const medium = Number(weights["weight-medium"]);
-      const semibold = Number(weights["weight-semibold"]);
-      const bold = Number(weights["weight-bold"]);
-      expect(medium).toBeGreaterThan(400);
-      expect(semibold).toBeGreaterThan(medium);
-      expect(bold).toBeGreaterThan(semibold);
-      for (const rule of [light, dark]) {
-        const tokens = tokensOf(rule);
-        for (const key of ["ink-medium", "ink-control", "ink-semibold"]) {
-          const value = tokens[key];
-          if (value === "none" || value === "var(--ink-control)") continue;
-          // color-mix 内部的逗号属于颜色表达式。重复叠印会吃掉笔画边缘的灰阶。
-          const shadow = value.replace(/color-mix\([^()]*\)/gi, "color");
-          expect(shadow, key).toMatch(/^0 0 0 (currentColor|color)$/i);
+    it(`${id}：四档字重逐档拉开，且都落在自托管可变字体的真实字重内`, () => {
+      const tokens = tokensOf(themeBlocks(id).light);
+      const weights = ["normal", "medium", "semibold", "bold"].map((name) =>
+        Number(tokens[`weight-${name}`])
+      );
+      // 相邻两档差得太小，中文笔画上就看不出层级。
+      for (const [index, weight] of weights.slice(1).entries())
+        expect(weight - weights[index]).toBeGreaterThanOrEqual(100);
+      for (const { family, weights: sources } of CJK_FAMILIES) {
+        for (const { weight } of sources) {
+          if (typeof weight === "number") continue;
+          const [min, max] = weight;
+          expect(Math.min(...weights), family).toBeGreaterThanOrEqual(min);
+          expect(Math.max(...weights), family).toBeLessThanOrEqual(max);
         }
       }
     });
@@ -355,12 +353,12 @@ describe("状态色与次要文字令牌", () => {
 });
 
 /**
- * 字体栈里能出现的具名族：样式表引入的 Fontsource 字体包里声明的族名，加上构建期生成子集的霞鹜字体。
+ * 字体栈里能出现的具名族：样式表引入的 Fontsource 字体包里声明的族名，加上构建期生成子集的中文字体。
  * 族名从包里实际的 `@font-face` 读，不抄进测试：换包或升级后族名变了，这里跟着变。
  */
 function selfHostedFamilies(): Set<string> {
   const require = createRequire(path.resolve(process.cwd(), "package.json"));
-  const families = new Set<string>(LXGW_FAMILIES.map((family) => family.family));
+  const families = new Set<string>(CJK_FAMILIES.map((family) => family.family));
   for (const css of [readIndexCss(), readFontsCss()]) {
     for (const [, specifier] of css.matchAll(/@import\s+"(@fontsource[^"]+)"/g)) {
       const entry = specifier.endsWith(".css") ? specifier : `${specifier}/index.css`;

@@ -896,6 +896,8 @@ jobs:
             --content-type "application/json; charset=utf-8" \
             --cache-control "public, max-age=0, must-revalidate"
           echo "已发布 $bundle_name 与 BakaGame-web-latest.json"
+          # 清单换完再删旧包，只留上一版；清理失败只警告
+          node scripts/PublishInstaller.mjs prune-web "$bundle_name"
 
   # macOS 桌面壳发布，分三步：先判定这个版本要不要发，再在 macOS 上打通用包，最后传对象存储。
   # 触发与 Windows 一致（main 上壳目录有改动时），另有 workflow_dispatch 的 publish_macos 入口补发当前版本。

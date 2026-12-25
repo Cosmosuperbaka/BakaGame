@@ -244,6 +244,26 @@ describe("确认弹窗渲染结果逐字快照", () => {
   });
 });
 
+/** 由按钮打开、自己管开关的确认框。 */
+function Host({ onConfirm }: { onConfirm: () => Promise<string | null> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        打开
+      </button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="标题"
+        description="说明"
+        confirmLabel="确认"
+        onConfirm={onConfirm}
+      />
+    </>
+  );
+}
+
 describe("ConfirmDialog", () => {
   it("确认回调抛错时忙碌态复位，显示失败原因，仍可重试与取消", async () => {
     const onConfirm = vi.fn().mockRejectedValueOnce(new Error("boom")).mockResolvedValue(null);
@@ -272,30 +292,32 @@ describe("ConfirmDialog", () => {
   });
 
   it("关闭确认框后焦点回到打开它的按钮", async () => {
-    function Host() {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button type="button" onClick={() => setOpen(true)}>
-            打开
-          </button>
-          <ConfirmDialog
-            open={open}
-            onOpenChange={setOpen}
-            title="标题"
-            description="说明"
-            confirmLabel="确认"
-            onConfirm={() => Promise.resolve(null)}
-          />
-        </>
-      );
-    }
     const events = userEvent.setup();
-    render(<Host />);
+    render(<Host onConfirm={() => Promise.resolve(null)} />);
     await events.click(screen.getByRole("button", { name: "打开" }));
     await events.click(await screen.findByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("button", { name: "打开" })).toHaveFocus();
+  });
+
+  it.each([
+    [
+      "取消钮",
+      (events: ReturnType<typeof userEvent.setup>) =>
+        events.click(screen.getByRole("button", { name: "取消" })),
+    ],
+    ["Esc", (events: ReturnType<typeof userEvent.setup>) => events.keyboard("{Escape}")],
+  ])("失败后用%s关掉，再打开时不带着上一次的失败说明", async (_label, dismiss) => {
+    const events = userEvent.setup();
+    render(<Host onConfirm={() => Promise.resolve("没有成功")} />);
+    await events.click(screen.getByRole("button", { name: "打开" }));
+    await events.click(await screen.findByRole("button", { name: "确认" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("没有成功");
+    await dismiss(events);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await events.click(screen.getByRole("button", { name: "打开" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

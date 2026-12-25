@@ -1,31 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect } from "react";
-import {
-  AudioLines,
-  Check,
-  CircleAlert,
-  CircleSlash,
-  Eye,
-  Flag,
-  Headphones,
-  Play,
-  RotateCcw,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { Spinner } from "@/components/ui/Spinner";
+import { Check, CircleSlash, Eye, Flag, Headphones, Users, type LucideIcon } from "lucide-react";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
 import { SongLyricPlayer } from "@/components/songuessr/lyrics/SongLyricPlayer";
 import { SongAttemptList } from "@/components/songuessr/SongAttemptList";
+import { SongAudioCue } from "@/components/songuessr/SongAudioCue";
 import {
   AnimeAutoFilterSummary,
   SongAutoFilterSummary,
 } from "@/components/songuessr/settings/SongSettingsPanels";
-import { AGENT_AUDIO_ATTRIBUTE, registerAgentAudioClip } from "@/lib/AgentAudioClip";
+import { registerAgentAudioClip } from "@/lib/AgentAudioClip";
 import { listItem } from "@/lib/motion/Choreography";
-import { readoutSwap, receiptCard, receiptMarkFollow } from "@/lib/motion/NamedMoves";
+import { receiptCard, receiptMarkFollow } from "@/lib/motion/NamedMoves";
 import { cn } from "@/lib/Utils";
 import type { SongGameAreaProps } from "./SongGameAreaProps";
 import { SongGuessBar } from "./SongGuessBar";
@@ -41,91 +27,6 @@ type Round = NonNullable<SonGuessrRoomSnapshot["currentRound"]>;
 
 /** 作答阶段各组件共用的入参：整包区域属性加上已确认存在的当前回合。 */
 type PlayingPhaseProps = SongGameAreaProps & { round: Round };
-
-type AudioCue = "loading" | "error" | "idle" | "playing" | "completed";
-
-const AUDIO_CUE_STATUS: Record<AudioCue, string> = {
-  loading: "音频加载中",
-  error: "音频加载失败",
-  idle: "等待播放",
-  playing: "正在播放",
-  completed: "播放结束",
-};
-
-/**
- * 歌词卡右上角的音频状态。失败与待播放（自动播放被浏览器拦下）要玩家动手，给带文字的按钮；
- * 加载中、播放中只是状态，播放中用声波图标而不是转圈，免得读成还在加载。
- * 各态以 readoutSwap 交替，状态变化由视觉隐藏的 status 区读出。
- */
-function AudioCueControl({
-  audioStatus,
-  audioPlaybackState,
-  onPlayAudio,
-  onRetryAudio,
-}: Pick<SongGameAreaProps, "audioStatus" | "audioPlaybackState" | "onPlayAudio" | "onRetryAudio">) {
-  const cue: AudioCue = audioStatus === "ready" ? audioPlaybackState : audioStatus;
-  return (
-    <div className="relative flex min-h-8 shrink-0 items-center justify-end">
-      <span role="status" className="sr-only">
-        {AUDIO_CUE_STATUS[cue]}
-      </span>
-      <AnimatePresence initial={false} mode="popLayout">
-        <motion.div
-          key={cue}
-          variants={readoutSwap}
-          initial="initial"
-          animate="animate"
-          exit="exit"
-          className="flex"
-        >
-          {cue === "loading" ? (
-            <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center">
-              <Spinner className="text-primary" />
-            </span>
-          ) : cue === "error" ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onRetryAudio}
-              data-agent-control="song.audio.retry"
-            >
-              <CircleAlert className="text-destructive" aria-hidden="true" />
-              加载失败，重试
-            </Button>
-          ) : cue === "idle" ? (
-            <Button
-              size="sm"
-              onClick={onPlayAudio}
-              data-agent-control="song.audio.play"
-              {...{ [AGENT_AUDIO_ATTRIBUTE]: "" }}
-            >
-              <Play aria-hidden="true" />
-              播放片段
-            </Button>
-          ) : cue === "playing" ? (
-            <span
-              aria-hidden="true"
-              className="flex h-8 w-8 items-center justify-center text-primary"
-            >
-              <AudioLines className="h-4 w-4" />
-            </span>
-          ) : (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={onPlayAudio}
-              aria-label="重播音频"
-              data-agent-control="song.audio.play"
-              {...{ [AGENT_AUDIO_ATTRIBUTE]: "" }}
-            >
-              <RotateCcw className="h-4 w-4" />
-            </Button>
-          )}
-        </motion.div>
-      </AnimatePresence>
-    </div>
-  );
-}
 
 /** 本人在本轮的作答进度：还能猜、音频未就绪、猜中、队友猜中、投降、次数用尽。 */
 type GuessStage = "guessing" | "preparing" | "correct" | "teamCorrect" | "gaveUp" | "exhausted";
@@ -378,11 +279,10 @@ export function SongPlayingPhase(props: PlayingPhaseProps) {
           <h3 className="text-xs font-semibold text-muted-foreground">
             {snapshot.settings.showLyrics && hasLyrics ? "歌词片段" : "音乐片段"}
           </h3>
-          <AudioCueControl
-            audioStatus={audioStatus}
-            audioPlaybackState={audioPlaybackState}
-            onPlayAudio={onPlayAudio}
-            onRetryAudio={onRetryAudio}
+          <SongAudioCue
+            cue={audioStatus === "ready" ? audioPlaybackState : audioStatus}
+            onPlay={onPlayAudio}
+            onRetry={onRetryAudio}
           />
         </div>
         {snapshot.settings.questionMode === "automatic" ? (

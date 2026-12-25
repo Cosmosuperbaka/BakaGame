@@ -543,6 +543,7 @@ export class CEERooms {
       { savedAt, now: this.now() },
       {
         adopt: expandRoom,
+        onRestored: (room) => this.recording.adoptRestored(room),
         onError: (raw, error) =>
           this.logger?.warn("增强房快照恢复失败，已丢弃该房间", {
             roomId: raw?.id,

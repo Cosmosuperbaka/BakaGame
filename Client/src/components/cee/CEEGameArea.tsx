@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Dices, Flag, Image, Lightbulb, PenLine, Search, Trophy } from "lucide-react";
 import type {
   CEECharacterSummary,
-  CEEGuess,
   CEEPlayer,
   CEEPrivateState,
   CEERoomSnapshot,
@@ -18,17 +17,16 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SearchOptionContent } from "@/components/common/search/SearchPanel";
 import { CountdownBadge } from "@/components/common/room/CountdownBadge";
 import { PhaseStage } from "@/components/common/room/PhaseStage";
-import { ScoreTable, type ScoreTableColumn } from "@/components/common/room/ScoreTable";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { useCEEAction } from "@/hooks/UseCEEAction";
-import type { ReplayRound } from "@/lib/CeeReplay";
 import { listItem, skeletonFade } from "@/lib/motion/Choreography";
 import { readoutSwap, receiptCard, receiptMarkFollow } from "@/lib/motion/NamedMoves";
 import { CEESearch } from "./CEESearch";
 import { CEEAnswerCard } from "./CEEAnswerCard";
 import { CEECharacterImage } from "./CEECharacterImage";
 import { CEEFeedbackTable } from "./CEEFeedbackTable";
-import { CEEReplay } from "./CEEReplay";
+import { CEEScoreTable } from "./CEEScoreTable";
+import { CEESettlementActions } from "./CEESettlementActions";
 import { CEEWaiting } from "./CEEWaiting";
 import { CEEChoosingSetter } from "./CEEChoosingSetter";
 
@@ -48,20 +46,17 @@ function Countdown({ deadline, className }: { deadline: number | null; className
 /**
  * 阶段舞台承载全部阶段：与另外两个游戏的滚动区、内边距和阶段切换一致。
  * 阶段标识含来源与局数，换局或换来源时整体重挂载，各阶段内的草稿不会串局。
- * 回放的整局历史同理不能留在舞台内（换局会被重挂载清空），由房间页累积后传入。
  */
 export function CEEGameArea({
   snapshot,
   privateState,
-  replayRounds = [],
 }: {
   snapshot: CEERoomSnapshot;
   privateState: CEEPrivateState;
-  replayRounds?: ReplayRound[];
 }) {
   return (
     <PhaseStage phaseKey={`${snapshot.source}:${snapshot.phase}:${snapshot.roundNumber}`}>
-      <CEEPhase snapshot={snapshot} privateState={privateState} replayRounds={replayRounds} />
+      <CEEPhase snapshot={snapshot} privateState={privateState} />
     </PhaseStage>
   );
 }
@@ -69,20 +64,16 @@ export function CEEGameArea({
 function CEEPhase({
   snapshot,
   privateState,
-  replayRounds,
 }: {
   snapshot: CEERoomSnapshot;
   privateState: CEEPrivateState;
-  replayRounds: ReplayRound[];
 }) {
   if (snapshot.phase === "waiting")
     return <CEEWaiting snapshot={snapshot} privateState={privateState} />;
   if (snapshot.phase === "choosingSetter")
     return <CEEChoosingSetter snapshot={snapshot} privateState={privateState} />;
   if (snapshot.phase === "settled" && snapshot.roundSummary)
-    return (
-      <CEESettlement snapshot={snapshot} privateState={privateState} replayRounds={replayRounds} />
-    );
+    return <CEESettlement snapshot={snapshot} privateState={privateState} />;
   if (snapshot.phase === "answering")
     return <CEESetter snapshot={snapshot} privateState={privateState} />;
   if (snapshot.phase === "preparing")
@@ -670,125 +661,32 @@ function CEEImageHint({ level }: { level: number }) {
   );
 }
 
-type CEEScore = NonNullable<CEERoomSnapshot["roundSummary"]>["scores"][number];
-
-const CEE_SCORE_COLUMNS: ScoreTableColumn[] = [
-  { key: "rank", header: "名次" },
-  { key: "score", header: "得分", signed: true, tone: "strong" },
-];
-
-/** 猜中者按名次在前；同名次、没有名次的（未猜中、作品命中、出题人）保持服务端给的顺序。 */
-const byRank = (score: CEEScore) => score.rank ?? Number.MAX_SAFE_INTEGER;
-
-/** 结算得分表：按名次排列、自末行往上揭示；得分明细作名字下方的次行，窄屏不逐字换行。 */
-function CEEScoreTable({ scores, guesses }: { scores: CEEScore[]; guesses: CEEGuess[] }) {
-  // 本局猜中的人：命中作品只拿 partial 分，不算猜中，因此以 guesses 的 correct 为准而不是得分明细。
-  const contributors = new Set(
-    guesses.filter((guess) => guess.correct).map((guess) => guess.playerId)
-  );
-  return (
-    <ScoreTable
-      title="本局得分"
-      columns={CEE_SCORE_COLUMNS}
-      ranked
-      rows={[...scores]
-        .sort((left, right) => byRank(left) - byRank(right))
-        .map((score) => ({
-          key: score.playerId,
-          name: score.playerName,
-          detail: [
-            ...(score.reason ? [score.reason] : []),
-            `基础 ${score.base}`,
-            `首猜 ${score.firstGuess}`,
-            `快速 ${score.quickGuess}`,
-            `作品 ${score.partial}`,
-            `出题 ${score.setter}`,
-          ],
-          cells: { rank: score.rank ?? "—", score: score.score },
-          rollFrom: { score: 0 },
-          contributor: contributors.has(score.playerId),
-        }))}
-    />
-  );
-}
-
-/**
- * 结算。增强房的「下一步」是回到等待阶段（可改设置、重新准备）或直接再来一轮；原版房按上游行为直接开下一局，
- * 手动出题时先进入指定出题人。非房主的说明按同一口径写。
- */
+/** 结算：答案、得分、下一步与全场猜测。 */
 function CEESettlement({
   snapshot,
   privateState,
-  replayRounds,
 }: {
   snapshot: CEERoomSnapshot;
   privateState: CEEPrivateState;
-  replayRounds: ReplayRound[];
 }) {
   const summary = snapshot.roundSummary!;
-  const isHost = snapshot.hostPlayerId === privateState.playerId;
-  const { run, pending } = useCEEAction();
-  const advancing = pending.has("cee.game.next");
-  const starting = pending.has("cee.game.start");
-  const native = snapshot.source === "native";
-  const manual = snapshot.settings.answerMode === "manual";
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
       <PhaseHeader icon={Trophy} title="答案揭晓" />
       <CEEAnswerCard answer={summary.answer} sealed />
-      <CEEScoreTable scores={summary.scores} guesses={summary.guesses} />
+      <CEEScoreTable
+        scores={summary.scores}
+        solvers={
+          new Set(summary.guesses.filter(({ correct }) => correct).map(({ playerId }) => playerId))
+        }
+      />
       {/* 反作弊房在房间里的全部可见性就是这一句：不点名、不指控，也不暴露任何判定分值。 */}
       {snapshot.bakaAntiCheat && (
         <p className="text-center text-xs text-muted-foreground">
           反作弊房：本局已记录，仅用于人工复核
         </p>
       )}
-      {/* 回放先只对开了本地开关的人可见（见 lib/CeeReplay），未开时整块不渲染 */}
-      <CEEReplay key={snapshot.roundNumber} rounds={replayRounds} />
-      <div className="flex flex-wrap justify-center gap-2">
-        {isHost ? (
-          native ? (
-            <>
-              <Button
-                variant="outline"
-                size="lg"
-                disabled={advancing || starting}
-                loading={advancing}
-                onClick={() => void run("cee.game.next", {})}
-                data-agent-control="cee.next"
-              >
-                返回等待房间
-              </Button>
-              <Button
-                size="lg"
-                disabled={!privateState.canStart || advancing || starting}
-                loading={starting}
-                onClick={() => void run("cee.game.start", {})}
-                data-agent-control="cee.start"
-              >
-                再来一轮
-              </Button>
-            </>
-          ) : (
-            <Button
-              size="lg"
-              loading={advancing}
-              onClick={() => void run("cee.game.next", {})}
-              data-agent-control="cee.next"
-            >
-              {manual ? "指定下一局出题人" : "开始下一局"}
-            </Button>
-          )
-        ) : (
-          <p className="text-center text-sm text-muted-foreground">
-            {native
-              ? "等待房主开始下一轮"
-              : manual
-                ? "等待房主指定下一局出题人"
-                : "等待房主开始下一局"}
-          </p>
-        )}
-      </div>
+      <CEESettlementActions snapshot={snapshot} privateState={privateState} />
       <CEEFeedbackTable guesses={summary.guesses} showRound={snapshot.settings.syncMode} />
     </div>
   );

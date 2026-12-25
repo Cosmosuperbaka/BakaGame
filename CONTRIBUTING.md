@@ -13,14 +13,14 @@
 | 内容 | 怎么处理 |
 |---|---|
 | 谁是卧底的词 | 词由出题人现场写，项目没有公共词库，所以不需要提交词表。 |
-| 猜歌的歌单 | 歌单来自网易云音乐和 QQ 音乐，不用提交到仓库，房间自动出题时选你的歌单就能用。选歌或歌词出了问题再提 Issue，带上歌名。 |
+| 猜歌的歌单 | 用的是你自己音乐账号里的歌单，不用提交到仓库，房间自动出题时选上就行。选歌或歌词出了问题再提 Issue，带上歌名。 |
 | 那个游戏的角色资料 | 资料来自 Bangumi，条目本身有误请到 Bangumi 修改。标签或线索明显不对可以提 Issue，带上角色名。 |
 
 ## 开发者
 
 ### 环境
 
-按 [README](README.md#开发者本地跑起来) 跑起来。工作区规则见 [Conventions](Agents/Conventions.md)：依赖只用根目录 `pnpm install` 安装，Server 由 Bun 运行，Client 由 Node 运行。
+按 [README](README.md#本地跑起来) 跑起来。工作区规则见 [Conventions](Agents/Conventions.md)：依赖只用根目录 `pnpm install` 安装，Server 由 Bun 运行，Client 由 Node 运行。
 
 ### 常用命令
 

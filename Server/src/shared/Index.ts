@@ -26,13 +26,30 @@ export type {
   RecordedGameKind,
   AdminUser,
   AdminUserDetail,
+  GameRecordItem,
   GameRecordDetail,
+  AdminFeedback,
   AdminFeedbackDetail,
   AntiCheatReviewStatus,
   AdminAntiCheatReview,
+  AdminAntiCheatAggregate,
   AdminRoom,
   AdminOverview,
   SentryOverview,
 } from "./ApiContract";
+export type {
+  GameReplay,
+  GameReplayItem,
+  GameReplayRound,
+  FakerReplayRound,
+  FakerReplayEvent,
+  SongReplayRound,
+  SongReplayEvent,
+  SongReplaySpan,
+  SongReplayAudio,
+  CEEReplayRound,
+  CEEReplayEvent,
+  RankedReplay,
+} from "./ReplayContract";
 export * from "./TextUnits";
 export * from "./ClientUserAgent";

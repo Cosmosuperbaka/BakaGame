@@ -1,10 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { prefetchAdminPage } from "@/config/AdminClient";
 import { STORY_PROFILE } from "@/stories/fixtures/Account";
 import { useAccountStore } from "@/stores/UseAccountStore";
 import { AccountButton } from "./AccountEntry";
+
+vi.mock("@/config/AdminClient", () => ({ prefetchAdminPage: vi.fn() }));
 
 const signOut = vi.fn<() => Promise<void>>();
 const originalSignOut = useAccountStore.getState().signOut;
@@ -30,6 +33,23 @@ const openMenu = async () => {
 };
 
 describe("账号菜单", () => {
+  it("管理员悬停或聚焦后台入口就提前取，只是打开菜单不取", async () => {
+    useAccountStore.setState({ profile: { ...STORY_PROFILE, role: "admin" } });
+    await openMenu();
+    const entry = await screen.findByRole("button", { name: "管理后台" });
+    expect(prefetchAdminPage).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(entry);
+    expect(prefetchAdminPage).toHaveBeenCalledTimes(1);
+    fireEvent.focus(entry);
+    expect(prefetchAdminPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("普通用户没有后台入口", async () => {
+    await openMenu();
+    expect(await screen.findByRole("button", { name: "退出登录" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "管理后台" })).toBeNull();
+  });
+
   it("退出登录失败时菜单里给出提示，按钮恢复可点，重试成功后提示消失", async () => {
     signOut.mockRejectedValueOnce(new Error("network"));
     const user = await openMenu();

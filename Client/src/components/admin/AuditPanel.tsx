@@ -1,97 +1,126 @@
-import { useState } from "react";
+import { ScrollText } from "lucide-react";
 import {
   AdminFilterSelect,
-  AdminTable,
-  AdminToolbar,
-  ListState,
+  AdminLedger,
+  AdminLedgerRow,
+  AdminPanelHeader,
   Pager,
-  UserCell,
+  QueryState,
+  SwitchingContent,
 } from "@/components/admin/AdminParts";
-import { Hint } from "@/components/ui/Tooltip";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useAdminList } from "@/hooks/UseAdminList";
-import { api } from "@/lib/Api";
-import { AUDIT_ACTION_LABELS, auditActionLabel, formatShortDateTime } from "@/lib/AdminFormat";
+import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
+import { AUDIT_ACTION_OPTIONS, auditSentence, type AuditRecord } from "@/lib/AdminAuditSentence";
+import { formatClock, formatDay } from "@/lib/AdminFormat";
+import { AUDIT_PAGE_SIZE, adminQueries } from "@/lib/AdminQueries";
+import { cn } from "@/lib/Utils";
 
-const LIMIT = 30;
-const ACTION_FILTER = [
-  { value: "", label: "全部操作" },
-  ...Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label })),
-];
+const ACTION_FILTER = [{ value: "", label: "全部操作" }, ...AUDIT_ACTION_OPTIONS];
 
-/** 审计详情是写操作时记下的参数，按「键：值」平铺。 */
-const describeDetail = (detail: Record<string, unknown> | null) =>
-  detail
-    ? Object.entries(detail)
-        .map(
-          ([key, value]) => `${key}：${typeof value === "string" ? value : JSON.stringify(value)}`
-        )
-        .join(" · ")
-    : "";
+type Entry = AuditRecord & { id: number };
 
+/** 按北京时间的自然日分组；列表本来就按时间倒序，挨着的同一天归一组。 */
+const byDay = (items: Entry[]) => {
+  const days: Array<{ day: string; entries: Entry[] }> = [];
+  for (const entry of items) {
+    const day = formatDay(entry.createdAt);
+    const last = days.at(-1);
+    if (last?.day === day) last.entries.push(entry);
+    else days.push({ day, entries: [entry] });
+  }
+  return days;
+};
+
+function EntryRow({ entry }: { entry: Entry }) {
+  return (
+    <AdminLedgerRow className="min-h-0 items-baseline">
+      <time
+        dateTime={entry.createdAt}
+        className="font-mono text-xs tabular-nums text-muted-foreground"
+      >
+        {formatClock(entry.createdAt)}
+      </time>
+      <p className="leading-relaxed text-muted-foreground wrap-anywhere">
+        {auditSentence(entry).map((part, index) =>
+          typeof part === "string" ? (
+            part
+          ) : (
+            <span key={index} className="font-medium text-foreground">
+              {part.name}
+            </span>
+          )
+        )}
+      </p>
+    </AdminLedgerRow>
+  );
+}
+
+function AuditSkeleton() {
+  return (
+    <div className="grid gap-6">
+      {[5, 4].map((rows, section) => (
+        <div key={section} className="grid gap-2">
+          <Skeleton className="h-3.5 w-10" />
+          <div className="divide-y divide-border rounded-md border bg-card shadow-2xs">
+            {Array.from({ length: rows }, (_, index) => (
+              <div key={index} className="flex h-11 items-center gap-4 px-4">
+                <Skeleton className="h-3 w-9 shrink-0" />
+                <Skeleton className={cn("h-3.5", ["w-3/5", "w-2/5", "w-1/2"][index % 3])} />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 操作记录：谁在什么时候动了什么，一条一句话。 */
 export function AuditPanel() {
-  const [action, setAction] = useState("");
+  const [filters, setFilters] = useTabFilters("audit", { action: "" });
+  const action = knownOption(ACTION_FILTER, filters.action, "");
   const list = useAdminList({
-    name: "audit",
+    query: adminQueries.audit,
     filters: action ? { action } : {},
-    limit: LIMIT,
-    fallback: "审计日志加载失败",
-    fetch: (input) => api.admin.audit.list(input),
+    limit: AUDIT_PAGE_SIZE,
+    fallback: "操作记录没有读出来",
   });
-  const { items } = list;
+  const { items, query } = list;
 
   return (
     <div>
-      <AdminToolbar title="审计日志" {...list.toolbar}>
+      <AdminPanelHeader title="操作记录" count={list.count} query={query}>
         <AdminFilterSelect
-          width="w-40"
+          className="w-40"
           label="操作"
           value={action}
           options={ACTION_FILTER}
-          onChange={setAction}
+          onChange={(value) => setFilters({ action: value })}
         />
-      </AdminToolbar>
-      <ListState list={list} emptyText="没有审计记录" />
-      {items.length ? (
-        <AdminTable label="审计日志">
-          <thead>
-            <tr>
-              <th scope="col">时间</th>
-              <th scope="col">操作人</th>
-              <th scope="col">操作</th>
-              <th scope="col">对象</th>
-              <th scope="col">详情</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((entry) => (
-              <tr key={entry.id}>
-                <td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                  {formatShortDateTime(entry.createdAt)}
-                </td>
-                <td>
-                  <UserCell user={entry.actor} fallback="系统" />
-                </td>
-                <td className="whitespace-nowrap">{auditActionLabel(entry.action)}</td>
-                <Hint label={`${entry.targetType}:${entry.targetId}`}>
-                  <td className="max-w-48 truncate font-mono text-xs">
-                    {entry.targetType}:{entry.targetId}
-                  </td>
-                </Hint>
-                {/* 详情最多两行、悬停看全文：长标题平铺会把整行撑到四五行高，手机上看不见这一列却留下大段空白。 */}
-                <td className="text-xs text-muted-foreground">
-                  {entry.detail ? (
-                    <Hint label={describeDetail(entry.detail)}>
-                      <span className="line-clamp-2 max-w-80 break-words">
-                        {describeDetail(entry.detail)}
-                      </span>
-                    </Hint>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </AdminTable>
-      ) : null}
+      </AdminPanelHeader>
+      <SwitchingContent query={query}>
+        <QueryState
+          query={query}
+          empty={!items.length}
+          emptyIcon={ScrollText}
+          emptyText={action ? "没有这类操作的记录" : "还没有操作记录"}
+          onClearFilters={action ? () => setFilters({ action: "" }) : undefined}
+          skeleton={<AuditSkeleton />}
+        />
+        <div className="grid gap-6">
+          {byDay(items).map(({ day, entries }) => (
+            <section key={day}>
+              <h3 className="text-sm font-semibold">{day}</h3>
+              <AdminLedger label={day} narrow="auto minmax(0,1fr)" className="mt-2">
+                {entries.map((entry) => (
+                  <EntryRow key={entry.id} entry={entry} />
+                ))}
+              </AdminLedger>
+            </section>
+          ))}
+        </div>
+      </SwitchingContent>
       <Pager {...list.pager} />
     </div>
   );

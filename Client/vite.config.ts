@@ -66,8 +66,9 @@ export default defineConfig(({ command }) => {
     build: {
       sourcemap: uploadSourcemaps ? "hidden" : false,
       // 字体分片只在 unicode-range 命中时才下载；小于内联阈值的分片若被写成 base64 塞进渲染阻塞的
-      // 主样式表，每个玩家都要白白下载它。字体一律输出成文件，其余资源沿用默认阈值。
-      assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
+      // 主样式表，每个玩家都要白白下载它。提示音同理：首次点击后才用得到，不能内联进入口脚本。
+      // 这两类一律输出成文件，其余资源沿用默认阈值。
+      assetsInlineLimit: (file) => (/\.(?:woff2|mp3)$/.test(file) ? false : undefined),
       rolldownOptions: {
         treeshake: {
           // 歌词播放器只用 AMLL 的 DOM 歌词组件，不用它的 WebGL 背景渲染（同包导出，靠 pixi 驱动）。

@@ -262,7 +262,7 @@ describe("解散通知", () => {
     const cleared: string[] = [];
     const ctx = {
       ...createContext(),
-      recorder: { record() {}, finishRoom: (end: GameRoomEnd) => ended.push(end) },
+      recorder: { record: () => null, finishRoom: (end: GameRoomEnd) => ended.push(end) },
       timers: { clear: (roomId: string) => cleared.push(roomId) },
     };
     const first = makeSeat("A");

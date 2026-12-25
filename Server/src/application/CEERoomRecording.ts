@@ -1,11 +1,27 @@
-import type { CEERoom } from "../domain/CEEModel";
-import type { GameRecorder } from "../domain/GameRecord";
-import { isCEEAntiCheatRoom } from "../shared/Index";
+import type { CEEForfeit, CEERoom } from "../domain/CEEModel";
+import type { GameRecordEvent, GameRecorder } from "../domain/GameRecord";
+import { isCEEAntiCheatRoom, type CEEGuess } from "../shared/Index";
 import {
   ceeAntiCheatReviews,
   type CEEAntiCheatReviewQueue,
   type CEEGuessSignal,
 } from "./CEEAntiCheatSignals";
+
+/** 猜测与放弃、超时合成一条时间线。同一毫秒里猜测排后：提交猜测时先给到点的人扣次，猜中即结算。 */
+const ceeTimeline = (
+  forfeits: CEEForfeit[],
+  guesses: CEEGuess[],
+  guessEvent: (guess: CEEGuess) => GameRecordEvent
+): GameRecordEvent[] =>
+  [
+    ...forfeits.map((item) => ({
+      at: item.at,
+      type: item.kind,
+      playerIds: item.playerIds,
+      used: item.used,
+    })),
+    ...guesses.map(guessEvent),
+  ].sort((left, right) => left.at - right.at);
 
 /**
  * 增强房的对局记录与反作弊复核采集。
@@ -33,13 +49,17 @@ export class CEERoomRecording {
     }
     held.set(signal.guessId, signal);
   }
+  /** 快照恢复的房间停在结算阶段时，这一回合停机前已经交过：摘要是新对象，要重新登记才认得出来。 */
+  adoptRestored(room: CEERoom): void {
+    if (room.phase === "settled" && room.summary) this.recordedSummaries.add(room.summary);
+  }
   recordSettled(room: CEERoom): void {
     const { round, summary } = room;
     if (!round || !summary || this.recordedSummaries.has(summary)) return;
     this.recordedSummaries.add(summary);
     const signals = this.guessSignals.get(room.id) ?? new Map<string, CEEGuessSignal>();
     const nameOf = (playerId: string) => room.players.get(playerId)?.name ?? playerId;
-    this.gameRecorder.record({
+    const ref = this.gameRecorder.record({
       game: "cee",
       roomId: room.id,
       roomCreatedAt: room.createdAt,
@@ -55,6 +75,7 @@ export class CEERoomRecording {
       summary: {
         answer: { id: summary.answer.id, name: summary.answer.name, nameCn: summary.answer.nameCn },
         setter: room.setterPlayerId ? nameOf(room.setterPlayerId) : null,
+        setterId: room.setterPlayerId,
         winners: summary.winners.map((winner) => ({
           name: nameOf(winner.playerId),
           rank: winner.rank,
@@ -65,16 +86,38 @@ export class CEERoomRecording {
           nonstop: round.settings.nonstopMode,
           answer: round.settings.answerMode,
         },
+        maxAttempts: round.settings.maxAttempts,
+        // 反馈不存，回放时拿角色编号与这几项设置由题库现算。
+        feedback: {
+          metaTags: round.settings.metaTags,
+          subjectTagNum: round.settings.subjectTagNum,
+          characterTagNum: round.settings.characterTagNum,
+        },
+        seats: summary.scores.map((score) => ({
+          playerId: score.playerId,
+          team: room.players.get(score.playerId)?.team ?? null,
+          total: room.players.get(score.playerId)?.score,
+          rank: score.rank,
+          base: score.base,
+          firstGuess: score.firstGuess,
+          quickGuess: score.quickGuess,
+          partial: score.partial,
+          setter: score.setter,
+          reason: score.reason,
+        })),
       },
-      timeline: summary.guesses.map((guess) => {
+      timeline: ceeTimeline(round.forfeits, summary.guesses, (guess) => {
         const signal = signals.get(guess.id);
         return {
           at: guess.createdAt,
           type: "guess",
+          playerId: guess.playerId,
           name: guess.playerName,
+          characterId: guess.character.id,
           character: guess.character.nameCn || guess.character.name,
           correct: guess.correct,
           partial: guess.partial,
+          syncRound: guess.syncRound,
           ...(signal
             ? {
                 attempts: signal.attempts,
@@ -86,6 +129,7 @@ export class CEERoomRecording {
         };
       }),
     });
+    if (ref) summary.record = ref;
     this.collectReviews(room, summary.guesses, signals);
     this.guessSignals.delete(room.id);
   }

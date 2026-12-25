@@ -7,6 +7,7 @@ import { CEE_RANKED_AIGA_OPENING_ID } from "../domain/CEERankedBotProfile";
 import { assembleCEERankedOpenings } from "../domain/CEERankedOpeningBook";
 import { LocalBangumiProvider } from "./LocalBangumiProvider";
 import { readDatasetStatus } from "./BangumiMirrorStatus";
+import { DailyTaskRetry } from "./DailyTaskRetry";
 import { nextDailyRunAt, scheduleDatasetBackup } from "./DatasetBackup";
 import { scheduleTagDiffSync, syncTagDiff } from "./TagDiffSync";
 import { BangumiImageStore, type ImageStore } from "./BangumiImageStore";
@@ -62,6 +63,8 @@ export type BangumiDataRequest =
   | { id: number; method: "cee.getSubjects"; subjectIds: number[] }
   | { id: number; method: "cee.getRawCharacter"; characterId: number }
   | { id: number; method: "cee.getCharacter"; characterId: number; settings: CEESettings }
+  /** 一批角色只占一个排队名额；题库里没有的略过。 */
+  | { id: number; method: "cee.getCharacters"; characterIds: number[]; settings: CEESettings }
   | { id: number; method: "cee.chooseRandomCharacter"; settings: CEESettings; rolls: number[] }
   /** 排位题库：整档答案池 + 开局谱评估出的开局 + 题库外开局视图，一次性算好在 worker 里。 */
   | { id: number; method: "cee.rankedPool"; settings: CEESettings }
@@ -122,6 +125,8 @@ let songError: AppError | undefined;
 let ceeError: AppError | undefined;
 /** 备份定时器的停止函数；两条链路读的是同一个库，只起一份备份。 */
 let stopBackup: (() => void) | undefined;
+/** 新条目发现的当日补跑。 */
+let discovery: DailyTaskRetry | undefined;
 /** 标签增量定时的停止函数。 */
 let stopTagDiff: (() => void) | undefined;
 let tagDiff: TagDiffOptions | undefined;
@@ -261,17 +266,22 @@ const createUpdater = (request: InitRequest): void => {
   }
 };
 
-/** 每日维护：补上两份 dump 之间新出的作品与角色。没有这一步，搜索永远搜不到新番。 */
-const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => {
+const DISCOVERY_SOURCE = "maintenance.discoverNewSubjects";
+
+/**
+ * 每日维护：补上两份 dump 之间新出的作品与角色。没有这一步，搜索永远搜不到新番。
+ * 返回这一轮有没有全部成功，没成功的由补跑接着来；失败在这里记日志并留痕，不往外抛。
+ */
+const discoverNewSubjectsOnce = async (request: InitRequest): Promise<boolean> => {
   const base = (request.dataset.apiBase ?? "").trim();
-  if (!base) return; // 未配置上游地址时静默跳过（本地开发常见）。
+  if (!base) return true; // 未配置上游地址时静默跳过（本地开发常见）。
   try {
     const result = await requireCee().discoverNewSubjects(base, {
       // 刚入库的作品是这一刻从上游拿全的：登记为已刷新，免得刷新轮次又整条回源一遍。
       onImported: (subjectId) => updater?.markImported([subjectId]),
     });
     const { scan, characterScan } = result;
-    const summary =
+    const detail =
       `窗口自 ${result.window}，候选 ${result.candidates}，入库 ${result.added}，` +
       `跳过 ${result.skipped}（其中近几天查过 ${result.deferred}），失败 ${result.failed}` +
       (scan
@@ -290,24 +300,43 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
     ].join("；");
     postLog(
       result.failed || result.indexError ? "warn" : "info",
-      "maintenance.discoverNewSubjects",
-      `新条目发现：${summary}${sample ? `（${sample}）` : ""}`
+      DISCOVERY_SOURCE,
+      `新条目发现：${detail}${sample ? `（${sample}）` : ""}`
     );
     updater?.recordMaintenanceRun({
       task: "discovery",
       ok: result.failed === 0,
-      summary,
+      // 后台只看结果；窗口、游标这些排查用的数字留在上面那行日志里。
+      summary: `新收录 ${result.added} 部作品${result.failed ? `，${result.failed} 部没成功` : ""}`,
       error: sample || null,
     });
+    return result.failed === 0;
   } catch (error) {
+    postLog("warn", DISCOVERY_SOURCE, "新条目发现失败", error);
     updater?.recordMaintenanceRun({
       task: "discovery",
       ok: false,
-      summary: "新条目发现失败",
+      summary: "收录失败",
       error: error instanceof Error ? error.message : String(error),
     });
-    throw error;
+    return false;
   }
+};
+
+/** 重启会丢掉排好的补跑：上次的结果留在数据集里，没成功就接着补，不必等到明天。 */
+const scheduleDiscovery = (request: InitRequest): DailyTaskRetry => {
+  const retry = new DailyTaskRetry({
+    run: () => discoverNewSubjectsOnce(request),
+    onScheduled: (delayMs) =>
+      postLog(
+        "info",
+        DISCOVERY_SOURCE,
+        `新条目发现上次没有全部成功，${Math.ceil(delayMs / 60_000)} 分钟后补跑`
+      ),
+  });
+  const last = updater?.lastMaintenanceRun("discovery");
+  if (last && !last.ok) retry.resume(last.finishedAt);
+  return retry;
 };
 
 /**
@@ -319,6 +348,8 @@ const discoverNewSubjectsDaily = async (request: InitRequest): Promise<void> => 
  */
 const scheduleRuntimeMaintenance = (request: InitRequest): void => {
   if (request.dataset.readonly) return;
+  const daily = scheduleDiscovery(request);
+  discovery = daily;
   stopBackup = scheduleDatasetBackup({
     dbPath: request.dataset.dbPath,
     backupPath: `${request.dataset.dbPath}.backup`,
@@ -327,12 +358,12 @@ const scheduleRuntimeMaintenance = (request: InitRequest): void => {
       updater?.recordMaintenanceRun({
         task: "backup",
         ok,
-        summary: ok ? "快照已更新" : "快照失败",
+        summary: ok ? "已备份" : "备份失败",
         error,
       }),
     // 备份期间停更新器：VACUUM INTO 出一致快照，别让写入拖长它。
     onBackup: { pause: () => updater?.pause(), resume: () => updater?.resume() },
-    onDailyTask: () => discoverNewSubjectsDaily(request),
+    onDailyTask: () => daily.runDaily(),
   });
   // 角色标签增量（CCB-TagsCI 产出）：定时拉取，不依赖任何外部触发。
   stopTagDiff = tagDiff
@@ -430,6 +461,8 @@ const closeRuntime = async (): Promise<true> => {
   stopTagDiff = undefined;
   stopBackup?.();
   stopBackup = undefined;
+  discovery?.stop();
+  discovery = undefined;
   await Promise.allSettled([cee, song].map((database) => Promise.resolve(database?.close())));
   enrichment?.close();
   enrichment = undefined;
@@ -460,8 +493,8 @@ const dispatchSongRequest = async (
 };
 
 /**
- * 开局谱角色的视图：数据集里没有她时返回 undefined（开局谱来自全库分析，本档题库可能没她），
- * 库损坏或未就绪之类的故障必须照原样抛出，否则题库会被静默降级成人机没有开局谱。
+ * 允许缺席的角色视图：开局谱来自全库分析，回放里的角色可能已经下架，数据集里没有时返回 undefined。
+ * 库损坏或未就绪之类的故障必须照原样抛出，否则会被静默降级成人机没有开局谱、回放没有资料。
  */
 const viewOfCharacter = async (
   repository: CEECharacterRepository,
@@ -493,6 +526,14 @@ const dispatchCeeRequest = async (
       return repository.getRawCharacter(request.characterId);
     case "cee.getCharacter":
       return repository.getCharacter(request.characterId, request.settings);
+    case "cee.getCharacters": {
+      const views: CEECharacterView[] = [];
+      for (const id of request.characterIds) {
+        const view = await viewOfCharacter(repository, id, request.settings);
+        if (view) views.push(view);
+      }
+      return views;
+    }
     case "cee.chooseRandomCharacter": {
       let cursor = 0;
       return repository.chooseRandomCharacter(request.settings, () => {

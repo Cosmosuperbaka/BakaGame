@@ -1,13 +1,11 @@
 import { Badge } from "@/components/ui/Badge";
-import { ROLE_LABELS } from "@/config/WhoIsFakerPresentation";
-import {
-  REMOVAL_REASON_TEXT,
-  groupHistoryByDay,
-  historyEntryTitle,
-  playerNameOf,
-} from "@/lib/WhoIsFakerHistory";
+import { groupHistoryByDay, historyEntryTitle, playerNameOf } from "@/lib/WhoIsFakerHistory";
 import { OutcomeLine, VoteRow } from "../layout/FakerVoteLines";
-import { ABSTAIN_TARGET_ID } from "@bakagame/shared/values";
+import {
+  ABSTAIN_TARGET_ID,
+  FAKER_ROLE_LABELS,
+  FAKER_REMOVAL_REASON_TEXT,
+} from "@bakagame/shared/values";
 import type { PublicPlayerView, RoundHistoryEntry } from "@bakagame/shared";
 
 function EntryBody({ entry, players }: { entry: RoundHistoryEntry; players: PublicPlayerView[] }) {
@@ -50,7 +48,7 @@ function EntryBody({ entry, players }: { entry: RoundHistoryEntry; players: Publ
                 <VoteRow
                   dense
                   key={action.actorId}
-                  actor={`${nameOf(action.actorId)}（${ROLE_LABELS[action.actorRole]}）`}
+                  actor={`${nameOf(action.actorId)}（${FAKER_ROLE_LABELS[action.actorRole]}）`}
                   verb={action.targetId ? "刀了" : "选择"}
                   target={action.targetId ? nameOf(action.targetId) : "不行动"}
                   muted={!action.targetId}
@@ -80,7 +78,7 @@ function EntryBody({ entry, players }: { entry: RoundHistoryEntry; players: Publ
       return (
         <p className="text-xs">
           <span className="font-medium">{nameOf(entry.playerId)}</span>
-          <span className="text-muted-foreground"> {REMOVAL_REASON_TEXT[entry.reason]}</span>
+          <span className="text-muted-foreground"> {FAKER_REMOVAL_REASON_TEXT[entry.reason]}</span>
         </p>
       );
   }

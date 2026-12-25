@@ -58,7 +58,7 @@ database?.ready.then(
 const gameRecords = database
   ? new GameRecordService({ repository: new DatabaseGameRecordRepository(database), logger })
   : undefined;
-// 运行期旋钮在此创建：测试房开关要在三款玩法构造之前就位（组合根装配时取用），三款共用同一份策略。
+// 运行期设置在此创建：测试房开关要在三款玩法构造之前就位（组合根装配时取用），三款共用同一份策略。
 // 缺省关闭——策略现读开关，关闭时测试房号是非法房号。
 const settings = new AppSettings({
   repository: database ? new DatabaseAppSettingRepository(database) : undefined,

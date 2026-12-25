@@ -23,7 +23,7 @@ const DEFAULT_WEB_BUNDLE_MANIFEST_URL = "https://cdn.baka.website/files/BakaGame
 
 /**
  * 客户端通道与上游互通（T0/T2/T3 混合，逐条见 `env/Registry.ts`）：
- * 版本门槛与解灰开关属于运行期可改的运营旋钮（T3，见 `app_setting`），
+ * 版本门槛与解灰开关属于运行期设置（T3，见 `app_setting`），
  * 信任基准（包名与签名摘要）与上游密钥仍是引导项（T1）。
  * 分层口径见 `Agents/Conventions.md` §5。
  */
@@ -60,7 +60,7 @@ export interface EnvClientChannel {
   enableGeneralUnblock?: boolean;
   /** QQ 音乐匿名补充检索：默认开启；关闭后没有 QQ 账号的房间只搜网易云。 */
   enableAnonymousQqSearch?: boolean;
-  /** CEE 排位赛入口的缺省可见性：默认开启，线上生效值由运行期旋钮覆盖。 */
+  /** CEE 排位赛入口的缺省可见性：默认开启，线上生效值由运行期设置覆盖。 */
   enableCeeRankedEntry?: boolean;
   /** 测试房开关的缺省值：缺省关闭，只有显式写 true 才打开。 */
   enableTestRooms?: boolean;

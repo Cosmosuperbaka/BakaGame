@@ -265,6 +265,12 @@ export const CONTRIBUTING_MODELS: readonly ContributingCompany[] = [
         logo: "claude",
         url: "https://www.anthropic.com/claude-fable-and-mythos-5-2",
       },
+      {
+        name: "Claude Opus 5.6",
+        releasedAt: "2026-12-21",
+        logo: "claude",
+        url: "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+      },
     ],
   },
   {
@@ -317,6 +323,12 @@ export const SPECIAL_THANKS: readonly SpecialThanksEntry[] = [
     description: "提供了角色标签数据",
     url: "https://zh.moegirl.org.cn/",
     icon: "moegirl",
+  },
+  {
+    name: "VCSL",
+    description: "提供了提示音用的真实乐器录音",
+    url: "https://github.com/sgossner/VCSL",
+    icon: "music",
   },
 ];
 

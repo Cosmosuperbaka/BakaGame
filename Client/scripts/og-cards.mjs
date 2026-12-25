@@ -49,6 +49,9 @@ function lightTokens() {
     "--font-serif",
     "--font-kai",
     "--font-mono",
+    "--weight-normal",
+    "--weight-semibold",
+    "--weight-bold",
   ]
     .map(pick)
     .join("\n");
@@ -93,6 +96,8 @@ const pageStyle = () => `
     background-size: 160px 160px;
     color: var(--foreground);
     font-family: var(--font-kai);
+    font-weight: var(--weight-normal);
+    text-autospace: normal;
   }
   /* 一张摆在桌上的牌：细边框画出牌面，不加阴影与色块。 */
   .frame {
@@ -119,7 +124,7 @@ const pageStyle = () => `
 const shell = (body) => `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
 <base href="${fileUrl(path.join(clientDir, "src"))}/" />
-<link rel="stylesheet" href="${fileUrl(require.resolve("@fontsource-variable/libre-baskerville/index.css"))}" />
+<link rel="stylesheet" href="${fileUrl(require.resolve("@fontsource-variable/source-serif-4/index.css"))}" />
 <link rel="stylesheet" href="${fileUrl(require.resolve("@fontsource-variable/jetbrains-mono/index.css"))}" />
 <style>${pageStyle()}</style></head>
 <body><div class="frame"></div>${body}</body></html>`;
@@ -129,18 +134,18 @@ function gameCard({ title, zh, line, icon, path: route }) {
   <div style="position:absolute;left:96px;right:96px;top:96px;bottom:150px;display:flex;align-items:center;gap:64px;">
     <img src="${icon}" alt="" style="width:264px;height:264px;object-fit:cover;border-radius:10px;border:2px solid var(--border);flex:none;" />
     <div style="min-width:0;">
-      <div class="serif" style="font-size:84px;font-weight:700;line-height:1.1;">${title}</div>
-      ${zh ? `<div class="serif" style="font-size:46px;font-weight:600;margin-top:22px;">${zh}</div>` : ""}
+      <div class="serif" style="font-size:84px;font-weight:var(--weight-bold);line-height:1.1;">${title}</div>
+      ${zh ? `<div class="serif" style="font-size:46px;font-weight:var(--weight-semibold);margin-top:22px;">${zh}</div>` : ""}
       <div class="muted" style="font-size:32px;margin-top:26px;">${line}</div>
     </div>
   </div>
-  <div class="footer"><span class="serif muted" style="font-weight:700;">BakaGame</span><span class="mono muted">${route}</span></div>`);
+  <div class="footer"><span class="serif muted" style="font-weight:var(--weight-semibold);">BakaGame</span><span class="mono muted">${route}</span></div>`);
 }
 
 function homeCard({ logo, line }) {
   return shell(`
   <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:40px;padding-bottom:20px;">
-    <div class="serif" style="display:flex;align-items:center;gap:28px;font-size:120px;font-weight:700;line-height:1;">
+    <div class="serif" style="display:flex;align-items:center;gap:28px;font-size:120px;font-weight:var(--weight-bold);line-height:1;">
       Baka<img src="${logo}" alt="" style="height:132px;border-radius:10px;" />Game
     </div>
     <div class="muted" style="font-size:38px;">${line}</div>

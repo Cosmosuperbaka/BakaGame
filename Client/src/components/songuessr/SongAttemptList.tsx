@@ -1,3 +1,4 @@
+import { SONG_ATTEMPT_LABELS } from "@bakagame/shared/values";
 import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -65,20 +66,17 @@ function FeedbackBadge({
 }
 
 /** 每条猜测的结果图标；可读名挂在图标上（`role="img"`），不另占一段文字。 */
-const RESULT_MARK: Record<
-  SongGuessAttempt["result"],
-  { icon: LucideIcon; tone: string; label: string }
-> = {
-  correct: { icon: Check, tone: "text-success", label: "猜对" },
-  timeout: { icon: Clock3, tone: "text-warning", label: "超时" },
-  gaveUp: { icon: Flag, tone: "text-muted-foreground", label: "投降" },
-  wrong: { icon: X, tone: "text-destructive", label: "猜错" },
+const RESULT_MARK: Record<SongGuessAttempt["result"], { icon: LucideIcon; tone: string }> = {
+  correct: { icon: Check, tone: "text-success" },
+  timeout: { icon: Clock3, tone: "text-warning" },
+  gaveUp: { icon: Flag, tone: "text-muted-foreground" },
+  wrong: { icon: X, tone: "text-destructive" },
 };
 
 function attemptText(attempt: SongGuessAttempt) {
   if (attempt.guessedAnime) return attempt.guessedAnime.nameCn || attempt.guessedAnime.name;
   if (attempt.guessedSong) return `${attempt.guessedSong.title} · ${attempt.guessedSong.artist}`;
-  return attempt.result === "gaveUp" ? "投降" : "超时";
+  return SONG_ATTEMPT_LABELS[attempt.result];
 }
 
 function AttemptFeedback({ feedback }: { feedback: NonNullable<SongGuessAttempt["feedback"]> }) {
@@ -152,7 +150,7 @@ export function SongAttemptList({
                   <div className="flex min-w-24 items-center gap-2">
                     <mark.icon
                       role="img"
-                      aria-label={mark.label}
+                      aria-label={SONG_ATTEMPT_LABELS[attempt.result]}
                       className={cn("h-4 w-4 shrink-0", mark.tone)}
                     />
                     <span className="min-w-0 break-words text-sm">

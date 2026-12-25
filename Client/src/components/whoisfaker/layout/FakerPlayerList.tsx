@@ -46,6 +46,10 @@ export interface PlayerListProps {
   onMarkChange: (playerId: string, mark: PlayerMark) => void;
   /** 结算后公开的身份，叠加在出题人视角之上 */
   revealedRoles?: Map<string, WhoIsFakerRole>;
+  /** 不知道总分的人（回放旧记录）；对局里恒为空 */
+  unknownScores?: ReadonlySet<string>;
+  /** 刚刚发言的人（回放）；对局里恒为空 */
+  speakingId?: string;
   /**
    * 展开发言历史时传入。
    * 发言单元格直接渲染进玩家行内，对齐由 DOM 结构保证，
@@ -76,6 +80,8 @@ export function FakerPlayerList(props: PlayerListProps) {
     playerMarks,
     onMarkChange,
     revealedRoles,
+    unknownScores,
+    speakingId,
     history,
     compact = false,
   } = props;
@@ -148,6 +154,8 @@ export function FakerPlayerList(props: PlayerListProps) {
       onMarkChange,
       onKick: kick,
       onTransferHost: transferHost,
+      scoreUnknown: unknownScores?.has(player.id),
+      speaking: player.id === speakingId,
       actionsPending: pending,
     };
 

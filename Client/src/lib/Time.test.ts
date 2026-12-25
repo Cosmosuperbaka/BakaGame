@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordClockSample, resetClockSample } from "@/stores/UseServerClock";
-import { formatAbsoluteTime, formatRelativeTime } from "./Time";
+import { formatAbsoluteTime, formatRelativeTime, formatRoughSpan } from "./Time";
 
 /** 固定「现在」，否则跨秒的用例会在测试机慢时抖成上一档。 */
 const NOW = new Date("2026-10-06T09:00:00Z");
@@ -87,5 +87,18 @@ describe("formatAbsoluteTime", () => {
 
   it("returns the input untouched when it is not a date", () => {
     expect(formatAbsoluteTime("不是时间")).toBe("不是时间");
+  });
+});
+
+describe("formatRoughSpan", () => {
+  it.each([
+    [45 * MINUTE, "45 分钟"],
+    [2 * HOUR, "2 小时"],
+    [90 * MINUTE, "1 小时 30 分"],
+    [7 * DAY, "7 天"],
+    [36 * HOUR, "1 天 12 小时"],
+    [20_000, "1 分钟"],
+  ])("%d 毫秒写成「%s」", (milliseconds, text) => {
+    expect(formatRoughSpan(milliseconds)).toBe(text);
   });
 });

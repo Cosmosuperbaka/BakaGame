@@ -244,7 +244,10 @@ describe("SonGuessrService", () => {
       musicProvider: provider,
       random: { nextInt: () => 0 },
       gameRecorder: {
-        record: (round) => records.push(structuredClone(round)),
+        record: (round) => ({
+          id: `record-${records.push(structuredClone(round))}`,
+          round: round.roundNumber,
+        }),
         finishRoom: () => {},
       },
     });
@@ -255,6 +258,7 @@ describe("SonGuessrService", () => {
     const hostState = lastEvent<SonGuessrPrivateState>(host, "song.game.privateState");
     await joinRoom(service, guest, "记录玩家");
     await startRound(service, host, guest, hostState.playerId);
+    const playing = lastEvent<SonGuessrRoomSnapshot>(guest, "song.room.snapshot").currentRound!;
     await execute(service, guest, {
       id: "record-audio",
       type: "song.game.audioReady",
@@ -281,12 +285,30 @@ describe("SonGuessrService", () => {
       game: "song",
       roomId: "1234",
       roundNumber: 1,
-      summary: { song: { id: "answer" }, submitter: "房主", correct: ["记录玩家"], skipped: false },
+      summary: {
+        song: {
+          id: "answer",
+          clip: { startTime: playing.lyricClip.startTime, endTime: playing.lyricClip.endTime },
+          chorus: { startTime: expect.any(Number) },
+        },
+        submitter: "房主",
+        correct: ["记录玩家"],
+        skipped: false,
+      },
     });
     expect(record!.timeline.map((event) => event.result)).toEqual(["wrong", "correct"]);
     const guestRecord = record!.players.find((player) => player.name === "记录玩家");
     expect(guestRecord).toMatchObject({ userId: "user-guest" });
     expect(guestRecord!.score).toBeGreaterThan(0);
+    expect(record!.timeline[0]).toMatchObject({
+      playerId: guestRecord!.playerId,
+      guessNumber: 1,
+      facts: { sharedTags: expect.any(Array) },
+    });
+    expect(record!.summary.submitterId).toBe(hostState.playerId);
+    expect(
+      lastEvent<SonGuessrRoomSnapshot>(guest, "song.room.snapshot").roundSummary?.record
+    ).toEqual({ id: "record-1", round: 1 });
   });
 
   test("结算后补发旧 audioReady 会被幂等忽略", async () => {

@@ -85,7 +85,7 @@ export interface AdminServiceOptions {
   siteStats: SiteStatsRepository;
   /** 身份徽章的授予关系；目录由启动时补齐，这里只读写账号与徽章的关系。 */
   badges: BadgeRepository;
-  /** 运行期旋钮（T3）：后台读它的内存快照，写它经校验后落 `app_setting`。 */
+  /** 运行期设置（T3）：后台读它的内存快照，写它经校验后落 `app_setting`。 */
   settings: AppSettings;
   /** 未配置 `SENTRY_API_TOKEN` 时为 null，概览展示未配置。 */
   sentry: SentryApiClient | null;
@@ -201,13 +201,6 @@ export class AdminService {
       detail: detail ?? null,
       createdAt: new Date(this.now()),
     });
-  }
-
-  /** 按 ID 读库校验：会话 Cookie 缓存里的角色可能已过期，降级与封禁必须立即生效。 */
-  async requireAdmin(userId: string): Promise<void> {
-    const row = await this.findUser(userId);
-    if (!row || row.role !== "admin" || row.banned)
-      throw new AppError("FORBIDDEN", "需要管理员权限");
   }
 
   // ==================== 用户 ====================
@@ -403,9 +396,11 @@ export class AdminService {
   }
 
   async getFeedback(id: string): Promise<AdminFeedbackDetail> {
-    const record = await this.options.feedback.get(id);
+    const [record, replies] = await Promise.all([
+      this.options.feedback.get(id),
+      this.options.feedback.replies(id),
+    ]);
     if (!record) throw new AppError("NOT_FOUND", "反馈不存在");
-    const replies = await this.options.feedback.replies(id);
     const users = await this.usersById([record.userId, ...replies.map((reply) => reply.authorId)]);
     return {
       ...this.toAdminFeedback(record, users),
@@ -515,7 +510,7 @@ export class AdminService {
     input: { id: string; status: CEEAntiCheatReviewStatus }
   ): Promise<{ ok: true }> {
     if (!(await this.options.reviews.exists(input.id)))
-      throw new AppError("NOT_FOUND", "复核条目不存在");
+      throw new AppError("NOT_FOUND", "这条记录已经不在了");
     await this.audit(actorId, "antiCheat.setStatus", "antiCheatReview", input.id, {
       to: input.status,
     });
@@ -574,12 +569,12 @@ export class AdminService {
 
   async bangumiMirrorStatus(): Promise<AdminBangumiMirrorStatus> {
     if (!this.options.bangumiMirror) {
-      throw new AppError("BANGUMI_DATA_UNAVAILABLE", "镜像状态未启用");
+      throw new AppError("BANGUMI_DATA_UNAVAILABLE", "作品资料库没有启用");
     }
     return this.options.bangumiMirror.status();
   }
 
-  // ==================== 运行期旋钮（T3） ====================
+  // ==================== 运行期设置（T3） ====================
 
   /** 环境变量缺省、库内覆盖值与当前生效值一起给出；`updatedBy` 解析成管理员昵称。 */
   async listRuntimeSettings(): Promise<AdminRuntimeSetting[]> {
@@ -592,7 +587,7 @@ export class AdminService {
   }
 
   /**
-   * 改一个旋钮：先过校验（取值与是否配了数据库），再写审计、后落库 ——
+   * 改一项运行期设置：先过校验（取值与是否配了数据库），再写审计、后落库 ——
    * 与其余后台动作同一口径，被拒的请求不会留下一条没发生的审计。
    */
   async updateRuntimeSetting(
@@ -608,7 +603,8 @@ export class AdminService {
   // ==================== 状态页事件 ====================
 
   private requireStatusEvents(): StatusEventRepository {
-    if (!this.options.statusEvents) throw new AppError("STATUS_EVENTS_DISABLED", "状态事件未启用");
+    if (!this.options.statusEvents)
+      throw new AppError("STATUS_EVENTS_DISABLED", "状态公告没有启用");
     return this.options.statusEvents;
   }
 
@@ -622,7 +618,7 @@ export class AdminService {
     if (status !== undefined && !(allowed as readonly string[]).includes(status)) {
       throw new AppError(
         "BAD_REQUEST",
-        kind === "incident" ? "故障事件不能使用维护窗口的进度" : "维护窗口不能使用故障事件的进度"
+        kind === "incident" ? "故障公告不能用维护的进度" : "维护公告不能用故障的进度"
       );
     }
     return status ?? (kind === "incident" ? "investigating" : "scheduled");
@@ -636,7 +632,7 @@ export class AdminService {
   ): number | null {
     if (kind === "incident") return null;
     if (plannedEndAt === null || plannedEndAt <= startedAt)
-      throw new AppError("BAD_REQUEST", "维护窗口需要晚于开始时刻的结束时间");
+      throw new AppError("BAD_REQUEST", "维护公告要填预计结束时间，而且要晚于开始时间");
     return plannedEndAt;
   }
 
@@ -679,7 +675,7 @@ export class AdminService {
   ): Promise<PublicStatusEvent> {
     const repository = this.requireStatusEvents();
     const existing = await repository.get(this.options.environment, input.id);
-    if (!existing) throw new AppError("NOT_FOUND", "状态事件不存在");
+    if (!existing) throw new AppError("NOT_FOUND", "这条公告已经不在了");
 
     // 状态推进与结束时刻同步：改成已恢复/已完成补上时刻，改回进行中清空，单独改正文不动它。
     let resolvedAt: number | null | undefined;
@@ -711,7 +707,7 @@ export class AdminService {
   async deleteStatusEvent(actorId: string, id: number): Promise<{ ok: true }> {
     const repository = this.requireStatusEvents();
     const existing = await repository.get(this.options.environment, id);
-    if (!existing) throw new AppError("NOT_FOUND", "状态事件不存在");
+    if (!existing) throw new AppError("NOT_FOUND", "这条公告已经不在了");
     await this.audit(actorId, "statusEvent.delete", "statusEvent", String(id), {
       title: existing.title,
       kind: existing.kind,
@@ -731,21 +727,15 @@ export class AdminService {
     // 北京时间当天 0 点对应的 UTC 时刻：库内时间一律 UTC。
     const startOf = (day: string) => new Date(`${day}T00:00:00+08:00`);
     const today = dayList.at(-1)!;
-    const { internalAdapter } = await this.context();
-    const [total, admins, banned, newToday, feedback, visits, pages, signups, games] =
-      await Promise.all([
-        internalAdapter.countTotalUsers([]),
-        internalAdapter.countTotalUsers([{ field: "role", value: "admin" }]),
-        internalAdapter.countTotalUsers([{ field: "banned", value: true }]),
-        internalAdapter.countTotalUsers([
-          { field: "createdAt", operator: "gte", value: startOf(today) },
-        ]),
-        this.options.feedback.countByStatus(),
-        this.options.siteStats.daily(firstDay),
-        this.options.siteStats.pages(firstDay, 20),
-        this.options.siteStats.newUsers(startOf(firstDay)),
-        this.options.gameRecords.dailyCounts(startOf(firstDay)),
-      ]);
+    const [users, feedback, antiCheatOpen, visits, pages, signups, games] = await Promise.all([
+      this.options.siteStats.userTotals(startOf(today)),
+      this.options.feedback.countByStatus(),
+      this.options.reviews.countOpen(),
+      this.options.siteStats.daily(firstDay),
+      this.options.siteStats.pages(firstDay, 20),
+      this.options.siteStats.newUsers(startOf(firstDay)),
+      this.options.gameRecords.dailyCounts(startOf(firstDay)),
+    ]);
     const visitsByDay = new Map(visits.map((row) => [row.day, row]));
     const signupsByDay = new Map(signups.map((row) => [row.day, row.count]));
     const live = Object.fromEntries(
@@ -765,13 +755,14 @@ export class AdminService {
       })
     ) as AdminOverview["live"];
     return {
-      users: { total, admins, banned, newToday },
+      users,
       feedback: {
         open: feedback.open ?? 0,
         processing: feedback.processing ?? 0,
         resolved: feedback.resolved ?? 0,
         closed: feedback.closed ?? 0,
       },
+      antiCheatOpen,
       live,
       daily: dayList.map((day) => {
         const dayGames = games.filter((row) => row.day === day);

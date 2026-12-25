@@ -16,6 +16,7 @@ import {
   wifPrivate,
   wifSnapshot,
 } from "@/stories/fixtures/WhoIsFaker";
+import { SETTLED_RECORD, signedInSeat, stubReplay } from "@/stories/fixtures/Replay";
 import WhoIsFakerRoomPage from "./WhoIsFakerRoomPage";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 
@@ -440,6 +441,23 @@ export const GameOverHost: Story = {
 export const GameOverPlayer: Story = {
   name: "游戏结束 · 玩家",
   beforeEach: () => presetWifRoom(wifSnapshot("over"), wifPrivate("me", "over")),
+};
+
+/** 登录的人打完就能看这局回放。 */
+export const GameOverReplay: Story = {
+  name: "游戏结束 · 可以看回放",
+  beforeEach: () => {
+    const snapshot = wifSnapshot("over");
+    presetWifRoom(
+      {
+        ...snapshot,
+        players: signedInSeat(snapshot.players, me.id),
+        summary: { ...snapshot.summary!, record: SETTLED_RECORD },
+      },
+      wifPrivate("me", "over")
+    );
+    return stubReplay("faker");
+  },
 };
 
 export const GameOverUndercoverWin: Story = {

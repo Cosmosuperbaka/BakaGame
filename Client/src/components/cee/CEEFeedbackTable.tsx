@@ -3,8 +3,6 @@ import { useState, type Ref } from "react";
 import { Check, Lightbulb } from "lucide-react";
 import type { CEECharacterView, CEEFeedback, CEEFeedbackValue, CEEGuess } from "@bakagame/shared";
 import { Badge } from "@/components/ui/Badge";
-import { ClampedText } from "@/components/ui/ClampedText";
-import { Collapsible } from "@/components/ui/Collapsible";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { Hint } from "@/components/ui/Tooltip";
 import {
@@ -20,13 +18,15 @@ import { listContainer, listItem, skeletonFade } from "@/lib/motion/Choreography
 import { useScrollFade } from "@/hooks/UseScrollFade";
 import { cn } from "@/lib/Utils";
 import { CEECharacterImage } from "./CEECharacterImage";
+import { CEEClueStrip } from "./CEEClueStrip";
 import {
   CEE_COMPARISON,
   CEE_FIELD_LABEL,
-  CEE_GENDER_TEXT,
   CEE_TONE_CLASS,
   CEE_UNKNOWN_NUMBER,
 } from "./CEEComparison";
+import { CEEGenderMark } from "./CEEGenderMark";
+import "./CEEFeedbackTable.css";
 
 type NumericField = Exclude<
   keyof CEEFeedback,
@@ -34,7 +34,7 @@ type NumericField = Exclude<
 >;
 
 /**
- * 一格数值：值与指向答案的箭头同处一个色块；成对的字段上下叠放，读屏先报字段名再报值。
+ * 一格数值：值与指向答案的箭头同处一个色块，性别画成符号；成对的字段上下叠放，读屏先报字段名再报值。
  * `flip` 只在新到的那一行上打开：色块挂 `clueFlipChip`，跟着行的错峰逐格翻开。
  */
 function ValueChip({
@@ -48,41 +48,27 @@ function ValueChip({
 }) {
   const { label, icon: Icon, tone } = CEE_COMPARISON[data.comparison];
   const missing = data.value === "" || data.value === "?" || data.value === CEE_UNKNOWN_NUMBER;
-  const text = missing
-    ? "未知"
-    : field === "gender"
-      ? (CEE_GENDER_TEXT[data.value as CEECharacterView["gender"]] ?? "未知")
-      : data.value;
   // 字段名只在读屏里出现，视觉上只剩数值与箭头；悬停补上「字段名：判定」，与读屏口径一致。
   return (
     <Hint label={`${CEE_FIELD_LABEL[field]}：${label}`}>
       <motion.span
         variants={flip ? clueFlipChip : undefined}
         className={cn(
-          "inline-flex h-7 min-w-14 items-center justify-center gap-0.5 rounded-md border px-1.5 tabular-nums",
+          "cee-feedback-chip inline-flex h-7 min-w-14 items-center justify-center gap-0.5 rounded-md border px-1.5 tabular-nums",
           CEE_TONE_CLASS[tone]
         )}
       >
         <span className="sr-only">{CEE_FIELD_LABEL[field]}</span>
-        <span>{text}</span>
+        {field === "gender" ? (
+          <span className="inline-flex">
+            <CEEGenderMark gender={missing ? "?" : (data.value as CEECharacterView["gender"])} />
+          </span>
+        ) : (
+          <span>{missing ? "未知" : data.value}</span>
+        )}
         <Icon className="size-3.5 shrink-0" role="img" aria-label={label} />
       </motion.span>
     </Hint>
-  );
-}
-
-/**
- * 一次猜测的关键判定（性别 / 人气 / 作品数 / 最高分），与反馈表同款芯片。
- * 回放逐步重演时用它保持同一套视觉与读屏口径。
- */
-export function CEEFeedbackChips({ feedback }: { feedback: CEEFeedback }) {
-  return (
-    <div className="flex flex-wrap gap-1">
-      <ValueChip field="gender" data={feedback.gender} />
-      <ValueChip field="popularity" data={feedback.popularity} />
-      <ValueChip field="appearancesCount" data={feedback.appearancesCount} />
-      <ValueChip field="rating" data={feedback.rating} />
-    </div>
   );
 }
 
@@ -106,20 +92,8 @@ function ValueCell({
   );
 }
 
-/** 共同作品：默认最多两行，书名多到放不下时行尾省略，右上角的箭头展开全文（`ClampedText`）。 */
-function SharedAppearances({ subjects }: { subjects: CEEFeedback["sharedAppearances"] }) {
-  const text = subjects
-    .map((subject) => subject.nameCn || subject.name || `作品 ${subject.id}`)
-    .join("、");
-  return (
-    <ClampedText label="共同作品" className="text-xs text-success" toggleClassName="text-success">
-      共同作品：{text}
-    </ClampedText>
-  );
-}
-
-// 角色列横向滚动时贴住左缘；底色须不透明，滚过的数值列才不会透出来。右缘一道细线把它与滚动区分开。
-// 容器窄于 30rem 时收起头像、收窄角色列：再窄就放不下带头像的整行，横滚前先让出这块宽度。
+// 内容偏宽要横滑时角色列贴住左缘；底色须不透明，滚过的数值列才不会透出来。右缘一道细线把它与滚动区分开。
+// 容器窄于 30rem 时整行放不下，换成 CEEFeedbackTable.css 里的两行排法，头像也收起。
 const pinned = "sticky left-0 shadow-[inset_-1px_0_0_var(--color-border)]";
 
 /** 角色名下的结果标记。新到的猜中行：格子翻完后「猜中」才盖上去，作为这一轮开奖的落锤。 */
@@ -143,130 +117,118 @@ function GuessOutcome({ guess, fresh }: { guess: CEEGuess; fresh: boolean }) {
   );
 }
 
+/** 有共同作品或游戏专属标签时，这次猜测下面另起一整行。 */
+const hasStrip = ({ feedback }: CEEGuess) =>
+  feedback.sharedAppearances.length > 0 || feedback.extraTags.length > 0;
+
 /**
- * 一次猜测。`fresh` 是表格挂载之后才到的猜测：旧行照常 `layout="position"` 下推，
- * 这一行不整行推入，而是角色名滑入、数值块逐格翻开、标签列最后显影（`clueFlip`）。
+ * 一次猜测占一个行组：上面是角色、数值与标签，有共同作品或游戏专属标签时下面再加一整行（`CEEClueStrip`），
+ * 角色列跨两行。这两样单独成列会把整表顶出横滚，挤进标签列又只剩几个字宽。
+ * `fresh` 是表格挂载之后才到的猜测：旧行照常 `layout="position"` 下推，
+ * 这一组不整体推入，而是角色名滑入、数值块逐格翻开、标签与线索行最后显影（`clueFlip`）。
+ * `shape` 变了才推行：表格上方的提示出现或消失时，行要随表头一起移动，不能各走各的。
  */
 function GuessRow({
   guess,
   showRound,
   fresh,
+  shape,
 }: {
   guess: CEEGuess;
   showRound: boolean;
   fresh: boolean;
+  shape: string;
 }) {
   const { character, feedback } = guess;
   const subtitle = character.nameCn && character.nameCn !== character.name ? character.nameCn : "";
+  const strip = hasStrip(guess);
   return (
-    <motion.tr
+    <motion.tbody
       variants={fresh ? clueFlipRow : listItem}
       custom={guess.correct}
       layout="position"
+      layoutDependency={shape}
       transition={clueFlip.push}
-      className="origin-left border-t align-middle"
+      className="origin-left align-middle"
     >
-      <th
-        scope="row"
-        className={cn(
-          pinned,
-          "z-panel w-[6rem] min-w-[6rem] bg-panel py-2 pr-2 pl-3 text-left font-normal @[30rem]:w-[9rem] @[30rem]:min-w-[9rem]",
-          guess.correct &&
-            (fresh
-              ? "shadow-[inset_-1px_0_0_var(--color-border)]"
-              : "shadow-[inset_3px_0_0_var(--color-success),inset_-1px_0_0_var(--color-border)]")
-        )}
-      >
-        {/* 新到的猜中行：左侧成功竖条与「猜中」一起在格子翻完后落下，作为开奖的落锤；落定后与静态竖条同一位置同一宽度。 */}
-        {guess.correct && fresh ? (
+      <tr>
+        <th
+          scope="row"
+          rowSpan={strip ? 2 : undefined}
+          className={cn(
+            pinned,
+            "z-panel bg-panel py-2 pr-2 pl-3 text-left font-normal @[30rem]:w-[9rem] @[30rem]:min-w-[9rem]"
+          )}
+        >
+          {/* 猜中的行左侧一道竖条；新到的那行，竖条与「猜中」一起在格子翻完后落下，作为开奖的落锤。 */}
+          {guess.correct ? (
+            <motion.span
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 w-[3px] origin-top bg-success"
+              {...(fresh ? clueHammerBar : {})}
+            />
+          ) : null}
           <motion.span
-            aria-hidden="true"
-            className="absolute inset-y-0 left-0 w-[3px] origin-top bg-success"
-            initial={clueHammerBar.initial}
-            animate={clueHammerBar.animate}
-            transition={clueHammerBar.transition}
-          />
-        ) : null}
-        <motion.span
-          variants={fresh ? clueFlipName : undefined}
-          className="flex items-center gap-2"
-        >
-          <CEECharacterImage character={character} className="hidden h-10 w-8 @[30rem]:flex" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            <span className="block leading-snug font-medium">
-              {character.name || character.nameCn}
-            </span>
-            {subtitle ? (
-              <span className="block text-xs text-muted-foreground">{subtitle}</span>
-            ) : null}
-            <span className="mt-0.5 flex flex-wrap items-center gap-x-1 text-2xs text-muted-foreground">
-              <span>{guess.playerName}</span>
-              {showRound ? (
-                <span className="whitespace-nowrap">· 第 {guess.syncRound} 轮</span>
+            variants={fresh ? clueFlipName : undefined}
+            className="flex items-center gap-2"
+          >
+            <CEECharacterImage character={character} className="hidden h-10 w-8 @[30rem]:flex" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <span className="block leading-snug font-medium">
+                {character.name || character.nameCn}
+              </span>
+              {subtitle ? (
+                <span className="block text-xs text-muted-foreground">{subtitle}</span>
               ) : null}
-              <GuessOutcome guess={guess} fresh={fresh} />
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-1 text-2xs text-muted-foreground">
+                <span>{guess.playerName}</span>
+                {showRound ? (
+                  <span className="whitespace-nowrap">· 第 {guess.syncRound} 轮</span>
+                ) : null}
+                <GuessOutcome guess={guess} fresh={fresh} />
+              </span>
             </span>
-          </span>
-        </motion.span>
-      </th>
-      <ValueCell feedback={feedback} fields={["gender", "popularity"]} flip={fresh} />
-      <ValueCell feedback={feedback} fields={["appearancesCount", "rating"]} flip={fresh} />
-      <ValueCell
-        feedback={feedback}
-        fields={["latestAppearance", "earliestAppearance"]}
-        flip={fresh}
-      />
-      <td className="py-2 pr-3 pl-2">
-        {/* 共同作品并入标签列首行：1440 宽房间页的游戏区不足 600px，单独成列会把整表顶出横滚。
-            容器窄于 26rem 时整表无论如何都要横滚，标签列取「容器宽 − 角色列 6rem − 本格内边距 1.25rem」：
-            滚到最右时恰好填满角色列右侧的可视区，不被贴边的角色列遮住开头，行也更矮。 */}
-        <motion.div
-          variants={fresh ? clueFlipFade : undefined}
-          className="min-w-[calc(100cqw-7.25rem)] space-y-1.5 @[26rem]:min-w-[7rem]"
-        >
-          {feedback.sharedAppearances.length ? (
-            <SharedAppearances subjects={feedback.sharedAppearances} />
-          ) : null}
-          {feedback.tags.length ? (
-            <div className="flex flex-wrap gap-1">
-              {/* 徽章正文（标签名或「已隐藏」）与配色已说清状态，不再挂 hover 复述一遍 */}
-              {feedback.tags.map((tag, index) => (
-                <Badge
-                  key={`${tag.kind}:${index}`}
-                  size="sm"
-                  variant={tag.matched && !tag.hidden ? "matched" : "muted"}
-                >
-                  {tag.hidden ? "已隐藏" : tag.text}
-                </Badge>
-              ))}
-            </div>
-          ) : !feedback.sharedAppearances.length ? (
-            <span className="text-muted-foreground">—</span>
-          ) : null}
-          {feedback.extraTags.length ? (
-            <Collapsible title="游戏专属标签" size="sm">
-              <div className="space-y-2 text-xs">
-                {feedback.extraTags.map((group) => (
-                  <section key={group.section} className="space-y-1">
-                    <h4 className="font-medium">{group.section}</h4>
-                    <div className="flex flex-wrap gap-1">
-                      {group.tags.map((tag) => (
-                        <Badge key={tag.text} size="sm" variant={tag.matched ? "matched" : "muted"}>
-                          {tag.text}
-                          {tag.matched ? (
-                            <Check className="size-3" role="img" aria-label="匹配" />
-                          ) : null}
-                        </Badge>
-                      ))}
-                    </div>
-                  </section>
+          </motion.span>
+        </th>
+        <ValueCell feedback={feedback} fields={["gender", "popularity"]} flip={fresh} />
+        <ValueCell feedback={feedback} fields={["appearancesCount", "rating"]} flip={fresh} />
+        <ValueCell
+          feedback={feedback}
+          fields={["latestAppearance", "earliestAppearance"]}
+          flip={fresh}
+        />
+        <td className="py-2 pr-3 pl-2">
+          <motion.div variants={fresh ? clueFlipFade : undefined} className="min-w-[7rem]">
+            {feedback.tags.length ? (
+              <div className="flex flex-wrap gap-1">
+                {/* 徽章正文（标签名或「已隐藏」）与配色已说清状态，不再挂 hover 复述一遍 */}
+                {feedback.tags.map((tag, index) => (
+                  <Badge
+                    key={`${tag.kind}:${index}`}
+                    size="sm"
+                    variant={tag.matched && !tag.hidden ? "matched" : "muted"}
+                  >
+                    {tag.hidden ? "已隐藏" : tag.text}
+                  </Badge>
                 ))}
               </div>
-            </Collapsible>
-          ) : null}
-        </motion.div>
-      </td>
-    </motion.tr>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            )}
+          </motion.div>
+        </td>
+      </tr>
+      {strip ? (
+        <tr>
+          <td colSpan={HEADERS.length} className="cee-clue-cell">
+            {/* 专属标签可能晚一步才查到：线索行后到时也淡入，不突然冒出来。 */}
+            <motion.div variants={clueFlipFade} className="cee-clue-strip">
+              <CEEClueStrip feedback={feedback} />
+            </motion.div>
+          </td>
+        </tr>
+      ) : null}
+    </motion.tbody>
   );
 }
 
@@ -280,7 +242,7 @@ const HEADERS: Array<{ key: string; lines: string[]; name?: string }> = [
 
 /**
  * 猜测反馈：一次猜测一行，最新的在最上面，紧挨搜索框。
- * 角色列贴住左缘，窄屏横向滚动时只移动数值与标签。
+ * 窄屏上一次猜测从上到下排开：角色与数值、标签、线索行。
  */
 export function CEEFeedbackTable({
   guesses,
@@ -329,6 +291,7 @@ function FeedbackRows({
   isFresh: (guess: CEEGuess) => boolean;
 }) {
   const [, scrollerRef] = useScrollFade<HTMLDivElement>("x");
+  const shape = rows.map((guess) => (hasStrip(guess) ? 2 : 1)).join("");
   return (
     // 外框管描边与底色，内层横滑：右缘还有列时淡出；左侧是钉住的名字列，不淡出。
     <div
@@ -342,48 +305,53 @@ function FeedbackRows({
         role="region"
         aria-label="猜测反馈"
       >
-        <table className="w-full text-sm">
-          <thead className="bg-muted text-xs text-muted-foreground">
-            <tr>
-              <th
-                scope="col"
-                className={cn(pinned, "z-sticky bg-muted py-2 pr-2 pl-3 text-left font-medium")}
-              >
-                角色
-              </th>
-              {HEADERS.map((header) => (
+        {/* 表格常是首屏就在的那一项：边界让之后到的猜测照常翻牌，而不是被当成首屏直接出现。 */}
+        <PresenceBoundary>
+          <motion.table
+            variants={listContainer(rows.length)}
+            initial="initial"
+            animate="animate"
+            className="cee-feedback-table w-full text-sm"
+          >
+            <thead className="bg-muted text-xs text-muted-foreground">
+              <tr>
                 <th
-                  key={header.key}
                   scope="col"
-                  aria-label={header.name}
-                  className={cn(
-                    "px-1 py-2 font-medium whitespace-nowrap last:pr-3",
-                    header.key === "tags" ? "px-2 text-left" : "text-center"
-                  )}
+                  className={cn(pinned, "z-sticky bg-muted py-2 pr-2 pl-3 text-left font-medium")}
                 >
-                  {header.lines.map((line) => (
-                    <span key={line} className="block leading-tight">
-                      {line}
-                    </span>
-                  ))}
+                  角色
                 </th>
-              ))}
-            </tr>
-          </thead>
-          {/* 表格常是首屏就在的那一项：边界让之后到的猜测照常翻牌，而不是被当成首屏直接出现。 */}
-          <PresenceBoundary>
-            <motion.tbody variants={listContainer(rows.length)} initial="initial" animate="animate">
-              {rows.map((guess) => (
-                <GuessRow
-                  key={guess.id}
-                  guess={guess}
-                  showRound={showRound}
-                  fresh={isFresh(guess)}
-                />
-              ))}
-            </motion.tbody>
-          </PresenceBoundary>
-        </table>
+                {HEADERS.map((header) => (
+                  <th
+                    key={header.key}
+                    scope="col"
+                    aria-label={header.name}
+                    data-tags={header.key === "tags" ? "" : undefined}
+                    className={cn(
+                      "px-1 py-2 font-medium whitespace-nowrap last:pr-3",
+                      header.key === "tags" ? "px-2 text-left" : "text-center"
+                    )}
+                  >
+                    {header.lines.map((line) => (
+                      <span key={line} className="block leading-tight">
+                        {line}
+                      </span>
+                    ))}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            {rows.map((guess) => (
+              <GuessRow
+                key={guess.id}
+                guess={guess}
+                showRound={showRound}
+                fresh={isFresh(guess)}
+                shape={shape}
+              />
+            ))}
+          </motion.table>
+        </PresenceBoundary>
       </div>
     </div>
   );

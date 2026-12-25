@@ -7,6 +7,14 @@ const state = vi.hoisted(() => ({
   isBakaClient: vi.fn(() => true),
   lastHandshakeHadTicket: vi.fn(() => false),
   waitForChannelTicket: vi.fn(async () => true),
+  captureClientLog: vi.fn(),
+  countClientMetric: vi.fn(),
+}));
+
+vi.mock("@/lib/Sentry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/Sentry")>()),
+  captureClientLog: state.captureClientLog,
+  countClientMetric: state.countClientMetric,
 }));
 
 vi.mock("@/lib/WebsocketClient", async (importOriginal) => {
@@ -31,6 +39,7 @@ vi.mock("@/lib/BakaChannel", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/BakaChannel")>();
   return {
     ...actual,
+    bakaChannel: () => ({ clientType: "desktop", platform: "windows", clientVersion: "9.9.9" }),
     bakaChannelQuery: () => "",
     isBakaClient: state.isBakaClient,
     lastHandshakeHadTicket: state.lastHandshakeHadTicket,
@@ -94,6 +103,61 @@ describe("CEE 客户端通道补偿", () => {
     });
     expect(state.refreshIdentity).not.toHaveBeenCalled();
     expect(state.send).not.toHaveBeenCalled();
+  });
+  // 命令在本地就被拦下、服务端没有任何记录：四种卡法必须各有一条分得开的日志。
+  it.each([
+    [
+      "no_ticket",
+      () => {
+        state.waitForChannelTicket.mockResolvedValue(false);
+      },
+    ],
+    [
+      "reconnect_failed",
+      () => {
+        state.waitForConnection.mockRejectedValue(new Error("timeout"));
+      },
+    ],
+    ["handshake_without_ticket", () => {}],
+    [
+      "refused_after_retry",
+      () => {
+        state.lastHandshakeHadTicket.mockReturnValue(true);
+        state.send.mockRejectedValue(refused);
+      },
+    ],
+  ])("通道没就绪时记下卡在哪一步：%s", async (reason, arrange) => {
+    arrange();
+
+    await expect(ceeWsClient.send("cee.ranked.status", {})).rejects.toMatchObject({
+      code: "CLIENT_CHANNEL_NOT_READY",
+    });
+    expect(state.captureClientLog.mock.calls).toEqual([
+      [
+        "客户端通道未就绪",
+        "warning",
+        {
+          reason,
+          command: "cee.ranked.status",
+          clientType: "desktop",
+          clientVersion: "9.9.9",
+          platform: "windows",
+        },
+      ],
+    ]);
+    expect(state.countClientMetric).toHaveBeenCalledExactlyOnceWith(
+      "bakagame.channel.not_ready",
+      1,
+      { reason }
+    );
+  });
+  it("换票成功就不留失败记录", async () => {
+    state.lastHandshakeHadTicket.mockReturnValueOnce(false).mockReturnValue(true);
+    state.send.mockResolvedValue({});
+
+    await ceeWsClient.send("cee.ranked.status", {});
+    expect(state.captureClientLog).not.toHaveBeenCalled();
+    expect(state.countClientMetric).not.toHaveBeenCalled();
   });
   it("普通建房完全不走通道补偿", async () => {
     state.send.mockResolvedValue({ roomId: "123456" });

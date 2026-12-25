@@ -1,5 +1,9 @@
 import type { BangumiProviderStatus } from "../infrastructure/FallbackBangumiProvider";
 import type { AdminBangumiMirrorStatus, BangumiMirrorSnapshot } from "../shared/BangumiMirror";
+import {
+  BANGUMI_MAINTENANCE_LABELS,
+  type BangumiMaintenanceTask,
+} from "../shared/BangumiMirrorValues";
 
 const HOUR_MS = 60 * 60 * 1_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -14,11 +18,11 @@ const TAG_DIFF_STALE_MS = DAY_MS;
 /** 索引与数据集的容差：新条目入库后索引异步写入，少量差异不值得打扰。 */
 const SEARCH_DRIFT_RATIO = 0.01;
 
-const MAINTENANCE_TASKS = [
-  { task: "discovery", label: "新条目发现", staleMs: DAILY_STALE_MS },
-  { task: "backup", label: "数据集备份", staleMs: DAILY_STALE_MS },
-  { task: "tagDiff", label: "角色标签增量", staleMs: TAG_DIFF_STALE_MS },
-] as const;
+const MAINTENANCE_TASKS: ReadonlyArray<{ task: BangumiMaintenanceTask; staleMs: number }> = [
+  { task: "discovery", staleMs: DAILY_STALE_MS },
+  { task: "backup", staleMs: DAILY_STALE_MS },
+  { task: "tagDiff", staleMs: TAG_DIFF_STALE_MS },
+];
 
 type Alert = AdminBangumiMirrorStatus["alerts"][number];
 export type BangumiMirrorAlertInput = Omit<AdminBangumiMirrorStatus, "generatedAt" | "alerts">;
@@ -30,7 +34,7 @@ const formatAge = (elapsed: number): string =>
 
 const datasetAlerts = ({ dataset }: BangumiMirrorAlertInput, now: number): Alert[] => {
   if (!dataset) {
-    return [{ level: "error", code: "dataset_unavailable", message: "本地数据集读取失败" }];
+    return [{ level: "error", code: "dataset_unavailable", message: "作品资料库读不出来" }];
   }
   // 还没有真实刷新时从基线登记算起：刚换库的前两天不算超期。
   const reference = dataset.latestRefreshAt ?? dataset.baselineAt;
@@ -39,7 +43,7 @@ const datasetAlerts = ({ dataset }: BangumiMirrorAlertInput, now: number): Alert
     {
       level: "warning",
       code: "refresh_stale",
-      message: `作品数据已超过 ${formatAge(now - reference)} 没有成功刷新`,
+      message: `作品资料已经 ${formatAge(now - reference)} 没有更新过`,
     },
   ];
 };
@@ -48,18 +52,22 @@ const updaterAlerts = ({ role, updater }: BangumiMirrorAlertInput, now: number):
   if (role === "reader") return [];
   if (!updater) {
     return [
-      { level: "warning", code: "updater_disabled", message: "更新器未启用，作品数据不会自动更新" },
+      {
+        level: "warning",
+        code: "updater_disabled",
+        message: "自动更新没有打开，作品资料不会变新",
+      },
     ];
   }
   if (!updater.running) {
-    return [{ level: "error", code: "updater_stopped", message: "更新器已停止" }];
+    return [{ level: "error", code: "updater_stopped", message: "自动更新停了" }];
   }
   const alerts: Alert[] = [];
   if (updater.lastRound?.error) {
     alerts.push({
       level: "warning",
       code: "updater_round_failed",
-      message: `最近一轮作品刷新失败：${updater.lastRound.error}`,
+      message: `最近一次更新没有成功：${updater.lastRound.error}`,
     });
   }
   const heartbeat = updater.lastRound?.at ?? updater.startedAt;
@@ -67,7 +75,7 @@ const updaterAlerts = ({ role, updater }: BangumiMirrorAlertInput, now: number):
     alerts.push({
       level: "error",
       code: "updater_stuck",
-      message: `更新器已超过 ${formatAge(now - heartbeat)} 没有完成一轮`,
+      message: `自动更新卡住了，已经 ${formatAge(now - heartbeat)} 没有跑完一轮`,
     });
   }
   return alerts;
@@ -79,7 +87,8 @@ const maintenanceAlerts = (status: BangumiMirrorAlertInput, now: number): Alert[
   const expected = MAINTENANCE_TASKS.filter(
     ({ task }) => task !== "tagDiff" || status.schedule.tagDiffConfigured
   );
-  return expected.flatMap(({ task, label, staleMs }) => {
+  return expected.flatMap(({ task, staleMs }) => {
+    const label = BANGUMI_MAINTENANCE_LABELS[task];
     const run = runs.find((item) => item.task === task);
     const alerts: Alert[] = [];
     if (run && !run.ok) {
@@ -87,7 +96,7 @@ const maintenanceAlerts = (status: BangumiMirrorAlertInput, now: number): Alert[
         // 没有错误摘要说明任务跑完了只是部分条目失败，不算故障。
         level: run.error ? "error" : "warning",
         code: `${task}_failed`,
-        message: `${label}最近一次未成功：${run.error ?? run.summary}`,
+        message: `「${label}」上次没有成功：${run.error ?? run.summary}`,
       });
     }
     // 没有记录时从进程启动算起：刚部署、每日任务还没轮到不算超期。
@@ -96,7 +105,7 @@ const maintenanceAlerts = (status: BangumiMirrorAlertInput, now: number): Alert[
       alerts.push({
         level: "warning",
         code: `${task}_stale`,
-        message: `${label}已超过 ${formatAge(now - reference)} 没有运行`,
+        message: `「${label}」已经 ${formatAge(now - reference)} 没有运行`,
       });
     }
     return alerts;
@@ -109,7 +118,13 @@ const hasDrifted = (indexed: number | null, stored: number, pending: number): bo
 const searchAlerts = ({ search, dataset }: BangumiMirrorAlertInput): Alert[] => {
   if (!search.configured) return [];
   if (!search.healthy) {
-    return [{ level: "error", code: "search_unhealthy", message: "搜索索引不可用" }];
+    return [
+      {
+        level: "error",
+        code: "search_unhealthy",
+        message: "作品和角色搜索连不上，玩家可能搜不出结果",
+      },
+    ];
   }
   if (!dataset || search.isIndexing) return [];
   const drifted =
@@ -120,7 +135,7 @@ const searchAlerts = ({ search, dataset }: BangumiMirrorAlertInput): Alert[] => 
     {
       level: "warning",
       code: "search_drift",
-      message: `搜索索引与数据集数量不一致：作品 ${search.subjects} / ${dataset.subjects}，角色 ${search.characters} / ${dataset.characters}`,
+      message: `搜索里的数量和资料库对不上：作品 ${search.subjects}（资料库 ${dataset.subjects}），角色 ${search.characters}（资料库 ${dataset.characters}）`,
     },
   ];
 };
@@ -129,7 +144,13 @@ const searchAlerts = ({ search, dataset }: BangumiMirrorAlertInput): Alert[] => 
 export function deriveBangumiMirrorAlerts(status: BangumiMirrorAlertInput, now: number): Alert[] {
   const degraded: Alert[] =
     status.provider.mode === "remote"
-      ? [{ level: "error", code: "local_degraded", message: "本地数据不可用，查询正走网络回源" }]
+      ? [
+          {
+            level: "error",
+            code: "local_degraded",
+            message: "本站的作品资料暂时用不了，正在直接向 Bangumi 查询，会慢一些",
+          },
+        ]
       : [];
   return [
     ...degraded,

@@ -122,6 +122,20 @@ describe("CEE 反作弊复核仓储（连接桩）", () => {
     expect(stub.queryAt(0).params).toEqual([50]);
   });
 
+  test("待复核条数只发一条计数语句，不取条目", async () => {
+    const stub = createDrizzleStub();
+    const repository = new AntiCheatReviewRepository(stub.database);
+    stub.reply([tupleOf("7")], [tupleOf(0)]);
+
+    expect(await repository.countOpen()).toBe(7);
+    expect(stub.queries).toHaveLength(1);
+    expect(stub.queryAt(0).statement).toBe(
+      "select count(*) from `cee_anti_cheat_review` where `cee_anti_cheat_review`.`status` = ?"
+    );
+    expect(stub.queryAt(0).params).toEqual(["open"]);
+    expect(await repository.countOpen()).toBe(0);
+  });
+
   test("近窗展开：登录账号按 userId 归并", async () => {
     const stub = createDrizzleStub();
     const repository = new AntiCheatReviewRepository(stub.database);

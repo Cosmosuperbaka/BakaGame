@@ -2,6 +2,7 @@ import { createBrowserRouter, matchRoutes, Navigate, type RouteObject } from "re
 import { GAME_IDS, GAME_ROUTES } from "@bakagame/shared/values";
 import { RouteErrorFallback } from "@/components/common/AppErrorFallback";
 import { PageLoadingFallback } from "@/components/common/PageLoadingFallback";
+import { adminRoute } from "@/config/AdminClient";
 import { GAME_CLIENT, lazyPage } from "@/config/GameClient";
 import { ABOUTS_PATH, ABOUTS_TAB_SEGMENTS } from "@/lib/AboutsTabs";
 import { RootLayout } from "@/layouts/RootLayout";
@@ -25,7 +26,8 @@ const routes: RouteObject[] = [
           { path: "*", element: <Navigate to={GAME_ROUTES[game].base} replace /> },
         ],
       })),
-      { path: "/admin", lazy: lazyPage(() => import("@/pages/AdminPage")) },
+      adminRoute,
+      { path: "/replay/:id", lazy: lazyPage(() => import("@/pages/GameReplayPage")) },
       // 关于项目：一张页面五个标签。更新日志、隐私说明、用户条款各有独立路径，其余标签挂在 ?tab= 上；
       // 子路由只用来认路径，页面本身挂在父路由上，切标签不会重新挂载。
       {

@@ -14,6 +14,7 @@ import { stripStaticSeo } from "./lib/StaticSeo";
 import { installMotionTokens } from "./lib/motion/CssTokens";
 import { initTheme } from "./lib/Theme";
 import { applySurfaceAttribute } from "./lib/BakaChannel";
+import { initSnowfall } from "./lib/Snowfall";
 import { initSoundEffects } from "./lib/SoundEffects";
 
 // 中文字体样式表：生产构建里 index.html 已非阻塞地加载它，这条导入只让构建把它拆成独立文件
@@ -30,6 +31,8 @@ initTheme();
 applySurfaceAttribute();
 // 只挂首次交互的解锁监听，此时不创建 AudioContext。
 initSoundEffects();
+// 只核对日期与开关；节日里才在空闲时下载落雪分块。
+initSnowfall();
 setupGlobalImageProtection();
 // 先摘掉构建期注入的静态 SEO 标签，避免与 Seo 渲染的标签重复（详见 StaticSeo.ts）。
 stripStaticSeo();

@@ -3,25 +3,27 @@ import type { Decorator } from "@storybook/react-vite";
 import type {
   AccountProfile,
   AdminAntiCheatReview,
+  AdminFeedback,
   AdminFeedbackDetail,
   AdminOverview,
   AdminRoom,
   AdminRuntimeSetting,
   AdminUser,
   AdminUserDetail,
+  PublicStatusEvent,
 } from "@bakagame/shared";
+import { RUNTIME_SETTING_COPY } from "@bakagame/shared/values";
 import { presetAccount, stubApi, type StubReply } from "./Account";
+import { ADMIN_GAME_RECORDS } from "./AdminGameRecords";
 
 // ==================== 管理后台各面板故事的假数据与假接口 ====================
 // 全部虚构：昵称、QQ 号、房间号都是编的，不对应任何真实账号。截图脚本把「当前时间」固定在
 // 2027-01-01 12:00（北京时间），这里的时刻都落在它之前的几天里，跨天、跨月都有。
 
-type AdminFeedback = Omit<AdminFeedbackDetail, "content" | "userAgent" | "replies">;
-
 const at = (iso: string) => `${iso}+08:00`;
 const ms = (iso: string) => Date.parse(at(iso));
 
-export const ADMIN_PROFILE: AccountProfile = {
+const ADMIN_PROFILE: AccountProfile = {
   id: "u-admin",
   name: "站长小布丁",
   qqNumber: "100001",
@@ -33,6 +35,9 @@ export const ADMIN_PROFILE: AccountProfile = {
   nameChangedAt: null,
   createdAt: at("2026-06-01T09:00:00"),
 };
+
+/** 昵称上限 24 个字，人名出现的地方都按顶满的长度看一遍。 */
+export const LONG_NAME = "这个昵称真的起得非常非常非常长长到列表里放不下啦";
 
 const NAMES = [
   "小布丁",
@@ -159,6 +164,7 @@ const DAYS = Array.from({ length: 30 }, (_, index) => {
 export const ADMIN_OVERVIEW: AdminOverview = {
   users: { total: 12_486, admins: 2, banned: 17, newToday: 38 },
   feedback: { open: 9, processing: 3, resolved: 142, closed: 27 },
+  antiCheatOpen: 3,
   live: {
     faker: { rooms: 4, onlinePlayers: 23 },
     song: { rooms: 11, onlinePlayers: 57 },
@@ -177,13 +183,16 @@ export const ADMIN_OVERVIEW: AdminOverview = {
     };
   }),
   pages: [
-    { path: "/songuessr", views: 48_210 },
+    { path: "/songuessr/room", views: 48_210 },
     { path: "/", views: 30_115 },
-    { path: "/whoisfaker", views: 12_904 },
+    { path: "/songuessr", views: 21_640 },
+    { path: "/whoisfaker/room", views: 12_904 },
+    { path: "/songuessr/solo", views: 9_377 },
+    { path: "/whoisfaker", views: 6_812 },
     { path: "/cee", views: 6_300 },
-    { path: "/songuessr/room/R48213?from=lobby&invite=abcdefg", views: 812 },
+    { path: "/abouts/changelog", views: 812 },
     { path: "/status", views: 95 },
-    { path: "/credits", views: 3 },
+    { path: "other", views: 41 },
   ],
 };
 
@@ -251,7 +260,7 @@ export const ADMIN_SENTRY = {
       p95: 31_200,
     },
   ],
-  warnings: ["性能查询超时，接口耗时表只含部分项目"],
+  warnings: ["网站这边的接口耗时没取到（HTTP 403）"],
   fetchedAt: at("2027-01-01T11:58:00"),
 };
 
@@ -294,7 +303,7 @@ export const ADMIN_ROOMS: AdminRoom[] = [
     createdAt: at("2026-12-31T21:02:00"),
     lastActiveAt: at("2027-01-01T11:59:00"),
     players: [
-      player(0, { host: true }),
+      player(0, { host: true, name: LONG_NAME }),
       player(1),
       player(2),
       player(3),
@@ -336,62 +345,115 @@ export const ADMIN_ROOMS: AdminRoom[] = [
   },
 ];
 
-// ---------- 状态事件 ----------
+// ---------- 状态公告 ----------
 
 const LONG_BODY =
   "部分地区访问网易云音乐接口超时，猜歌房间的曲目加载会失败并自动跳过。我们已经切换到备用线路，正在观察成功率；" +
   "如果你在房间里连续遇到跳过，可以先换用 QQ 音乐曲库。".repeat(3);
 
-export const ADMIN_STATUS_EVENTS = Array.from({ length: 26 }, (_, index) => {
-  const maintenance = index % 3 === 1;
-  const active = index < 3;
-  const startedAt = ms("2026-12-31T20:00:00") - index * 26 * 3_600_000;
-  return {
-    id: 300 - index,
-    kind: maintenance ? ("maintenance" as const) : ("incident" as const),
-    title:
-      index === 0
-        ? "网易云音乐接口大面积超时，猜歌房间曲目加载失败并会自动跳过到下一首"
-        : maintenance
-          ? `数据库例行维护（第 ${index} 次）`
-          : `搜索索引延迟 ${index}`,
-    body: index === 0 ? LONG_BODY : "影响范围有限，已恢复。",
-    status: maintenance
-      ? active
-        ? ("in_progress" as const)
-        : ("done" as const)
-      : active
-        ? ("investigating" as const)
-        : ("resolved" as const),
-    components:
-      index === 0
-        ? (["netease", "rooms", "search", "dataset", "images"] as const).slice()
-        : index % 4 === 2
-          ? []
-          : (["search"] as const).slice(),
-    startedAt,
-    plannedEndAt: maintenance ? startedAt + 2 * 3_600_000 : null,
-    resolvedAt: maintenance || active ? null : startedAt + 45 * 60_000,
-    updatedAt: startedAt,
-  };
-});
+/** 前三条进行中：一条标题与正文都很长的故障、一条拖过了预计时间的维护、一条还没到时间的维护。 */
+export const ADMIN_STATUS_EVENTS: PublicStatusEvent[] = [
+  {
+    id: 303,
+    kind: "maintenance",
+    title: "数据库升级",
+    body: "升级期间不能登录，开着的房间照常玩。",
+    status: "scheduled",
+    components: ["backend", "rooms"],
+    startedAt: ms("2027-01-03T02:00:00"),
+    plannedEndAt: ms("2027-01-03T04:00:00"),
+    resolvedAt: null,
+    updatedAt: ms("2027-01-01T10:00:00"),
+  },
+  {
+    id: 302,
+    kind: "incident",
+    title: "网易云音乐接口大面积超时，猜歌房间曲目加载失败并会自动跳过到下一首",
+    body: LONG_BODY,
+    status: "investigating",
+    components: ["netease", "rooms", "search", "dataset", "images"],
+    startedAt: ms("2026-12-31T20:00:00"),
+    plannedEndAt: null,
+    resolvedAt: null,
+    updatedAt: ms("2026-12-31T20:00:00"),
+  },
+  {
+    id: 301,
+    kind: "maintenance",
+    title: "重建搜索索引",
+    body: "期间搜索结果可能不全。",
+    status: "in_progress",
+    components: ["search"],
+    startedAt: ms("2026-12-31T08:00:00"),
+    plannedEndAt: ms("2026-12-31T10:00:00"),
+    resolvedAt: null,
+    updatedAt: ms("2026-12-31T08:05:00"),
+  },
+  ...Array.from({ length: 23 }, (_, index): PublicStatusEvent => {
+    const maintenance = index % 3 === 1;
+    const startedAt = ms("2026-12-29T22:40:00") - index * 26 * 3_600_000;
+    return {
+      id: 300 - index,
+      kind: maintenance ? "maintenance" : "incident",
+      title:
+        index === 2
+          ? "部分玩家在移动网络下进房后反复掉线重连，聊天与猜测要等很久才显示出来"
+          : maintenance
+            ? `数据库例行维护（第 ${index} 次）`
+            : `搜索结果更新得慢（第 ${index + 1} 次）`,
+      body: "影响范围有限，已恢复。",
+      status: maintenance ? "done" : "resolved",
+      components: index % 4 === 2 ? [] : ["search"],
+      startedAt,
+      plannedEndAt: maintenance ? startedAt + 2 * 3_600_000 : null,
+      resolvedAt: startedAt + (45 + index * 17) * 60_000,
+      updatedAt: startedAt,
+    };
+  }),
+];
+
+const statusEventsFor = (input: unknown) => {
+  const { kind, active } = (input ?? {}) as { kind?: string; active?: boolean };
+  return pageOf(
+    ADMIN_STATUS_EVENTS.filter(
+      (event) =>
+        (!kind || event.kind === kind) && (!active || !["resolved", "done"].includes(event.status))
+    ),
+    input
+  );
+};
 
 // ---------- 反馈 ----------
 
-export const ADMIN_FEEDBACK: AdminFeedback[] = Array.from({ length: 33 }, (_, index) => ({
-  id: `fb-${index}`,
-  kind: index % 3 === 0 ? "bug" : "suggestion",
-  title:
-    index === 0
-      ? "手机上结算页的「再来一局」按钮被底部导航挡住了一半，点了好几次都点不到，希望能修一下"
-      : [`希望谁是卧底可以自定义词库`, `猜歌能不能加日语歌`, `房间密码输错没有提示`][index % 3],
-  status: (["open", "processing", "resolved", "closed"] as const)[index % 4],
-  createdAt: new Date(ms("2027-01-01T09:00:00") - index * 19 * 3_600_000).toISOString(),
-  lastReplyAt: index % 4 === 1 ? at("2027-01-01T10:00:00") : null,
-  user: index % 5 === 4 ? null : ref(index),
-  page: index % 2 ? "/songuessr/room/R48213" : null,
-  sentryEventId: index === 0 ? "a1b2c3d4e5f60718293a4b5c6d7e8f90" : null,
-}));
+/** 问题与建议各几条，按类型轮着取。 */
+const FEEDBACK_TITLES = {
+  bug: ["房间密码输错没有提示", "切到后台再回来就听不到歌了", "头像偶尔显示成一个字"],
+  suggestion: ["希望谁是卧底可以自定义词库", "猜歌能不能加日语歌", "想把常用的房间设置存下来"],
+};
+const FEEDBACK_PAGES = ["/songuessr/room/R48213", null, "/whoisfaker", "/cee/room/C702", "/"];
+
+export const ADMIN_FEEDBACK: AdminFeedback[] = Array.from({ length: 33 }, (_, index) => {
+  const kind = index % 3 === 0 ? "bug" : "suggestion";
+  const status = (["open", "processing", "resolved", "closed"] as const)[index % 4];
+  const createdAt = ms("2027-01-01T09:00:00") - index * 19 * 3_600_000;
+  return {
+    id: `fb-${index}`,
+    kind,
+    title:
+      index === 0
+        ? "手机上结算页的「再来一局」按钮被底部导航挡住了一半，点了好几次都点不到，希望能修一下"
+        : FEEDBACK_TITLES[kind][index % 3],
+    status,
+    createdAt: new Date(createdAt).toISOString(),
+    lastReplyAt:
+      status === "processing" || status === "resolved"
+        ? new Date(createdAt + 5 * 3_600_000).toISOString()
+        : null,
+    user: index % 5 === 4 ? null : index === 8 ? { ...ref(index), name: LONG_NAME } : ref(index),
+    page: FEEDBACK_PAGES[index % FEEDBACK_PAGES.length],
+    sentryEventId: index === 0 ? "a1b2c3d4e5f60718293a4b5c6d7e8f90" : null,
+  };
+});
 
 export const ADMIN_FEEDBACK_DETAIL: AdminFeedbackDetail = {
   ...ADMIN_FEEDBACK[0],
@@ -418,51 +480,83 @@ export const ADMIN_FEEDBACK_DETAIL: AdminFeedbackDetail = {
 
 export const ADMIN_FEEDBACK_ANON: AdminFeedbackDetail = {
   ...ADMIN_FEEDBACK[4],
-  content: "匿名提的：搜索框能不能支持拼音首字母？",
+  content: "每次都要重新弄一遍有点麻烦，其它都挺好玩的。",
   userAgent: null,
   replies: [],
 };
 
+/** 第一条是带两次回复的完整详情，其余按列表里的那一条补上正文。 */
+const feedbackFor = (input: unknown): AdminFeedbackDetail => {
+  const id = (input as { id?: string } | undefined)?.id;
+  if (id === ADMIN_FEEDBACK_DETAIL.id) return ADMIN_FEEDBACK_DETAIL;
+  return { ...ADMIN_FEEDBACK_ANON, ...ADMIN_FEEDBACK.find((item) => item.id === id) };
+};
+
 // ---------- 反作弊复核 ----------
 
-export const ADMIN_REVIEWS: AdminAntiCheatReview[] = Array.from({ length: 24 }, (_, index) => ({
+/**
+ * 复核记录按服务端的真实规则编：间隔齐（+2）、几乎不搜就猜（+2）、每次搜的都不是要猜的（+2）、
+ * 第一次就猜中（+1），满 3 分才会进来，所以可疑度只会是 3 到 5。
+ */
+const REVIEW_CASES: Array<Pick<AdminAntiCheatReview, "score" | "reasons" | "features">> = [
+  {
+    score: 5,
+    reasons: ["节奏恒定（间隔变异系数 0.013）", "未检索直接猜（7/8 次）", "首次猜测即命中"],
+    features: {
+      intervals: [1210, 1190, 1220, 1180, 1200, 1210, 1190],
+      cv: 0.013,
+      noSearchGuesses: 7,
+      unmatchedSearches: 0,
+      guesses: 8,
+      firstGuessCorrect: true,
+    },
+  },
+  {
+    score: 4,
+    reasons: ["节奏恒定（间隔变异系数 0.041）", "检索全部落空（候选里没有本次角色 5 次）"],
+    features: {
+      intervals: [2400, 2500, 2300, 2540],
+      cv: 0.041,
+      noSearchGuesses: 0,
+      unmatchedSearches: 5,
+      guesses: 5,
+      firstGuessCorrect: false,
+    },
+  },
+  {
+    score: 3,
+    reasons: ["未检索直接猜（3/3 次）", "首次猜测即命中"],
+    features: {
+      intervals: [3400, 25_100],
+      cv: null,
+      noSearchGuesses: 3,
+      unmatchedSearches: 0,
+      guesses: 3,
+      firstGuessCorrect: true,
+    },
+  },
+];
+
+export const ADMIN_REVIEWS: AdminAntiCheatReview[] = Array.from({ length: 27 }, (_, index) => ({
   id: `ac-${index}`,
   roomId: `C${700 + index}`,
   roundNumber: (index % 12) + 1,
-  playerName: index === 1 ? NAMES[1] : NAMES[(index * 3) % NAMES.length],
-  player: index % 4 === 3 ? null : ref(index),
-  clientType: (["web", "desktop", "mobile"] as const)[index % 3],
-  score: [92, 7, 45, 120, 61][index % 5],
-  reasons:
-    index === 0
-      ? [
-          "相邻猜测间隔几乎恒定（变异系数 0.031）",
-          "8 次猜测中 7 次未检索直接提交",
-          "首猜即中且用时 1.2 秒",
-        ]
-      : ["首猜即中", "检索落空 6 次后命中"].slice(0, (index % 2) + 1),
-  features: {
-    intervals:
-      index === 0
-        ? [1200, 1210, 1190, 1205, 1198, 1202, 1201, 1199, 1200, 1203, 1197]
-        : [3400, 5100],
-    cv: index === 0 ? 0.031 : null,
-    noSearchGuesses: index === 0 ? 7 : 0,
-    unmatchedSearches: index === 0 ? 0 : 6,
-    guesses: index === 0 ? 8 : 2,
-    firstGuessCorrect: index % 2 === 0,
-  },
-  status: index < 20 ? "open" : index % 2 ? "cleared" : "actioned",
+  playerName: index === 1 ? LONG_NAME : NAMES[(index * 3) % NAMES.length],
+  player: index % 4 === 2 ? null : ref(index),
+  clientType: (["desktop", "mobile", "web"] as const)[index % 3],
+  ...REVIEW_CASES[index % REVIEW_CASES.length],
+  // 待复核的条数与概览里写的对得上。
+  status: index < 3 ? "open" : index % 5 ? "cleared" : "actioned",
   createdAt: new Date(ms("2027-01-01T11:00:00") - index * 7 * 3_600_000).toISOString(),
 }));
 
-export const ADMIN_REVIEW_HISTORY = {
+const ADMIN_REVIEW_HISTORY = {
   windowDays: 30,
   rounds: 14,
   avgGuesses: 3.21,
   firstGuessHits: 9,
   avgCv: 0.084,
-  maxScore: 120,
+  maxScore: 5,
 };
 
 // ---------- 对局 ----------
@@ -486,134 +580,161 @@ export const ADMIN_GAMES = Array.from({ length: 47 }, (_, index) => ({
   })),
 }));
 
-export const ADMIN_GAME_DETAIL = {
-  ...ADMIN_GAMES[0],
-  rounds: Array.from({ length: 6 }, (_, index) => ({
-    number: index + 1,
-    startedAt: new Date(Date.parse(ADMIN_GAMES[0].startedAt) + index * 300_000).toISOString(),
-    endedAt: new Date(
-      Date.parse(ADMIN_GAMES[0].startedAt) + index * 300_000 + 95_000
-    ).toISOString(),
-    players: ADMIN_GAMES[0].players
-      .slice(0, 4)
-      .map((item, slot) => ({ ...item, score: slot === 3 ? -5 : 10 - slot * 3 })),
-    summary: {
-      answer: { title: "残酷な天使のテーゼ", artist: "高橋洋子", source: "新世纪福音战士" },
-      hintsUsed: index % 3,
-      skipped: index === 4,
-    },
-  })),
-  timeline: Array.from({ length: 30 }, (_, index) => ({
-    at: Date.parse(ADMIN_GAMES[0].startedAt) + index * 61_000,
-    type: ["round.start", "guess", "guess.correct", "player.join", "round.end"][index % 5],
-    ...(index % 5 === 4 ? {} : { round: Math.floor(index / 5) + 1 }),
-    ...(index % 5 === 1
-      ? { player: NAMES[index % NAMES.length], text: "残酷な天使のテーゼ（OP 版）" }
-      : {}),
-  })),
+/** 列表与用户详情里的一局各给对应游戏的详情，编号与房号跟着列表走。 */
+const gameRecordFor = (input: unknown) => {
+  const id = (input as { id?: string } | undefined)?.id;
+  const listed = [...ADMIN_GAMES, ...ADMIN_USER_FULL.recentGames].find((item) => item.id === id);
+  const record = ADMIN_GAME_RECORDS[listed?.game ?? "song"];
+  return listed ? { ...record, id: listed.id, roomId: listed.roomId } : record;
 };
 
-// ---------- 审计 ----------
+// ---------- 操作记录 ----------
 
-const AUDIT_ACTIONS = [
-  ["user.ban", "user", { reason: "刷屏广告", expiresInHours: 168 }],
-  ["room.close", "room", { game: "song", roomId: "R48213" }],
-  ["runtimeSetting.update", "runtimeSetting", { key: "clientMinDesktopVersion", value: "0.1.2" }],
-  ["feedback.reply", "feedback", { length: 18 }],
+type AuditSeed = [action: string, targetId: string, detail: Record<string, unknown> | null];
+
+const BAN_REASON = "连续三天在大厅刷广告，警告过两次还在发，换了昵称继续发";
+
+/** 每种操作的真实形状，外加两条早先的：缺字段的，与现在已经没有的操作。 */
+const AUDIT_SEEDS: AuditSeed[] = [
+  ["runtimeSetting.update", "enableFakerEntry", { value: "false" }],
+  ["user.ban", "u-3", { reason: BAN_REASON, expiresAt: "+168", name: LONG_NAME }],
+  [
+    "room.close",
+    "song:4821",
+    {
+      name: "周五晚上一起猜 2010 年代番剧 OP，欢迎新人，不要剧透",
+      phase: "playing",
+      players: NAMES.slice(0, 12),
+    },
+  ],
+  ["feedback.reply", "fb-1", { length: 18 }],
+  ["feedback.setStatus", "fb-1", { from: "processing", to: "resolved" }],
   [
     "statusEvent.create",
-    "statusEvent",
-    { title: LONG_BODY.slice(0, 80), components: ["netease", "rooms"] },
+    "incident",
+    {
+      title: ADMIN_STATUS_EVENTS[1].title,
+      components: ["netease", "rooms"],
+      startedAt: at("2026-12-31T20:00:00"),
+      plannedEndAt: null,
+    },
   ],
-  ["user.setRole", "user", { role: "admin" }],
-  ["legacy.unknownAction", "misc", { note: "旧版本写入的动作名，没有中文标签" }],
-] as const;
+  [
+    "statusEvent.update",
+    "300",
+    { from: "monitoring", to: "resolved", title: ADMIN_STATUS_EVENTS[3].title },
+  ],
+  ["antiCheat.setStatus", "rev-1", { to: "cleared" }],
+  ["room.kick", "faker:1029", { playerId: "p-7", name: "路人甲", userId: "u-3" }],
+  ["user.grantBadge", "u-8", { badge: "contributor", name: "Q" }],
+  ["user.setRole", "u-6", { from: "user", to: "admin", name: "今天也要早睡" }],
+  ["runtimeSetting.update", "clientMinDesktopVersion", { value: "0.1.2" }],
+  ["user.ban", "u-10", { reason: "辱骂其他玩家", expiresAt: null, name: "月见" }],
+  ["user.unban", "u-4", { name: "Kotone_Fujita" }],
+  ["user.revokeSessions", "u-7", { name: "番剧考古学家" }],
+  ["user.revokeBadge", "u-8", { badge: "contributor", name: "Q" }],
+  ["statusEvent.update", "299", { from: "done", to: "done", title: "数据库例行维护" }],
+  ["statusEvent.delete", "298", { title: "测试一下", kind: "incident" }],
+  ["runtimeSetting.update", "clientMinMobileVersion", { value: "" }],
+  ["user.ban", "u-21", { reason: "刷屏" }],
+  ["legacy.unknownAction", "misc-1", { note: "旧版本写入的动作名" }],
+];
 
 export const ADMIN_AUDIT = Array.from({ length: 95 }, (_, index) => {
-  const [action, targetType, detail] = AUDIT_ACTIONS[index % AUDIT_ACTIONS.length];
+  const [action, targetId, detail] = AUDIT_SEEDS[index % AUDIT_SEEDS.length];
+  const createdAt = ms("2027-01-01T11:30:00") - index * 157 * 60_000;
+  // 期限写成「+小时数」，按这一条的时刻换算。
+  const expiresAt = detail?.expiresAt;
   return {
     id: 5_000 - index,
-    actor: index % 6 === 5 ? null : ref(index % 2 ? 0 : 5),
+    actor:
+      index % 21 === 20
+        ? null
+        : index % 5 === 1
+          ? { ...ref(5), name: LONG_NAME }
+          : { ...ref(index % 2 ? 0 : 5), name: index % 2 ? "小布丁" : ADMIN_PROFILE.name },
     action,
-    targetType,
-    targetId:
-      targetType === "user"
-        ? `u-${index}-a7f3c9e2-41d8-4b6f-9e2a-${String(index).padStart(12, "0")}`
-        : `${targetType}-${index}`,
-    detail: detail ? { ...detail } : null,
-    createdAt: new Date(ms("2027-01-01T11:30:00") - index * 5 * 3_600_000).toISOString(),
+    targetType: action.split(".")[0],
+    targetId,
+    detail:
+      typeof expiresAt === "string"
+        ? {
+            ...detail,
+            expiresAt: new Date(createdAt + Number(expiresAt) * 3_600_000).toISOString(),
+          }
+        : detail,
+    createdAt: new Date(createdAt).toISOString(),
   };
 });
 
-// ---------- 运行期旋钮 ----------
+const auditFor = (input: unknown) => {
+  const action = (input as { action?: string } | undefined)?.action;
+  return pageOf(
+    action ? ADMIN_AUDIT.filter((entry) => entry.action === action) : ADMIN_AUDIT,
+    input,
+    30
+  );
+};
 
-export const ADMIN_SETTINGS: AdminRuntimeSetting[] = [
-  {
-    key: "clientMinDesktopVersion",
-    title: "桌面客户端最低版本",
-    note: "低于该版本的桌面客户端进反作弊房时提示更新；普通房间不受影响。",
-    envVar: "CLIENT_MIN_DESKTOP_VERSION",
+// ---------- 功能开关 ----------
+
+/** 一项功能开关；名字与说明取共享的那一份，和服务端下发的一致。 */
+export const runtimeSetting = (
+  key: AdminRuntimeSetting["key"],
+  patch: Partial<AdminRuntimeSetting> = {}
+): AdminRuntimeSetting => ({
+  key,
+  ...RUNTIME_SETTING_COPY[key],
+  envVar: null,
+  kind: "boolean",
+  defaultValue: "true",
+  storedValue: null,
+  effectiveValue: "true",
+  updatedAt: null,
+  updatedBy: null,
+  ...patch,
+});
+
+/** 各种状态都有：没动过、改成了别的、改过又改回来、存的值读不懂；改动的人名字顶满 24 个字。 */
+const ADMIN_SETTINGS: AdminRuntimeSetting[] = [
+  runtimeSetting("clientMinDesktopVersion", {
     kind: "version",
     defaultValue: "0.1.0",
     storedValue: "0.1.2",
     effectiveValue: "0.1.2",
     updatedAt: at("2026-12-28T22:10:00"),
-    updatedBy: ADMIN_PROFILE.name,
-  },
-  {
-    key: "clientMinMobileVersion",
-    title: "移动客户端最低版本",
-    note: "同上，对移动客户端生效。",
-    envVar: "CLIENT_MIN_MOBILE_VERSION",
+    updatedBy: LONG_NAME,
+  }),
+  runtimeSetting("clientMinMobileVersion", {
     kind: "version",
     defaultValue: "",
     storedValue: "abc",
     effectiveValue: "",
     updatedAt: at("2026-11-02T08:00:00"),
-    updatedBy: null,
-  },
-  {
-    key: "enableGeneralUnblock",
-    title: "通用解锁",
-    note: "关闭后不再为海外线路提供曲目代理。",
-    envVar: "ENABLE_GENERAL_UNBLOCK",
-    kind: "boolean",
-    defaultValue: "true",
-    storedValue: null,
-    effectiveValue: "true",
-    updatedAt: null,
-    updatedBy: null,
-  },
-  {
-    key: "enableFakerEntry",
-    title: "谁是卧底入口",
-    note: "临时关闭谁是卧底的创建与加入入口，已在进行的房间不受影响。",
-    envVar: null,
-    kind: "boolean",
-    defaultValue: "true",
+  }),
+  runtimeSetting("enableGeneralUnblock"),
+  runtimeSetting("enableAnonymousQqSearch"),
+  runtimeSetting("enableFakerEntry", {
     storedValue: "false",
     effectiveValue: "false",
     updatedAt: at("2027-01-01T09:30:00"),
+    updatedBy: LONG_NAME,
+  }),
+  runtimeSetting("enableSongSoloEntry"),
+  runtimeSetting("enableSongMultiplayerEntry", {
+    storedValue: "true",
+    updatedAt: at("2026-12-31T22:10:00"),
     updatedBy: ADMIN_PROFILE.name,
-  },
-  {
-    key: "enableCeeMultiplayerEntry",
-    title: "CEE 多人入口",
-    note: "临时关闭 CEE 多人模式。",
-    envVar: null,
-    kind: "boolean",
-    defaultValue: "true",
-    storedValue: null,
-    effectiveValue: "true",
-    updatedAt: null,
-    updatedBy: null,
-  },
+  }),
+  runtimeSetting("enableCeeMultiplayerEntry"),
+  runtimeSetting("enableCeeRankedEntry"),
+  runtimeSetting("enableTestRooms", { defaultValue: "false", effectiveValue: "false" }),
 ];
 
 // ---------- 接口桩 ----------
 
 /** 有数据时的全部后台接口；故事按需覆盖其中几项（如改成 "pending"、"error" 或空列表）。 */
-export const ADMIN_ROUTES: Record<string, StubReply> = {
+const ADMIN_ROUTES: Record<string, StubReply> = {
   "admin/stats/overview": overviewFor,
   "admin/stats/sentry": ADMIN_SENTRY,
   "admin/antiCheat/list": (input: unknown) => {
@@ -628,8 +749,30 @@ export const ADMIN_ROUTES: Record<string, StubReply> = {
   "admin/rooms/list": ADMIN_ROOMS,
   "admin/rooms/close": null,
   "admin/rooms/kick": null,
-  "admin/statusEvents/list": (input: unknown) => pageOf(ADMIN_STATUS_EVENTS, input),
-  "admin/users/list": (input: unknown) => pageOf(ADMIN_USERS, input),
+  "admin/statusEvents/list": statusEventsFor,
+  "admin/statusEvents/create": ADMIN_STATUS_EVENTS[1],
+  "admin/statusEvents/update": ADMIN_STATUS_EVENTS[1],
+  "admin/statusEvents/remove": { ok: true },
+  "admin/users/list": (input: unknown) => {
+    const {
+      query = "",
+      role,
+      banned,
+    } = (input ?? {}) as {
+      query?: string;
+      role?: string;
+      banned?: boolean;
+    };
+    return pageOf(
+      ADMIN_USERS.filter(
+        (user) =>
+          (!role || user.role === role) &&
+          (banned === undefined || user.banned === banned) &&
+          (user.qqNumber.startsWith(query) || user.name.includes(query))
+      ),
+      input
+    );
+  },
   "admin/users/revokeSessions": { ok: true },
   "admin/users/setRole": null,
   "admin/users/grantBadge": { ok: true },
@@ -641,27 +784,70 @@ export const ADMIN_ROUTES: Record<string, StubReply> = {
     if (id === ADMIN_USER_FULL.id) return ADMIN_USER_FULL;
     if (id === ADMIN_USER_SELF.id) return ADMIN_USER_SELF;
     if (id === ADMIN_USER_OWNER.id) return ADMIN_USER_OWNER;
-    return ADMIN_USER_SPARSE;
+    return { ...ADMIN_USER_SPARSE, ...ADMIN_USERS.find((user) => user.id === id) };
   },
   "admin/feedback/list": (input: unknown) => {
-    const status = (input as { status?: string } | undefined)?.status;
+    const { status, kind, userId } = (input ?? {}) as {
+      status?: string;
+      kind?: string;
+      userId?: string;
+    };
     return pageOf(
-      status ? ADMIN_FEEDBACK.filter((item) => item.status === status) : ADMIN_FEEDBACK,
+      ADMIN_FEEDBACK.filter(
+        (item) =>
+          (!status || item.status === status) &&
+          (!kind || item.kind === kind) &&
+          (!userId || item.user?.id === userId)
+      ),
       input
     );
   },
-  "admin/feedback/get": (input: unknown) =>
-    (input as { id?: string } | undefined)?.id === ADMIN_FEEDBACK_DETAIL.id
-      ? ADMIN_FEEDBACK_DETAIL
-      : ADMIN_FEEDBACK_ANON,
+  "admin/feedback/get": feedbackFor,
+  "admin/feedback/reply": (input: unknown) => {
+    const detail = feedbackFor(input);
+    const createdAt = at("2027-01-01T12:00:00");
+    return {
+      ...detail,
+      status: detail.status === "open" ? "processing" : detail.status,
+      lastReplyAt: createdAt,
+      replies: [
+        ...detail.replies,
+        {
+          id: 99,
+          content: (input as { content: string }).content,
+          createdAt,
+          author: { ...ref(0), id: ADMIN_PROFILE.id, name: ADMIN_PROFILE.name },
+        },
+      ],
+    };
+  },
+  "admin/feedback/setStatus": (input: unknown) => {
+    const { id, status } = input as { id: string; status: string };
+    return { ...ADMIN_FEEDBACK.find((item) => item.id === id), status };
+  },
   "admin/games/list": (input: unknown) => {
     const room = (input as { roomId?: string } | undefined)?.roomId;
     return pageOf(room ? ADMIN_GAMES.filter((item) => item.roomId === room) : ADMIN_GAMES, input);
   },
-  "admin/games/get": ADMIN_GAME_DETAIL,
-  "admin/audit/list": (input: unknown) => pageOf(ADMIN_AUDIT, input, 30),
+  "admin/games/get": gameRecordFor,
+  "admin/audit/list": auditFor,
   "admin/settings/list": { items: ADMIN_SETTINGS },
-  "admin/settings/set": { items: ADMIN_SETTINGS },
+  "admin/settings/set": (input: unknown) => {
+    const { key, value } = input as { key: string; value: string };
+    return {
+      items: ADMIN_SETTINGS.map((item) =>
+        item.key === key
+          ? {
+              ...item,
+              storedValue: value,
+              effectiveValue: value,
+              updatedAt: at("2027-01-01T12:00:00"),
+              updatedBy: ADMIN_PROFILE.name,
+            }
+          : item
+      ),
+    };
+  },
   "admin/bangumiMirror/status": "pending",
 };
 

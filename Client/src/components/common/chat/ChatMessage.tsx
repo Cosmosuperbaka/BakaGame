@@ -5,7 +5,8 @@ import { receiptMark } from "@/lib/motion/NamedMoves";
 import { iconTappable } from "@/lib/motion/Feedback";
 import { Hint } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/Utils";
-import { STICKER_PREFIX, isValidStickerPath, type StickerLabelIndex } from "@/lib/Stickers";
+import { STICKER_PREFIX } from "@bakagame/shared/values";
+import { isValidStickerPath, type StickerLabelIndex } from "@/lib/Stickers";
 import { mentionsPlayer, splitMentions } from "@/lib/Mentions";
 import type { ChatMessage } from "@bakagame/shared";
 

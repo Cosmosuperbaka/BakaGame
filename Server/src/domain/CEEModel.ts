@@ -33,6 +33,14 @@ export interface CEEWinner {
   rank: number;
   detail: CEEScoreDetail;
 }
+/** 一次不靠猜测发生的消耗：放弃本局，或超时被扣掉次数。猜测记录里看不到它们，对局记录要补上。 */
+export interface CEEForfeit {
+  at: number;
+  kind: "surrender" | "timeout";
+  playerIds: string[];
+  /** 超时扣掉的次数；放弃为 0。 */
+  used: number;
+}
 export interface CEERound {
   id: string;
   answer: CEECharacterView;
@@ -41,6 +49,7 @@ export interface CEERound {
   units: Map<string, CEEUnit>;
   participants: string[];
   guesses: CEEGuess[];
+  forfeits: CEEForfeit[];
   characters: Map<number, CEECharacterView>;
   winners: CEEWinner[];
   syncRound: number;

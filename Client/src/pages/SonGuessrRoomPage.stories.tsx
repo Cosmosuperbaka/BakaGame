@@ -30,6 +30,7 @@ import {
   waitForLyrics,
   waitingPlayers,
 } from "@/stories/fixtures/SonGuessr";
+import { SETTLED_RECORD, signedInSeat, stubReplay } from "@/stories/fixtures/Replay";
 import { useSonGuessrStore } from "@/stores/UseSonGuessrStore";
 import SonGuessrRoomPage from "./SonGuessrRoomPage";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
@@ -347,6 +348,23 @@ export const RoundResultHost: Story = {
 export const RoundResultPlayer: Story = {
   name: "答案揭晓 · 玩家",
   beforeEach: () => presetSongRoom(roundResultSnapshot(), songPrivate()),
+};
+
+/** 登录的人听完这一轮就能看回放。 */
+export const RoundResultReplay: Story = {
+  name: "答案揭晓 · 可以看回放",
+  beforeEach: () => {
+    const snapshot = roundResultSnapshot();
+    presetSongRoom(
+      {
+        ...snapshot,
+        players: signedInSeat(snapshot.players, me.id),
+        roundSummary: { ...snapshot.roundSummary!, record: SETTLED_RECORD },
+      },
+      songPrivate()
+    );
+    return stubReplay("song");
+  },
 };
 
 export const RoundResultAnime: Story = {

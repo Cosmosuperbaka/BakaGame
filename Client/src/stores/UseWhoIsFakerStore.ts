@@ -1,4 +1,5 @@
-import { create } from "zustand";
+import { createContext, useContext } from "react";
+import { createStore, useStore, type StoreApi } from "zustand";
 import { errorText } from "@/lib/ErrorMessage";
 import { permanentRoomErrorMessage, roomIsGone } from "@/lib/PermanentRoomError";
 import * as ws from "@/lib/WhoIsFakerWs";
@@ -152,7 +153,7 @@ export const withChannelNotices = (
   notices: readonly WhoIsFakerChatMessage[]
 ): WhoIsFakerRoomSnapshot["chat"] => (notices.length ? mergeChatWindow(chat, [...notices]) : chat);
 
-export const useWhoIsFakerStore = create<WhoIsFakerGameState>((set, get) => {
+const liveStore = createStore<WhoIsFakerGameState>((set, get) => {
   runtime = createRoomRuntime<
     ws.WhoIsFakerCommandMap,
     WhoIsFakerRoomSnapshot,
@@ -392,6 +393,30 @@ export const useWhoIsFakerStore = create<WhoIsFakerGameState>((set, get) => {
     sendCommand: runtime.sendCommand,
   };
 });
+
+/**
+ * 组件读哪一份状态：默认是正在打的这局。回放把当时的快照装进自己的一份，用同一批阶段组件画出来，
+ * 既不碰真实对局的状态，也不必给每个组件再开一套参数。
+ */
+export const WhoIsFakerStoreScope = createContext<StoreApi<WhoIsFakerGameState>>(liveStore);
+
+const useScopedStore = <T>(selector: (state: WhoIsFakerGameState) => T): T =>
+  useStore(useContext(WhoIsFakerStoreScope), selector);
+
+/** 组件之外的读写（`getState`、`setState`、`subscribe`）始终针对正在打的这局。 */
+export const useWhoIsFakerStore = Object.assign(useScopedStore, liveStore);
+
+/** 只装一张快照的只读状态：没有连接，命令一律拒绝。 */
+export const createStillWhoIsFakerStore = (
+  snapshot: WhoIsFakerRoomSnapshot,
+  privateState: WhoIsFakerPrivateState
+): StoreApi<WhoIsFakerGameState> =>
+  createStore(() => ({
+    ...liveStore.getInitialState(),
+    snapshot,
+    privateState,
+    sendCommand: () => Promise.reject(new Error("回放里不能操作")),
+  }));
 
 /** 玩法对外的连接入口：幂等门闩、事件分发与清理都在运行时里。 */
 export function initWhoIsFakerWs() {

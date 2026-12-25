@@ -4,6 +4,8 @@
    Storybook 的预览入口同样引入本文件。 */
 /* Geist Mono 仅供 v0 的数据层使用。 */
 @import "@fontsource-variable/geist-mono";
+/* 思源宋体自带的西文与它同源，这里只补它没有的扩展拉丁、西里尔字母和不宜全宽的符号。 */
+@import "@fontsource-variable/source-serif-4";
 
-/* 霞鹜字体按字频分片，声明由 scripts/build-fonts.mjs 生成，Vite 在启动时注入。 */
-/* __LXGW_FONT_FACES__ */
+/* 中文字体按字频分片，声明由 scripts/build-fonts.mjs 生成，Vite 在启动时注入。 */
+/* __CJK_FONT_FACES__ */

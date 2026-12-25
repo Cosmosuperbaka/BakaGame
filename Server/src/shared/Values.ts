@@ -23,16 +23,22 @@ export {
   qqEmailOf,
 } from "./Account";
 export { PAGE_REATTACH_GRACE_MS, SITE_PAGE_ACTIONS, isAgentPagePath } from "./AgentPages";
-export { PIONEER_BADGE_LIMIT, badgeDescriptionOf, badgeLabelOf } from "./Badges";
+export { badgeDescriptionOf, badgeLabelOf } from "./Badges";
+export { BANGUMI_MAINTENANCE_LABELS } from "./BangumiMirrorValues";
+export { ceeGuessResultLabel } from "./CEEGuessResult";
 export { createDefaultCEESettings } from "./CEEDefaults";
 export { isRecord } from "./Json";
 export {
+  CEE_RANKED_ATTEMPTS,
+  CEE_RANKED_GAME_MS,
+  CEE_RANKED_OVERTIME_ATTEMPTS,
   CEE_RANKED_PLACEMENT_SERIES,
   CEE_RANKED_SERIES_GAMES,
   ceeRankedTier,
 } from "./CEERankedValues";
 export { CEE_RANKED_SEASONS } from "./CEERankedSeasons";
 export { CLIENT_CHAT_WINDOW, mergeChatWindow } from "./ChatWindow";
+export { CLIENT_UA_UNKNOWN, parseClientUserAgent } from "./ClientUserAgent";
 export { GAME_ROUTES, gameOfPath, roomIdOfPath } from "./GameRoutes";
 export { clamp } from "./NumberBounds";
 export {
@@ -40,8 +46,10 @@ export {
   isPermanentRoomError,
   protocolErrorCode,
   ROOM_ID_TEST_MODE,
+  STICKER_PREFIX,
 } from "./ModelValues";
 export { GAME_IDS, SERVER_SHUTDOWN_MESSAGE } from "./Protocol";
+export { RUNTIME_SETTING_COPY } from "./RuntimeSettingValues";
 export { SITE_PAGE_ENTRIES } from "./SitePages";
 export { SENTRY_TUNNEL_PATH, canRetrySentryEvent, waitForSentryRetry } from "./Telemetry";
 export {
@@ -58,6 +66,7 @@ export {
   LYRIC_CLIP_TAIL_MS,
   SONG_CLIP_MIN_MS,
   SONG_QUESTION_TYPE_LABELS,
+  SONG_ATTEMPT_LABELS,
   hasMusicAccount,
   isSongAudioQuality,
   isLyricLineInClip,
@@ -79,6 +88,11 @@ export {
   SITE_SESSION_CLAIM_COMMAND,
   SITE_SESSION_PROBE_EVENT,
 } from "./TabSessionValues";
-export { ABSTAIN_TARGET_ID } from "./WhoIsFakerValues";
+export {
+  ABSTAIN_TARGET_ID,
+  FAKER_ROLE_LABELS,
+  FAKER_WINNER_LABELS,
+  FAKER_REMOVAL_REASON_TEXT,
+} from "./WhoIsFakerValues";
 export { applyStatePatch, consumeStateSync } from "./StateSync";
 export { SEAT_END_EVENTS } from "./Protocol";

@@ -3,6 +3,7 @@ import type { CEEPlayer, CEERoomSnapshot } from "@bakagame/shared";
 import {
   ceeDisplayRound,
   ceePerspective,
+  ceeStartWaitsFor,
   readCEESession,
   removeCEESession,
   writeCEESession,
@@ -32,6 +33,25 @@ function room(
 ) {
   return { phase, players, setterPlayerId };
 }
+
+describe("开局要等谁准备", () => {
+  const players = [
+    player("host"),
+    player("active"),
+    player("away", { online: false }),
+    player("watcher", { membership: "spectator" }),
+  ];
+  const waits = (source: CEERoomSnapshot["source"]) =>
+    ceeStartWaitsFor({ source, players, hostPlayerId: "host" }).map(({ id }) => id);
+
+  it("增强房只等房主以外的正式玩家，旁观者不算", () => {
+    expect(waits("native")).toEqual(["active", "away"]);
+  });
+
+  it("原版房连旁观者也要等，掉线的人不等", () => {
+    expect(waits("original")).toEqual(["active", "watcher"]);
+  });
+});
 
 describe("CEE 会话凭据", () => {
   it("只按统一房号存取，不同房号互不影响", () => {

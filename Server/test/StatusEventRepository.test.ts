@@ -196,7 +196,9 @@ describe("状态事件仓储（连接桩）", () => {
     const repository = new DatabaseStatusEventRepository(stub.database);
 
     await expect(repository.update("dev", 99, { title: "改名" })).rejects.toThrow(AppError);
-    await expect(repository.update("dev", 99, { title: "改名" })).rejects.toThrow("状态事件不存在");
+    await expect(repository.update("dev", 99, { title: "改名" })).rejects.toThrow(
+      "这条公告已经不在了"
+    );
 
     stub.reset();
     await repository.remove("dev", 99);

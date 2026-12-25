@@ -1,10 +1,23 @@
 // ==================== 猜歌（SonGuessr）纯值 ====================
 // 客户端从这里取值；本文件不得引入任何 schema 构造模块。
-import type { BangumiMusicTrackKind, SongLyricLine, SongQuestionType } from "./SonGuessr";
+import type {
+  BangumiMusicTrackKind,
+  SongGuessAttempt,
+  SongLyricLine,
+  SongQuestionType,
+} from "./SonGuessr";
 
 export const SONG_QUESTION_TYPE_LABELS: Record<SongQuestionType, string> = {
   song: "听歌识曲",
   anime: "听歌识番",
+};
+
+/** 结算回放与房内作答记录使用同一组结果。 */
+export const SONG_ATTEMPT_LABELS: Record<SongGuessAttempt["result"], string> = {
+  correct: "猜对",
+  wrong: "猜错",
+  timeout: "超时",
+  gaveUp: "投降",
 };
 
 export const ALL_BANGUMI_TRACK_KINDS: readonly BangumiMusicTrackKind[] = [

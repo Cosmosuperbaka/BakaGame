@@ -7,6 +7,7 @@ import type {
   PublicStatusGroupId,
   PublicStatusHistory,
   PublicStatusHistoryEntry,
+  PublicStatusIncidentKind,
   PublicStatusLevel,
   PublicStatusRealtime,
   PublicStatusRealtimeEntry,
@@ -53,6 +54,21 @@ export const STATUS_EVENT_STATUS_LABELS = {
   in_progress: "进行中",
   done: "已完成",
 } as const;
+
+/** 事件的两种类型，叫法与状态页「事件与维护」一节相同。 */
+export const STATUS_EVENT_KIND_LABELS: Record<PublicStatusIncidentKind, string> = {
+  incident: "事件",
+  maintenance: "维护",
+};
+
+/** 各类型的进度从头到尾的顺序，与服务端 `statusOfKind` 认的是同一组。 */
+export const STATUS_EVENT_STEPS: Record<
+  PublicStatusIncidentKind,
+  ReadonlyArray<PublicStatusEvent["status"]>
+> = {
+  incident: ["investigating", "identified", "monitoring", "resolved"],
+  maintenance: ["scheduled", "in_progress", "done"],
+};
 
 export const isLevel = (value: unknown): value is PublicStatusLevel =>
   typeof value === "string" && LEVELS.has(value);

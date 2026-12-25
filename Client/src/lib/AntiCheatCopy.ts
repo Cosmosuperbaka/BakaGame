@@ -5,7 +5,6 @@
  * 桌面下载地址同样收在这里，将来换域名只改一行。
  */
 
-import type { BadgeProps } from "@/components/ui/Badge";
 import type { BakaClientType } from "@/lib/BakaChannel";
 import type { AdminAntiCheatReview, AntiCheatReviewStatus } from "@bakagame/shared";
 
@@ -28,7 +27,9 @@ const ANTI_CHEAT_MESSAGES: Readonly<Record<string, string>> = {
   CLIENT_REQUIRED: `该房间需要 BakaGame 客户端，请下载安装后再创建或加入：${BAKA_CLIENT_DOWNLOAD_URL}`,
   CLIENT_OUTDATED: `BakaGame 客户端版本过旧，请更新到最新版后再创建或加入：${BAKA_CLIENT_DOWNLOAD_URL}`,
   // 已经是客户端、但这张连接没拿到服务端认可的通道证明：换票重连也失败后才会走到这里。
-  CLIENT_CHANNEL_NOT_READY: "客户端通道校验未通过，请检查网络后重试；反复出现请重启客户端再试。",
+  // 最常见的原因是别的软件把没签名的模块挂进了客户端，其次才是网络。
+  CLIENT_CHANNEL_NOT_READY:
+    "客户端校验没有通过。请把客户端更新到最新版并重启；仍不行就退出录屏、悬浮窗这类软件，或检查网络后再试。",
   LOGIN_REQUIRED: "该房间要求登录后再创建、加入或旁观",
   SPECTATE_QUEUE_FULL: "待房主批准的旁观请求已满，请稍后再试",
 };
@@ -43,7 +44,7 @@ export const antiCheatMessage = (code: string): string | undefined =>
  */
 const RANKED_ANTI_CHEAT_MESSAGES: Readonly<Record<string, string>> = {
   CLIENT_CHANNEL_NOT_READY:
-    "暂时无法确认客户端连接，请检查网络后点重试。若仍失败，请检查更新并重启客户端。",
+    "客户端校验没有通过。请把客户端更新到最新版并重启；仍不行就退出录屏、悬浮窗这类软件，或检查网络后点重试。",
   CLIENT_REQUIRED: `排位赛需要使用 BakaGame 客户端，请下载安装后再参与：${BAKA_CLIENT_DOWNLOAD_URL}`,
   CLIENT_OUTDATED: `BakaGame 客户端版本过旧，请更新到最新版后再参与排位：${BAKA_CLIENT_DOWNLOAD_URL}`,
 };
@@ -88,20 +89,11 @@ export const ANTI_CHEAT_REVIEW_LABELS: Record<AntiCheatReviewStatus, string> = {
   actioned: "已处置",
 };
 
-export const ANTI_CHEAT_REVIEW_BADGE: Record<
-  AntiCheatReviewStatus,
-  NonNullable<BadgeProps["variant"]>
-> = {
-  open: "subtle",
-  cleared: "matched",
-  actioned: "restricted",
-};
-
 /** 处置按钮文字：与状态标签分开写，点下去落的是「这一条的结论」。 */
 export const ANTI_CHEAT_REVIEW_ACTION_LABELS: Record<AntiCheatReviewStatus, string> = {
   open: "退回待复核",
-  cleared: "标记放行",
-  actioned: "标记已处置",
+  cleared: "放行",
+  actioned: "标为已处置",
 };
 
 /** 条目来自哪一类客户端；增强房只接受桌面端与移动端，网页出现即为异常。 */
@@ -148,17 +140,3 @@ export const CLIENT_UPDATE_PREPARING_LABEL = "正在准备更新";
 export const CLIENT_UPDATE_RESTART_LABEL = "重启更新";
 /** 关闭只压到下一次抬档，不是「永不再提醒」，按钮文字据实写「暂不」。 */
 export const CLIENT_UPDATE_DISMISS_LABEL = "暂不提醒";
-
-// ==================== 复核条目的跨局视角 ====================
-
-/** 标题里的窗口天数由服务端回读，前端不另写一份常量，免得两侧口径分叉。 */
-export const antiCheatHistoryTitle = (windowDays: number): string =>
-  `同身份近 ${windowDays} 天的记录`;
-
-/** 这段数字的定位写在标题下：它是上下文，不是第二条判定。 */
-export const ANTI_CHEAT_HISTORY_NOTE =
-  "均值只把同一个人被记录的回合放在一起看，不参与打分，也不产生任何处置。";
-export const ANTI_CHEAT_HISTORY_EMPTY = "窗口内没有其它可比条目。";
-export const ANTI_CHEAT_HISTORY_FAILED = "跨局条目读取失败";
-/** 一条 CV 都算不出时的取值文字，与本回合特征里的「样本不足」同一口径。 */
-export const ANTI_CHEAT_HISTORY_NO_CV = "样本不足";

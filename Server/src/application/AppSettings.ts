@@ -21,7 +21,7 @@ import { currentCEERankedSeason } from "../shared/CEERankedSeasons";
 const REFRESH_INTERVAL_MS = 15_000;
 
 export interface AppSettingsOptions {
-  /** 没有数据库时不提供：全部旋钮退回环境变量缺省，行为与进表之前一致。 */
+  /** 没有数据库时不提供：全部运行期设置退回环境变量缺省，行为与进表之前一致。 */
   repository?: AppSettingRepository;
   /** 环境变量侧的缺省值（`AppEnv` 的相应几项）。 */
   defaults: RuntimeSettingDefaults;
@@ -32,11 +32,11 @@ export interface AppSettingsOptions {
 }
 
 /**
- * 运行期旋钮（T3）的读取侧。
+ * 运行期设置（T3）的读取侧。
  *
  * 读取一律**同步**取内存快照：准入检查在握手与请求路径上，不能为了一个版本号去等数据库。
  * 快照由启动后的首次 `refresh` 与定时回读维护，读不到库、库没起、键不存在时都回落到
- * 环境变量缺省 —— 因此数据库故障只会让旋钮退回启动时的值，不会把玩法打挂。
+ * 环境变量缺省 —— 因此数据库故障只会让运行期设置退回启动时的值，不会把玩法打挂。
  */
 export class AppSettings {
   private stored = new Map<RuntimeSettingKey, StoredAppSetting>();
@@ -107,7 +107,7 @@ export class AppSettings {
     const features = Object.fromEntries(
       SITE_FEATURE_KEYS.map((key) => [key, this.boolean(SITE_FEATURE_SETTING_KEYS[key])])
     ) as SiteFeatures;
-    // 排位入口还要求有进行中的赛季：赛季之外与旋钮关闭同一口径，入口置灰标注「暂时关闭」。
+    // 排位入口还要求有进行中的赛季：赛季之外与功能开关关掉同一口径，入口置灰标注「暂时关闭」。
     const now = (this.options.now ?? Date.now)();
     features.ceeRankedEntry = features.ceeRankedEntry && currentCEERankedSeason(now) !== null;
     return features;
@@ -145,7 +145,7 @@ export class AppSettings {
     if (!parsed.success) {
       throw new AppError(
         "VALIDATION_ERROR",
-        parsed.error.issues.map((issue) => issue.message).join("；") || "取值不合法"
+        parsed.error.issues.map((issue) => issue.message).join("；") || "这个值不能用，请换一个"
       );
     }
     this.requireRepository();
@@ -161,7 +161,7 @@ export class AppSettings {
 
   private requireRepository(): AppSettingRepository {
     if (!this.options.repository) {
-      throw new AppError("CONFIG_ERROR", "运行期设置需要配置数据库（DATABASE_URL）");
+      throw new AppError("CONFIG_ERROR", "没有连接数据库，改了也存不下来，请先配好数据库");
     }
     return this.options.repository;
   }

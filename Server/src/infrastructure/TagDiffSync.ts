@@ -77,7 +77,11 @@ export function scheduleTagDiffSync(options: {
         if (result.reason) options.logger?.info?.(`角色标签增量：${result.reason}`);
         const summary = `${result.replaced} 条变更 / ${result.removed} 条移除`;
         options.logger?.info?.(`角色标签增量已应用：${summary}`);
-        options.onResult?.({ ok: true, summary: `已应用 ${summary}`, error: null });
+        options.onResult?.({
+          ok: true,
+          summary: `${result.replaced} 个角色换了新标签，${result.removed} 个去掉了标签`,
+          error: null,
+        });
       } else if (result.reason) {
         options.logger?.info?.(`角色标签增量未应用：${result.reason}`);
         options.onResult?.({
@@ -90,7 +94,7 @@ export function scheduleTagDiffSync(options: {
       // 增量同步失败不影响服务：下一轮会重试，库里的标签仍是上一版。
       const message = error instanceof Error ? error.message : String(error);
       options.logger?.warn?.(`角色标签增量同步失败：${message}`);
-      options.onResult?.({ ok: false, summary: "增量同步失败", error: message });
+      options.onResult?.({ ok: false, summary: "更新失败", error: message });
     }
   };
   const schedule = (delay: number): void => {

@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { LRUCache } from "lru-cache";
 import { AppError } from "../domain/Errors";
 import { validateCEESettings } from "../domain/CEERules";
 import { safeEqualToken } from "../domain/Rules";
@@ -14,22 +13,24 @@ import {
 import {
   createDefaultCEESettings,
   type CEERoomClientMessage,
-  type CEEPayload,
   type CEERoomEnterResult,
+  type CEEPayload,
   type CEESettings,
 } from "../shared/CEE";
 import {} from "./CEEOriginalEvents";
 import { createEvent } from "../transport/Packets";
 import type { CEEOriginalChatRoom, CEEOriginalSession, CEEUpstreamRoom } from "./CEEOriginalModel";
 import type { CEEOriginalTarget } from "./CEERoomDirectory";
-import { originalPrivateState, originalSnapshot } from "./CEEOriginalView";
+import { originalPrivateState } from "./CEEOriginalView";
 import { runCEEDataCommand } from "./CEEDataCommands";
+import { adoptChatHistory, chatRoomOf, hearNotes, sendChat } from "./CEEOriginalChat";
 import {
   cancelPreparation,
   selfOf,
   publish,
   requireHost,
   revoke,
+  snapshotFor,
   upstreamConfirmed,
   upstreamRequest,
   type CEEOriginalContext,
@@ -62,7 +63,7 @@ export class CEEOriginalService {
   constructor(private readonly options: CEEOriginalOptions) {
     this.now = options.now || Date.now;
     this.fetcher = options.fetcher || fetch;
-    this.imageHints = options.imageHints || new CEEImageHints();
+    this.imageHints = options.imageHints || new CEEImageHints({ images: options.images });
     this.configured = !!options.serverUrl && !!options.aesSecret;
     if (options.serverUrl) {
       const url = new URL(options.serverUrl);
@@ -295,7 +296,7 @@ export class CEEOriginalService {
       case "cee.game.imageHint":
         return requestImageHint(this.ctx, session);
       case "cee.chat.send":
-        return this.chat(session, message.payload.text);
+        return sendChat(this.ctx, session, message.payload);
       case "cee.player.team":
         return send("updatePlayerTeam", {
           team: message.payload.team === null ? null : String(message.payload.team),
@@ -368,6 +369,7 @@ export class CEEOriginalService {
       roomId,
       alias: target.roomId,
       name,
+      account: connection.account,
       socket,
       // 出题方式只记在本服务端：同房已有会话的话沿用它的取值，后来者不会被默认值带回随机出题。
       confirmed: false,
@@ -416,15 +418,10 @@ export class CEEOriginalService {
       if (!this.connections.has(connection.id))
         throw new AppError("CONNECTION_NOT_FOUND", "加入期间连接已断开");
       session.confirmed = true;
-      if (!this.chats.has(roomId))
-        this.chats.set(roomId, {
-          generation: randomUUID(),
-          chat: [],
-          seenRoundKeys: new LRUCache({ max: 256 }),
-        });
+      const chatRoom = chatRoomOf(this.ctx, roomId);
       // 后来者沿用共享房间已知局数；否则在下一次开局前，顶栏局数与同房其他人不一致。
-      session.roundNumber = this.chats.get(roomId)!.round?.number ?? 0;
-      this.adoptChatHistory(this.chats.get(roomId)!, connection.tabKey, socket.id);
+      session.roundNumber = chatRoom.round?.number ?? 0;
+      adoptChatHistory(chatRoom, connection.tabKey, socket.id);
       connection.resetStateSync?.();
       connection.roomId = `original:${roomId}`;
       connection.playerId = socket.id;
@@ -435,28 +432,13 @@ export class CEEOriginalService {
         });
         await this.updateRoom(session, create.name, create.visibility === "public");
       } else socket.emit("requestGameSettings", { roomId });
+      hearNotes(this.ctx, session);
       publish(this.ctx, session);
       return this.enterResult(session);
     } catch (error) {
       revoke(this.ctx, session, "无法加入原版房间", false);
       throw error;
     }
-  }
-
-  /** 同一张标签页换了上游 socket 后，本地聊天记录仍算它发的；没有标签页身份的连接不做关联。 */
-  private adoptChatHistory(
-    room: CEEOriginalChatRoom,
-    tabKey: string | undefined,
-    playerId: string | undefined
-  ): void {
-    if (!tabKey || !playerId) return;
-    const authors = (room.chatAuthors ??= new Map());
-    const previous = authors.get(tabKey);
-    authors.set(tabKey, playerId);
-    if (!previous || previous === playerId) return;
-    room.chat = room.chat.map((message) =>
-      message.playerId === previous ? { ...message, playerId } : message
-    );
   }
 
   private async enterOnce(
@@ -516,6 +498,7 @@ export class CEEOriginalService {
     }
     cancelPreparation(session);
     session.connectionId = connection.id;
+    session.account = connection.account;
     session.detachedAt = undefined;
     this.byConnection.set(connection.id, session);
     connection.roomId = `original:${roomId}`;
@@ -554,24 +537,6 @@ export class CEEOriginalService {
     return "random";
   }
 
-  private chat(session: CEEOriginalSession, text: string): unknown {
-    const me = selfOf(session);
-    const room = this.chats.get(session.roomId)!;
-    const message = {
-      id: `cee_chat_${randomUUID()}`,
-      playerId: me.id,
-      playerName: me.name,
-      text: text.trim(),
-      createdAt: this.now(),
-      system: false,
-    };
-    if (!message.text) throw new AppError("CHAT_EMPTY", "消息不能为空");
-    room.chat = [...room.chat, message].slice(-100);
-    for (const peer of this.sessions.values())
-      if (peer.confirmed && peer.roomId === session.roomId) publish(this.ctx, peer);
-    return { message };
-  }
-
   private requireSession(id: string): CEEOriginalSession {
     const session = this.byConnection.get(id);
     if (!session?.confirmed) throw new AppError("NOT_IN_ROOM", "尚未加入原版房间");
@@ -601,7 +566,7 @@ export class CEEOriginalService {
       roomId: session.alias,
       source: "original",
       sessionToken: session.token,
-      snapshot: originalSnapshot(session, this.chats.get(session.roomId)),
+      snapshot: snapshotFor(this.ctx, session),
       privateState: originalPrivateState(session),
     };
   }

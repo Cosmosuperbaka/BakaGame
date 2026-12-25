@@ -1,0 +1,115 @@
+/* 节日落雪：随 SnowScene 按需加载，不进渲染阻塞的主样式表，所以这里不用 Tailwind 工具类。
+   雪是一种材料，颜色自成一套、只分明暗两档，不随主题换：亮色页面底接近白，雪靠冷色的边与影显形；
+   暗色下雪压到不刺眼的灰白。 */
+:root {
+  --snow-core: oklch(1 0 0);
+  /* 单片雪花很小，纯白的芯子在白底上只剩一圈边、像气泡：整片都带一点冷色 */
+  --flake-core: oklch(0.92 0.028 245);
+  --flake-rim: oklch(0.75 0.065 247);
+  --snow-foot: oklch(0.86 0.03 247);
+  --snow-edge: oklch(0.7 0.05 248 / 0.5);
+  --snow-shadow: oklch(0.45 0.06 255 / 0.15);
+}
+
+:root.dark {
+  --snow-core: oklch(0.93 0.008 245);
+  --flake-core: oklch(0.93 0.008 245);
+  --flake-rim: oklch(0.8 0.03 248);
+  --snow-foot: oklch(0.72 0.03 250);
+  --snow-edge: oklch(0.98 0.005 245 / 0.4);
+  --snow-shadow: oklch(0.12 0.03 260 / 0.28);
+}
+
+/* 两种颜色挂在 color 与 fill 上，画布脚本从计算样式取回解析后的值。 */
+.snow-field {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: var(--flake-core);
+  fill: var(--flake-rim);
+}
+
+/* 垫在整页内容背后、页面底色之上：body 不建层叠上下文，负层级正好落在两者之间，
+   层级令牌里没有比内容更低的一档。面板与卡片是实底，雪自然被它们挡住。 */
+.snow-field-back {
+  z-index: -1;
+}
+
+/* 压在页面内容上，低于抽屉、弹窗与提示。 */
+.snow-field-front {
+  z-index: var(--z-index-panel);
+}
+
+/* 零高度的定位条，不参与父元素的布局；雪画在它的上方，向下只搭过边线一两像素。 */
+.snow-ledge {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.snow-ledge[data-kind="card"] {
+  /* 从圆角快要走平的地方起：再往外雪就悬在圆角外面了。按最大一档圆角算，小一档的卡片只是略短一点。 */
+  inset-inline: calc((var(--radius) + 2 * var(--radius-step)) * 0.55);
+}
+
+.snow-ledge[data-kind="line"] {
+  top: 100%;
+}
+
+/* 绝对定位从边框内侧算起，往上让出边线本身。 */
+.snow-ledge[data-kind="ground"] {
+  top: -1px;
+}
+
+.snow-drift {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  transform-origin: 0 0;
+  animation: snow-settle var(--snow-settle) linear var(--snow-settled) both;
+}
+
+.snow-lit {
+  stop-color: var(--snow-core);
+}
+
+.snow-foot {
+  stop-color: var(--snow-foot);
+}
+
+/* 雪在卡片上投下的冷影：错开两层淡影，边缘读起来是软的，不用逐帧重算的模糊滤镜。 */
+.snow-shade {
+  fill: var(--snow-shadow);
+  transform: translateY(0.9px);
+}
+
+.snow-shade-far {
+  transform: translateY(2.2px);
+}
+
+.snow-crest {
+  fill: none;
+  stroke: var(--snow-edge);
+  stroke-width: 0.7;
+  vector-effect: non-scaling-stroke;
+}
+
+.snow-ledge[data-still] .snow-drift {
+  transform: scaleY(0.85);
+  animation: none;
+}
+
+/* 起初落得见效快一些，之后匀速积厚。 */
+@keyframes snow-settle {
+  from {
+    transform: scaleY(0);
+  }
+  10% {
+    transform: scaleY(0.4);
+  }
+}

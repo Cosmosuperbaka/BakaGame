@@ -1,4 +1,4 @@
-import { desc, gte, lt, sql } from "drizzle-orm";
+import { desc, eq, gte, lt, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "./Database";
 import { beijingDayOf, inBatches } from "./SqlHelpers";
@@ -30,6 +30,13 @@ export interface SitePageCount {
   views: number;
 }
 
+export interface SiteUserTotals {
+  total: number;
+  admins: number;
+  banned: number;
+  newToday: number;
+}
+
 export interface SiteStatsRepository {
   /** 按主键累加：同一访客同一天多次刷写只增加浏览数，账号以最近一次非空为准。 */
   addVisits(visitors: VisitorDelta[], pages: PageDelta[]): Promise<void>;
@@ -39,9 +46,14 @@ export interface SiteStatsRepository {
   pages(sinceDay: string, limit: number): Promise<SitePageCount[]>;
   /** 按北京时间自然日统计新注册账号。 */
   newUsers(since: Date): Promise<Array<{ day: string; count: number }>>;
+  /** 账号总数、管理员数、封禁数（含已到期未解封的）与 `todayStart` 起的新注册数，一次往返取齐。 */
+  userTotals(todayStart: Date): Promise<SiteUserTotals>;
 }
 
 const INSERT_CHUNK = 500;
+
+/** 条件为假或为 NULL 的行都不计，与 `where` 同口径；用 COUNT 而不是 SUM，空表得 0 而不是 NULL。 */
+const countWhere = (condition: SQL) => sql<number>`count(case when ${condition} then 1 end)`;
 
 /**
  * 单表查询时 Drizzle 在 SELECT 里省略表名、在 GROUP BY 里保留表名，开启严格
@@ -130,5 +142,23 @@ export class DatabaseSiteStatsRepository implements SiteStatsRepository {
       .groupBy(sql`day`)
       .orderBy(sql`day`);
     return rows.map((row) => ({ day: row.day, count: Number(row.count) }));
+  }
+
+  async userTotals(todayStart: Date): Promise<SiteUserTotals> {
+    const db = await this.database.client();
+    const [row] = await db
+      .select({
+        total: sql<number>`count(*)`,
+        admins: countWhere(eq(user.role, "admin")),
+        banned: countWhere(eq(user.banned, true)),
+        newToday: countWhere(gte(user.createdAt, todayStart)),
+      })
+      .from(user);
+    return {
+      total: Number(row!.total),
+      admins: Number(row!.admins),
+      banned: Number(row!.banned),
+      newToday: Number(row!.newToday),
+    };
   }
 }

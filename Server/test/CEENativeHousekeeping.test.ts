@@ -93,7 +93,7 @@ describe("CEE 巡检与回收", () => {
     const { warnings, logger } = collectWarnings();
     // 1234 号房关闭时记账抛错：模拟一间房的坏状态。
     const recorder: GameRecorder = {
-      record() {},
+      record: () => null,
       finishRoom(room) {
         if (room.roomId === "1234") throw new Error("记账失败");
       },

@@ -161,6 +161,7 @@ export function HeaderCounter({
  */
 export function RoomHeader({
   onLeave,
+  replay = false,
   leaveRef,
   title,
   roomId,
@@ -171,6 +172,8 @@ export function RoomHeader({
   toggles = [],
 }: {
   onLeave: () => void;
+  /** 放的是回放：返回键只退出回放，房名也不是大厅卡片的那一个。 */
+  replay?: boolean;
   leaveRef?: Ref<HTMLButtonElement>;
   title: string;
   /** 单人模式等没有房号的场景传 undefined */
@@ -186,7 +189,7 @@ export function RoomHeader({
 }) {
   // 房名与大厅卡片里的房名是同一个跨页共享元素；房间页本身就是过渡的一端，任何过渡都命名。
   // 单人模式没有对应的大厅卡片，不命名，免得返回主页时房名脱离整页单独淡出。
-  const titleName = useSharedElementName("room-title", roomId ? undefined : false);
+  const titleName = useSharedElementName("room-title", roomId && !replay ? undefined : false);
   return (
     // md 起三栏：两侧 1fr 平分剩余宽度，中栏按内容居中；右栏的按钮排不下时它按内容宽度占位、
     // 左栏（房名可截断）让出，中栏跟着左移，不会像三等分那样让右栏溢出压住中栏的徽章。
@@ -201,7 +204,7 @@ export function RoomHeader({
           size="icon"
           onClick={onLeave}
           className="shrink-0"
-          aria-label="离开房间"
+          aria-label={replay ? "退出回放" : "离开房间"}
         >
           <ArrowLeft className="h-5 w-5" />
         </Button>

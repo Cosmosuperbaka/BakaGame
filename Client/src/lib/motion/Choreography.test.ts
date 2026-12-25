@@ -5,6 +5,7 @@ import {
   scoreRevealDelay,
   scoreRollDelay,
   sheetSlide,
+  skeletonFade,
 } from "./Choreography";
 
 describe("Motion tokens", () => {
@@ -28,6 +29,10 @@ describe("Motion tokens", () => {
       scale: 0.965,
       pointerEvents: "none",
     });
+  });
+
+  it("骨架淡出时不接指针：它与接替它的内容叠在同一格", () => {
+    expect(skeletonFade.exit).toMatchObject({ opacity: 0, pointerEvents: "none" });
   });
 
   it("结算表按名次自末行往上揭示、按座次自上而下，总跨度封顶", () => {

@@ -4,7 +4,7 @@ import { dropFocus, findDialog } from "@/stories/PlayHelpers";
 import { ADMIN_ROOMS, adminPanelFrame, installAdmin } from "@/stories/fixtures/Admin";
 import { RoomsPanel } from "./RoomsPanel";
 
-/** 实时房间：房间卡、玩家胶囊与关房、移人的二次确认。 */
+/** 房间：现在开着哪些、谁在里面；关房与移人都要确认。 */
 const meta = {
   title: "Admin/RoomsPanel",
   component: RoomsPanel,
@@ -27,7 +27,7 @@ export const Empty: Story = {
   name: "没有房间",
   beforeEach: () => installAdmin({ "admin/rooms/list": [] }),
   play: async () => {
-    await screen.findByText("当前没有房间");
+    await screen.findByText("现在没有开着的房间");
   },
 };
 
@@ -40,7 +40,7 @@ export const Failed: Story = {
   name: "读取失败",
   beforeEach: () => installAdmin({ "admin/rooms/list": "error" }),
   play: async () => {
-    await screen.findByText("房间列表加载失败");
+    await screen.findByText("房间列表没有读出来");
   },
 };
 

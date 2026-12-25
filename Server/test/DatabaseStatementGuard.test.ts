@@ -1,8 +1,16 @@
+import { once } from "node:events";
+import type { AddressInfo, Server as NetServer } from "node:net";
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
+import { createServer, type Connection } from "mysql2";
+import { createPool } from "mysql2/promise";
 
-import { createDatabase, type DatabaseClient } from "../src/infrastructure/db/Database";
+import {
+  createDatabase,
+  POOL_LIMITS,
+  type DatabaseClient,
+} from "../src/infrastructure/db/Database";
 import * as schema from "../src/infrastructure/db/Schema";
 import {
   STATEMENT_TIMEOUT_CODE,
@@ -173,7 +181,7 @@ describe("语句守卫：非事务语句", () => {
     const pool = createFakePool([["hang"], [{ rows }]]);
     const retried: string[] = [];
     const guarded = guardPool(pool.source, {
-      timeoutMs: 30,
+      timeoutMs: 300,
       onRetry: ({ statement, error }) => {
         retried.push(statement);
         expect((error as { code?: unknown }).code).toBe(STATEMENT_TIMEOUT_CODE);
@@ -381,6 +389,135 @@ describe("语句守卫：事务连接（经真实 drizzle 会话）", () => {
     expect(connection.statements.at(-1)).toBe("rollback");
     expect(connection.released).toBe(1);
     expect(connection.destroyed).toBe(0);
+  });
+});
+
+/**
+ * 真实 mysql2 连接池接本机假服务端：空闲连接的借出顺序、销毁后腾出名额都由驱动决定，假连接池模拟不出来。
+ * `cut()` 让此刻已建立的连接全部收到语句也不应答、也不断开，等同链路被静默掐断；之后新建的连接照常应答。
+ */
+const withLoopbackPool = async (
+  timeoutMs: number,
+  run: (context: {
+    guarded: ReturnType<typeof guardPool>;
+    /** 并行占满再归还，让池里留下 `count` 条空闲连接。 */
+    warm: (count: number) => Promise<void>;
+    cut: () => void;
+    /** 服务端累计接受过的连接数。 */
+    accepted: () => number;
+  }) => Promise<void>
+): Promise<void> => {
+  const sessions: Connection[] = [];
+  const silent = new Set<Connection>();
+  const server = createServer((session) => {
+    const connection = session as unknown as Connection & {
+      serverHandshake(options: Record<string, unknown>): void;
+      writeOk(): void;
+      _resetSequenceId(): void;
+    };
+    // 包序号每条命令从头计，驱动的服务端侧不会自己归零。
+    const nextCommand = (): void => connection._resetSequenceId();
+    sessions.push(connection);
+    // 客户端销毁连接时这一侧会收到重置，不属于用例要断言的失败。
+    connection.on("error", () => {});
+    connection.serverHandshake({
+      protocolVersion: 10,
+      serverVersion: "8.0.0",
+      connectionId: sessions.length,
+      statusFlags: 2,
+      characterSet: 33,
+      // 去掉 CLIENT_SSL 与 CLIENT_COMPRESS，回环上走明文。
+      capabilityFlags: 0xffffff ^ 0x800 ^ 0x20,
+      authCallback: (_credentials: unknown, accept: (error: null) => void) => {
+        accept(null);
+        nextCommand();
+      },
+    });
+    connection.on("query", () => {
+      if (silent.has(connection)) return;
+      connection.writeOk();
+      nextCommand();
+    });
+  });
+  const listener = (server as unknown as { _server: NetServer })._server;
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const pool = createPool({
+    host: "127.0.0.1",
+    port: (listener.address() as AddressInfo).port,
+    user: "test",
+    ...POOL_LIMITS,
+  });
+  const guarded = guardPool(pool as unknown as ConnectionSource, { timeoutMs });
+  try {
+    await run({
+      guarded,
+      warm: async (count) => {
+        const borrowed = await Promise.all(
+          Array.from({ length: count }, () => guarded.getConnection())
+        );
+        for (const connection of borrowed) connection.release();
+      },
+      cut: () => {
+        for (const session of sessions) silent.add(session);
+      },
+      accepted: () => sessions.length,
+    });
+  } finally {
+    // 等服务端的连接全部关完再结束用例，不把没拆完的套接字留给下一条。
+    const closed = once(listener, "close");
+    listener.close();
+    await pool.end();
+    for (const session of silent) session.destroy();
+    await closed;
+  }
+};
+
+describe("语句守卫：空闲连接同时失效（真实 mysql2 连接池）", () => {
+  it("池里的空闲连接全部失效时，一次只读仍然成功：重试不会再借到另一条死连接", async () => {
+    await withLoopbackPool(1_000, async ({ guarded, warm, cut, accepted }) => {
+      await warm(POOL_LIMITS.maxIdle);
+      cut();
+      await guarded.query("select 1");
+      expect(accepted()).toBe(POOL_LIMITS.maxIdle + 1);
+      // 剩下的死连接也已清掉：后面的写语句与事务不会再撞上。
+      await guarded.query("update `t` set `a` = 1");
+      const connection = await guarded.getConnection();
+      await connection.query("begin");
+      connection.release();
+      expect(accepted()).toBe(POOL_LIMITS.maxIdle + 1);
+    });
+  });
+
+  it("写语句与事务不重试，但同一次掐断只让第一条失败", async () => {
+    await withLoopbackPool(500, async ({ guarded, warm, cut }) => {
+      await warm(POOL_LIMITS.maxIdle);
+      cut();
+      await expect(guarded.query("update `t` set `a` = 1")).rejects.toMatchObject({
+        code: STATEMENT_TIMEOUT_CODE,
+      });
+      await guarded.query("update `t` set `a` = 1");
+
+      await warm(POOL_LIMITS.maxIdle);
+      cut();
+      const connection = await guarded.getConnection();
+      await expect(connection.query("begin")).rejects.toMatchObject({
+        code: STATEMENT_TIMEOUT_CODE,
+      });
+      connection.release();
+      await guarded.query("update `t` set `a` = 1");
+    });
+  });
+
+  it("没有连接级失败时空闲连接照常复用，不重新建连", async () => {
+    await withLoopbackPool(1_000, async ({ guarded, warm, accepted }) => {
+      await warm(POOL_LIMITS.maxIdle);
+      for (let round = 0; round < 3; round += 1)
+        await Promise.all(
+          Array.from({ length: POOL_LIMITS.maxIdle }, () => guarded.query("select 1"))
+        );
+      expect(accepted()).toBe(POOL_LIMITS.maxIdle);
+    });
   });
 });
 

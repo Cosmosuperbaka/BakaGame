@@ -20,6 +20,13 @@ import {
   ROOM_VISIBILITIES,
 } from "./ModelValues";
 import { GAME_IDS } from "./Protocol";
+import {
+  gameReplayItemSchema,
+  gameReplayRoundSchema,
+  gameReplaySchema,
+  rankedReplaySchema,
+  songReplayAudioSchema,
+} from "./ReplayContract";
 import { adminRuntimeSettingSchema, runtimeSettingKeySchema } from "./RuntimeSettings";
 import { adminBangumiMirrorStatusSchema } from "./BangumiMirror";
 import {
@@ -332,6 +339,8 @@ export const adminOverviewSchema = z.object({
     newToday: z.number(),
   }),
   feedback: z.record(feedbackStatusSchema, z.number()),
+  /** 反作弊复核队列里等人处理的条数。 */
+  antiCheatOpen: z.number().int(),
   live: perGame(z.object({ rooms: z.number(), onlinePlayers: z.number() })),
   /** 按北京时间自然日，升序且不缺日；对局记录永久保留。 */
   daily: z.array(
@@ -409,6 +418,8 @@ export type RpcBusinessStatus = 401 | 403 | 404 | 409;
 const op = (description: string, auth: RpcAuth, ...businessStatuses: RpcBusinessStatus[]) =>
   oc.meta({ description, auth, businessStatuses });
 
+const replayId = z.string().min(1).max(36);
+
 const adminContract = {
   users: {
     list: op("分页查账号；`query` 为纯数字时按 QQ 号前缀匹配，否则按账号昵称包含匹配。", "admin")
@@ -468,11 +479,11 @@ const adminContract = {
   },
   settings: {
     list: op(
-      "读取运行期旋钮（T3）：环境变量缺省、库内覆盖值与当前生效值一起给出。",
+      "读取运行期设置（T3）：环境变量缺省、库内覆盖值与当前生效值一起给出。",
       "admin"
     ).output(z.object({ items: z.array(adminRuntimeSettingSchema) })),
     set: op(
-      "改一个运行期旋钮：按该键的校验通过后落 `app_setting`，本进程立即生效，其余分片按缓存周期收敛。未配置数据库时拒绝。",
+      "改一项运行期设置：按该键的校验通过后落 `app_setting`，本进程立即生效，其余分片按缓存周期收敛。未配置数据库时拒绝。",
       "admin"
     )
       .input(z.object({ key: runtimeSettingKeySchema, value: z.string().max(64) }))
@@ -643,7 +654,7 @@ const adminContract = {
   },
   stats: {
     overview: op(
-      "后台概览：账号与反馈量、三款游戏的实时房间，以及按北京时间自然日的访问与对局（`days` 默认 14，上限 90）。",
+      "后台概览：账号与反馈量、反作弊待复核条数、三款游戏的实时房间，以及按北京时间自然日的访问与对局（`days` 默认 14，上限 90）。",
       "admin"
     )
       .input(z.object({ days: z.number().int().min(1).max(90).default(14) }))
@@ -714,6 +725,47 @@ export const apiContract = {
       .input(z.object({ userId: z.string().min(1).max(64) }))
       .output(publicProfileSchema),
   },
+  replays: {
+    list: op("本人参加过的对局，最近结束的在前；可只看一款游戏。", "session")
+      .input(z.object({ game: recordedGameSchema.optional(), ...page }))
+      .output(paged(gameReplayItemSchema)),
+    get: op(
+      "一局里本人参加过的已结算回合。没有可见回合与记录不存在均返回 404；刚结算的回合可能还在落库，稍后再取。",
+      "session",
+      404
+    )
+      .input(z.object({ id: replayId }))
+      .output(gameReplaySchema),
+    round: op(
+      "一个回合的完整经过，按游戏区分形状。猜角色的反馈由题库现算，不在记录里。",
+      "session",
+      404
+    )
+      .input(z.object({ id: replayId, number: z.number().int().min(1).max(100_000) }))
+      .output(gameReplayRoundSchema),
+    songAudio: op(
+      "猜歌回合里放的那首歌：上游播放地址与当时放的两段。音频由客户端直接向上游取，不经过本服务；" +
+        "地址会过期，放不出来时带 `fresh` 重取一条。取不到时回 `SONG_UNAVAILABLE`。",
+      "session",
+      404
+    )
+      .input(
+        z.object({
+          id: replayId,
+          number: z.number().int().min(1).max(100_000),
+          fresh: z.boolean().default(false),
+        })
+      )
+      .output(songReplayAudioSchema),
+    ranked: op("本人打过的一场排位：逐局答案与双方猜测。", "session", 404)
+      .input(z.object({ seriesId: replayId }))
+      .output(rankedReplaySchema),
+    characterImage: op("回放里的角色图；没有图时为空。", "session")
+      .input(
+        z.object({ characterId: z.number().int().positive(), size: z.enum(["grid", "large"]) })
+      )
+      .output(z.object({ imageUrl: z.string().nullable() })),
+  },
   settings: {
     get: op("读取云端设置：偏好文档与两个音乐平台的账号会话。", "session").output(
       cloudSettingsSchema
@@ -750,7 +802,7 @@ export const apiContract = {
       .input(z.object({ id: z.string().min(1).max(36) }))
       .output(feedbackDetailSchema),
   },
-  /** 仅管理员；每次调用按 ID 读库校验角色与封禁状态，写操作全部留审计。 */
+  /** 仅管理员；每次调用都按库里当前的角色与封禁状态校验，写操作全部留审计。 */
   admin: adminContract,
 };
 

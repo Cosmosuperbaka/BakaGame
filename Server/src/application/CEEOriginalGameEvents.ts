@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { LRUCache } from "lru-cache";
 import { buildCEEFeedback, createCEEHints } from "../domain/CEERules";
 import {
   decodeOriginalCharacter,
@@ -13,6 +12,7 @@ import {
   originalStrings,
 } from "../infrastructure/CEEOriginalProtocol";
 import type { CEEGuess } from "../shared/CEE";
+import { chatRoomOf, hearNotes } from "./CEEOriginalChat";
 import {
   cancelPreparation,
   publish,
@@ -42,6 +42,7 @@ export function listenToUpstream(ctx: CEEOriginalContext, session: CEEOriginalSe
     cancelPreparation: (target) => cancelPreparation(target),
     gameStarted: (target, payload) => gameStarted(ctx, target, payload),
     updateHistory: (target, value) => updateHistory(ctx, target, value),
+    hearNotes: (target) => hearNotes(ctx, target),
     settleChatRound: (target) => {
       const round = ctx.chats.get(target.roomId)?.round;
       if (round?.id === target.roundKey) round.phase = "settled";
@@ -69,15 +70,13 @@ function gameStarted(
   payload: Record<string, unknown>
 ): void {
   const characterKey = createHash("sha256").update(JSON.stringify(payload.character)).digest("hex");
-  const answer = decodeOriginalCharacter(payload.character, ctx.options.aesSecret!);
+  const answer = decodeOriginalCharacter(
+    payload.character,
+    ctx.options.aesSecret!,
+    ctx.options.images
+  );
   const settings = originalSettings(payload.settings, session.settings.answerMode);
-  if (!ctx.chats.has(session.roomId))
-    ctx.chats.set(session.roomId, {
-      generation: randomUUID(),
-      chat: [],
-      seenRoundKeys: new LRUCache({ max: 256 }),
-    });
-  const chat = ctx.chats.get(session.roomId)!;
+  const chat = chatRoomOf(ctx, session.roomId);
   const previous = chat.round;
   const crossedEnd =
     previous?.phase === "settled" &&
@@ -147,22 +146,27 @@ function gameStarted(
 function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, value: unknown): void {
   if (!session.answer) return;
   const previous = new Map(session.guesses.map((guess) => [guess.id, guess]));
-  session.guesses = originalArray(value).flatMap((value) => {
+  const shared = isCurrentRound(ctx, session) ? roundData(ctx, session) : null;
+  const now = ctx.now();
+  /** 每条猜测是那个人的第几次。 */
+  const nth = new Map<CEEGuess, number>();
+  const guesses = originalArray(value).flatMap((value) => {
     const history = originalObject(value);
-    return originalArray(history.guesses).map((value, index): CEEGuess => {
+    const username = originalString(history.username);
+    const guessAt = (value: unknown, index: number): CEEGuess => {
       const raw = originalObject(value);
       const playerId =
         originalString(raw.playerId) ||
-        session.players.find((player) => player.name === history.username)?.id ||
+        session.players.find((player) => player.name === username)?.id ||
         "";
       const id = `${session.roundNumber}:${playerId}:${index}`;
       const existing = previous.get(id);
       if (existing) return existing;
-      const character = originalCharacter(raw.guessData);
+      const character = originalCharacter(raw.guessData, ctx.options.images);
       const guess: CEEGuess = {
         id,
         playerId,
-        playerName: originalString(raw.playerName) || originalString(history.username),
+        playerName: originalString(raw.playerName) || username,
         character: {
           id: character.id,
           name: character.name,
@@ -172,7 +176,7 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
         correct: raw.isCorrect === true,
         partial: raw.isPartialCorrect === true,
         syncRound: originalNumber(raw.round, session.syncRound),
-        createdAt: previous.get(id)?.createdAt || ctx.now(),
+        createdAt: shared?.guessedAt(username, index, now) ?? now,
         feedback: buildCEEFeedback(character, session.answer!, session.settings),
       };
       const key = session.roundKey;
@@ -196,6 +200,15 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
             ctx.options.logger?.warn("原版猜测附加标签读取失败", { roomId: session.roomId });
         });
       return guess;
+    };
+    return originalArray(history.guesses).map((value, index) => {
+      const guess = guessAt(value, index);
+      nth.set(guess, index);
+      return guess;
     });
   });
+  // 上游按人分组，全场要按先后看。中途进来时一次收到的那些没有时间可分，按轮次与各人第几次交错排。
+  session.guesses = guesses.sort(
+    (a, b) => a.createdAt - b.createdAt || a.syncRound - b.syncRound || nth.get(a)! - nth.get(b)!
+  );
 }

@@ -52,6 +52,19 @@ describe("CEE 答案卡", () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    ["female", "女"],
+    ["male", "男"],
+    ["?", "未知"],
+  ] as const)("性别 %s 画成符号，读屏照念「%s」", (gender, name) => {
+    vi.stubGlobal("IntersectionObserver", ImmediateObserver);
+    vi.spyOn(ceeWsClient, "send").mockResolvedValue({ imageUrl: LARGE } as never);
+    // 大图按角色缓存：换个编号，不占用下面那条用例的第一次请求。
+    render(<CEEAnswerCard answer={{ ...answer, id: 2, highestRating: 8, gender }} />);
+    expect(screen.getByRole("img", { name }).tagName).toBe("svg");
+    expect(screen.queryByText(name)).not.toBeInTheDocument();
+  });
+
   it("结算答案卡用大图：方格图先撑住版式，大图回来后替换", async () => {
     vi.stubGlobal("IntersectionObserver", ImmediateObserver);
     const send = vi.spyOn(ceeWsClient, "send").mockResolvedValue({ imageUrl: LARGE } as never);

@@ -4,6 +4,10 @@ import { AccountService } from "../src/application/AccountService";
 import { AdminService } from "../src/application/AdminService";
 import { AppSettings } from "../src/application/AppSettings";
 import { InMemoryAntiCheatReviewQueue } from "../src/application/CEEAntiCheatSignals";
+import {
+  GameReplayService,
+  type GameReplayServiceOptions,
+} from "../src/application/GameReplayService";
 import { SiteStatsService } from "../src/application/SiteStatsService";
 import type { SentryApiClient } from "../src/infrastructure/SentryApi";
 import type {
@@ -41,6 +45,7 @@ import type {
   UserSettingRepository,
 } from "../src/infrastructure/db/UserSettingRepository";
 import { EventLogger } from "../src/infrastructure/EventLogger";
+import { noReplaySongs } from "./support/ReplaySongStub";
 import type { FeedbackStatus } from "../src/shared/ApiContract";
 import { BADGE_KINDS, type AccountBadge, type BadgeKind } from "../src/shared/Badges";
 import { isAllowedOrigin } from "../src/transport/Origin";
@@ -258,12 +263,20 @@ export class MemoryFeedbackRepository implements FeedbackRepository {
   }
 }
 
+/** 概览计数用到的账号列；可空列照库里的样子保留 null。 */
+export interface UserCountRow {
+  role?: string | null;
+  banned?: boolean | null;
+  createdAt: Date;
+}
+
 /** 按主键累加，口径同 Drizzle 实现的 `ON DUPLICATE KEY UPDATE`。 */
 export class MemorySiteStatsRepository implements SiteStatsRepository {
   readonly visitors = new Map<string, VisitorDelta>();
   readonly pageRows = new Map<string, PageDelta>();
-  readonly userCreatedAt: Date[] = [];
   failNext = false;
+
+  constructor(private readonly users: () => readonly UserCountRow[] = () => []) {}
 
   async addVisits(visitors: VisitorDelta[], pages: PageDelta[]): Promise<void> {
     if (this.failNext) {
@@ -329,6 +342,16 @@ export class MemorySiteStatsRepository implements SiteStatsRepository {
   async newUsers(): Promise<Array<{ day: string; count: number }>> {
     return [];
   }
+
+  async userTotals(todayStart: Date) {
+    const rows = this.users();
+    return {
+      total: rows.length,
+      admins: rows.filter((row) => row.role === "admin").length,
+      banned: rows.filter((row) => row.banned === true).length,
+      newToday: rows.filter((row) => row.createdAt >= todayStart).length,
+    };
+  }
 }
 
 /** 夹具注册新号时缺省填写的账号昵称：个别号沿用固定昵称，供断言具体名字的用例使用。 */
@@ -378,16 +401,48 @@ export const createAvatarFetcher = () => {
   return { fetcher, calls, bump: (qq: string) => versions.set(qq, (versions.get(qq) ?? 1) + 1) };
 };
 
+/**
+ * 记下 Better Auth 每次读库涉及的表。会话联表读用户算一次 `user` 读取：
+ * 生产的适配器没开原生联表，会拆成两条语句，用户行同样只读一次。
+ */
+const countingAdapter = (
+  createAdapter: ReturnType<typeof memoryAdapter>,
+  reads: string[]
+): ReturnType<typeof memoryAdapter> => {
+  return (authOptions) => {
+    const adapter = createAdapter(authOptions);
+    const record = (input: { model: string; join?: object }) =>
+      reads.push(input.model, ...Object.keys(input.join ?? {}));
+    return {
+      ...adapter,
+      findOne: (input) => {
+        record(input);
+        return adapter.findOne(input);
+      },
+      findMany: (input) => {
+        record(input);
+        return adapter.findMany(input);
+      },
+      count: (input) => {
+        record(input);
+        return adapter.count(input);
+      },
+    };
+  };
+};
+
 export const createAccountTestApp = (
   options: {
     adminQqNumbers?: string[];
     ownerQqNumber?: string;
     now?: () => number;
     gameRecords?: GameRecordRepository;
+    /** 回放的三个来源；默认一局也查不到。 */
+    replays?: Partial<GameReplayServiceOptions>;
     /** 默认只接真实的谁是卧底服务，另两款为空房间桩；各游戏的后台控制口在各自测试里覆盖。 */
     rooms?: Partial<Record<RecordedGame, AdminRoomControl>>;
     sentry?: SentryApiClient;
-    /** 运行期旋钮：默认不带库（一律读到环境变量缺省），要测写入的用例自己注入带仓储的实例。 */
+    /** 运行期设置：默认不带库（一律读到环境变量缺省），要测写入的用例自己注入带仓储的实例。 */
     settings?: AppSettings;
     /** 状态事件仓储：默认不注入（`admin.statusEvents.*` 回 503），要测事件发布的用例自己带内存实现。 */
     statusEvents?: StatusEventRepository;
@@ -421,8 +476,9 @@ export const createAccountTestApp = (
   // 建号钩子要补系统徽章，而账号服务在 auth 之后创建：用闭包延迟绑定（与 CreateServer 同法）。
   let accountCreated: ((user: { id: string; qqNumber?: string | null }) => Promise<void>) | null =
     null;
+  const authReads: string[] = [];
   const auth = createAuth({
-    database: memoryAdapter(db as Record<string, never[]>),
+    database: countingAdapter(memoryAdapter(db as Record<string, never[]>), authReads),
     secret: ACCOUNT_TEST_SECRET,
     baseURL: env.serverUrl,
     isTrustedOrigin: (origin) => isAllowedOrigin(origin, env.clientUrl),
@@ -469,8 +525,22 @@ export const createAccountTestApp = (
     logger,
     now: options.now,
   });
+  const replays = new GameReplayService({
+    records: {
+      listReplays: async () => ({ items: [], total: 0 }),
+      listReplayRounds: async () => null,
+      getReplayRound: async () => null,
+    },
+    ranked: { getSeriesAudit: async () => null },
+    characters: {
+      getCharacters: async () => [],
+      resolveCharacterImage: async () => undefined,
+    },
+    songs: noReplaySongs,
+    ...options.replays,
+  });
   const audit = new MemoryAuditLogRepository();
-  const siteStats = new MemorySiteStatsRepository();
+  const siteStats = new MemorySiteStatsRepository(() => db.user as UserCountRow[]);
   const antiCheatReviews = new InMemoryAntiCheatReviewQueue();
   const whoIsFakerService = new WhoIsFakerService({ eventLogger: logger });
   const rooms = { faker: whoIsFakerService, song: emptyRooms, cee: emptyRooms, ...options.rooms };
@@ -483,7 +553,7 @@ export const createAccountTestApp = (
     rooms,
     siteStats,
     badges,
-    // 夹具默认不带库：后台读到的旋钮一律是环境变量缺省那侧。
+    // 夹具默认不带库：后台读到的运行期设置一律是环境变量缺省那侧。
     settings: options.settings ?? new AppSettings({ defaults: {} }),
     sentry: options.sentry ?? null,
     ownerQqNumber: options.ownerQqNumber ?? options.adminQqNumbers?.[0],
@@ -501,7 +571,7 @@ export const createAccountTestApp = (
     env,
     logger,
     games: { faker: whoIsFakerService },
-    account: { auth, service, userData, admin, visits, ready: Promise.resolve() },
+    account: { auth, service, userData, replays, admin, visits, ready: Promise.resolve() },
   });
 
   /** `B` 是响应信封里 `json` 的类型：默认按对象写，输出为标量的过程显式传。 */
@@ -576,6 +646,7 @@ export const createAccountTestApp = (
     mailer,
     avatarFetcher,
     db,
+    authReads,
     rpc,
     signIn,
   };

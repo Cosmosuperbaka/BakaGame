@@ -14,22 +14,40 @@ const wenkai = {
   license: "lxgw-wenkai/OFL.txt",
 };
 
-function neoRelease(source, repo, version) {
-  // 新致宋与新晰黑的仓库只存工程文件，TTF 只在 Release 提供。
-  return {
-    source,
-    version,
-    baseUrls: [`https://github.com/lxgw/${repo}/releases/download/v${version}/`],
-    license: "lxgw-neo/IPA.txt",
-  };
-}
+const notoSerif = {
+  source: "noto-serif-sc",
+  version: "2.003",
+  baseUrls: [
+    "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/Variable/TTF/Subset/",
+  ],
+  license: "noto-cjk/OFL.txt",
+};
 
-export const GENERATED_FAMILY_DIR = "lxgw";
-export const GENERATED_CSS_NAME = "lxgw.css";
-export const GENERATED_MANIFEST_NAME = "lxgw.manifest.json";
+const notoSans = {
+  source: "noto-sans-sc",
+  version: "2.004",
+  baseUrls: [
+    "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/Variable/TTF/Subset/",
+  ],
+  license: "noto-cjk/OFL.txt",
+};
+
+export const GENERATED_FAMILY_DIR = "cjk";
+export const GENERATED_CSS_NAME = "cjk.css";
+export const GENERATED_MANIFEST_NAME = "cjk.manifest.json";
 export const GENERATED_ASSET_URL_PREFIX = `./assets/fonts/${GENERATED_FAMILY_DIR}/`;
 
-// 只声明上游实际提供且界面用到的字重。新致宋、新晰黑仅有 Regular，粗体由浏览器合成。
+/**
+ * 只声明上游真实提供的字重，界面不靠浏览器合成粗体。文楷是每档一份的静态字体；
+ * 思源宋体与思源黑体是可变字体，字重写成区间，一份文件覆盖整段粗细。
+ *
+ * covers 是样式表里声明的覆盖区间，不写就等于字重本身。文楷的常规档盖到中等档之前：
+ * 正文字重可以按配对西文的墨色微调，汉字不会因此跳到中等档。
+ * latin 为真的字体，西文也由它自己画，另切一片。
+ * yields 是中西文共用、思源却画成全宽的符号：撇号和乘号多半夹在英文与数字之间，
+ * 全宽会把词撑开，让给栈里后面的西文字体。
+ * metrics 覆盖上游的行内度量：思源宋体的上伸远大于下伸，单行按钮与标签里的字会偏低。
+ */
 export const FAMILIES = Object.freeze([
   {
     id: "wenkai",
@@ -39,6 +57,7 @@ export const FAMILIES = Object.freeze([
     weights: [
       {
         weight: 400,
+        covers: [400, 499],
         file: "LXGWWenKai-Regular.ttf",
         bytes: 25_928_940,
         sha256: "2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b",
@@ -59,6 +78,7 @@ export const FAMILIES = Object.freeze([
     weights: [
       {
         weight: 400,
+        covers: [400, 499],
         file: "LXGWWenKaiMono-Regular.ttf",
         bytes: 25_957_300,
         sha256: "895ce1d2fa00d5ca3bec0329d38e3190454f4b5fa7b4733f491c419faf9753a1",
@@ -72,30 +92,34 @@ export const FAMILIES = Object.freeze([
     ],
   },
   {
-    id: "neo-zhisong",
-    family: "LXGW Neo ZhiSong Plus",
+    id: "noto-serif",
+    family: "Noto Serif SC",
     coverage: "cjk",
-    release: neoRelease("lxgw-neo-zhisong", "LxgwNeoZhiSong", "1.071"),
+    latin: true,
+    yields: "§±¶×÷‘’",
+    metrics: { ascent: "100%", descent: "26%", lineGap: "0%" },
+    release: notoSerif,
     weights: [
       {
-        weight: 400,
-        file: "LXGWNeoZhiSongPlus.ttf",
-        bytes: 12_783_598,
-        sha256: "00426a213928dda03d2dd57cebd2acda300193d60de28477179b213bc2987ffa",
+        weight: [400, 900],
+        file: "NotoSerifSC-VF.ttf",
+        bytes: 25_125_232,
+        sha256: "5326cfb097e3ab26fcb39329752b5c0a439bf8d5c4649520e4b492939c352a09",
       },
     ],
   },
   {
-    id: "neo-xihei",
-    family: "LXGW Neo XiHei Plus",
+    id: "noto-sans",
+    family: "Noto Sans SC",
     coverage: "cjk",
-    release: neoRelease("lxgw-neo-xihei", "LxgwNeoXiHei", "1.309"),
+    yields: "§±¶·×÷‘’",
+    release: notoSans,
     weights: [
       {
-        weight: 400,
-        file: "LXGWNeoXiHeiPlus.ttf",
-        bytes: 9_029_950,
-        sha256: "868d537bbe7ea83a35a249fca829729ead9337828e0c4709f29be2277c117243",
+        weight: [400, 900],
+        file: "NotoSansSC-VF.ttf",
+        bytes: 17_773_132,
+        sha256: "d68bafcb48a2707749396aa12bbbd833cb70401f3a9a689fd2902c7e0d295964",
       },
     ],
   },
@@ -112,17 +136,39 @@ export const CHUNK_SIZES = Object.freeze({
   common: 400,
   frequent: 250,
   gb2312: 400,
+  jis: 400,
+  big5: 400,
   rest: 2_000,
 });
 export const COMMON_CHAR_COUNT = 2_000;
 
 /**
- * 中文字体排在栈首以保留中文引号、间隔号与省略号。所有分片（含扩展区）都让出 ASCII、
- * 拉丁字母与组合重音，保证英文、数字由后面的可变西文字体绘制。全角字母仍用中文字形。
+ * 可变字体的一个字约是单字重的两倍大。rest 层是国标、日文与繁体常用字之外的冷僻字，
+ * 只存一档中间字重：声明的字重区间不变，浏览器不会再去合成粗体。
+ */
+export const RARE_WEIGHT = 500;
+
+/**
+ * 中文字体排在栈首以保留中文引号与省略号。中文分片（含扩展区）都让出 ASCII、拉丁字母与
+ * 组合重音，英文、数字由栈里负责西文的那款绘制。全角字母仍用中文字形。
  */
 export function isChineseFontCodepoint(codepoint) {
   if (codepoint < 0xa0 || (codepoint >= 0x0300 && codepoint <= 0x036f)) return false;
   return codepoint >= 0xff00 || !/\p{Script=Latin}/u.test(String.fromCodePoint(codepoint));
+}
+
+/** 把一份字体的字符分给中文分片与自带的西文片；控制字符与让出去的符号两边都不收。 */
+export function splitCoverage(codepoints, { latin = false, yields = "" } = {}) {
+  const yielded = new Set([...yields].map((character) => character.codePointAt(0)));
+  const coverage = { chinese: [], latin: [] };
+  for (const codepoint of codepoints) {
+    if (codepoint < 0x20 || (codepoint >= 0x7f && codepoint < 0xa0) || yielded.has(codepoint)) {
+      continue;
+    }
+    if (isChineseFontCodepoint(codepoint)) coverage.chinese.push(codepoint);
+    else if (latin) coverage.latin.push(codepoint);
+  }
+  return coverage;
 }
 
 export const CJK_BASE_RANGES = Object.freeze([
@@ -182,36 +228,73 @@ const CJK_RANGES = Object.freeze([
   [0x20000, 0x2fa1f],
 ]);
 
-let gb2312Cache;
+const standardCache = new Map();
 
 /**
- * GB2312 一级与二级汉字。用标准编码区间解码得到，避免把一份来源不明的字表塞进仓库。
- * 运行时自带完整 ICU 才能解出中文；Node 24 起默认满足，缺失时直接报错而不是静默少字。
+ * 从标准编码的区间解码出汉字表，避免把来源不明的字表塞进仓库。
+ * 运行时自带完整 ICU 才能解出东亚编码；Node 24 起默认满足，缺失时直接报错而不是静默少字。
  */
-export function gb2312Codepoints() {
-  if (gb2312Cache) return gb2312Cache;
+function standardCodepoints({ encoding, high, low, minimum }) {
+  const cached = standardCache.get(encoding);
+  if (cached) return cached;
   let decoder;
   try {
-    decoder = new TextDecoder("gb2312", { fatal: true });
+    decoder = new TextDecoder(encoding, { fatal: true });
   } catch {
-    throw new Error("当前 Node 缺少 gb2312 TextDecoder，无法生成常用字表");
+    throw new Error(`当前 Node 缺少 ${encoding} TextDecoder，无法生成常用字表`);
   }
-  const codepoints = [];
-  for (let high = 0xb0; high <= 0xf7; high += 1) {
-    for (let low = 0xa1; low <= 0xfe; low += 1) {
-      try {
-        const [character] = decoder.decode(Uint8Array.from([high, low]));
-        if (character) codepoints.push(character.codePointAt(0));
-      } catch {
-        // 区间里存在未分配的码位，跳过即可。
+  const codepoints = new Set();
+  for (let first = high[0]; first <= high[1]; first += 1) {
+    for (const [start, end] of low) {
+      for (let second = start; second <= end; second += 1) {
+        try {
+          const [character] = decoder.decode(Uint8Array.from([first, second]));
+          if (character) codepoints.add(character.codePointAt(0));
+        } catch {
+          // 区间里存在未分配的码位，跳过即可。
+        }
       }
     }
   }
-  gb2312Cache = [...new Set(codepoints)];
-  if (gb2312Cache.length < 6_000) {
-    throw new Error(`GB2312 解码结果异常：只有 ${gb2312Cache.length} 个汉字`);
+  if (codepoints.size < minimum) {
+    throw new Error(`${encoding} 解码结果异常：只有 ${codepoints.size} 个汉字`);
   }
-  return gb2312Cache;
+  const result = [...codepoints];
+  standardCache.set(encoding, result);
+  return result;
+}
+
+/** GB2312 一级与二级汉字。 */
+export function gb2312Codepoints() {
+  return standardCodepoints({
+    encoding: "gb2312",
+    high: [0xb0, 0xf7],
+    low: [[0xa1, 0xfe]],
+    minimum: 6_000,
+  });
+}
+
+/** JIS X 0208 第一、第二水准汉字：日文曲名与人名用字。 */
+export function jisCodepoints() {
+  return standardCodepoints({
+    encoding: "euc-jp",
+    high: [0xb0, 0xf4],
+    low: [[0xa1, 0xfe]],
+    minimum: 6_000,
+  });
+}
+
+/** Big5 常用字区：繁体文本的常用汉字。 */
+export function big5Codepoints() {
+  return standardCodepoints({
+    encoding: "big5",
+    high: [0xa4, 0xc6],
+    low: [
+      [0x40, 0x7e],
+      [0xa1, 0xfe],
+    ],
+    minimum: 5_000,
+  });
 }
 
 export function isCjkCodepoint(codepoint) {
@@ -262,17 +345,21 @@ export function chunkCodepoints(codepoints, size) {
 
 /**
  * 分片按「出现概率」从高到低分层，越稀有的层块越小：
- * base（基础字符，按码位）→ common（词频前 N，按词频）→ frequent（其余有词频的字，按词频）
- * → gb2312（词频表之外的国标汉字）→ rest（完整字符集的剩余，按码位）。
+ * latin（自带西文的字体才有）→ base（基础字符，按码位）→ common（词频前 N，按词频）
+ * → frequent（其余有词频的字，按词频）→ gb2312（词频表之外的国标汉字）→ jis（日文汉字）
+ * → big5（繁体常用字）→ rest（完整字符集的剩余，按码位）。
  * 每个字只落在一片里，浏览器按 unicode-range 命中才下载，所以块越小、冷僻字的代价越小。
  * 分片只决定字落在哪个文件，不改任何字形数据；分片不依赖项目源码里出现了哪些字，
  * 新增文案不会使字体缓存失效。
  */
 export function buildChunkPlan({
+  latinCodepoints = [],
   baseCodepoints,
   extendedCodepoints = [],
   frequencyOrder = [],
   gb2312Order = [],
+  jisOrder = [],
+  big5Order = [],
   chunkSizes = CHUNK_SIZES,
   commonCodepointCount = COMMON_CHAR_COUNT,
 }) {
@@ -282,6 +369,11 @@ export function buildChunkPlan({
   for (const codepoint of extended) {
     if (base.has(codepoint)) {
       throw new Error(`基础字符与扩展字符重复：U+${hex(codepoint)}`);
+    }
+  }
+  for (const codepoint of latinCodepoints) {
+    if (base.has(codepoint) || extended.has(codepoint)) {
+      throw new Error(`西文字符与中文分片重复：U+${hex(codepoint)}`);
     }
   }
 
@@ -299,13 +391,19 @@ export function buildChunkPlan({
   const common = takeInOrder(frequencyOrder, commonCodepointCount);
   const frequent = takeInOrder(frequencyOrder);
   const gb2312 = takeInOrder(gb2312Order);
+  const jis = takeInOrder(jisOrder);
+  const big5 = takeInOrder(big5Order);
   const rest = [...extended].filter((codepoint) => !placed.has(codepoint)).sort((a, b) => a - b);
 
+  const latin = [...new Set(latinCodepoints)].sort((a, b) => a - b);
   const sections = [
+    { kind: "latin", codepoints: latin, size: Math.max(latin.length, 1) },
     { kind: "base", codepoints: [...base].sort((a, b) => a - b), size: sizes.base },
     { kind: "common", codepoints: common, size: sizes.common },
     { kind: "frequent", codepoints: frequent, size: sizes.frequent },
     { kind: "gb2312", codepoints: gb2312, size: sizes.gb2312 },
+    { kind: "jis", codepoints: jis, size: sizes.jis },
+    { kind: "big5", codepoints: big5, size: sizes.big5 },
     { kind: "rest", codepoints: rest, size: sizes.rest },
   ];
   const chunks = [];
@@ -317,14 +415,26 @@ export function buildChunkPlan({
   return chunks;
 }
 
-export function fontFileName(familyId, weight, index) {
-  return `lxgw-${familyId}-${weight}-${String(index).padStart(2, "0")}.woff2`;
+/** 静态字体不带轴；可变字体保留声明的字重区间，冷僻字层固定成一档。 */
+export function chunkVariationAxes(weight, kind) {
+  if (!Array.isArray(weight)) return undefined;
+  if (kind === "rest") return { wght: RARE_WEIGHT };
+  const [min, max] = weight;
+  return { wght: { min, max, default: min } };
 }
 
-export function fontFaceRule({ family, weight, fileName, codepoints, urlPrefix }) {
+export function fontFileName(familyId, weight, index) {
+  return `cjk-${familyId}-${[weight].flat().join("-")}-${String(index).padStart(2, "0")}.woff2`;
+}
+
+export function fontFaceRule({ family, weight, fileName, codepoints, metrics, urlPrefix }) {
   const range = formatUnicodeRange(codepoints);
-  if (!range) throw new Error(`${family} ${weight} 的分片没有任何字符`);
-  return `@font-face { font-family: "${family}"; font-style: normal; font-weight: ${weight}; font-display: swap; src: url("${urlPrefix ?? GENERATED_ASSET_URL_PREFIX}${fileName}") format("woff2"); unicode-range: ${range}; }`;
+  const cssWeight = [weight].flat().join(" ");
+  if (!range) throw new Error(`${family} ${cssWeight} 的分片没有任何字符`);
+  const overrides = metrics
+    ? ` ascent-override: ${metrics.ascent}; descent-override: ${metrics.descent}; line-gap-override: ${metrics.lineGap};`
+    : "";
+  return `@font-face { font-family: "${family}"; font-style: normal; font-weight: ${cssWeight}; font-display: swap;${overrides} src: url("${urlPrefix ?? GENERATED_ASSET_URL_PREFIX}${fileName}") format("woff2"); unicode-range: ${range}; }`;
 }
 
 export function buildFontCss(chunksByFamily) {
@@ -334,14 +444,15 @@ export function buildFontCss(chunksByFamily) {
   ];
   for (const family of FAMILIES) {
     const chunks = chunksByFamily[family.id];
-    for (const { weight } of family.weights) {
+    for (const { weight, covers = weight } of family.weights) {
       for (const chunk of chunks) {
         lines.push(
           fontFaceRule({
             family: family.family,
-            weight,
+            weight: covers,
             fileName: fontFileName(family.id, weight, chunk.index),
             codepoints: chunk.cps,
+            metrics: family.metrics,
           })
         );
       }

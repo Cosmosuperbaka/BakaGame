@@ -2,7 +2,7 @@ import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import {
   CLIENT_DEVICE_IDLE_RETENTION_MS,
   CLIENT_DEVICE_PURGE_INTERVAL_MS,
-  CLIENT_UNTRUSTED_WARN_INTERVAL_MS,
+  CLIENT_INTEGRITY_LOG_INTERVAL_MS,
 } from "../config/Constants";
 import { AppError } from "../domain/Errors";
 import { describeError } from "./EventLogger";
@@ -112,7 +112,7 @@ export class InMemoryClientChannelStore implements ClientChannelStore {
 /**
  * 硬失败：完整性已被破坏，或有证据表明检测本身被动过手脚（检测跑不动 = 有人让它在跑不动）。
  * 软失败：可疑但不构成结论（父进程异常、devtools 打开、未知无障碍服务、分身工作资料）。
- * `mark`：既不是作弊证据也不能当成「检测跑过且干净」，放行但标 `suspect`。
+ * `mark`：既不是作弊证据也不能当成「检测跑过且干净」，放行但标 `suspect`；不与软失败累加。
  * `keyProtection = "software"`（DPAPI 不可用）不在这里，它是环境探测、不进清单。
  *
  * 词表必须两边都收：移动端报的 id 在服务端查不到就会撞上面那条失败关闭，
@@ -134,6 +134,9 @@ export const SELF_CHECK_WEIGHTS: Record<string, SelfCheckWeight> = {
   ldr_enumeration_failed: "hard",
   parent_process: "soft",
   devtools: "soft",
+  // 输入法、悬浮窗这类软件会把自己的 DLL 挂进每个窗口进程，签名有效就只标记；
+  // 若算软失败，用着这类软件的玩家再碰上一条别的软失败就会被拒。
+  module_third_party_signed: "mark",
   platform_unsupported: "mark",
   // —— 移动：Mobile/android/app/src/main/java/website/baka/game/channel/SelfCheck.kt ——
   accessibility_automation: "hard",
@@ -183,6 +186,24 @@ export function judgeSelfCheck(report: ClientSelfCheckReport): {
   const marked = known.some((id) => weightOf(id) === "mark");
   return { trusted: true, integrity: soft.length === 1 || marked ? "suspect" : "clean" };
 }
+
+/** 日志里每次最多列出的命中项：清单由客户端自报，不限条数会被用来撑大日志。 */
+const LOGGED_HITS_MAX = 8;
+
+/**
+ * 日志里描述「哪台设备的哪个版本」。登记号只留开头一段：够数清是几台、跟着一台看前后，
+ * 又不把整串写进日志。
+ */
+const describeAttempt = (
+  clientId: string,
+  platform: string | undefined,
+  input: Pick<ClientAttestInput, "clientType" | "clientVersion">
+) => ({
+  clientType: input.clientType,
+  clientVersion: input.clientVersion,
+  platform,
+  device: clientId.slice(0, 12),
+});
 
 const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
@@ -274,7 +295,7 @@ export interface ClientChannelOptions {
   /** 最低支持版本按平台给：协议破坏性变更时抬这一档就能强制旧壳升级。 */
   minimumVersion: (clientType: ClientChannelProof["clientType"]) => string;
   onWarn?: (message: string, context?: Record<string, unknown>) => void;
-  /** 被限频压下的重复告警降到这里（信息级）；不注入则丢弃。 */
+  /** 被限频压下的重复告警、可疑但放行的记录走这里（信息级）；不注入则丢弃。 */
   onInfo?: (message: string, context?: Record<string, unknown>) => void;
   /**
    * Android Key Attestation 校验器。未注入时带链注册只记 `degraded`：
@@ -289,9 +310,9 @@ export class ClientChannel {
   private readonly minimumVersion: ClientChannelOptions["minimumVersion"];
   private readonly onWarn: (message: string, context?: Record<string, unknown>) => void;
   private readonly onInfo: (message: string, context?: Record<string, unknown>) => void;
-  /** 完整性未通过的告警按设备限频：同一设备反复失败只告警一次，不淹没真正的新信号。 */
-  private readonly untrustedWarnLimiter = new SlidingWindowRateLimiter({
-    windowMs: CLIENT_UNTRUSTED_WARN_INTERVAL_MS,
+  /** 完整性日志按设备限频：同一设备反复命中只留一条，不淹没真正的新信号。 */
+  private readonly integrityLogLimiter = new SlidingWindowRateLimiter({
+    windowMs: CLIENT_INTEGRITY_LOG_INTERVAL_MS,
     maxRequests: 1,
   });
   private readonly attestation: AndroidAttestationChecker | undefined;
@@ -321,19 +342,27 @@ export class ClientChannel {
     selfCheck: ClientSelfCheckReport,
     stage: "register" | "attest",
     clientId: string,
+    attempt: ReturnType<typeof describeAttempt>,
     attestationLevel?: ClientAttestationLevel
   ): "clean" | "suspect" {
     // 服务端验出来的档位覆盖壳自报的：自报只可能对自己不利，改一句代码就能声明 trusted。
     const verdict = judgeSelfCheck(
       attestationLevel === undefined ? selfCheck : { ...selfCheck, attestationLevel }
     );
+    const firstInWindow = (outcome: "untrusted" | "suspect") =>
+      this.integrityLogLimiter.consume(`${outcome}|${clientId}`, this.now()).allowed;
+    const detail = {
+      stage,
+      ...attempt,
+      hits: [...selfCheck.hardFail, ...selfCheck.softFail].slice(0, LOGGED_HITS_MAX),
+    };
     if (!verdict.trusted) {
-      const report = this.untrustedWarnLimiter.consume(clientId, this.now()).allowed
-        ? this.onWarn
-        : this.onInfo;
-      report("客户端完整性校验未通过", { stage, reason: verdict.reason });
+      const report = firstInWindow("untrusted") ? this.onWarn : this.onInfo;
+      report("客户端完整性校验未通过", { ...detail, reason: verdict.reason });
       throw new AppError("CLIENT_UNTRUSTED", "客户端完整性校验未通过");
     }
+    if (verdict.integrity === "suspect" && firstInWindow("suspect"))
+      this.onInfo("客户端以可疑状态放行", detail);
     return verdict.integrity;
   }
   /**
@@ -375,19 +404,14 @@ export class ClientChannel {
     } catch {
       throw new AppError("INVALID_PUBLIC_KEY", "设备公钥无法解析");
     }
-    const integrity = this.requireTrusted(
+    const clientId = clientIdOfPublicKey(input.publicKey);
+    this.requireTrusted(
       input.selfCheck,
       "register",
-      clientIdOfPublicKey(input.publicKey)
+      clientId,
+      describeAttempt(clientId, input.platform, input)
     );
-    if (integrity === "suspect")
-      this.onWarn("客户端以可疑状态注册", {
-        clientType: input.clientType,
-        platform: input.platform,
-        softFail: input.selfCheck.softFail,
-      });
     const attestationLevel = await this.resolveAttestationLevel(input);
-    const clientId = clientIdOfPublicKey(input.publicKey);
     const at = this.now();
     await this.store.save({
       clientId,
@@ -453,8 +477,12 @@ export class ClientChannel {
     const at = this.now();
     // 换票被拒的每条原因都要落日志：壳拿不到票时页面只会报「通道校验未通过」，
     // 不记原因就分不清挑战过期、设备未登记、验签失败还是类型不符。不记挑战、签名与地址本身。
-    const refuse = (reason: string, code: string, message: string): never => {
-      this.onWarn("客户端换票被拒", { reason, clientType: input.clientType });
+    // `platform` 只有查到设备记录之后才知道，之前的几种拒绝不带。
+    const refuse = (reason: string, code: string, message: string, platform?: string): never => {
+      this.onWarn("客户端换票被拒", {
+        reason,
+        ...describeAttempt(input.clientId, platform, input),
+      });
       throw new AppError(code, message);
     };
     if (!pending) return refuse("unknown_challenge", "CHALLENGE_EXPIRED", "校验挑战已过期，请重试");
@@ -465,21 +493,27 @@ export class ClientChannel {
     const device = await this.store.find(input.clientId);
     if (!device) return refuse("unknown_client", "CLIENT_UNKNOWN", "该客户端尚未注册");
     if (!verifyClientSignature(device, input.challenge, input.signature))
-      return refuse("bad_signature", "CLIENT_UNTRUSTED", "客户端签名校验失败");
+      return refuse("bad_signature", "CLIENT_UNTRUSTED", "客户端签名校验失败", device.platform);
     // 移动端设备记录必有服务端验过的档位（注册缺链即拒）。档位为空是缺链放行年代留下的存量记录：
     // 放过去会让 `requireTrusted` 退回采信壳自报的档位，等于自报「可信」就能换票。
     // 回 CLIENT_UNKNOWN 而不是直接拒：壳会清掉本地 id 重新注册，合法设备带链重注册后档位被覆盖、自愈；
     // 自写客户端重注册时会被 ATTESTATION_REQUIRED 拦下。
     if (device.clientType === "mobile" && device.attestationLevel === undefined)
-      return refuse("attestation_missing", "CLIENT_UNKNOWN", "该客户端尚未注册");
+      return refuse("attestation_missing", "CLIENT_UNKNOWN", "该客户端尚未注册", device.platform);
     const integrity = this.requireTrusted(
       input.selfCheck,
       "attest",
       device.clientId,
+      describeAttempt(device.clientId, device.platform, input),
       device.attestationLevel
     );
     if (device.clientType !== input.clientType)
-      return refuse("client_type_mismatch", "CLIENT_UNTRUSTED", "客户端类型与注册记录不符");
+      return refuse(
+        "client_type_mismatch",
+        "CLIENT_UNTRUSTED",
+        "客户端类型与注册记录不符",
+        device.platform
+      );
     const ticket = randomBytes(24).toString("base64url");
     bounded(this.tickets, CLIENT_CHANNEL_PENDING_MAX);
     this.tickets.set(ticket, {

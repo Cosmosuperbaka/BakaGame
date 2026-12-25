@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 
 import type { AccountService } from "../../application/AccountService";
 import type { AdminService } from "../../application/AdminService";
+import type { GameReplayService } from "../../application/GameReplayService";
 import type { SiteStatsService } from "../../application/SiteStatsService";
 import type { UserDataService } from "../../application/UserDataService";
 import { isAppError } from "../../domain/Errors";
@@ -44,6 +45,7 @@ export interface AccountDependencies {
   auth: Auth;
   service: AccountService;
   userData: UserDataService;
+  replays: GameReplayService;
   admin: AdminService;
   visits: SiteStatsService;
   /** 数据库连通性检查通过后才对外服务账号请求。 */
@@ -72,6 +74,7 @@ const STATUS_BY_CODE: Record<string, number> = {
   MAIL_UNAVAILABLE: 503,
   AVATAR_UNAVAILABLE: 503,
   QQ_LOGIN_UNAVAILABLE: 503,
+  SONG_UNAVAILABLE: 503,
   ACCOUNT_DISABLED: 503,
   STATUS_EVENTS_DISABLED: 503,
   SERVICE_UNAVAILABLE: 503,
@@ -80,7 +83,7 @@ const STATUS_BY_CODE: Record<string, number> = {
 export const statusOfAppError = (code: string): number => STATUS_BY_CODE[code] ?? 400;
 
 const createRpcRouter = (
-  { service, userData, admin, visits }: AccountDependencies,
+  { service, userData, replays, admin, visits }: AccountDependencies,
   logger: EventLogger
 ) => {
   const base = implement(apiContract)
@@ -111,12 +114,13 @@ const createRpcRouter = (
       }
     });
   const signedIn = base.use(async ({ context, next }) => {
-    const userId = await service.currentUserId(context.headers);
-    if (!userId) throw new ORPCError("UNAUTHORIZED", { status: 401, message: "请先登录" });
-    return next({ context: { userId } });
+    const session = await service.currentSession(context.headers);
+    if (!session) throw new ORPCError("UNAUTHORIZED", { status: 401, message: "请先登录" });
+    return next({ context: session });
   });
   const adminOnly = signedIn.use(async ({ context, next }) => {
-    await admin.requireAdmin(context.userId);
+    if (!context.isAdmin)
+      throw new ORPCError("FORBIDDEN", { status: 403, message: "需要管理员权限" });
     return next();
   });
 
@@ -144,6 +148,26 @@ const createRpcRouter = (
       publicProfile: base.account.publicProfile.handler(({ input }) =>
         service.publicProfile(input.userId)
       ),
+    },
+    replays: {
+      list: signedIn.replays.list.handler(({ context, input }) =>
+        replays.list(context.userId, input)
+      ),
+      get: signedIn.replays.get.handler(({ context, input }) =>
+        replays.get(context.userId, input.id)
+      ),
+      round: signedIn.replays.round.handler(({ context, input }) =>
+        replays.round(context.userId, input.id, input.number)
+      ),
+      songAudio: signedIn.replays.songAudio.handler(({ context, input }) =>
+        replays.songAudio(context.userId, input.id, input.number, input.fresh)
+      ),
+      ranked: signedIn.replays.ranked.handler(({ context, input }) =>
+        replays.ranked(context.userId, input.seriesId)
+      ),
+      characterImage: signedIn.replays.characterImage.handler(async ({ input }) => ({
+        imageUrl: await replays.characterImage(input.characterId, input.size),
+      })),
     },
     settings: {
       get: signedIn.settings.get.handler(({ context }) => userData.settings(context.userId)),
@@ -347,6 +371,7 @@ export const accountRoutes = (account: AccountDependencies | undefined, logger: 
     .all(
       `${RPC_BASE_PATH}/*`,
       async ({ request, peerIp, clientIp, set }) => {
+        set.headers["cache-control"] = "no-store";
         const overQuota = rejectOverQuota(clientIp, peerIp, true, traceIdOf(set.headers));
         if (overQuota) return overQuota;
         if (!account || !rpc) return rpcAccountDisabled();

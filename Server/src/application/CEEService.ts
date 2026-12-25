@@ -21,6 +21,7 @@ import type {
 import type { CEERankedCommand } from "../shared/CEERanked";
 import { CEE_LOBBY_ROOMS_EVENT } from "../shared/CEE";
 import { AppError } from "../domain/Errors";
+import type { BangumiImageBases } from "../infrastructure/BangumiImagePaths";
 import type { CEEDataProvider } from "../infrastructure/CEEData";
 import type { EventLogger } from "../infrastructure/EventLogger";
 import { SlidingWindowRateLimiter } from "../infrastructure/RateLimiter";
@@ -103,6 +104,8 @@ export class CEEService implements GameService<CEEClientMessage> {
   constructor(
     private readonly options: {
       data: CEEDataProvider;
+      /** 图床的站内与公开前缀；缺省不换算，角色图原样收发。 */
+      images?: BangumiImageBases;
       eventLogger?: EventLogger;
       serverUrl?: string;
       aesSecret?: string;
@@ -192,7 +195,8 @@ export class CEEService implements GameService<CEEClientMessage> {
       this.chatLimiter.consume(id);
       // 增强房的聊天由房间内核在受理时检测一次（针对规范化、截断之后真正展示的文本）；
       // 原版房的聊天不经内核，只能在这里检测。每条聊天只看一遍。
-      if (this.original.hasSession(id)) assertTextAllowed(message.payload.text);
+      if (this.original.hasSession(id))
+        assertTextAllowed(message.payload.text, message.payload.sticker);
     } else {
       // 敏感词在服务端入口统一检查：名称、昵称与自填提示都会展示给其他玩家。
       assertTextAllowed(...textFieldsOf(message));

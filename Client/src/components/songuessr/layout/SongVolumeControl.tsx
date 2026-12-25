@@ -12,6 +12,7 @@ import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Slider } from "@/components/ui/Slider";
 import { useCloseFrom } from "@/hooks/UseCloseFrom";
+import { DEFAULT_SONG_VOLUME } from "@/hooks/UseSongVolume";
 import { duration, ease } from "@/lib/motion/Transitions";
 import { iconTappable } from "@/lib/motion/Feedback";
 import { popover } from "@/lib/motion/Choreography";
@@ -27,9 +28,6 @@ export interface VolumeControlProps {
   audioQuality?: AudioQualityControlProps;
 }
 
-/** 从静音恢复时没有记过可听的音量（进房时就是 0）就回到默认音量，与 `useAudioClipPlayer` 的缺省一致。 */
-const FALLBACK_VOLUME = 0.65;
-
 /** 图标随音量分档：静音、低、中、高，形状本身读得出大小，不靠颜色。 */
 function volumeIcon(volume: number): { key: string; icon: LucideIcon } {
   if (volume === 0) return { key: "muted", icon: VolumeX };
@@ -40,10 +38,10 @@ function volumeIcon(volume: number): { key: string; icon: LucideIcon } {
 
 /**
  * 记住最近一次可听的音量：点图标静音再点一次恢复到它，拖到 0 也算静音。
- * 只在本组件内记，刷新后从存档的音量重新开始。
+ * 只在本组件内记，刷新后从存档的音量重新开始；进房时就是静音、没有可听的音量可恢复时回到默认音量。
  */
 function useMuteToggle(volume: number, onVolumeChange: (value: number) => void) {
-  const audible = useRef(volume > 0 ? volume : FALLBACK_VOLUME);
+  const audible = useRef(volume > 0 ? volume : DEFAULT_SONG_VOLUME);
   useEffect(() => {
     if (volume > 0) audible.current = volume;
   }, [volume]);

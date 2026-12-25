@@ -1,56 +1,121 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { admin, renderPanel } from "@/test/AdminKit";
+import { screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AdminBangumiMirrorStatus } from "@bakagame/shared";
 import {
   MIRROR_DEGRADED,
   MIRROR_HEALTHY,
   MIRROR_READER,
   MIRROR_STALE,
 } from "@/stories/fixtures/BangumiMirror";
-import { BangumiMirrorView } from "./BangumiMirrorPanel";
+import { BangumiMirrorPanel } from "./BangumiMirrorPanel";
 
-const rowOf = (name: string) => screen.getByRole("row", { name: new RegExp(`^${name}`) });
+const { status } = admin.bangumiMirror;
 
-describe("Bangumi 镜像面板", () => {
-  it("正常时给出结论、数量、任务结果与下次计划", () => {
-    render(<BangumiMirrorView status={MIRROR_HEALTHY} />);
-    expect(screen.getByText("更新正常，没有超期或失败的任务")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "需要处理的问题" })).not.toBeInTheDocument();
-    expect(screen.getAllByText("36,342")).toHaveLength(3);
-    expect(screen.getAllByText("223,204")).toHaveLength(2);
-    expect(screen.getByText("14.5 次/秒")).toBeInTheDocument();
-    expect(screen.getByText("本地数据")).toBeInTheDocument();
-    expect(within(rowOf("新条目发现")).getByText("成功")).toBeInTheDocument();
-    expect(within(rowOf("新条目发现")).getByText(/入库 42/)).toBeInTheDocument();
-    expect(within(rowOf("角色标签增量")).getByText("未配置")).toBeInTheDocument();
+/** 渲染面板并等到结论出来；要看细节时顺手展开「更多」。 */
+const open = async (data: AdminBangumiMirrorStatus, more = false) => {
+  status.mockResolvedValue(data);
+  const events = renderPanel(<BangumiMirrorPanel />);
+  await screen.findByRole("heading", { level: 3, name: "例行任务" });
+  if (more) await events.click(screen.getByRole("button", { name: "更多" }));
+  return events;
+};
+
+const taskOf = (name: string) => {
+  const row = within(screen.getByRole("list", { name: "例行任务" }))
+    .getByText(name)
+    .closest("li");
+  if (!row) throw new Error(`没有「${name}」这一行`);
+  return row;
+};
+
+/** 「更多」里某一组的某一项。 */
+const factOf = (group: string, label: string) => {
+  const section = screen.getByRole("heading", { level: 4, name: group }).parentElement!;
+  return within(section).queryByText(label)?.nextElementSibling?.textContent ?? null;
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T12:00:00+08:00") });
+});
+
+describe("番剧数据", () => {
+  it("正常时一句结论、几项数字，细节收着", async () => {
+    await open(MIRROR_HEALTHY);
+    const verdict = within(screen.getByRole("region", { name: "资料库一切正常" }));
+    expect(verdict.getByText("今天 11:55 更新过")).toBeInTheDocument();
+    expect(verdict.queryByRole("list")).toBeNull();
+    expect(verdict.getByText("36,342")).toBeInTheDocument();
+    expect(verdict.getByText("223,204")).toBeInTheDocument();
+    expect(taskOf("收录新作品")).toHaveTextContent("新收录 42 部作品今天 04:00");
+    expect(taskOf("更新角色标签")).toHaveTextContent("没有接入来源，不会自动更新");
+    expect(screen.getByText("下次在 1 月 2 日 04:00")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "更多" })).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("超期与失败逐条列出，提示不只靠颜色", () => {
-    render(<BangumiMirrorView status={MIRROR_STALE} />);
-    const alerts = within(screen.getByRole("list", { name: "需要处理的问题" }));
-    expect(alerts.getByText("作品数据已超过 3 天没有成功刷新")).toBeInTheDocument();
-    expect(alerts.getAllByText("故障")).toHaveLength(1);
-    expect(alerts.getAllByText("注意")).toHaveLength(3);
-    const discovery = within(rowOf("新条目发现"));
-    expect(discovery.getByText("失败")).toBeInTheDocument();
-    expect(discovery.getByText("新条目发现失败：新条目搜索失败：HTTP 503")).toBeInTheDocument();
-    expect(within(rowOf("角色标签增量")).getByText("失败")).toBeInTheDocument();
+  it("展开更多：细节都是中文短词，不露内部写法", async () => {
+    await open(MIRROR_HEALTHY, true);
+    expect(factOf("自动更新", "现在")).toBe("正在更新");
+    expect(factOf("自动更新", "速度")).toBe("每秒 14.5 次");
+    expect(factOf("搜索", "能搜到")).toBe("36,342 部作品，223,204 个角色");
+    expect(factOf("查询", "现在")).toBe("用本站的资料库");
+    expect(factOf("查询", "再试本站资料库")).toBeNull();
+    expect(document.body).not.toHaveTextContent(/undefined|null|local|writer|镜像|回源|降级|—/);
   });
 
-  it("数据集不可读时仍展示回源、更新器与搜索的状态", () => {
-    render(<BangumiMirrorView status={MIRROR_DEGRADED} />);
-    expect(screen.queryByText("作品")).not.toBeInTheDocument();
-    expect(screen.queryByText("数据新鲜度")).not.toBeInTheDocument();
-    expect(screen.getByText("网络回源")).toBeInTheDocument();
-    expect(screen.getByText("BANGUMI_DATA_UNAVAILABLE")).toBeInTheDocument();
-    expect(screen.getByText("已停止")).toBeInTheDocument();
-    expect(screen.getByText("不可用")).toBeInTheDocument();
-    expect(within(rowOf("新条目发现")).getByText("暂无记录")).toBeInTheDocument();
+  it("出了事逐条列出服务端写好的话，提示不只靠颜色", async () => {
+    await open(MIRROR_STALE);
+    const verdict = within(screen.getByRole("region", { name: "资料库出了问题" }));
+    const alerts = within(verdict.getByRole("list", { name: "要处理的事" }));
+    for (const { message } of MIRROR_STALE.alerts)
+      expect(alerts.getByText(message)).toBeInTheDocument();
+    expect(alerts.getAllByText("故障：")).toHaveLength(2);
+    expect(alerts.getAllByText("留意：")).toHaveLength(2);
+    expect(taskOf("收录新作品")).toHaveTextContent("故障：收录失败");
   });
 
-  it("只读分片说明更新由主分片负责，没有真实刷新时不假装有时间", () => {
-    render(<BangumiMirrorView status={MIRROR_READER} />);
-    expect(screen.getByText("由主分片负责")).toBeInTheDocument();
-    expect(screen.getByText("尚无")).toBeInTheDocument();
-    expect(screen.getAllByText("未配置").length).toBeGreaterThanOrEqual(1);
+  it("只有要留意的事时，结论不说成出了问题", async () => {
+    await open({
+      ...MIRROR_STALE,
+      alerts: MIRROR_STALE.alerts.filter((alert) => alert.level === "warning"),
+    });
+    expect(
+      screen.getByRole("heading", { level: 3, name: "资料库能用，但有事要留意" })
+    ).toBeInTheDocument();
+  });
+
+  it("资料库读不出来时不摆空数字，其余状态照样看得到", async () => {
+    await open(MIRROR_DEGRADED, true);
+    expect(screen.queryByText("作品")).toBeNull();
+    expect(screen.queryByRole("heading", { level: 4, name: "资料库" })).toBeNull();
+    expect(factOf("自动更新", "现在")).toBe("停了");
+    expect(factOf("搜索", "现在")).toBe("连不上");
+    expect(factOf("查询", "现在")).toBe("直接问 Bangumi");
+    expect(factOf("查询", "再试本站资料库")).toBe("今天 12:04");
+    expect(taskOf("收录新作品")).toHaveTextContent("还没有运行过");
+    expect(document.body).not.toHaveTextContent("BANGUMI_DATA_UNAVAILABLE");
+  });
+
+  it("由别的进程更新时说明白，没更新过不假装有时间", async () => {
+    await open(MIRROR_READER, true);
+    expect(screen.getByText("收录以后还没有更新过")).toBeInTheDocument();
+    expect(factOf("自动更新", "现在")).toBe("由另一个服务进程负责");
+    expect(factOf("自动更新", "速度")).toBeNull();
+    expect(factOf("资料库", "最近更新")).toBe("还没有更新过");
+    expect(factOf("搜索", "现在")).toBe("没有接入");
+    expect(screen.queryByText(/^下次在/)).toBeNull();
+  });
+
+  it("可以手动刷新；读不出来时说清楚，重试能恢复", async () => {
+    status.mockRejectedValueOnce(new Error("网络错误"));
+    status.mockResolvedValue(MIRROR_HEALTHY);
+    const events = renderPanel(<BangumiMirrorPanel />);
+    expect(await screen.findByText("番剧数据的状态没有读出来")).toBeInTheDocument();
+    await events.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByText("资料库一切正常")).toBeInTheDocument();
+    expect(status).toHaveBeenCalledTimes(2);
+
+    await events.click(screen.getByRole("button", { name: "刷新" }));
+    expect(status).toHaveBeenCalledTimes(3);
   });
 });

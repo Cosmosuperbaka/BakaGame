@@ -1,151 +1,135 @@
 import { useState } from "react";
+import { Users } from "lucide-react";
 import type { AdminUser } from "@bakagame/shared";
-import { Badge } from "@/components/ui/Badge";
 import { BadgeList } from "@/components/common/BadgeList";
-import { SettingTextField } from "@/components/common/room/settings/TextFields";
+import { PlayerAvatar } from "@/components/common/PlayerAvatar";
 import {
-  AdminFilterSelect,
-  AdminTable,
-  AdminToolbar,
-  ListState,
+  AdminLedger,
+  AdminLedgerRow,
+  AdminLedgerSkeleton,
+  AdminPanelHeader,
+  AdminSearchField,
+  AdminSegmentedFilter,
   Pager,
+  QueryState,
   RowButton,
-  UserCell,
+  SwitchingContent,
 } from "@/components/admin/AdminParts";
 import { UserDetailDialog } from "@/components/admin/UserDetailDialog";
+import { UserFlags } from "@/components/admin/UserFlags";
 import { useAdminList, useDebouncedValue } from "@/hooks/UseAdminList";
-import { api } from "@/lib/Api";
-import { ROLE_LABELS, formatShortDateTime } from "@/lib/AdminFormat";
+import { usePanelDialog } from "@/hooks/UsePanelDialog";
+import { knownOption, useTabFilters } from "@/hooks/UseTabJump";
+import { formatDay } from "@/lib/AdminFormat";
+import { ADMIN_PAGE_SIZE, adminQueries } from "@/lib/AdminQueries";
 
-const LIMIT = 20;
-const ROLE_FILTER = [
-  { value: "", label: "全部角色" },
-  { value: "user", label: ROLE_LABELS.user },
-  { value: "admin", label: ROLE_LABELS.admin },
-];
-const BAN_FILTER = [
-  { value: "", label: "全部状态" },
+type Group = "all" | "admin" | "banned";
+
+const GROUPS: Array<{ value: Group; label: string }> = [
+  { value: "all", label: "全部" },
+  { value: "admin", label: "管理员" },
   { value: "banned", label: "封禁中" },
-  { value: "normal", label: "正常" },
 ];
 
-export function UserStatusBadge({ user }: { user: AdminUser }) {
-  if (user.banned)
-    return (
-      <Badge variant="restricted" size="xs">
-        封禁中
-      </Badge>
-    );
+/** 接口的角色与封禁是两组独立条件，界面上一次只看一群人。 */
+const GROUP_FILTERS = {
+  all: {},
+  admin: { role: "admin" },
+  banned: { banned: true },
+} as const;
+
+function UserRow({ user, onOpen }: { user: AdminUser; onOpen: () => void }) {
   return (
-    <Badge variant="matched" size="xs">
-      正常
-    </Badge>
+    <AdminLedgerRow>
+      <div className="flex min-w-0 items-center gap-2.5 max-md:col-span-full">
+        <PlayerAvatar name={user.name} image={user.image} className="size-7 text-xs" />
+        <RowButton onClick={onOpen} className="truncate">
+          {user.name}
+        </RowButton>
+      </div>
+      {/* 窄屏收成一行接在名字下面，宽屏各占一列。 */}
+      <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-9.5 md:contents">
+        <span className="flex gap-1.5 empty:hidden md:empty:flex">
+          <UserFlags user={user} />
+        </span>
+        {/* 徽章点开就有，窄屏不为它多占一行。 */}
+        <span className="flex justify-end max-md:hidden">
+          <BadgeList badges={user.badges} />
+        </span>
+        <span className="text-xs text-muted-foreground max-md:order-first">
+          QQ <span className="font-mono">{user.qqNumber}</span>
+        </span>
+        <span className="text-xs tabular-nums text-muted-foreground max-md:-order-1 md:text-right">
+          {formatDay(user.createdAt)}注册
+        </span>
+      </div>
+    </AdminLedgerRow>
   );
 }
 
+/** 用户：找到一个人，看看资料，再给徽章、封禁或设为管理员。 */
 export function UsersPanel() {
   const [keyword, setKeyword] = useState("");
-  const [role, setRole] = useState("");
-  const [ban, setBan] = useState("");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [filters, setFilters] = useTabFilters("users", { group: "all" });
+  const group = knownOption(GROUPS, filters.group, "all");
+  const detail = usePanelDialog<AdminUser>();
   // 停止输入后再查，连续敲字不逐字请求。
   const query = useDebouncedValue(keyword.trim());
-
-  const users = useAdminList({
-    name: "users",
-    filters: {
-      ...(query ? { query } : {}),
-      ...(role ? { role: role as AdminUser["role"] } : {}),
-      ...(ban ? { banned: ban === "banned" } : {}),
-    },
-    limit: LIMIT,
-    fallback: "用户列表加载失败",
-    fetch: (input) => api.admin.users.list(input),
+  const list = useAdminList({
+    query: adminQueries.users,
+    filters: { ...(query ? { query } : {}), ...GROUP_FILTERS[group] },
+    limit: ADMIN_PAGE_SIZE,
+    fallback: "用户列表没有读出来",
   });
-  const { items } = users;
+  const { items } = list;
+  const filtered = Boolean(query) || group !== "all";
+  const emptyText = query
+    ? "没有找到这样的用户"
+    : group === "banned"
+      ? "现在没有被封禁的用户"
+      : "还没有用户";
 
   return (
     <div>
-      <AdminToolbar title="用户" {...users.toolbar}>
-        <div className="w-56">
-          <SettingTextField
-            label="搜索"
-            value={keyword}
-            onChange={setKeyword}
-            placeholder="QQ 号前缀或昵称"
-          />
-        </div>
-        <AdminFilterSelect
-          width="w-32"
-          label="角色"
-          value={role}
-          options={ROLE_FILTER}
-          onChange={setRole}
+      <AdminPanelHeader title="用户" count={list.count} query={list.query}>
+        <AdminSegmentedFilter
+          label="看哪些人"
+          value={group}
+          options={GROUPS}
+          onChange={(value) => setFilters({ group: value })}
         />
-        <AdminFilterSelect
-          width="w-32"
-          label="状态"
-          value={ban}
-          options={BAN_FILTER}
-          onChange={setBan}
+        <AdminSearchField label="QQ 号或昵称" value={keyword} onChange={setKeyword} />
+      </AdminPanelHeader>
+      <SwitchingContent query={list.query}>
+        <QueryState
+          query={list.query}
+          empty={!items.length}
+          emptyIcon={Users}
+          emptyText={emptyText}
+          onClearFilters={
+            filtered
+              ? () => {
+                  setKeyword("");
+                  setFilters({ group: "all" });
+                }
+              : undefined
+          }
+          skeleton={<AdminLedgerSkeleton rows={10} />}
         />
-      </AdminToolbar>
-      <ListState list={users} emptyText="没有符合条件的用户" />
-      {items.length ? (
-        <AdminTable label="用户列表">
-          <thead>
-            <tr>
-              <th scope="col">账号</th>
-              <th scope="col">角色</th>
-              <th scope="col">徽章</th>
-              <th scope="col">状态</th>
-              <th scope="col">注册时间</th>
-            </tr>
-          </thead>
-          <tbody>
+        {items.length ? (
+          <AdminLedger
+            label="用户"
+            columns="minmax(0,1fr) auto auto auto auto"
+            className="md:gap-x-6"
+          >
             {items.map((user) => (
-              <tr key={user.id}>
-                <td>
-                  <RowButton onClick={() => setOpenId(user.id)}>
-                    <UserCell user={user} />
-                  </RowButton>
-                </td>
-                <td>
-                  {user.role === "admin" ? (
-                    <Badge variant="active" size="xs">
-                      {ROLE_LABELS.admin}
-                    </Badge>
-                  ) : (
-                    // 普通用户是常态，弱化成灰字；只有管理员用徽章突出。
-                    <span className="text-muted-foreground">{ROLE_LABELS.user}</span>
-                  )}
-                </td>
-                <td>
-                  {user.badges.length ? (
-                    <BadgeList badges={user.badges} />
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
-                </td>
-                <td>
-                  <UserStatusBadge user={user} />
-                </td>
-                <td className="whitespace-nowrap tabular-nums text-muted-foreground">
-                  {formatShortDateTime(user.createdAt)}
-                </td>
-              </tr>
+              <UserRow key={user.id} user={user} onOpen={() => detail.show(user)} />
             ))}
-          </tbody>
-        </AdminTable>
-      ) : null}
-      <Pager {...users.pager} />
-      <UserDetailDialog
-        userId={openId}
-        onOpenChange={(open) => {
-          if (!open) setOpenId(null);
-        }}
-        onChanged={users.query.reload}
-      />
+          </AdminLedger>
+        ) : null}
+      </SwitchingContent>
+      <Pager {...list.pager} />
+      <UserDetailDialog key={detail.key} user={detail.value} onClose={detail.close} />
     </div>
   );
 }

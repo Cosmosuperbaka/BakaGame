@@ -1,53 +1,56 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { Trash2 } from "lucide-react";
 import { PUBLIC_STATUS_COMPONENT_IDS } from "@bakagame/shared/values";
 import type {
   PublicStatusComponentId,
   PublicStatusEvent,
   PublicStatusIncidentKind,
 } from "@bakagame/shared";
+import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Textarea } from "@/components/ui/Textarea";
 import { ToggleChip } from "@/components/ui/ToggleChip";
-import { SettingsReadOnly } from "@/components/common/room/settings/Layout";
-import { SettingSelect, SettingSegmented } from "@/components/common/room/settings/ChoiceFields";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { SettingValue, StackedField } from "@/components/common/room/settings/Layout";
+import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
 import { SettingTextField } from "@/components/common/room/settings/TextFields";
 import { AdminFormDialog } from "@/components/admin/AdminParts";
 import { useAdminAction } from "@/hooks/UseAdminQuery";
-import { api } from "@/lib/Api";
-import { STATUS_COMPONENT_LABELS, STATUS_EVENT_STATUS_LABELS } from "@/lib/SystemStatus";
+import { adminWrites } from "@/lib/AdminWrites";
+import { apiErrorMessage } from "@/lib/Api";
+import {
+  STATUS_COMPONENT_LABELS,
+  STATUS_EVENT_KIND_LABELS,
+  STATUS_EVENT_STATUS_LABELS,
+  STATUS_EVENT_STEPS,
+} from "@/lib/SystemStatus";
+import { serverNow } from "@/stores/UseServerClock";
 
-/** 各类型的合法进度档：与服务端 `statusOfKind` 同一张表。 */
-const STATUS_OPTIONS: Record<PublicStatusIncidentKind, Array<{ value: string; label: string }>> = {
-  incident: ["investigating", "identified", "monitoring", "resolved"].map((value) => ({
-    value,
-    label: STATUS_EVENT_STATUS_LABELS[value as keyof typeof STATUS_EVENT_STATUS_LABELS],
-  })),
-  maintenance: ["scheduled", "in_progress", "done"].map((value) => ({
-    value,
-    label: STATUS_EVENT_STATUS_LABELS[value as keyof typeof STATUS_EVENT_STATUS_LABELS],
-  })),
-};
-
-const COMPONENT_OPTIONS = PUBLIC_STATUS_COMPONENT_IDS.map((id) => ({
-  value: id,
-  label: STATUS_COMPONENT_LABELS[id],
+const KIND_OPTIONS = (["incident", "maintenance"] as const).map((value) => ({
+  value,
+  label: STATUS_EVENT_KIND_LABELS[value],
 }));
 
-/** `datetime-local` 的值（浏览器本地时间）↔ epoch 毫秒。 */
-const toInputValue = (ms: number): string => {
-  const date = new Date(ms);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
+const stepOptions = (kind: PublicStatusIncidentKind) =>
+  STATUS_EVENT_STEPS[kind].map((value) => ({ value, label: STATUS_EVENT_STATUS_LABELS[value] }));
+
+// 后台的时刻都按北京时间写，填的时候也按北京时间算，不随浏览器所在时区漂移。北京时间没有夏令时。
+const BEIJING_OFFSET_MS = 8 * 3_600_000;
+
+/** 时刻 → `datetime-local` 输入框的值，精确到分。 */
+const toInputValue = (ms: number): string =>
+  new Date(ms + BEIJING_OFFSET_MS).toISOString().slice(0, 16);
+
 const fromInputValue = (value: string): number | null => {
-  const ms = new Date(value).getTime();
-  return Number.isFinite(ms) ? ms : null;
+  const ms = Date.parse(`${value}Z`);
+  return Number.isNaN(ms) ? null : ms - BEIJING_OFFSET_MS;
 };
 
-interface EventDraft {
+interface Draft {
   kind: PublicStatusIncidentKind;
-  /** 进度档位；只有编辑时可改，新建由服务端按类型定初始档。 */
-  status: string;
+  /** 只有修改时能选；新发的由服务端定在第一档。 */
+  status: PublicStatusEvent["status"];
   title: string;
   body: string;
   components: PublicStatusComponentId[];
@@ -55,221 +58,265 @@ interface EventDraft {
   plannedEndAt: string;
 }
 
-const draftOf = (event?: PublicStatusEvent): EventDraft => ({
+const draftOf = (event: PublicStatusEvent | null): Draft => ({
   kind: event?.kind ?? "incident",
   status: event?.status ?? "investigating",
   title: event?.title ?? "",
   body: event?.body ?? "",
   components: event?.components ?? [],
-  startedAt: toInputValue(event?.startedAt ?? Date.now()),
-  plannedEndAt:
-    event?.plannedEndAt !== undefined && event.plannedEndAt !== null
-      ? toInputValue(event.plannedEndAt)
-      : "",
+  startedAt: toInputValue(event?.startedAt ?? serverNow()),
+  plannedEndAt: event?.plannedEndAt ? toInputValue(event.plannedEndAt) : "",
 });
 
-/**
- * 影响组件的多选：留空表示全站；chips 自带按压反馈，与设置页同一手感。
- * 未选态的虚线取弱前景色而不是 --border：后者在暗色弹窗底上几乎看不见，胶囊只剩一行字。
- */
-function ComponentChips({
+/** 受影响的部分，多选；一个都不选就是全站，所以「全站」自己也是一枚。 */
+function AffectedChips({
   selected,
   onChange,
 }: {
   selected: PublicStatusComponentId[];
   onChange: (next: PublicStatusComponentId[]) => void;
 }) {
-  const chosen = new Set(selected);
+  const labelId = useId();
+  // 未选态的虚线取弱前景色：描边色在暗色弹窗底上几乎看不见，胶囊只剩一行字。
+  const idle = "border-muted-foreground/40";
   return (
-    <div className="grid gap-2">
-      <span className="font-serif text-sm leading-snug">影响组件</span>
+    <div role="group" aria-labelledby={labelId} className="grid gap-2">
+      <span id={labelId} className="font-serif text-sm leading-snug">
+        影响哪些功能
+      </span>
       <div className="flex flex-wrap gap-1.5">
-        {COMPONENT_OPTIONS.map((option) => {
-          const pressed = chosen.has(option.value);
-          return (
-            <ToggleChip
-              key={option.value}
-              pressed={pressed}
-              idleClassName="border-muted-foreground/40"
-              onPressedChange={() =>
-                onChange(
-                  pressed
-                    ? selected.filter((item) => item !== option.value)
-                    : [...selected, option.value]
-                )
-              }
-            >
-              {option.label}
-            </ToggleChip>
-          );
-        })}
+        <ToggleChip
+          pressed={!selected.length}
+          idleClassName={idle}
+          onPressedChange={() => onChange([])}
+        >
+          全站
+        </ToggleChip>
+        {PUBLIC_STATUS_COMPONENT_IDS.map((id) => (
+          <ToggleChip
+            key={id}
+            pressed={selected.includes(id)}
+            idleClassName={idle}
+            onPressedChange={(pressed) =>
+              onChange(pressed ? [...selected, id] : selected.filter((item) => item !== id))
+            }
+          >
+            {STATUS_COMPONENT_LABELS[id]}
+          </ToggleChip>
+        ))}
       </div>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        不选任何组件表示全站受影响；状态页的条格悬停与事件卡都按这里关联。
-      </p>
     </div>
   );
 }
 
-/** 新建与编辑共用一个表单：编辑多一个进度档位；维护窗口要求计划结束晚于开始。 */
+function MomentField({
+  label,
+  value,
+  onChange,
+  error,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string | null;
+}) {
+  const id = useId();
+  return (
+    <StackedField label={label} htmlFor={id}>
+      <Input
+        id={id}
+        type="datetime-local"
+        value={value}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </StackedField>
+  );
+}
+
+/** 只交动过的字段：打开期间别人改了别的地方，不会被这边的旧内容盖回去。 */
+const changesOf = (before: Draft, draft: Draft) => ({
+  ...(draft.status === before.status ? {} : { status: draft.status }),
+  ...(draft.title === before.title ? {} : { title: draft.title.trim() }),
+  ...(draft.body === before.body ? {} : { body: draft.body.trim() }),
+  ...(draft.components === before.components ? {} : { components: draft.components }),
+  ...(draft.startedAt === before.startedAt ? {} : { startedAt: fromInputValue(draft.startedAt)! }),
+  ...(draft.plannedEndAt === before.plannedEndAt
+    ? {}
+    : { plannedEndAt: fromInputValue(draft.plannedEndAt) }),
+});
+
+/** 删之前再问一遍。叠在修改的表单上面：只是点错了的话，退回去内容还在。 */
+function RemoveEvent({
+  event,
+  disabled,
+  onRemoved,
+}: {
+  event: PublicStatusEvent;
+  disabled: boolean;
+  onRemoved: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const remove = async () => {
+    try {
+      await adminWrites.removeStatusEvent({ id: event.id });
+    } catch (cause) {
+      return apiErrorMessage(cause, "没有删除成功，请稍后重试");
+    }
+    onRemoved();
+    return null;
+  };
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-ml-3 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        disabled={disabled}
+        onClick={() => setAsking(true)}
+      >
+        <Trash2 />
+        删除这条公告
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="删除这条公告？"
+        description={`「${event.title}」会从服务状态页上消失，删掉就找不回来了。`}
+        confirmLabel="删除"
+        onConfirm={remove}
+      />
+    </>
+  );
+}
+
+/** 发布与修改共用一张表单：修改时类型定了不能换，多一个进度和删除。`event` 为空就是新发一条。 */
 export function EventDialog({
   event,
-  onOpenChange,
-  onSaved,
+  onClose,
 }: {
   event: PublicStatusEvent | null;
-  onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
+  onClose: () => void;
 }) {
-  const editing = event !== null;
-  const [draft, setDraft] = useState<EventDraft>(() => draftOf(event ?? undefined));
-  // 内容框只在动过之后才标红：新建表单一打开就是一圈红框，读作「已经填错了」。
+  const [before] = useState(() => draftOf(event));
+  const [draft, setDraft] = useState(before);
+  // 只在动过之后才标红：表单一打开就是一圈红框，读作「已经填错了」。
   const [bodyTouched, setBodyTouched] = useState(false);
+  const bodyId = useId();
+  const kindId = useId();
   const action = useAdminAction();
+  const patch = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
 
-  const startedMs = fromInputValue(draft.startedAt);
-  const endedMs = fromInputValue(draft.plannedEndAt);
-  const invalid =
-    draft.title.trim().length === 0 ||
-    draft.body.trim().length === 0 ||
-    startedMs === null ||
-    (draft.kind === "maintenance" && (endedMs === null || endedMs <= startedMs));
+  const maintenance = draft.kind === "maintenance";
+  const startedAt = fromInputValue(draft.startedAt);
+  const plannedEndAt = fromInputValue(draft.plannedEndAt);
+  const endsTooEarly = startedAt !== null && plannedEndAt !== null && plannedEndAt <= startedAt;
+  const changes = changesOf(before, draft);
+  const incomplete =
+    !draft.title.trim() ||
+    !draft.body.trim() ||
+    startedAt === null ||
+    (maintenance && (plannedEndAt === null || endsTooEarly));
 
   const save = async () => {
-    const ok = await action.run(
+    const saved = await action.run(
       "save",
-      async () => {
-        if (editing) {
-          await api.admin.statusEvents.update({
-            id: event.id,
-            title: draft.title.trim(),
-            body: draft.body.trim(),
-            status: draft.status as PublicStatusEvent["status"],
-            components: draft.components,
-            startedAt: startedMs!,
-            plannedEndAt: draft.kind === "maintenance" ? endedMs : null,
-          });
-        } else {
-          await api.admin.statusEvents.create({
-            kind: draft.kind,
-            title: draft.title.trim(),
-            body: draft.body.trim(),
-            components: draft.components,
-            startedAt: startedMs!,
-            plannedEndAt: draft.kind === "maintenance" ? endedMs : null,
-          });
-        }
-        onSaved();
-      },
-      "保存失败，请稍后重试"
+      () =>
+        event
+          ? adminWrites.updateStatusEvent({ id: event.id, ...changes })
+          : adminWrites.createStatusEvent({
+              kind: draft.kind,
+              title: draft.title.trim(),
+              body: draft.body.trim(),
+              components: draft.components,
+              startedAt: startedAt!,
+              plannedEndAt: maintenance ? plannedEndAt : null,
+            }),
+      event ? "没有保存成功，请稍后重试" : "没有发布成功，请稍后重试"
     );
-    if (ok) onOpenChange(false);
+    if (saved) onClose();
   };
 
   return (
     <AdminFormDialog
-      title={editing ? "修改状态事件" : "发布状态事件"}
-      description={
-        <>
-          {draft.kind === "incident"
-            ? "事件面向玩家说明正在发生的故障，恢复时把进度改为「已恢复」。"
-            : "维护窗口说明计划中的停机或升级，到点后改为「进行中」，完成后改为「已完成」。"}
-          发布与修改都会记进审计。
-        </>
-      }
+      title={event ? "修改公告" : "发布公告"}
+      description={`${event ? "保存" : "发布"}后玩家会在服务状态页看到。`}
       busy={Boolean(action.busy)}
       error={action.error}
-      submitLabel={editing ? "保存修改" : "发布"}
-      submitDisabled={invalid}
-      onClose={() => onOpenChange(false)}
+      submitLabel={event ? "保存" : "发布"}
+      submitDisabled={incomplete || (event !== null && !Object.keys(changes).length)}
+      onClose={onClose}
       onSubmit={() => void save()}
     >
-      {/* 服务端更新沿用既有类型：编辑时类型只读，只在新建时给切换。 */}
-      <SettingsReadOnly readOnly={editing}>
-        <SettingSegmented
-          label="类型"
-          value={draft.kind}
-          onValueChange={(kind) =>
-            setDraft((current) => ({
-              ...current,
-              kind,
-              status: kind === "incident" ? "investigating" : "scheduled",
-            }))
-          }
-          options={[
-            { value: "incident", label: "故障事件" },
-            { value: "maintenance", label: "维护窗口" },
-          ]}
-        />
-      </SettingsReadOnly>
-      {editing ? (
+      {event ? (
+        <SettingValue label="类型" value={STATUS_EVENT_KIND_LABELS[event.kind]} />
+      ) : (
+        // 标签在上、选项靠左，和下面的字段一致；左右分列的设置行在窄屏会把凹槽折到右边。
+        <div className="grid justify-items-start gap-2">
+          <span id={kindId} className="font-serif text-sm leading-snug">
+            类型
+          </span>
+          <SegmentedControl
+            aria-labelledby={kindId}
+            value={draft.kind}
+            options={KIND_OPTIONS}
+            onValueChange={(kind) => patch({ kind })}
+          />
+        </div>
+      )}
+      {event ? (
         <SettingSelect
           label="进度"
           value={draft.status}
-          options={STATUS_OPTIONS[draft.kind]}
-          onChange={(status) => setDraft((current) => ({ ...current, status }))}
+          options={stepOptions(draft.kind)}
+          onChange={(status) => patch({ status: status as Draft["status"] })}
         />
       ) : null}
       <SettingTextField
-        label="标题"
+        label="公告标题"
         value={draft.title}
-        onChange={(title) => setDraft((current) => ({ ...current, title }))}
-        placeholder="一句话说清影响"
+        onChange={(title) => patch({ title })}
+        placeholder={maintenance ? "例如：今晚升级数据库" : "例如：网易云的歌放不出来"}
         maxLength={120}
       />
-      <div className="grid gap-2">
-        <label htmlFor="status-event-body" className="font-serif text-sm leading-snug">
-          内容
-        </label>
+      <StackedField label="想告诉玩家什么" htmlFor={bodyId}>
         <Textarea
-          id="status-event-body"
+          id={bodyId}
           value={draft.body}
           maxLength={4000}
-          placeholder="影响范围、原因与预计恢复时间"
-          aria-invalid={(bodyTouched && draft.body.trim().length === 0) || undefined}
-          onChange={(event) => {
+          placeholder={
+            maintenance ? "哪些功能会停、大概停多久" : "哪里出了问题、现在能怎么办、大概什么时候好"
+          }
+          aria-invalid={(bodyTouched && !draft.body.trim()) || undefined}
+          onChange={({ target }) => {
             setBodyTouched(true);
-            setDraft((current) => ({ ...current, body: event.target.value }));
+            patch({ body: target.value });
           }}
         />
-      </div>
-      <ComponentChips
-        selected={draft.components}
-        onChange={(components) => setDraft((current) => ({ ...current, components }))}
+      </StackedField>
+      <AffectedChips selected={draft.components} onChange={(components) => patch({ components })} />
+      <MomentField
+        label="从什么时候开始"
+        value={draft.startedAt}
+        onChange={(value) => patch({ startedAt: value })}
       />
-      <div className="grid gap-2">
-        <label htmlFor="status-event-start" className="font-serif text-sm leading-snug">
-          {draft.kind === "maintenance" ? "窗口开始" : "开始时间"}
-        </label>
-        <Input
-          id="status-event-start"
-          type="datetime-local"
-          value={draft.startedAt}
-          onChange={(event) =>
-            setDraft((current) => ({ ...current, startedAt: event.target.value }))
-          }
+      {maintenance ? (
+        <MomentField
+          label="预计什么时候结束"
+          value={draft.plannedEndAt}
+          onChange={(value) => patch({ plannedEndAt: value })}
+          error={endsTooEarly ? "要晚于开始时间" : null}
         />
-      </div>
-      {draft.kind === "maintenance" ? (
-        <div className="grid gap-2">
-          <label htmlFor="status-event-end" className="font-serif text-sm leading-snug">
-            窗口结束
-          </label>
-          <Input
-            id="status-event-end"
-            type="datetime-local"
-            value={draft.plannedEndAt}
-            aria-invalid={
-              endedMs === null || (startedMs !== null && endedMs <= startedMs) || undefined
-            }
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, plannedEndAt: event.target.value }))
-            }
-          />
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            维护窗口必须给出晚于开始时刻的结束时间。
-          </p>
-        </div>
+      ) : null}
+      {event ? (
+        <RemoveEvent event={event} disabled={Boolean(action.busy)} onRemoved={onClose} />
       ) : null}
     </AdminFormDialog>
   );

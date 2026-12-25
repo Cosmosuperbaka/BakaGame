@@ -1,19 +1,19 @@
+import { FAKER_ROLE_LABELS } from "@bakagame/shared/values";
 import type { Ref } from "react";
 import { motion } from "framer-motion";
 import { PlayerRow as PlayerRowBase, hostActions } from "@/components/common/PlayerRow";
 import { AgentBadge, McpControlledBadge } from "@/components/common/AgentBadge";
-import { ROLE_LABELS } from "@/config/WhoIsFakerPresentation";
 import { tappable } from "@/lib/motion/Feedback";
 import { cn } from "@/lib/Utils";
 import { FakerRoleBadge } from "./FakerRoleBadge";
-import { resolveStatus } from "./FakerPlayerPresentation";
+import { resolveStatus, SPEAKING_STATUS } from "./FakerPlayerPresentation";
 import type { PublicPlayerView, WhoIsFakerRole } from "@bakagame/shared";
 
 export type PlayerMark = "unknown" | WhoIsFakerRole;
 export type PlayerMarks = Record<string, PlayerMark>;
 
-/** 身份选择器上的双字：真实身份沿用 `ROLE_LABELS`，只多一档「未知」 */
-const roleLabels: Record<PlayerMark, string> = { unknown: "未知", ...ROLE_LABELS };
+/** 身份选择器上的双字：真实身份沿用 `FAKER_ROLE_LABELS`，只多一档「未知」 */
+const roleLabels: Record<PlayerMark, string> = { unknown: "未知", ...FAKER_ROLE_LABELS };
 
 /**
  * 身份选择器里被选中的那一档。亮色用状态色实底配配套前景，与浮层分得开。
@@ -41,6 +41,10 @@ export interface PlayerRowProps {
   onMarkChange: (playerId: string, mark: PlayerMark) => void;
   onKick: (playerId: string) => void;
   onTransferHost: (playerId: string) => void;
+  /** 不知道这个人的总分（回放旧记录） */
+  scoreUnknown?: boolean;
+  /** 刚刚发言的人（回放里逐条放发言） */
+  speaking?: boolean;
   /** 有房主命令在途：管理动作保留在浮层里但不可点 */
   actionsPending?: boolean;
   /** 嵌入发言历史首栏时去掉行自身的进出场动画，交由表格统一处理 */
@@ -63,6 +67,8 @@ export function PlayerRow(props: PlayerRowProps) {
     onMarkChange,
     onKick,
     onTransferHost,
+    scoreUnknown = false,
+    speaking = false,
     actionsPending = false,
     embedded,
     ref,
@@ -71,12 +77,14 @@ export function PlayerRow(props: PlayerRowProps) {
   const isMe = player.id === myPlayerId;
   const canManage = isHostViewer && !isMe;
   const eliminated = player.roundStatus === "dead";
-  const status = resolveStatus(player, waitingPhase, hideSpectatorStatus);
+  const status = speaking
+    ? SPEAKING_STATUS
+    : resolveStatus(player, waitingPhase, hideSpectatorStatus);
 
   return (
     <PlayerRowBase
       name={player.name}
-      score={player.score}
+      score={scoreUnknown ? undefined : player.score}
       me={isMe}
       host={player.isHost}
       online={player.online}

@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSonGuessrStore } from "@/stores/UseSonGuessrStore";
-import { createClipEnvelope } from "@/lib/ClipPlayback";
+import { AUDIO_STALL_MS, createClipEnvelope, survivesError } from "@/lib/ClipPlayback";
 import type { SonGuessrCommandMap } from "@/lib/SonGuessrWs";
 import type { GameSendCommand } from "@/lib/GameWs";
-import { notifyPreferencesChanged, onPreferencesApplied } from "@/lib/PreferenceBus";
-import { SONG_VOLUME_KEY } from "@/lib/Storage";
-
-const DEFAULT_SONG_VOLUME = 0.65;
+import { useSongVolume } from "@/hooks/UseSongVolume";
 
 /**
  * 服务端刷新上游播放地址成功后，同一个播放地址最多自动重新请求几次。
@@ -14,7 +11,6 @@ const DEFAULT_SONG_VOLUME = 0.65;
  * 但刷新出来的新地址仍然失败时不能无限循环，超过后停在失败态，交给玩家手动重试。
  */
 const MAX_AUTO_RELOADS = 2;
-const AUDIO_STALL_MS = 8_000;
 
 type ClipAudioStatus = "loading" | "ready" | "error";
 
@@ -30,48 +26,8 @@ const playableAtClipStart = (audio: HTMLAudioElement) =>
     (audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
       audio.networkState === HTMLMediaElement.NETWORK_IDLE));
 
-/** 缓冲区与片段边界的对齐容差（秒）：与片段内纠偏的容差同档。 */
-const BUFFER_EDGE_TOLERANCE = 0.25;
-
 /** `MediaError` 的规范定值，单独写出是因为测试环境没有 `MediaError` 全局。 */
-const MEDIA_ERR_NETWORK = 2;
 const MEDIA_ERR_DECODE = 3;
-
-/**
- * 整段片段都已在缓冲区里：之后再拉后续数据失败（例如上游地址到期）不影响这一题。
- * 没有终点时按整首算，时长未知就不算整段已缓冲。
- */
-const clipFullyBuffered = (
-  audio: HTMLAudioElement,
-  startSeconds: number,
-  endSeconds: number | undefined
-) => {
-  const end = endSeconds ?? audio.duration;
-  if (!Number.isFinite(end)) return false;
-  const { buffered } = audio;
-  for (let index = 0; index < buffered.length; index += 1) {
-    if (
-      buffered.start(index) <= startSeconds + BUFFER_EDGE_TOLERANCE &&
-      buffered.end(index) >= end - BUFFER_EDGE_TOLERANCE
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
-
-/** 只采用 0–1 之间的有效存档；缺失、空串、无法解析或越界时用默认音量。 */
-function readSavedVolume(): number {
-  try {
-    const saved = window.localStorage.getItem(SONG_VOLUME_KEY);
-    if (!saved) return DEFAULT_SONG_VOLUME;
-    const value = Number(saved);
-    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_SONG_VOLUME;
-  } catch {
-    // 浏览器禁用本地存储（隐身沙箱等）时读取会抛错。
-    return DEFAULT_SONG_VOLUME;
-  }
-}
 
 export interface AudioClipPlayerOptions {
   roomId: string;
@@ -115,14 +71,7 @@ export function useAudioClipPlayer({
   sourcePending = false,
   onSourceError,
 }: AudioClipPlayerOptions) {
-  const [volume, setVolumeState] = useState(readSavedVolume);
-
-  // 登录后云端音量写回本地：已在播放的房间同步改用新音量。
-  useEffect(() => {
-    const reload = () => setVolumeState(readSavedVolume());
-    return onPreferencesApplied(reload);
-  }, []);
-
+  const [volume, setVolume] = useSongVolume();
   const [audioPlaybackState, setAudioPlaybackState] = useState<"idle" | "playing" | "completed">(
     "idle"
   );
@@ -176,21 +125,8 @@ export function useAudioClipPlayer({
 
   useEffect(() => {
     volumeRef.current = volume;
-    try {
-      const value = String(volume);
-      if (window.localStorage.getItem(SONG_VOLUME_KEY) !== value) {
-        window.localStorage.setItem(SONG_VOLUME_KEY, value);
-        notifyPreferencesChanged();
-      }
-    } catch {
-      // 忽略沙箱本地存储异常
-    }
     if (audioRef.current) audioRef.current.volume = volume;
   }, [volume]);
-
-  const setVolume = useCallback((val: number) => {
-    setVolumeState(Math.max(0, Math.min(1, val)));
-  }, []);
 
   const retryAudio = useCallback(() => {
     setAudioRetryToken((t) => t + 1);
@@ -340,16 +276,8 @@ export function useAudioClipPlayer({
     const failed = () => {
       if (disposed) return;
       // 就绪之后的出错同样作数：拉后续数据失败或解码出错时元素已经停摆，不转失败态就一直停在
-      // 「播放中」，既不上报刷新地址，也不给重试按钮。只有网络错误且整段片段已缓冲时例外：
-      // 网络错误只是拉不到后面的数据，已缓冲的部分照常能播完这一题；解码错误会让播放管线
-      // 停下，缓冲区再完整也播不了。
-      if (
-        readyState &&
-        audio.error?.code === MEDIA_ERR_NETWORK &&
-        clipFullyBuffered(audio, startSeconds, endSeconds)
-      ) {
-        return;
-      }
+      // 「播放中」，既不上报刷新地址，也不给重试按钮。这一段已经缓冲齐、照常能播完的除外。
+      if (readyState && survivesError(audio, { startSeconds, endSeconds })) return;
       // 放到一半出错时记下当时在不在放：自选音质那一档换回默认档后，从出错前的进度接着放。
       if (readyState) failedWhilePlaying = playbackStateRef.current === "playing";
       stopFadeLoop();
@@ -390,6 +318,12 @@ export function useAudioClipPlayer({
       startFadeLoop();
       setAudioPlaybackState("playing");
     };
+    // 没放完就停了：看回放让它让开，或来电话、拔了耳机。给回播放按钮，点了从停下的地方接着放。
+    const halted = () => {
+      stopFadeLoop();
+      if (audio.paused && !audio.ended)
+        setAudioPlaybackState((state) => (state === "playing" ? "idle" : state));
+    };
     const completed = () => {
       stopFadeLoop();
       audio.currentTime = startSeconds;
@@ -417,7 +351,7 @@ export function useAudioClipPlayer({
     audio.addEventListener("timeupdate", stopAtEnd);
     audio.addEventListener("play", keepPlaybackInClip);
     audio.addEventListener("play", playing);
-    audio.addEventListener("pause", stopFadeLoop);
+    audio.addEventListener("pause", halted);
     audio.addEventListener("ended", completed);
     audio.addEventListener("canplay", ready);
     audio.addEventListener("canplaythrough", ready);
@@ -467,7 +401,7 @@ export function useAudioClipPlayer({
       audio.removeEventListener("timeupdate", stopAtEnd);
       audio.removeEventListener("play", keepPlaybackInClip);
       audio.removeEventListener("play", playing);
-      audio.removeEventListener("pause", stopFadeLoop);
+      audio.removeEventListener("pause", halted);
       audio.removeEventListener("ended", completed);
       audio.removeEventListener("canplay", ready);
       audio.removeEventListener("canplaythrough", ready);

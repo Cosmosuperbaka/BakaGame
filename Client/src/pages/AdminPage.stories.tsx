@@ -5,8 +5,8 @@ import { installAdmin } from "@/stories/fixtures/Admin";
 import AdminPage from "./AdminPage";
 
 /**
- * 管理后台外壳：顶栏与按账号状态切换的门禁，以及管理员进入后的标签栏。各面板的
- * 各种状态由「Admin/」下的面板故事分别覆盖，接口桩在 `stories/fixtures/Admin.ts`。
+ * 管理后台外壳：按账号状态切换的门禁，以及管理员进入后的导航（宽屏在左侧竖排，窄屏横排）。
+ * 各面板的各种状态由「Admin/」下的面板故事分别覆盖，接口桩在 `stories/fixtures/Admin.ts`。
  */
 const meta = {
   title: "页面/管理后台",
@@ -38,7 +38,7 @@ export const Unavailable: Story = {
   beforeEach: () => presetAccount({ status: "unavailable" }),
 };
 
-/** 管理员进入后台，默认落在概览；手机宽度下 11 个标签横向滚动。 */
+/** 管理员进入后台，默认落在概览；手机宽度下标签条横向滚动。 */
 export const AdminOverview: Story = {
   name: "管理员 · 概览",
   beforeEach: () => installAdmin(),
@@ -47,12 +47,12 @@ export const AdminOverview: Story = {
   },
 };
 
-/** 直链到靠后的标签（审计）：手机宽度下当前标签应在可见范围内。 */
+/** 直链到靠后的标签：手机宽度下当前标签应在可见范围内。 */
 export const AdminLaterTab: Story = {
   name: "管理员 · 靠后的标签",
   parameters: { router: { route: "/admin?tab=audit", path: "/admin" } },
   beforeEach: () => installAdmin(),
   play: async () => {
-    await screen.findByText("1–30 / 95");
+    await screen.findByText("第 1–30 条，共 95 条");
   },
 };

@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- 恢复函数与等待页共享同一份目录同步规则，放一起改动时不会漏掉一边。 */
 import { useState } from "react";
-import { Check, Eye, EyeOff, Gamepad2, Settings, X } from "lucide-react";
+import { Eye, EyeOff, Gamepad2, Settings } from "lucide-react";
 import type { CEEPrivateState, CEERoomSnapshot } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
@@ -17,9 +17,10 @@ import { useCEEAction } from "@/hooks/UseCEEAction";
 import { useRoomSettingsRestore } from "@/hooks/UseRoomSettingsRestore";
 import { useSettingsDraft } from "@/hooks/UseSettingsDraft";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
-import { ceeRoomPath } from "@/lib/CEESession";
+import { ceeRoomPath, ceeStartWaitsFor } from "@/lib/CEESession";
 import { updateRoomSettingsMemory, type CEERoomSettingsMemory } from "@/lib/RoomSettingsMemory";
 import { CEEGameSettings } from "./CEEGameSettings";
+import { CEEReadyButton } from "./CEEReadyButton";
 import { CEETeamPicker } from "./CEETeamPicker";
 import { waitingSnapshotOf } from "./CEEWaitingSave";
 
@@ -231,29 +232,26 @@ function RoomSettingsSection({
 
 type WaitingActionsProps = {
   isHost: boolean;
-  me?: CEERoomSnapshot["players"][number];
+  /** 本人在开局要等的名单里时的准备态；不必准备的人没有按钮。 */
+  ready: boolean | undefined;
   canStart: boolean;
   manual: boolean;
   starting: boolean;
-  readying: boolean;
   readyCount: number;
   otherCount: number;
   onStart: () => void;
-  onToggleReady: (ready: boolean) => void;
 };
 
-/** 底部动作区：房主只有开始按钮（没有准备态），其他正式玩家只有准备按钮。 */
+/** 底部动作区：房主只有开始按钮（没有准备态），开局要等的其他人只有准备按钮。 */
 function WaitingActions({
   isHost,
-  me,
+  ready,
   canStart,
   manual,
   starting,
-  readying,
   readyCount,
   otherCount,
   onStart,
-  onToggleReady,
 }: WaitingActionsProps) {
   if (isHost) {
     return (
@@ -270,26 +268,11 @@ function WaitingActions({
     );
   }
 
-  const activeMe = me?.membership === "active" ? me : undefined;
-  if (!activeMe) return null;
+  if (ready === undefined) return null;
 
   return (
     <div className="flex justify-center">
-      <Button
-        variant={activeMe.ready ? "outline" : "default"}
-        size="lg"
-        className="min-w-30 gap-2"
-        disabled={readying}
-        loading={readying}
-        onClick={() => onToggleReady(activeMe.ready)}
-        data-agent-control="cee.ready"
-      >
-        {activeMe.ready ? (
-          <>{readying ? null : <X className="h-4 w-4" />}取消准备</>
-        ) : (
-          <>{readying ? null : <Check className="h-4 w-4" />}准备</>
-        )}
-      </Button>
+      <CEEReadyButton ready={ready} />
     </div>
   );
 }
@@ -307,16 +290,12 @@ export function CEEWaiting({
   privateState: CEEPrivateState;
 }) {
   const isHost = snapshot.hostPlayerId === privateState.playerId;
-  const me = snapshot.players.find((player) => player.id === privateState.playerId);
-  // 准备进度只算房主以外的参与者，与另外两个游戏同口径。
-  const others = snapshot.players.filter(
-    (player) => player.membership === "active" && player.id !== snapshot.hostPlayerId
-  );
+  // 准备进度只算开局要等的人，不含房主，与另外两个游戏同口径。
+  const others = ceeStartWaitsFor(snapshot);
   const readyCount = others.filter((player) => player.ready).length;
   const manual = snapshot.settings.answerMode === "manual";
   const { run, pending } = useCEEAction();
   const starting = pending.has("cee.game.start");
-  const readying = pending.has("cee.player.ready");
   const [roomOpen, setRoomOpen] = useState(false);
 
   // 房间设置的草稿：名称、是否公开、是否允许旁观与私密密码。随房主身份与服务端当前值同步，见 useSettingsDraft。
@@ -430,15 +409,13 @@ export function CEEWaiting({
 
       <WaitingActions
         isHost={isHost}
-        me={me}
+        ready={others.find((player) => player.id === privateState.playerId)?.ready}
         canStart={privateState.canStart}
         manual={manual}
         starting={starting}
-        readying={readying}
         readyCount={readyCount}
         otherCount={others.length}
         onStart={() => void run("cee.game.start", {})}
-        onToggleReady={(ready) => void run("cee.player.ready", { ready: !ready })}
       />
     </div>
   );

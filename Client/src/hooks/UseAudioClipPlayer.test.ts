@@ -807,6 +807,28 @@ describe("useAudioClipPlayer", () => {
       expect(load).toHaveBeenCalledTimes(1);
     });
 
+    it("没放完就被别处停下时给回播放按钮，点了从停下的地方接着放；放完了的不受影响", async () => {
+      const { result } = await startPlaying(vi.fn().mockResolvedValue(undefined));
+      const halt = () =>
+        act(async () => {
+          Object.defineProperty(mockAudio, "paused", { configurable: true, value: true });
+          mockAudio.dispatchEvent(new Event("pause"));
+        });
+      mockAudio.currentTime = 66;
+      await halt();
+      expect(result.current.audioPlaybackState).toBe("idle");
+
+      const play = vi.spyOn(mockAudio, "play").mockClear();
+      await act(() => result.current.playAudio());
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(mockAudio.currentTime).toBe(66);
+
+      mockAudio.currentTime = 75;
+      await act(async () => void mockAudio.dispatchEvent(new Event("timeupdate")));
+      await halt();
+      expect(result.current.audioPlaybackState).toBe("completed");
+    });
+
     it("整段已缓冲但解码出错时照样转失败态：播放管线停了，缓冲区再完整也播不了", async () => {
       const sendCommand = vi.fn().mockResolvedValue(undefined);
       const { result, pause } = await startPlaying(sendCommand);

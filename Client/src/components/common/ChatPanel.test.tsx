@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chatThrow } from "@/lib/motion/Throw";
 import { stubMatchMedia } from "@/test/MatchMedia";
-import { STICKER_PREFIX } from "@/lib/Stickers";
+import { STICKER_PREFIX } from "@bakagame/shared/values";
 import type { ChatMessage } from "@bakagame/shared";
 import { ChatPanel } from "./ChatPanel";
 

@@ -4,6 +4,7 @@ import type {
   PublicStatusEvent,
   PublicStatusLevel,
 } from "@bakagame/shared";
+import { STATUS_COMPONENT_LABELS } from "@/lib/SystemStatus";
 
 export const LEVEL_TEXT: Record<PublicStatusLevel, string> = {
   operational: "正常",
@@ -91,6 +92,10 @@ export const CELL_TONE = {
 
 export const cellTone = (cell: Pick<BarCell, "level" | "total">): string =>
   cell.total === 0 ? CELL_TONE.empty : CELL_TONE[cell.level];
+
+/** 事件影响到的组件；没有点名就是全站。 */
+export const affectedOf = (event: PublicStatusEvent): string =>
+  event.components.map((component) => STATUS_COMPONENT_LABELS[component]).join("、") || "全站";
 
 /** 事件是否还在进行：故障读到恢复为止，维护读到完成为止。 */
 export const isEventActive = (event: PublicStatusEvent): boolean =>

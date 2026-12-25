@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import {
   BANGUMI_DISCOVERY_REQUEST_TIMEOUT_MS,
+  BANGUMI_DISCOVERY_RETRY_DELAYS_MS,
   BANGUMI_DISCOVERY_TOTAL_BUDGET_MS,
 } from "../config/Constants";
 import { isAppError } from "../domain/Errors";
@@ -63,6 +64,8 @@ export interface DiscoveryOptions {
   sleep?: (ms: number) => Promise<void>;
   /** 单次出站请求超时；缺省取常量。 */
   requestTimeoutMs?: number;
+  /** 单次请求瞬时失败后每次重试前的等待；缺省取常量，空数组表示不重试。 */
+  retryDelaysMs?: readonly number[];
   /** 本次发现的总时间预算；缺省取常量。 */
   totalBudgetMs?: number;
   /**
@@ -121,6 +124,7 @@ interface FetchContext {
   upstream: BangumiUpstream;
   base: string;
   requestTimeoutMs: number;
+  retryDelaysMs: readonly number[];
   /** 总预算的信号；与每个请求自己的超时合并，任何一个触发都中止。 */
   budget: AbortSignal;
 }
@@ -165,6 +169,7 @@ export async function discoverNewSubjects(options: DiscoveryOptions): Promise<Di
       new BangumiUpstream({ fetcher: options.fetcher, now: options.now, sleep: options.sleep }),
     base: options.base,
     requestTimeoutMs: options.requestTimeoutMs ?? BANGUMI_DISCOVERY_REQUEST_TIMEOUT_MS,
+    retryDelaysMs: options.retryDelaysMs ?? BANGUMI_DISCOVERY_RETRY_DELAYS_MS,
     budget: AbortSignal.timeout(options.totalBudgetMs ?? BANGUMI_DISCOVERY_TOTAL_BUDGET_MS),
   };
   const { db } = options;
@@ -412,9 +417,13 @@ async function syncRelations(
   return db.transaction(() => writeRelations(db, subjectId, lists, details).insertedCharacterIds)();
 }
 
-/** 每个出站请求的时限与优先级：自身超时与整体预算任一触发都中止；发现是后台任务，冷却期内等待。 */
+/**
+ * 每个出站请求的时限、重试与优先级：自身超时与整体预算任一触发都中止；瞬时失败限次重试；
+ * 发现是后台任务，冷却期内等待。搜索虽是 POST，但只读不写，重发没有副作用。
+ */
 const requestLimits = (context: FetchContext) => ({
   timeoutMs: context.requestTimeoutMs,
+  retryDelaysMs: context.retryDelaysMs,
   signal: context.budget,
   priority: "background" as const,
 });

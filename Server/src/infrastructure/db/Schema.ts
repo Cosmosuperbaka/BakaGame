@@ -272,7 +272,7 @@ export const gameRecord = mysqlTable(
   ]
 );
 
-/** 一局中的一回合：摘要 + 关键事件时间线（为回放预留），按回合序号顺序落库。 */
+/** 一局中的一回合：结算摘要与回放事件按回合序号落库。 */
 export const gameRecordRound = mysqlTable(
   "game_record_round",
   {
@@ -494,7 +494,7 @@ export const auditLog = mysqlTable(
 );
 
 /**
- * 运行期旋钮（T3）：一行一个键，值为规范化后的原始字符串。
+ * 运行期设置（T3）：一行一个键，值为规范化后的原始字符串。
  *
  * 只有「改它不该等下一次重建容器」的项进这里，凭据与部署拓扑永远在环境变量。
  * 键与校验见 `shared/RuntimeSettings.ts`；读取侧有缓存且**回落环境变量缺省**，

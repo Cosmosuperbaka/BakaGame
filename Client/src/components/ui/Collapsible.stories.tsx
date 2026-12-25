@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Badge } from "./Badge";
 import { Collapsible } from "./Collapsible";
 
 const meta = {
@@ -59,41 +58,4 @@ export const Notice: Story = {
       </div>
     ),
   },
-};
-
-/** CEE 反馈表这类 text-xs 的密集区域用 `size="sm"`，标题与箭头随之收小，不比周围的标签更醒目。 */
-export const Small: Story = {
-  name: "密集区域 · 小号",
-  args: {
-    title: "游戏专属标签",
-    size: "sm",
-    children: (
-      <div className="flex flex-wrap gap-1 text-xs">
-        <Badge size="sm" variant="matched">
-          吉他
-        </Badge>
-        <Badge size="sm" variant="muted">
-          作曲
-        </Badge>
-      </div>
-    ),
-  },
-  render: (args) => (
-    <div className="space-y-6">
-      {[false, true].map((open) => (
-        <div key={String(open)} className="space-y-2 rounded-md border bg-panel p-3">
-          <p className="text-xs text-success">共同作品：示例作品</p>
-          <div className="flex flex-wrap gap-1">
-            <Badge size="sm" variant="muted">
-              鼓手
-            </Badge>
-            <Badge size="sm" variant="matched">
-              队长
-            </Badge>
-          </div>
-          <Collapsible {...args} defaultOpen={open} />
-        </div>
-      ))}
-    </div>
-  ),
 };

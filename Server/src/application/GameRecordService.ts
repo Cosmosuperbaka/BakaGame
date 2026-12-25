@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 
 import type {
   GameRecordEvent,
+  GameRecordPlayer,
   GameRecorder,
   GameRoomEnd,
   GameRoundRecord,
   RecordedGame,
 } from "../domain/GameRecord";
 import type { EventLogger } from "../infrastructure/EventLogger";
+import type { RoundRecordRef } from "../shared/Model";
 import type {
   GameRecordRepository,
   StoredGameRecord,
@@ -57,7 +59,7 @@ interface RoomSession {
   endedAt: number;
   roundCount: number;
   lastRoundNumber: number;
-  players: Map<string, { userId: string | null; name: string; score: number }>;
+  players: Map<string, GameRecordPlayer>;
   /** 待落库的回合；`null` 表示房间已结束，只补写一次聚合行。 */
   queue: Array<StoredGameRecordRound | null>;
   closed: boolean;
@@ -82,14 +84,14 @@ export class GameRecordService implements GameRecorder {
 
   constructor(private readonly options: GameRecordServiceOptions) {}
 
-  record(round: GameRoundRecord): void {
+  record(round: GameRoundRecord): RoundRecordRef | null {
     const key = sessionKey(round);
     if (this.closedKeys.has(key)) {
       this.options.logger.warn("房间已结束，忽略迟到的回合记录", {
         game: round.game,
         roomId: round.roomId,
       });
-      return;
+      return null;
     }
     const session = this.sessions.get(key) ?? this.createSession(round);
     if (session.closed) {
@@ -97,7 +99,7 @@ export class GameRecordService implements GameRecorder {
         game: round.game,
         roomId: round.roomId,
       });
-      return;
+      return null;
     }
     // 回合序号永远递增；重放或重复结算不应把同一回合记两次。
     if (round.roundNumber <= session.lastRoundNumber) {
@@ -106,7 +108,7 @@ export class GameRecordService implements GameRecorder {
         roomId: round.roomId,
         roundNumber: round.roundNumber,
       });
-      return;
+      return null;
     }
     if (this.queuedRounds() >= MAX_QUEUED_ROUNDS) {
       this.options.logger.warn("对局记录积压过多，已丢弃", {
@@ -114,7 +116,7 @@ export class GameRecordService implements GameRecorder {
         roomId: round.roomId,
         roundNumber: round.roundNumber,
       });
-      return;
+      return null;
     }
     session.lastRoundNumber = round.roundNumber;
     session.roundCount = round.roundNumber;
@@ -129,6 +131,7 @@ export class GameRecordService implements GameRecorder {
       timeline: capTimeline(round.timeline),
     });
     this.flush(key, session);
+    return { id: session.id, round: round.roundNumber };
   }
 
   /** 房间销毁：补一次聚合行，把结束时刻推进到销毁时刻。 */
@@ -171,17 +174,26 @@ export class GameRecordService implements GameRecorder {
     return session;
   }
 
-  private mergePlayer(session: RoomSession, player: GameRoundRecord["players"][number]): void {
+  /**
+   * 累计到这个人的玩家行上。同一席位先后坐过两个账号时各记一行：按账号找对局靠的就是这些行，
+   * 合在一起后来的账号就查不到自己打过的局。主键是「局 + 席位」，后来的行在席位编号后加序号。
+   */
+  private mergePlayer(session: RoomSession, player: GameRecordPlayer): void {
     const name = truncateName(player.name);
-    const existing = session.players.get(player.playerId);
-    if (existing) {
+    for (let turn = 1; ; turn += 1) {
+      const playerId = turn === 1 ? player.playerId : `${player.playerId}#${turn}`;
+      const existing = session.players.get(playerId);
+      if (!existing) {
+        session.players.set(playerId, { ...player, playerId, name });
+        return;
+      }
+      if (existing.userId && player.userId && existing.userId !== player.userId) continue;
       existing.score += player.score;
       existing.name = name;
       // 游客先到、登录后再结算的回合要把账号补上。
-      if (!existing.userId && player.userId) existing.userId = player.userId;
+      existing.userId ??= player.userId;
       return;
     }
-    session.players.set(player.playerId, { userId: player.userId, name, score: player.score });
   }
 
   /** 同一局的写入串行执行：回合按结算顺序落库，房间聚合行不会互相覆盖。 */
@@ -226,7 +238,7 @@ export class GameRecordService implements GameRecorder {
       roundCount: round?.number ?? session.roundCount,
       startedAt: new Date(session.startedAt),
       endedAt: new Date(session.endedAt),
-      players: [...session.players].map(([playerId, player]) => ({ playerId, ...player })),
+      players: [...session.players.values()].map((player) => ({ ...player })),
     };
   }
 

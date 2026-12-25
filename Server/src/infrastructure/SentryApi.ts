@@ -86,7 +86,7 @@ export class SentryApiClient {
         return await run();
       } catch (error) {
         const reason = error instanceof SentryHttpError ? `HTTP ${error.status}` : "请求失败";
-        warnings.push(`${label}：${reason}`);
+        warnings.push(`${label}没取到（${reason}）`);
         this.logger.warn("Sentry 概览查询失败", {
           query: label,
           reason,
@@ -96,9 +96,9 @@ export class SentryApiClient {
       }
     };
     const [issues, errors, transactions] = await Promise.all([
-      attempt("问题列表", () => this.issues()),
-      attempt("错误数", () => this.errorCount()),
-      attempt("性能", () => this.transactions()),
+      attempt("未解决的问题", () => this.issues()),
+      attempt("报错次数", () => this.errorCount()),
+      attempt("接口耗时", () => this.transactions()),
     ]);
     const value: SentryOverview = {
       configured: true,

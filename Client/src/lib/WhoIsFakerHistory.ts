@@ -42,16 +42,6 @@ export function feedbackNextLabel(feedback: RoundFeedback): string {
   }
 }
 
-export const REMOVAL_REASON_TEXT: Record<
-  Extract<RoundHistoryEntry, { kind: "removal" }>["reason"],
-  string
-> = {
-  left: "主动离开",
-  timeout: "离线超时被移出",
-  kicked: "被房主移出",
-  disconnected: "掉线后被出题人移出",
-};
-
 /** 历史条目的阶段名：同一天里按时间顺序排开。 */
 export function historyEntryTitle(entry: RoundHistoryEntry): string {
   switch (entry.kind) {

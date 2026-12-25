@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import type { CEECharacterView } from "@bakagame/shared";
 import { CEEBangumiRichText } from "@/components/cee/CEEBangumiRichText";
@@ -6,7 +7,8 @@ import { ClampedText } from "@/components/ui/ClampedText";
 import { revealCard } from "@/lib/motion/NamedMoves";
 import { cn } from "@/lib/Utils";
 import { CEECharacterImage } from "./CEECharacterImage";
-import { CEE_GENDER_TEXT, CEE_UNKNOWN_NUMBER } from "./CEEComparison";
+import { CEE_UNKNOWN_NUMBER } from "./CEEComparison";
+import { CEEGenderMark } from "./CEEGenderMark";
 
 /**
  * 资料表的一行：窄屏字段名在上、内容占满整宽（并排时简介每行只剩六七个字，作品名也被截得只剩开头），
@@ -16,7 +18,7 @@ const DETAIL_ROW = "flex flex-col gap-1 sm:flex-row sm:gap-3";
 const DETAIL_LABEL = "shrink-0 text-xs text-muted-foreground sm:w-10 sm:text-sm";
 
 /** 资料格：小号字段名在上、数值在下，几格并排成一行，窄屏自动折行。 */
-function Fact({ label, value }: { label: string; value: string | number }) {
+function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-2xs text-muted-foreground">{label}</dt>
@@ -61,7 +63,12 @@ export function CEEAnswerCard({
             label="最高评分"
             value={answer.highestRating === CEE_UNKNOWN_NUMBER ? "未知" : answer.highestRating}
           />
-          <Fact label="性别" value={CEE_GENDER_TEXT[answer.gender] ?? "未知"} />
+          <Fact
+            label="性别"
+            value={
+              <CEEGenderMark gender={answer.gender} className="inline-block align-[-0.15em]" />
+            }
+          />
           {answer.earliestAppearance !== CEE_UNKNOWN_NUMBER ? (
             <Fact
               label="登场年份"

@@ -33,6 +33,9 @@ test("维护结果落库并按任务覆盖，错误摘要抹掉地址与路径",
   expect(failed).toMatchObject({ task: "discovery", ok: false, finishedAt: NOW });
   expect(failed.error).not.toContain("example.com");
   expect(failed.error).not.toContain("bangumi.sqlite");
+  // 重启后靠它判断要不要接着补跑：没有记录的任务不能当成失败。
+  expect(updater.lastMaintenanceRun("discovery")).toMatchObject({ ok: false, finishedAt: NOW });
+  expect(updater.lastMaintenanceRun("backup")).toBeUndefined();
 
   updater.recordMaintenanceRun({ task: "discovery", ok: true, summary: "候选 3", error: null });
   expect(updater.stats().maintenance).toEqual([

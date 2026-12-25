@@ -354,7 +354,7 @@ Client 的页面、脚本、样式、字体与图片。
 **发布侧**：CI 在 `prepare-web` 之后跑 `scripts/web-bundle.mjs`，把 `dist-web` 打成
 `BakaGame-web-<build>.zip` 并生成 `BakaGame-web-latest.json`（含 `build`、`sha256`、`sizeBytes`、
 `minShellVersion`）。`client-publish` 先传版本化 zip，最后写清单——顺序反了会让清单短暂指向
-不存在的对象。服务端 `GET /api/client/web-bundle` 读清单并只对移动壳返回更新信息。
+不存在的对象；清单换完后删掉更早的 zip，只留上一版。服务端 `GET /api/client/web-bundle` 读清单并只对移动壳返回更新信息。
 
 **壳内闭环**：
 

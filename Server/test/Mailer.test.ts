@@ -62,7 +62,7 @@ describe("账号邮件投递", () => {
     expect(String(sent[0].html)).toContain("123456");
     expect(String(sent[0].html)).toContain("5 分钟");
     expect(String(sent[0].html)).toContain(
-      "font-family:'Libre Baskerville','LXGW Neo ZhiSong Plus',serif"
+      "font-family:'Noto Serif SC','Source Han Serif SC',serif"
     );
     expect(String(sent[0].html)).not.toMatch(/@font-face|url\(/i);
   });
