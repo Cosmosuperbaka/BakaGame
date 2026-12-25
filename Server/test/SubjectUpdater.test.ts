@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BangumiImageStore } from "../src/infrastructure/BangumiImageStore";
 import { SubjectUpdater } from "../src/infrastructure/SubjectUpdater";
 import { DEFAULT_REFRESH_TIERS } from "../src/infrastructure/updater/RefreshPlanner";
 import type {
@@ -18,12 +17,10 @@ const HOUR = 60 * 60 * 1_000;
 
 interface FetchCall {
   url: string;
-  accept?: string;
 }
 interface FetchSpec {
   status?: number;
   body?: unknown;
-  bytes?: Uint8Array;
 }
 
 /**
@@ -32,18 +29,11 @@ interface FetchSpec {
  */
 function upstream(spec: (url: string) => FetchSpec) {
   const calls: FetchCall[] = [];
-  const fetcher = fakeFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetcher = fakeFetch(async (input: RequestInfo | URL) => {
     const url = requestUrlText(input);
-    calls.push({
-      url,
-      accept: String((init?.headers as Record<string, string> | undefined)?.Accept ?? ""),
-    });
+    calls.push({ url });
     const matched = spec(url);
-    // 复制一份再交给 Response：bun 的 Uint8Array 泛型与 DOM BodyInit 的 ArrayBuffer 约束对不上。
-    const payload: BodyInit = matched.bytes
-      ? new Uint8Array(matched.bytes)
-      : JSON.stringify(matched.body ?? {});
-    return new Response(payload, { status: matched.status ?? 200 });
+    return new Response(JSON.stringify(matched.body ?? {}), { status: matched.status ?? 200 });
   });
   return { calls, fetcher };
 }
@@ -111,24 +101,6 @@ function searchStub(options: { fail?: boolean } = {}) {
   } as unknown as BangumiSearchIndex;
   return { index, received };
 }
-
-function imageStore(directory: string, shards = 2) {
-  const dir = join(directory, "images");
-  mkdirSync(dir, { recursive: true });
-  for (let i = 0; i < shards; i += 1) {
-    const db = new Database(join(dir, `images-${String(i).padStart(2, "0")}.sqlite`));
-    db.exec(
-      "CREATE TABLE images (path TEXT PRIMARY KEY, bytes BLOB NOT NULL, content_type TEXT NOT NULL, fetched_at INTEGER NOT NULL);"
-    );
-    db.close();
-  }
-  return dir;
-}
-
-/** avif 只需前 16 字节内出现 `ftypav` 魔数。 */
-const AVIF = new Uint8Array([
-  0, 0, 0, 32, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, 0, 0, 0, 0,
-]);
 
 /**
  * Windows 上 SQLite 刚关闭时句柄释放有延迟，直接删临时目录会撞 EBUSY（且删掉一半
@@ -566,71 +538,6 @@ test.each(["成功", "失败"] as const)("旧版索引写入%s时保留重新入
   });
 });
 
-test("缺图才下载：只回源一次并落库，已有则不再请求", async () => {
-  await withTemp(async (directory) => {
-    const db = dataset(directory, [{ id: 11, heat: 10 }]);
-    const { calls, fetcher } = upstream((url) =>
-      url.includes("/pic/cover/")
-        ? { bytes: AVIF }
-        : {
-            body: {
-              name: "有封面",
-              images: { large: "https://lain.bgm.tv/pic/cover/l/ab/cd/11.jpg" },
-            },
-          }
-    );
-    const images = BangumiImageStore.open(imageStore(directory))!;
-    const updater = new SubjectUpdater({
-      db,
-      base: "https://api.bgm.tv",
-      images,
-      imageSource: "https://bangumi.example.com",
-      fetcher,
-      now: () => 0,
-      sleep: () => Promise.resolve(),
-    });
-    expect(await updater.refresh(11)).toBe(true);
-    // 作品封面按构建脚本降档到 /r/200/。
-    expect(images.has("/r/200/pic/cover/l/ab/cd/11.jpg")).toBe(true);
-    expect(calls.filter((call) => call.accept === "image/avif")).toHaveLength(1);
-
-    expect(await updater.refresh(11)).toBe(true);
-    expect(calls.filter((call) => call.accept === "image/avif")).toHaveLength(1);
-    images.close();
-    db.close();
-  });
-});
-
-test("非 avif 响应不入库（坏字节一旦入库就再也不会重下）", async () => {
-  await withTemp(async (directory) => {
-    const db = dataset(directory, [{ id: 12, heat: 10 }]);
-    const { fetcher } = upstream((url) =>
-      url.includes("/pic/cover/")
-        ? { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]) }
-        : {
-            body: {
-              name: "封面是 jpeg",
-              images: { large: "https://lain.bgm.tv/pic/cover/l/ab/cd/12.jpg" },
-            },
-          }
-    );
-    const images = BangumiImageStore.open(imageStore(directory))!;
-    const updater = new SubjectUpdater({
-      db,
-      base: "https://api.bgm.tv",
-      images,
-      imageSource: "https://bangumi.example.com",
-      fetcher,
-      now: () => 0,
-      sleep: () => Promise.resolve(),
-    });
-    await updater.refresh(12);
-    expect(images.has("/r/200/pic/cover/l/ab/cd/12.jpg")).toBe(false);
-    images.close();
-    db.close();
-  });
-});
-
 test("索引同步失败重试，超过上限就丢弃", async () => {
   await withTemp(async (directory) => {
     const db = dataset(directory, [{ id: 21, heat: 10 }]);
@@ -793,43 +700,6 @@ test("状态表建在数据集里：重建实例不丢已有进度", async () =>
     // 暂停是实例状态（进程级），持久化的是刷新进度。
     expect(second.stats().paused).toBe(false);
     expect(second.stats().refreshed).toBe(0);
-    db.close();
-  });
-});
-
-test("封面写入图床失败不影响刷新结果，但会留下一条告警", async () => {
-  await withTemp(async (directory) => {
-    const db = dataset(directory, [{ id: 12, heat: 10 }]);
-    const { fetcher } = upstream((url) =>
-      url.includes("/pic/cover/")
-        ? { bytes: AVIF }
-        : {
-            body: {
-              name: "有封面",
-              images: { large: "https://lain.bgm.tv/pic/cover/l/ab/cd/12.jpg" },
-            },
-          }
-    );
-    const warnings: string[] = [];
-    const images = {
-      has: () => false,
-      put: async () => {
-        throw new Error("R2 通道不可用");
-      },
-    } as unknown as BangumiImageStore;
-    const updater = new SubjectUpdater({
-      db,
-      base: "https://api.bgm.tv",
-      images,
-      imageSource: "https://lain.bgm.tv",
-      fetcher,
-      logger: { warn: (message) => warnings.push(message) },
-      now: () => 0,
-      sleep: () => Promise.resolve(),
-    });
-    expect(await updater.refresh(12)).toBe(true);
-    updater.flushReport();
-    expect(warnings.some((message) => message.includes("R2 通道不可用"))).toBe(true);
     db.close();
   });
 });

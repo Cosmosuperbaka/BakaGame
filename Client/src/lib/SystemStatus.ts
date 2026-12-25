@@ -35,7 +35,6 @@ export const STATUS_COMPONENT_LABELS: Record<PublicStatusComponentId, string> = 
   rooms: "房间服务",
   search: "搜索索引",
   dataset: "番剧数据",
-  images: "图片缓存",
 };
 
 export const STATUS_GROUP_LABELS: Record<PublicStatusGroupId, string> = {

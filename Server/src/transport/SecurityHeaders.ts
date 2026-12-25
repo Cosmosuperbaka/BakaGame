@@ -1,6 +1,6 @@
 /**
  * HTTP 安全响应头。写在 `onRequest` 里而不是各路由自己加：
- * `set.headers` 会由全局 `mapResponse` 补到自建 `Response` 上（Better Auth、oRPC、头像与图床的字节流），
+ * `set.headers` 会由全局 `mapResponse` 补到自建 `Response` 上（Better Auth、oRPC、头像的字节流），
  * 一处登记就能覆盖全部出口，漏掉某条路由的风险比逐条加低得多。
  */
 
@@ -8,7 +8,7 @@
 const DOCS_PATH = "/openapi";
 
 const STATIC_HEADERS: Record<string, string> = {
-  // API 永不该被嵌进别人的框架；图床是浏览器可直接导航的图片，同样按最严格口径。
+  // API 永不该被嵌进别人的框架；头像是浏览器可直接导航的图片，同样按最严格口径。
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
   "content-security-policy":

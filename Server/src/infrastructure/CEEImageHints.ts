@@ -2,7 +2,6 @@ import sharp from "sharp";
 import PQueue from "p-queue";
 import { LRUCache } from "lru-cache";
 import { AppError } from "../domain/Errors";
-import { publicBangumiImage, type BangumiImageBases } from "./BangumiImagePaths";
 import { assertOutboundUrl, fetchWithGuardedRedirects } from "./OutboundGuard";
 type ImageFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -15,22 +14,18 @@ export class CEEImageHints {
   });
   private readonly inFlight = new Map<string, Promise<string>>();
   private readonly fetcher: ImageFetcher;
-  private readonly images: BangumiImageBases | undefined;
   private readonly queue: PQueue;
   private readonly maxQueuedRequests: number;
   private readonly requestTimeoutMs: number;
   constructor(
     options: {
       fetcher?: ImageFetcher;
-      /** 图床的两套前缀；角色图是站内相对路径，抓图前要换成公开地址。 */
-      images?: BangumiImageBases;
       maxConcurrentRequests?: number;
       maxQueuedRequests?: number;
       requestTimeoutMs?: number;
     } = {}
   ) {
     this.fetcher = options.fetcher ?? fetch;
-    this.images = options.images;
     this.queue = new PQueue({ concurrency: Math.max(1, options.maxConcurrentRequests ?? 2) });
     this.maxQueuedRequests = Math.max(1, options.maxQueuedRequests ?? 32);
     this.requestTimeoutMs = Math.max(1, options.requestTimeoutMs ?? 10_000);
@@ -77,7 +72,7 @@ export class CEEImageHints {
     deadline: number
   ): Promise<string> {
     // 图片地址来自数据集与上游协议，属于不可信输入：内网、元数据与跳转目标逐跳复核。
-    const parsed = assertOutboundUrl(publicBangumiImage(imageUrl, this.images));
+    const parsed = assertOutboundUrl(imageUrl);
     const response = await fetchWithGuardedRedirects(this.fetcher, parsed, { signal });
     signal.throwIfAborted();
     if (!response.ok || !response.body)

@@ -449,7 +449,9 @@ describe("冷却与时隙的时序", () => {
 describe("四个调用方共用一个上游部件", () => {
   const datasetPath = () => {
     const path = join(tmpdir(), `bangumi-upstream-${crypto.randomUUID()}.sqlite`);
-    new Database(path).close();
+    const db = new Database(path);
+    db.run("CREATE TABLE subjects (id INTEGER PRIMARY KEY, image TEXT)");
+    db.close();
     return path;
   };
 

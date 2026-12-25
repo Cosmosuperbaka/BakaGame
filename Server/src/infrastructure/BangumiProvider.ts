@@ -1,7 +1,7 @@
 import { AppError } from "../domain/Errors";
 import { LRUCache } from "lru-cache";
 import PQueue from "p-queue";
-import { rewriteBangumiImageUrl } from "./BangumiImagePaths";
+import { bangumiImageUrl } from "./BangumiImagePaths";
 import { asArray, asRecord, readNumber, readString } from "./JsonReaders";
 import { extractBangumiMusicTracks, extractPerformers } from "./BangumiMusicParsing";
 import type {
@@ -56,7 +56,7 @@ const normalizeSubject = (
     id,
     name,
     nameCn: readString(item.name_cn) ?? name,
-    imageUrl: rewriteBangumiImageUrl(images.large, imageUrl),
+    imageUrl: bangumiImageUrl(images.large, imageUrl),
     year: parseYear(item.date),
     rating: readNumber(asRecord(item.rating).score),
     ratingCount: readNumber(asRecord(item.rating).total),
@@ -185,7 +185,7 @@ export class BangumiProvider {
     try {
       const body = asRecord(await this.requestJson(`/v0/characters/${characterId}`));
       const images = asRecord(body.images);
-      const image = rewriteBangumiImageUrl(images.large, this.imageUrl);
+      const image = bangumiImageUrl(images.large, this.imageUrl);
       if (image) this.characterImageCache.set(characterId, image);
       return image;
     } catch {
@@ -202,7 +202,7 @@ export class BangumiProvider {
     try {
       const body = asRecord(await this.requestJson(`/v0/subjects/${id}`));
       const images = asRecord(body.images);
-      const image = rewriteBangumiImageUrl(images.large, this.imageUrl);
+      const image = bangumiImageUrl(images.large, this.imageUrl);
       if (image) this.subjectImageCache.set(id, image);
       return image;
     } catch {

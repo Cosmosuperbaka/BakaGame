@@ -2,7 +2,6 @@ import { Elysia } from "elysia";
 
 import type { GameServices } from "../application/GameRegistry";
 import type { AppEnv } from "../config/Env";
-import type { BangumiImageService } from "../infrastructure/BangumiImageService";
 import type { ClientArtifacts } from "../infrastructure/ClientArtifacts";
 import type { ClientChannel } from "../infrastructure/ClientChannel";
 import type { ClientWebBundle } from "../infrastructure/ClientWebBundle";
@@ -13,7 +12,6 @@ import type { StatusSampleStore } from "../infrastructure/StatusSampleStore";
 import type { RemoteMcpSessions } from "../mcp/Remote";
 import type { SiteFeatures } from "../shared/SiteFeatures";
 import { accountRoutes, type AccountDependencies } from "./routes/Account";
-import { bangumiImageRoutes } from "./routes/BangumiImages";
 import { clientChannelRoutes } from "./routes/ClientChannelRoutes";
 import { isPublicSiteOrigin, mcpDiscoveryRoutes } from "./routes/McpDiscovery";
 import { mcpRemoteRoutes } from "./routes/McpRemote";
@@ -39,7 +37,6 @@ export interface HttpRouteDependencies {
   siteFeatures?: () => SiteFeatures;
   remoteMcpSessions: RemoteMcpSessions;
   sitePages: SitePages;
-  bangumiImages?: BangumiImageService;
   account?: AccountDependencies;
   clientChannel?: ClientChannel;
   clientArtifacts?: ClientArtifacts;
@@ -62,7 +59,6 @@ export const createHttpRoutes = ({
   siteFeatures,
   remoteMcpSessions,
   sitePages,
-  bangumiImages,
   account,
   clientChannel,
   clientArtifacts,
@@ -117,8 +113,6 @@ export const createHttpRoutes = ({
         logger,
       })
     )
-    // ==================== 自建图床（avif 分片缓存） ====================
-    .use(bangumiImageRoutes(bangumiImages))
     // ==================== 猜歌站内播放地址（只回跳转，音频不经过服务端） ====================
     .use(songAudioRoutes({ song: games?.song ?? NO_AUDIO }))
     // ==================== 账号（Better Auth 白名单 / oRPC / 头像代理） ====================

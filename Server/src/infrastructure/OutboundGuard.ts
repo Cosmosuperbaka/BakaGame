@@ -87,7 +87,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 /**
  * 带护栏的出站抓取：永不交给运行时自动跟随跳转，而是逐跳复核目标地址。
  * - 默认每跳都跑 `assertOutboundUrl`（第三方数据里的图片地址属于不可信输入）；
- * - `pinOrigin` 用于基址本身可信、只想禁止被上游带离本站的场合（自建图床、qlogo）。
+ * - `pinOrigin` 用于基址本身可信、只想禁止被上游带离本站的场合（qlogo、监测平台）。
  */
 export const fetchWithGuardedRedirects = async (
   fetcher: OutboundFetcher,

@@ -4,7 +4,6 @@ import { BangumiDataWorkerClient, type BangumiWorkerLogger } from "./BangumiData
 import type { DatasetInit } from "./OpenDataset";
 import type { TagDiffOptions } from "./BangumiDataWorker";
 import type { SubjectUpdaterInit } from "./SubjectUpdater";
-import type { R2Config } from "./R2ImageStore";
 import { isServerSentryEnabled } from "./Sentry";
 
 export interface BangumiDataBundle {
@@ -21,9 +20,6 @@ export function createBangumiData(options: {
   /** 猜歌与 CEE 共用的数据集与上游配置。 */
   dataset: DatasetInit;
   tagDiff?: TagDiffOptions;
-  imagesDir?: string;
-  /** 配上就把新图写进 R2（本地只留索引）；不配则沿用本地分片。 */
-  r2?: R2Config;
   updater?: SubjectUpdaterInit;
   /**
    * 数据线程日志的唯一结构化出口（生产传 `EventLogger`）。不传时线程日志只落 stderr：
@@ -38,8 +34,6 @@ export function createBangumiData(options: {
     dataset: options.dataset,
     observeImageLookups: isServerSentryEnabled(),
     tagDiff: options.tagDiff,
-    imagesDir: options.imagesDir,
-    r2: options.r2,
     updater: options.updater,
   });
   return {

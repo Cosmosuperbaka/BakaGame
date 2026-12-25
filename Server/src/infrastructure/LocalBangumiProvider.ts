@@ -42,8 +42,6 @@ const normalizeKind = (value: string, relationType?: number): BangumiMusicTrack[
   // 才保留 theme。未映射的关系码（0 / 3007 / 3099）同样走这条文本兜底。
   return detectTrackKindFromText(value) ?? "theme";
 };
-/** 上游原始 URL → 对外 URL：镜像前缀 + 图床缓存路径（档位选定见 BangumiImagePaths）。 */
-const rewriteImage = (value: unknown, imageBase: string) => bangumiImageUrl(value, imageBase);
 /** `subjects` 表的行形状：SQLite 返回的是裸对象，这里显式钉住字段，避免 `any` 一路扩散。 */
 export interface SubjectRow {
   id: number | string;
@@ -90,7 +88,7 @@ const toResult = (row: SubjectRow, imageBase = ""): BangumiSubjectSearchResult =
   id: String(row.id),
   name: row.name,
   nameCn: row.name_cn || row.name,
-  imageUrl: rewriteImage(row.image, imageBase) ?? undefined,
+  imageUrl: bangumiImageUrl(row.image, imageBase),
   year: row.date ? Number(String(row.date).slice(0, 4)) : undefined,
   rating: row.score || undefined,
   ratingCount: row.rating_count || undefined,
@@ -238,13 +236,15 @@ export class LocalBangumiProvider implements BangumiDataProvider {
     id: number,
     key: string
   ): Promise<string | undefined> {
+    const stored = entity === "subject" ? this.datasetImage(id) : undefined;
+    if (stored) return stored;
     if (this.imageCache.has(key)) return this.imageCache.get(key);
     const missUntil = this.imageMissUntil.get(key);
     if (missUntil !== undefined && missUntil > Date.now()) return undefined;
 
     const persisted = this.readEnrichment(entity, id);
     if (persisted?.image) {
-      const image = rewriteImage(persisted.image, this.imageBase);
+      const image = bangumiImageUrl(persisted.image, this.imageBase);
       if (image) {
         this.imageCache.set(key, image);
         return image;
@@ -263,7 +263,7 @@ export class LocalBangumiProvider implements BangumiDataProvider {
       const body = (await response.json()) as { images?: Record<string, unknown> };
       const images = body.images ?? {};
       const candidate = images.large;
-      const image = rewriteImage(candidate, this.imageBase);
+      const image = bangumiImageUrl(candidate, this.imageBase);
       // 拿不到合法图片地址（上游确实没图，或返回的不是 URL）：只做短期负缓存，
       // **不写回填缓存**，避免把「暂时没有」当成永久结论。
       if (typeof candidate !== "string" || !image) {
@@ -280,6 +280,14 @@ export class LocalBangumiProvider implements BangumiDataProvider {
         this.imageMissUntil.set(key, Date.now() + NEGATIVE_CACHE_TTL_MS);
       return undefined;
     }
+  }
+
+  /** 数据集里的封面由更新器随作品刷新，不进内存缓存，换了封面马上就是新的。 */
+  private datasetImage(subjectId: number): string | undefined {
+    const row = this.db
+      .query<{ image: string | null }, [number]>("SELECT image FROM subjects WHERE id = ?")
+      .get(subjectId);
+    return bangumiImageUrl(row?.image, this.imageBase);
   }
 
   async resolveCharacterImage(characterId: number): Promise<string | undefined> {
@@ -462,7 +470,7 @@ export class LocalBangumiProvider implements BangumiDataProvider {
     waitForImage: boolean
   ): Promise<string | undefined> {
     const known =
-      rewriteImage(this.fillPersistedImage(row).image, this.imageBase) ??
+      bangumiImageUrl(this.fillPersistedImage(row).image, this.imageBase) ??
       this.imageCache.get(`subject:${id}`);
     if (known) return known;
     if (waitForImage) return this.resolveEntityImage("subject", id);

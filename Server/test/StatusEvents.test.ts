@@ -217,9 +217,9 @@ describe("状态事件管理", () => {
       "admin/statusEvents/create",
       {
         kind: "incident",
-        title: "图床抖动",
-        body: "边缘节点回源异常。",
-        components: ["images"],
+        title: "搜索抖动",
+        body: "搜索服务响应变慢。",
+        components: ["search"],
         startedAt: Date.parse("2026-10-25T11:00:00Z"),
         plannedEndAt: null,
       },

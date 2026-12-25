@@ -15,7 +15,6 @@ export const PUBLIC_STATUS_COMPONENT_IDS = [
   "rooms",
   "search",
   "dataset",
-  "images",
 ] as const;
 
 export type PublicStatusComponentId = (typeof PUBLIC_STATUS_COMPONENT_IDS)[number];
@@ -43,7 +42,7 @@ export interface PublicStatusGroup {
 export const PUBLIC_STATUS_GROUPS: readonly PublicStatusGroup[] = [
   { id: "platform", components: ["frontend", "backend"] },
   { id: "upstream", components: UPSTREAM_STATUS_COMPONENT_IDS },
-  { id: "internal", components: ["rooms", "search", "dataset", "images"] },
+  { id: "internal", components: ["rooms", "search", "dataset"] },
 ] as const;
 
 export interface PublicStatusComponent {

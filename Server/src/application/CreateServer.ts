@@ -21,7 +21,6 @@ import { FallbackBangumiProvider } from "../infrastructure/FallbackBangumiProvid
 import { BangumiMirrorMonitor } from "./BangumiMirrorMonitor";
 import type { BangumiMirrorSnapshot } from "../shared/BangumiMirror";
 import { NeteaseMusicProvider } from "../infrastructure/music/netease/NeteaseMusicProvider";
-import { BangumiImageService } from "../infrastructure/BangumiImageService";
 import { QQMusicProvider } from "../infrastructure/music/qq/QQMusicProvider";
 import { AggregatedMusicProvider } from "../infrastructure/music/AggregatedMusicProvider";
 import { AppError } from "../domain/Errors";
@@ -112,9 +111,6 @@ export function createServer(
         ? { apiKey: env.meilisearchKey, host: env.meilisearchUrl }
         : undefined,
     },
-    imagesDir: env.bangumiImagesDir,
-    // 有 R2 凭证就让新图直接进 R2（本地分片退成索引），没配就维持本地写入。
-    r2: env.r2,
     tagDiff: env.bangumiTagDiffUrl
       ? {
           diffUrl: env.bangumiTagDiffUrl,
@@ -128,7 +124,6 @@ export function createServer(
       env.bangumiUpdaterEnabled && !datasetReadonly && env.bangumiApiUrl
         ? {
             base: env.bangumiApiUrl,
-            imageSource: env.bangumiImageSource,
             minRate: env.bangumiUpdaterMinRate,
             maxRate: env.bangumiUpdaterMaxRate,
             playerScale: env.bangumiUpdaterPlayerScale,
@@ -136,24 +131,6 @@ export function createServer(
         : undefined,
     logger,
   });
-  // 自建图床读取侧：对外前缀写死 `/api/bangumi`（`Env.BANGUMI_IMAGE_ROUTE`），路径与
-  // 源站一致所以业务侧的 URL 改写零改动。主线程只读分片，新抓到的图转交数据 Worker 落库（单写者）。
-  const images = env.bangumiImagesDir
-    ? new BangumiImageService({
-        directory: env.bangumiImagesDir,
-        sourceBase: env.bangumiImageSource,
-        // 配上 CDN 前缀后，已进 R2 的图只回 302：生产机不再吐图片字节。
-        cdnBase: env.bangumiImageCdnBase,
-        logger,
-        persist: (path, image) => {
-          void data.client
-            .request({ method: "images.put", path, bytes: image.bytes })
-            .catch((error: unknown) => {
-              logger.warn("图床落库失败（本次仍正常返回）", { path, error: String(error) });
-            });
-        },
-      })
-    : undefined;
   // 运行期设置（T3）：值存 app_setting，环境变量项退成缺省。没有数据库时这里不接仓储，
   // 快照永远是缺省值，行为与引入本表之前逐字一致。
   const local = data.song;
@@ -214,9 +191,7 @@ export function createServer(
     : new InMemoryAntiCheatReviewQueue();
   const cee = new CEEService({
     data: data.cee,
-    images: env.bangumiPublicImageUrl
-      ? { site: env.bangumiImageUrl, public: env.bangumiPublicImageUrl }
-      : undefined,
+    imageBase: env.bangumiImageUrl,
     eventLogger: logger,
     serverUrl: env.ceeOriginalServerUrl,
     aesSecret: env.ceeOriginalAesSecret,
@@ -279,7 +254,6 @@ export function createServer(
     ...appOptions,
     env,
     logger,
-    bangumiImages: images,
     statusHistory,
     statusSamples,
     statusEvents,
@@ -305,7 +279,6 @@ export function createServer(
       const results = await Promise.allSettled([
         cee.close(),
         data.client.close(),
-        Promise.resolve().then(() => images?.close()),
         Promise.resolve().then(() => database?.close()),
       ]);
       const failures = [...ledgers, ...results].flatMap((result) =>

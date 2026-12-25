@@ -337,7 +337,7 @@ describe("CEERankedPage", () => {
       );
       installShell();
       useAccountStore.setState({ status: "signedIn", profile: {} as never });
-      const characterImage = vi.fn(async () => "/api/bangumi/pic/answer.jpg");
+      const characterImage = vi.fn(async () => "https://img.example.com/pic/answer.jpg");
       const sendCommand = vi.fn(async () => ({}));
       useCEEStore.setState({ sendCommand } as never);
       useCEERankedStore.setState({

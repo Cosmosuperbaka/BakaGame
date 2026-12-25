@@ -98,7 +98,7 @@ export default function StatusPage() {
       view === "month"
         ? (historyById.get(id)?.latencyMs ?? null)
         : (levels.get(id)?.latencyMs ?? null);
-    // 进程内组件（房间、数据集、图片缓存）没有延迟口径：整栏不出，不摆一排「—」。
+    // 进程内组件（房间、数据集）没有延迟口径：整栏不出，不摆一排「—」。
     if (value === null && !series?.some((latency) => latency !== null)) return null;
     return { value, series, kind: view === "month" ? "average" : "current" };
   };

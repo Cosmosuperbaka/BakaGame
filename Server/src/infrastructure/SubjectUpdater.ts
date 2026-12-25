@@ -1,8 +1,5 @@
 import type { Database } from "bun:sqlite";
 import { isAppError } from "../domain/Errors";
-import { bangumiImageCachePath } from "./BangumiImagePaths";
-import { hasAvifMagic } from "./BangumiImageService";
-import type { ImageStore } from "./BangumiImageStore";
 import type { BangumiSearchIndex } from "./BangumiSearchIndex";
 import { BangumiUpstream } from "./BangumiUpstream";
 
@@ -20,7 +17,7 @@ import { BangumiUpstream } from "./BangumiUpstream";
  *   在线玩家越多跑得越快，到 20 人封顶 100 req/s。上游是公益性质的 Bangumi
  *   API，玩家的请求永远优先，后台更新只吃空闲带宽。
  *
- * 整套逻辑跑在数据 Worker 里：SQLite 的写、图床的写都收口在单一线程，
+ * 整套逻辑跑在数据 Worker 里：SQLite 的写收口在单一线程，
  * 不需要额外的锁或队列（见 BangumiDataWorker 的注释）。
  */
 
@@ -80,7 +77,6 @@ const ANIME_SUBJECT_TYPE = 2;
 /** 可跨线程传递的更新器参数（只含可结构化克隆的值）。 */
 export interface SubjectUpdaterInit {
   base: string;
-  imageSource?: string;
   minRate?: number;
   maxRate?: number;
   playerScale?: number;
@@ -90,8 +86,6 @@ export interface SubjectUpdaterOptions extends SubjectUpdaterInit {
   /** 数据集连接（Worker 内可写）。 */
   db: Database;
   search?: BangumiSearchIndex;
-  /** 图床分片（Worker 侧可写实例）：刷新时顺手把缺的封面补上。 */
-  images?: ImageStore;
   tiers?: RefreshTier[];
   roundLimit?: number;
   roundDelayMs?: number;
@@ -123,8 +117,6 @@ export class SubjectUpdater {
   private readonly db: Database;
   private readonly base: string;
   private readonly search?: BangumiSearchIndex;
-  private readonly images?: ImageStore;
-  private readonly imageSource: string;
   private readonly minRate: number;
   private readonly maxRate: number;
   private readonly playerScale: number;
@@ -150,8 +142,6 @@ export class SubjectUpdater {
     this.db = options.db;
     this.base = options.base.replace(/\/+$/, "");
     this.search = options.search;
-    this.images = options.images;
-    this.imageSource = (options.imageSource ?? "").replace(/\/+$/, "");
     this.minRate = Math.max(1, options.minRate ?? 10);
     this.maxRate = Math.max(this.minRate, options.maxRate ?? 100);
     this.playerScale = options.playerScale ?? 20;
@@ -380,7 +370,6 @@ export class SubjectUpdater {
         if (exists && relations) this.applyRelations(subjectId, relations, now);
       })();
       ok = true;
-      await this.ensureImage(String(subject.images?.large ?? ""));
     } catch (error) {
       // 上游限流是全局状态，不是这个条目的错：不记失败、不推退避，条目留在到期集合里下轮再来。
       if (isAppError(error) && error.code === "BANGUMI_RATE_LIMITED") {
@@ -520,31 +509,6 @@ export class SubjectUpdater {
     if (!result.changes) return false;
     this.indexQueue.enqueue(subjectId, now);
     return true;
-  }
-
-  /** 缺图才下载：只在「有图床、有上游、且这张图还没缓存」时发一次请求。 */
-  private async ensureImage(raw: string): Promise<void> {
-    if (!raw || !this.images || !this.imageSource) return;
-    const path = bangumiImageCachePath(raw);
-    if (!path || this.images.has(path)) return;
-    try {
-      const response = await this.upstream.fetch(`${this.imageSource}${path}`, {
-        headers: { Accept: "image/avif" },
-        timeoutMs: UPSTREAM_TIMEOUT_MS,
-        priority: "background",
-      });
-      if (!response.ok) return;
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      // 只认 avif：上游异常时不要把 jpeg / 错误页写进图床（坏字节入库就不会再重下）。
-      if (!hasAvifMagic(bytes)) return;
-      await this.images.put(path, bytes, "image/avif");
-    } catch (error) {
-      // 缺一张图不是可用性问题：下轮刷新会再试。但要留一笔：R2 通道断了在这条路径上否则完全不可见。
-      this.report.problem(
-        "imageFailed",
-        `封面写入图床失败：${error instanceof Error ? error.message : String(error)}`
-      );
-    }
   }
 
   /**

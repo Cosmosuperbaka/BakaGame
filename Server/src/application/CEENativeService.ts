@@ -6,7 +6,6 @@ import type { ConnectionRecord } from "../shared/Index";
 import type { CEERoom } from "../domain/CEEModel";
 import { tickCEERound } from "../domain/CEERound";
 import type { CEEDataProvider } from "../infrastructure/CEEData";
-import type { BangumiImageBases } from "../infrastructure/BangumiImagePaths";
 import { CEEImageHints } from "../infrastructure/CEEImageHints";
 import type { CEEAntiCheatReviewQueue, CEESearchProvenance } from "./CEEAntiCheatSignals";
 import {
@@ -31,7 +30,6 @@ export class CEENativeService {
     now?: () => number;
     random?: () => number;
     imageHints?: CEEImageHints;
-    images?: BangumiImageBases;
     isRoomIdReserved?: (roomId: string) => boolean;
     gameRecorder?: GameRecorder;
     reviewQueue?: CEEAntiCheatReviewQueue;
@@ -54,7 +52,7 @@ export class CEENativeService {
     const ctx: CEENativeContext = {
       state: this.state,
       data: options.data,
-      imageHints: options.imageHints ?? new CEEImageHints({ images: options.images }),
+      imageHints: options.imageHints ?? new CEEImageHints(),
       now: this.now,
       random: options.random ?? Math.random,
       // 检索台账由入口层持有（原版房与增强房共用一条命令入口），这里只读。

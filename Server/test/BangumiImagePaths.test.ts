@@ -1,66 +1,39 @@
-import { describe, expect, test } from "bun:test";
-import {
-  bangumiImageCachePath,
-  bangumiImageUrl,
-  rewriteBangumiImageUrl,
-} from "../src/infrastructure/BangumiImagePaths";
+import { expect, test } from "bun:test";
+import { bangumiImageUrl } from "../src/infrastructure/BangumiImagePaths";
 
-test("路径映射与构建脚本一致：作品 r200 / 角色 r400 / 角色 grid 原路径", () => {
-  // 作品：large 原图 → /r/200/（缓存里作品只有这一档）
-  expect(bangumiImageCachePath("https://lain.bgm.tv/pic/cover/l/c9/f0/8_wK0z3.jpg")).toBe(
-    "/r/200/pic/cover/l/c9/f0/8_wK0z3.jpg"
+const OFFICIAL = "https://lain.bgm.tv";
+const BASE = "https://img.example.com";
+const onImageHost = (path: string) => bangumiImageUrl(`${OFFICIAL}${path}`, BASE);
+
+test("按图的形状挑档位：封面 r200、角色大图 r400、方格图与认不出的保持原路径", () => {
+  expect(onImageHost("/pic/cover/l/c9/f0/8_wK0z3.jpg")).toBe(
+    `${BASE}/r/200/pic/cover/l/c9/f0/8_wK0z3.jpg`
   );
-  // 角色：large 原图 → /r/400/
-  expect(bangumiImageCachePath("https://lain.bgm.tv/pic/crt/l/b1/9c/87968_crt_z9LaF.jpg")).toBe(
-    "/r/400/pic/crt/l/b1/9c/87968_crt_z9LaF.jpg"
+  expect(onImageHost("/pic/crt/l/b1/9c/87968_crt_z9LaF.jpg?r=1")).toBe(
+    `${BASE}/r/400/pic/crt/l/b1/9c/87968_crt_z9LaF.jpg?r=1`
   );
-  // 角色：grid 原路径不动（不能再套缩放档）
-  expect(bangumiImageCachePath("https://lain.bgm.tv/pic/crt/g/b1/9c/87968_crt_z9LaF.jpg")).toBe(
-    "/pic/crt/g/b1/9c/87968_crt_z9LaF.jpg"
+  expect(onImageHost("/pic/crt/g/b1/9c/87968_crt_z9LaF.jpg")).toBe(
+    `${BASE}/pic/crt/g/b1/9c/87968_crt_z9LaF.jpg`
   );
-  // 已带 /r/ 的再套一次不会叠加
-  expect(bangumiImageCachePath("https://lain.bgm.tv/r/800/pic/cover/l/x.jpg")).toBe(
-    "/r/200/pic/cover/l/x.jpg"
-  );
-  // 未知形状 / 其它主机 / 非 URL → null，调用方保留旧行为
-  expect(bangumiImageCachePath("https://lain.bgm.tv/pic/cover/m/x.jpg")).toBeNull();
-  expect(bangumiImageCachePath("https://example.com/pic/cover/l/x.jpg")).toBeNull();
-  expect(bangumiImageCachePath("not a url")).toBeNull();
+  expect(onImageHost("/pic/cover/m/x.jpg")).toBe(`${BASE}/pic/cover/m/x.jpg`);
 });
 
-test("对外 URL：镜像前缀 + 缓存路径；映射不了就退回只换 host", () => {
-  expect(bangumiImageUrl("https://lain.bgm.tv/pic/cover/l/a.jpg", "https://img.example.com/")).toBe(
-    "https://img.example.com/r/200/pic/cover/l/a.jpg"
-  );
-  expect(bangumiImageUrl("https://lain.bgm.tv/pic/crt/l/b.jpg", "https://img.example.com")).toBe(
-    "https://img.example.com/r/400/pic/crt/l/b.jpg"
-  );
-  expect(bangumiImageUrl("https://lain.bgm.tv/pic/crt/g/b.jpg", "https://img.example.com")).toBe(
-    "https://img.example.com/pic/crt/g/b.jpg"
-  );
-  // 历史行为：没配前缀 → 原样；非 lain 主机 → 原样
-  expect(bangumiImageUrl("https://lain.bgm.tv/pic/cover/l/a.jpg", "")).toBe(
-    "https://lain.bgm.tv/pic/cover/l/a.jpg"
-  );
-  expect(bangumiImageUrl("https://other.example/x.jpg", "https://img.example.com")).toBe(
-    "https://other.example/x.jpg"
-  );
-  expect(bangumiImageUrl("", "https://x")).toBeUndefined();
-  expect(bangumiImageUrl(null, "https://x")).toBeUndefined();
-  // 未知形状 + 前缀 → 只换 host（交给路由的缺失回源兜底，不 404）
-  expect(bangumiImageUrl("https://lain.bgm.tv/pic/cover/m/a.jpg", "https://img.example.com")).toBe(
-    "https://img.example.com/pic/cover/m/a.jpg"
-  );
+test("已经带缩放档或已经是图床地址的，换成同一档，不会叠加", () => {
+  const expected = `${BASE}/r/200/pic/cover/l/x.jpg`;
+  expect(onImageHost("/r/800/pic/cover/l/x.jpg")).toBe(expected);
+  expect(bangumiImageUrl(`${BASE}/pic/cover/l/x.jpg`, BASE)).toBe(expected);
+  expect(bangumiImageUrl(expected, `${BASE}/`)).toBe(expected);
 });
 
-describe("rewriteBangumiImageUrl", () => {
-  test("无镜像前缀原样透传，标准封面形状映射到图床档位", () => {
-    expect(rewriteBangumiImageUrl(undefined)).toBeUndefined();
-    expect(rewriteBangumiImageUrl("https://lain.bgm.tv/pic/cover/l/aa/bb/1_x.jpg")).toBe(
-      "https://lain.bgm.tv/pic/cover/l/aa/bb/1_x.jpg"
-    );
-    expect(
-      rewriteBangumiImageUrl("https://lain.bgm.tv/pic/cover/l/aa/bb/1_x.jpg", "https://img.example")
-    ).toBe("https://img.example/r/200/pic/cover/l/aa/bb/1_x.jpg");
-  });
+test("别的站点、认不出的内容与没配图床时原样返回，空值没有地址", () => {
+  expect(bangumiImageUrl("https://other.example/x.jpg", BASE)).toBe("https://other.example/x.jpg");
+  expect(bangumiImageUrl(`${BASE}.evil.example/pic/cover/l/x.jpg`, BASE)).toBe(
+    `${BASE}.evil.example/pic/cover/l/x.jpg`
+  );
+  expect(bangumiImageUrl("不是地址", BASE)).toBe("不是地址");
+  expect(bangumiImageUrl(`${OFFICIAL}/pic/cover/l/a.jpg`, "")).toBe(
+    `${OFFICIAL}/pic/cover/l/a.jpg`
+  );
+  for (const empty of ["", null, undefined, 7])
+    expect(bangumiImageUrl(empty, BASE)).toBeUndefined();
 });

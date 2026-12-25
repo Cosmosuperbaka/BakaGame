@@ -27,7 +27,6 @@ const componentIdSchema = t.Union([
   t.Literal("rooms"),
   t.Literal("search"),
   t.Literal("dataset"),
-  t.Literal("images"),
 ]);
 
 const levelSchema = t.Union([

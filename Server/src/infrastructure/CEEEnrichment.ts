@@ -4,7 +4,7 @@ import { Value } from "@sinclair/typebox/value";
 import { LRUCache } from "lru-cache";
 import PQueue from "p-queue";
 import { AppError, isAppError } from "../domain/Errors";
-import { rewriteBangumiImageUrl } from "./BangumiImagePaths";
+import { bangumiImageUrl } from "./BangumiImagePaths";
 import { EnrichmentStore, type BangumiEnrichment, type EnrichmentEntity } from "./EnrichmentStore";
 import { BangumiUpstream } from "./BangumiUpstream";
 import type { CEEDirectoryResult, CEEImageSize } from "../shared/CEE";
@@ -164,6 +164,11 @@ export class CEEEnrichment {
     return row ? (JSON.parse(row.payload) as CEECharacterSupplement) : {};
   }
 
+  /** 库里存的原始地址换成图床地址；没有图返回 `undefined`。 */
+  imageUrl(raw: string | null | undefined): string | undefined {
+    return bangumiImageUrl(raw, this.imageBase);
+  }
+
   /**
    * 读已回填的图。`grid` 缺失时退回大图：存量缓存里只有一份 `image`，
    * 换尺寸不该让它们变成空白。
@@ -176,7 +181,7 @@ export class CEEEnrichment {
     const payload = this.store.read(entity, id);
     if (!payload) return undefined;
     const raw = size === "grid" ? (payload.grid ?? payload.image) : (payload.image ?? payload.grid);
-    return rewriteBangumiImageUrl(raw, this.imageBase);
+    return this.imageUrl(raw);
   }
 
   resolveCharacterImage(id: number, size: CEEImageSize = "large"): Promise<string | undefined> {
@@ -260,7 +265,7 @@ export class CEEEnrichment {
       return undefined;
     }
     this.store.merge("subject", id, picked, this.now());
-    return rewriteBangumiImageUrl(chosen, this.imageBase);
+    return this.imageUrl(chosen);
   }
 
   private async loadCharacter(id: number, size: CEEImageSize): Promise<string | undefined> {
@@ -281,7 +286,7 @@ export class CEEEnrichment {
       if (chosen) this.store.merge("character", id, picked, this.now());
     })();
     if (!chosen) this.misses.set(`character:${id}`, this.now() + MISS_TTL_MS);
-    return chosen ? rewriteBangumiImageUrl(chosen, this.imageBase) : undefined;
+    return this.imageUrl(chosen);
   }
 
   async fetchDirectory(indexId: number): Promise<number[]> {

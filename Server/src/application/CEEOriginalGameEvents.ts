@@ -73,7 +73,7 @@ function gameStarted(
   const answer = decodeOriginalCharacter(
     payload.character,
     ctx.options.aesSecret!,
-    ctx.options.images
+    ctx.options.imageBase
   );
   const settings = originalSettings(payload.settings, session.settings.answerMode);
   const chat = chatRoomOf(ctx, session.roomId);
@@ -162,7 +162,7 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
       const id = `${session.roundNumber}:${playerId}:${index}`;
       const existing = previous.get(id);
       if (existing) return existing;
-      const character = originalCharacter(raw.guessData, ctx.options.images);
+      const character = originalCharacter(raw.guessData, ctx.options.imageBase);
       const guess: CEEGuess = {
         id,
         playerId,

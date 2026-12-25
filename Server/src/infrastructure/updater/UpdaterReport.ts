@@ -16,19 +16,18 @@ const COUNTERS = {
   characters: "新增角色",
   characterLinks: "新增角色关联",
   music: "新增曲目",
-  imageFailed: "封面落库失败",
   indexFailed: "索引同步失败",
 } as const;
 
 export type UpdaterCounter = keyof typeof COUNTERS;
 
 /** 出现任何一项就按告警级记：这些是需要人看的故障，其余只是进度。 */
-const PROBLEMS: ReadonlySet<UpdaterCounter> = new Set(["failed", "imageFailed", "indexFailed"]);
+const PROBLEMS: ReadonlySet<UpdaterCounter> = new Set(["failed", "indexFailed"]);
 
 /**
  * 更新器的运行摘要：逐条结果只计数，按固定间隔合成一条日志。
  *
- * 更新器一天要回源数千次，限流、单条失败、补图失败都是常态里的小概率事件。逐条记日志的话，
+ * 更新器一天要回源数千次，限流、单条失败都是常态里的小概率事件。逐条记日志的话，
  * 上游一次故障就是一轮上千条告警，观测平台的配额和排障视线一起被淹没；只记计数又说不清为什么，
  * 所以摘要带前几条失败样本。
  */

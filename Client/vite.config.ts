@@ -21,7 +21,6 @@ import {
 
 const BACKEND = "http://localhost:4850";
 
-// `/api` 已覆盖图床前缀 `/api/bangumi`，不必单列。
 // MCP 设置里的 Prompt 用页面 origin（5173），让本地 Agent 也能直连同一个远程 MCP；
 // 游戏 WS 一并转发，远程 MCP 端点回连游戏服务时才不会落到 Vite 的 HTML。
 // 发现文件 `/.well-known` 同理：没有后端时会退回 SPA 的 HTML，「JSON 可读」的断言会假绿。

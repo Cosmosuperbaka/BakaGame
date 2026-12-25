@@ -34,8 +34,6 @@ export interface StatusProbeDependencies {
   meilisearchUrl?: string;
   /** 本地番剧数据集路径；缺省时数据集状态为未知。 */
   datasetPath?: string;
-  /** 图床分片可用性；未装配图床时省略，状态显示未知。 */
-  imageCache?: { available: boolean };
   /** 前端公开基址：服务端从外侧探一次静态站点是否可达；缺省时该组件为未知。 */
   frontendUrl?: string;
   /** 三个游戏的对局服务是否已装配；未装配时省略，状态显示未知。房间与连接数不进公开状态。 */
@@ -104,7 +102,6 @@ export const createStatusAggregator = ({
   isServiceAvailable,
   meilisearchUrl,
   datasetPath,
-  imageCache,
   frontendUrl,
   roomsAvailable,
   version = () => "unknown",
@@ -216,11 +213,6 @@ export const createStatusAggregator = ({
       { id: "rooms", ...rooms },
       { id: "search", ...search },
       { id: "dataset", ...dataset },
-      {
-        id: "images",
-        level: imageCache ? levelOf(imageCache.available) : "unknown",
-        latencyMs: null,
-      },
     ];
     const snapshot: PublicStatusSnapshot = {
       observedAt,

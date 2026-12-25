@@ -374,7 +374,7 @@ export const ADMIN_STATUS_EVENTS: PublicStatusEvent[] = [
     title: "网易云音乐接口大面积超时，猜歌房间曲目加载失败并会自动跳过到下一首",
     body: LONG_BODY,
     status: "investigating",
-    components: ["netease", "rooms", "search", "dataset", "images"],
+    components: ["netease", "rooms", "search", "dataset", "bangumi"],
     startedAt: ms("2026-12-31T20:00:00"),
     plannedEndAt: null,
     resolvedAt: null,

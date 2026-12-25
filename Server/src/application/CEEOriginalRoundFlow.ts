@@ -134,8 +134,7 @@ async function encodeAnswer(
     attachedImage(ctx, character.id, "grid"),
   ]);
   requirePreparation(ctx, session, operation);
-  const { aesSecret, images } = ctx.options;
-  return encodeOriginalCharacter({ ...character, imageUrl }, aesSecret!, { images, grid });
+  return encodeOriginalCharacter({ ...character, imageUrl }, ctx.options.aesSecret!, grid);
 }
 
 export async function startRound(
@@ -220,10 +219,7 @@ export async function submitGuess(
     guessResult: {
       isCorrect: id === answer.id,
       isPartialCorrect: feedback.sharedAppearances.length > 0,
-      guessData: toOriginalCharacter(
-        { ...character, imageUrl: character.imageUrl ?? image },
-        { images: ctx.options.images }
-      ),
+      guessData: toOriginalCharacter({ ...character, imageUrl: character.imageUrl ?? image }),
     },
     sharedMetaTags: tags,
   });

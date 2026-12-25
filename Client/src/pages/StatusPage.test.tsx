@@ -19,7 +19,6 @@ const snapshot = {
     { id: "rooms", level: "operational", latencyMs: null },
     { id: "search", level: "degraded", latencyMs: null },
     { id: "dataset", level: "operational", latencyMs: null },
-    { id: "images", level: "operational", latencyMs: null },
   ],
 };
 
@@ -230,7 +229,7 @@ describe("公开状态页", () => {
     expect(within(upstream).getByText("QQ音乐 API")).toBeInTheDocument();
     expect(within(upstream).getByText("网易云音乐 API")).toBeInTheDocument();
     expect(within(upstream).getByText("QQ API")).toBeInTheDocument();
-    expect(within(internal).getByText("图片缓存")).toBeInTheDocument();
+    expect(within(internal).getByText("番剧数据")).toBeInTheDocument();
 
     // 实时视图带当前延迟：上游组件有读数；后端读浏览器到后端的往返；进程内组件整栏不出。
     expect(within(rowOf("Bangumi API")).getByText("180 ms")).toBeInTheDocument();
@@ -394,7 +393,7 @@ describe("公开状态页", () => {
     // 只有 backend 与 rooms 有结论：(100% + 50%) / 2，bangumi 的 null 不拉低成 0。
     const uptime = screen.getByText("近 6 小时可用率").closest("div")!;
     expect(await within(uptime).findByText("75.00%")).toBeInTheDocument();
-    expect(screen.getByText("7/10")).toBeInTheDocument();
+    expect(screen.getByText("6/9")).toBeInTheDocument();
   });
 
   it("实时通道连上后退避清零，再断开时从最短间隔重连", async () => {

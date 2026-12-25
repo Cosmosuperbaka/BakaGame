@@ -10,8 +10,6 @@ import { readDatasetStatus } from "./BangumiMirrorStatus";
 import { DailyTaskRetry } from "./DailyTaskRetry";
 import { nextDailyRunAt, scheduleDatasetBackup } from "./DatasetBackup";
 import { scheduleTagDiffSync, syncTagDiff } from "./TagDiffSync";
-import { BangumiImageStore, type ImageStore } from "./BangumiImageStore";
-import { R2ImageStore, R2ImageUploader, type R2Config } from "./R2ImageStore";
 import { BangumiSearchIndex } from "./BangumiSearchIndex";
 import { EnrichmentStore } from "./EnrichmentStore";
 import { BangumiUpstream } from "./BangumiUpstream";
@@ -40,9 +38,6 @@ export type BangumiDataRequest =
       dataset: DatasetInit;
       observeImageLookups?: boolean;
       tagDiff?: TagDiffOptions;
-      imagesDir?: string;
-      /** 配上就写 R2（字节上云、本地只留索引）；不配则维持本地分片。 */
-      r2?: R2Config;
       updater?: SubjectUpdaterInit;
     }
   // ---- 猜歌 ----
@@ -73,8 +68,6 @@ export type BangumiDataRequest =
   | { id: number; method: "cee.resolveSubjectImage"; subjectId: number; size?: CEEImageSize }
   /** 拉取并应用上游的角色标签增量（CCB-TagsCI 产出）。 */
   | { id: number; method: "cee.syncTagDiff" }
-  /** 图床落库（单写者）：主线程路由抓到的新图经这里写入分片。 */
-  | { id: number; method: "images.put"; path: string; bytes: Uint8Array }
   // ---- 运行时更新器（阶段 6）----
   /** 上报在线玩家数：更新器据此在 10~100 req/s 之间调整上游速率。 */
   | { id: number; method: "updater.reportLoad"; players: number }
@@ -130,7 +123,6 @@ let discovery: DailyTaskRetry | undefined;
 /** 标签增量定时的停止函数。 */
 let stopTagDiff: (() => void) | undefined;
 let tagDiff: TagDiffOptions | undefined;
-let images: ImageStore | undefined;
 let updater: SubjectUpdater | undefined;
 let searchIndex: BangumiSearchIndex | undefined;
 /** 两条链路共用的回填缓存：同一个文件只开一条连接，建表与合并写入只有一份。 */
@@ -253,7 +245,6 @@ const createUpdater = (request: InitRequest): void => {
             // 没配搜索就不建索引适配器：否则待同步队列会一直攒着却永远没人消费。
             search: searchIndex,
             upstream,
-            images,
             logger: bridgedLogger("updater"),
             ...request.updater,
           })
@@ -442,13 +433,6 @@ const initRuntime = async (request: InitRequest): Promise<true> => {
   await initSongLink(request);
   await initCeeLink(request);
   tagDiff = request.tagDiff;
-  const index = request.imagesDir ? BangumiImageStore.open(request.imagesDir) : undefined;
-  // 有 R2 就写云：本地分片退成「路径索引」，字节不再落在生产机。
-  images = index
-    ? request.r2
-      ? new R2ImageStore(index, new R2ImageUploader(request.r2))
-      : index
-    : undefined;
   createUpdater(request);
   scheduleRuntimeMaintenance(request);
   return true;
@@ -466,8 +450,6 @@ const closeRuntime = async (): Promise<true> => {
   await Promise.allSettled([cee, song].map((database) => Promise.resolve(database?.close())));
   enrichment?.close();
   enrichment = undefined;
-  images?.close();
-  images = undefined;
   song = undefined;
   cee = undefined;
   songError = undefined;
@@ -579,11 +561,6 @@ const isSongRequest = (request: BangumiDataRequest): request is SongRequest =>
 const dispatchRequest = async (request: BangumiDataRequest): Promise<unknown> => {
   if (request.method === "init") return initRuntime(request);
   if (request.method === "close") return closeRuntime();
-  if (request.method === "images.put") {
-    if (!images) throw new AppError("BANGUMI_DATA_UNAVAILABLE", "图床未就绪");
-    await images.put(request.path, request.bytes);
-    return true;
-  }
   if (request.method === "updater.reportLoad") {
     updater?.reportLoad(request.players);
     return true;

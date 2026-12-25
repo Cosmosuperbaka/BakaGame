@@ -178,10 +178,10 @@ describe("发布公告", () => {
     // 刚打开时没有一个框是红的。
     expect(dialog.getByLabelText("想告诉玩家什么")).not.toHaveAttribute("aria-invalid");
 
-    await events.type(dialog.getByLabelText("公告标题"), " 图片加载慢 ");
+    await events.type(dialog.getByLabelText("公告标题"), " 番剧搜不到 ");
     await events.type(dialog.getByLabelText("想告诉玩家什么"), "正在处理。");
     expect(dialog.getByRole("button", { name: "全站" })).toHaveAttribute("aria-pressed", "true");
-    await events.click(dialog.getByRole("button", { name: "图片缓存" }));
+    await events.click(dialog.getByRole("button", { name: "番剧数据" }));
     expect(dialog.getByRole("button", { name: "全站" })).toHaveAttribute("aria-pressed", "false");
     fireEvent.change(dialog.getByLabelText("从什么时候开始"), {
       target: { value: "2027-01-01T09:30" },
@@ -191,9 +191,9 @@ describe("发布公告", () => {
     expect(statusEvents.create).toHaveBeenCalledTimes(1);
     expect(statusEvents.create).toHaveBeenCalledWith({
       kind: "incident",
-      title: "图片加载慢",
+      title: "番剧搜不到",
       body: "正在处理。",
-      components: ["images"],
+      components: ["dataset"],
       startedAt: at("2027-01-01T09:30"),
       plannedEndAt: null,
     });

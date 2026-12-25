@@ -217,9 +217,12 @@ export class CEECharacterRepository implements CEEDataProvider {
   async resolveSubjectImage(id: number, size: CEEImageSize = "large"): Promise<string | undefined> {
     this.assertOpen();
     await this.ready;
-    if (!positiveId(id) || !this.db.query("SELECT id FROM subjects WHERE id=? AND nsfw=0").get(id))
-      return undefined;
-    return this.enrichment.resolveSubjectImage(id, size);
+    if (!positiveId(id)) return undefined;
+    const row = this.db
+      .query<{ image: string | null }, [number]>("SELECT image FROM subjects WHERE id=? AND nsfw=0")
+      .get(id);
+    if (!row) return undefined;
+    return this.enrichment.imageUrl(row.image) ?? this.enrichment.resolveSubjectImage(id, size);
   }
 
   async close(): Promise<void> {

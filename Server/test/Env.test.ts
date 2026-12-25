@@ -1,7 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { readEnv } from "../src/config/Env";
 import { createServer } from "../src/application/CreateServer";
@@ -328,59 +326,22 @@ describe("readEnv 环境变量与启动断言", () => {
     }
   });
 
-  it("读取 Bangumi API 地址并移除尾斜杠，图床前缀恒为 /api/bangumi", () => {
-    const keys = ["BANGUMI_API_URL", "BANGUMI_IMAGES_DIR"] as const;
+  it("读取 Bangumi API 与图床地址并移除尾斜杠；图床缺省也是能直接打开的绝对地址", () => {
+    const keys = ["BANGUMI_API_URL", "BANGUMI_PUBLIC_IMAGE_URL"] as const;
     const saved = Object.fromEntries(keys.map((key) => [key, Bun.env[key]]));
-    const emptyDir = mkdtempSync(join(tmpdir(), "env-no-images-"));
     try {
       delete Bun.env.BANGUMI_API_URL;
-      Bun.env.BANGUMI_IMAGES_DIR = emptyDir;
-      expect(readEnv()).toMatchObject({
-        bangumiApiUrl: "https://api.bgm.tv",
-        bangumiImageUrl: "/api/bangumi",
-      });
+      delete Bun.env.BANGUMI_PUBLIC_IMAGE_URL;
+      expect(readEnv().bangumiApiUrl).toBe("https://api.bgm.tv");
+      const imageHost = readEnv().bangumiImageUrl;
+      expect(imageHost).toBe(new URL(imageHost).origin);
 
       Bun.env.BANGUMI_API_URL = "https://api.example.test///";
-      expect(readEnv().bangumiApiUrl).toBe("https://api.example.test");
-    } finally {
-      rmSync(emptyDir, { recursive: true, force: true });
-      for (const key of keys) {
-        if (saved[key] === undefined) delete Bun.env[key];
-        else Bun.env[key] = saved[key];
-      }
-    }
-  });
-
-  it("图床前缀写死：图床目录空不空、有没有人想改，都只能是 /api/bangumi", () => {
-    const keys = ["BANGUMI_IMAGE_URL", "BANGUMI_IMAGES_DIR"] as const;
-    const saved = Object.fromEntries(keys.map((key) => [key, Bun.env[key]]));
-    const seededDir = mkdtempSync(join(tmpdir(), "env-images-"));
-    try {
-      writeFileSync(join(seededDir, "images-00.sqlite"), "");
-      Bun.env.BANGUMI_IMAGES_DIR = seededDir;
-      delete Bun.env.BANGUMI_IMAGE_URL;
-      expect(readEnv().bangumiImageUrl).toBe("/api/bangumi");
-      // 前缀可配就必然有人配出边缘不放行的路径（线上整站图片变 SPA HTML），所以不认。
-      Bun.env.BANGUMI_IMAGE_URL = "https://lain.example.test/";
-      expect(readEnv().bangumiImageUrl).toBe("/api/bangumi");
-    } finally {
-      rmSync(seededDir, { recursive: true, force: true });
-      for (const key of keys) {
-        if (saved[key] === undefined) delete Bun.env[key];
-        else Bun.env[key] = saved[key];
-      }
-    }
-  });
-
-  it("图床回源没有缺省值，只能由 BANGUMI_IMAGE_SOURCE 显式指定", () => {
-    const keys = ["BANGUMI_IMAGE_SOURCE"] as const;
-    const saved = Object.fromEntries(keys.map((key) => [key, Bun.env[key]]));
-    try {
-      // 对外前缀是相对路径，跟着它回源 = 自己回自己的死循环，所以缺省留空（只服务已缓存的图）。
-      delete Bun.env.BANGUMI_IMAGE_SOURCE;
-      expect(readEnv().bangumiImageSource).toBe("");
-      Bun.env.BANGUMI_IMAGE_SOURCE = "https://upstream.example.test/";
-      expect(readEnv().bangumiImageSource).toBe("https://upstream.example.test");
+      Bun.env.BANGUMI_PUBLIC_IMAGE_URL = "https://img.example.test/bangumi//";
+      expect(readEnv()).toMatchObject({
+        bangumiApiUrl: "https://api.example.test",
+        bangumiImageUrl: "https://img.example.test/bangumi",
+      });
     } finally {
       for (const key of keys) {
         if (saved[key] === undefined) delete Bun.env[key];

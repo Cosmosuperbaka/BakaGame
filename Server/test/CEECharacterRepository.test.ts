@@ -69,11 +69,24 @@ describe("CEE 本地角色资料", () => {
     expect(read()).toHaveLength(3);
   });
 
+  test("作品封面用数据集里存的那张，列表直接带上，单取也不回源", async () => {
+    const { repository, dbPath } = create({ imageBase: "https://img.example.com" });
+    const fixture = new Database(dbPath);
+    fixture.run("UPDATE subjects SET image = ? WHERE id = 10", [
+      "https://lain.bgm.tv/pic/cover/l/ab/cd/10_x.jpg",
+    ]);
+    fixture.close();
+    const cover = "https://img.example.com/r/200/pic/cover/l/ab/cd/10_x.jpg";
+    expect(await repository.resolveSubjectImage(10)).toBe(cover);
+    const listed = await repository.searchSubjects("动画作品");
+    expect(listed.find((subject) => subject.id === 10)?.imageUrl).toBe(cover);
+  });
+
   test("额外游戏作品保留独立判定关系和外部标签，不混入动画数量及标签池", async () => {
     const { repository, dbPath } = create();
     const fixture = new Database(dbPath);
     fixture
-      .query("INSERT INTO subjects VALUES (?,4,?,?,?,0,?,?,9,500,500)")
+      .query("INSERT INTO subjects VALUES (?,4,?,?,?,0,?,?,9,500,500,'')")
       .run(284157, "Genshin", "原神", "2020-09-28", "{}", "[]");
     fixture.query("INSERT INTO character_subject_relations VALUES (?,284157,1,0)").run(1);
     fixture.query("INSERT INTO character_extra_tags VALUES (1,284157,0,0,?,?)").run("属性", "风");

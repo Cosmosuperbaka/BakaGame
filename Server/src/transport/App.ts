@@ -36,7 +36,6 @@ import { RemoteMcpSessions } from "../mcp/Remote";
 import type { ClientArtifacts } from "../infrastructure/ClientArtifacts";
 import type { ClientWebBundle } from "../infrastructure/ClientWebBundle";
 import type { ClientChannel } from "../infrastructure/ClientChannel";
-import type { BangumiImageService } from "../infrastructure/BangumiImageService";
 import type { ExternalStatusProbe } from "../infrastructure/ExternalStatusProbe";
 import type { StatusHistoryStore } from "../infrastructure/StatusHistoryStore";
 import type { StatusSampleStore } from "../infrastructure/StatusSampleStore";
@@ -52,8 +51,6 @@ export interface AppDependencies {
   disposeResources?: () => Promise<void>;
   isShuttingDown?: () => boolean;
   onTriggerShutdown?: () => Promise<void> | void;
-  /** 自建图床读取服务：提供时挂载 `/api/bangumi/*`（未提供时该路由 404）。 */
-  bangumiImages?: BangumiImageService;
   /** 状态页历史账本：提供时 `/api/status` 每次真实探测记一笔，并开放 `/api/status/history`。 */
   statusHistory?: StatusHistoryStore;
   /** 实时样本账本：提供时后台采样器按采样间隔记一笔，并开放 `/api/status/realtime`。 */
@@ -101,7 +98,6 @@ export const createApp = ({
   isShuttingDown,
   onTriggerShutdown,
   disposeResources,
-  bangumiImages,
   statusHistory,
   statusSamples,
   statusEvents,
@@ -180,7 +176,6 @@ export const createApp = ({
     isServiceAvailable: () => !isShuttingDown?.(),
     meilisearchUrl: env.meilisearchUrl,
     datasetPath: env.bangumiDbPath,
-    imageCache: bangumiImages ? { available: bangumiImages.available } : undefined,
     frontendUrl: env.statusFrontendUrl,
     roomsAvailable: true,
     version: () => releaseVersion,
@@ -240,7 +235,6 @@ export const createApp = ({
         siteFeatures,
         remoteMcpSessions,
         sitePages,
-        bangumiImages,
         account,
         clientChannel,
         clientArtifacts,

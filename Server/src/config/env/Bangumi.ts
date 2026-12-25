@@ -1,51 +1,20 @@
 import { readPositiveNumber } from "./Parse";
 import { resolve } from "node:path";
 
-/**
- * 图床对外前缀：**写死，不提供环境变量开关**。
- *
- * 挂在 `/api` 下是刻意的：后端新增路径必须落在前端托管不会吞掉的前缀里，
- * 否则请求到不了源站，`<img>` 就是裂图。口径见 `Agents/Deployment.md` §2。
- */
-const BANGUMI_IMAGE_ROUTE = "/api/bangumi";
-
-/** 图床的公开地址，也是原版网页默认的图片加速地址；路径与站内图床一致。 */
-const DEFAULT_PUBLIC_IMAGE_URL = "https://bangumi.baka.website";
+/** 图床地址，也是原版网页默认的图片加速地址；路径与 Bangumi 官方图床一致。 */
+const DEFAULT_IMAGE_URL = "https://bangumi.baka.website";
 
 /** 搜索服务的回环缺省地址：独立部署时由 `MEILISEARCH_URL` 覆盖为对本进程可达的地址。 */
 const DEFAULT_MEILISEARCH_URL = "http://127.0.0.1:7700";
 
 /**
- * 数据集、图床与搜索（T2）：每一项都有正确缺省，只在特殊部署形态下才需要覆盖。
+ * 数据集与搜索（T2）：每一项都有正确缺省，只在特殊部署形态下才需要覆盖。
  * 分层口径见 `Agents/Conventions.md` §5。
  */
-/** R2 写入所需的最小凭证集；结构与 `R2Config` 一致，装配层直接透传。 */
-export interface EnvR2Writable {
-  accountId: string;
-  apiToken: string;
-  bucket: string;
-}
-
 export interface EnvBangumi {
   bangumiApiUrl: string;
-  /**
-   * 对外图片前缀：恒为 `/api/bangumi`，即自建图床。
-   *
-   * 路径与 Bangumi 源站一致，所以 URL 改写逻辑零改动；不提供环境变量开关 ——
-   * 前缀一旦可配，就必然有人配出边缘不放行的路径（线上踩过一次，整站图片变
-   * SPA HTML）。详见 `Server/docs/BangumiApi.md`。
-   */
+  /** 图床地址：浏览器、原版服务端与服务端自己抓图都用这一个。 */
   bangumiImageUrl: string;
-  /** 同一张图的绝对地址：交给原版服务端的角色图、服务端自己抓图都用它，站内页面仍走上面那条。 */
-  bangumiPublicImageUrl?: string;
-  /**
-   * 图床回源前缀：`/api/bangumi` 缺失时从这里抓 avif。
-   *
-   * 必须能与 Bangumi 的图床路径（`/pic/cover/...`、`/r/200/...`）拼接，且支持
-   * `Accept: image/avif`。**缺省为空**（只服务已缓存的图）：对外前缀是相对路径，
-   * 跟着它回源会变成自己回自己的死循环。需要缺图自愈时才配，仓库里不落任何远端地址。
-   */
-  bangumiImageSource?: string;
   /** 本地数据集路径：猜歌与 CEE 共用同一个库。 */
   bangumiDbPath?: string;
   /**
@@ -54,20 +23,6 @@ export interface EnvBangumi {
    * 为 false 时数据集以只读打开，且更新器/备份/新条目发现全部不装配（见 `BangumiDataWorker`）。
    */
   bangumiDatasetWriter?: boolean;
-  /** 自建图床分片目录（`/api/bangumi` 路由与更新器共用）；缺省跟随数据集目录。 */
-  bangumiImagesDir?: string;
-  /**
-   * 图片字节的 CDN 前缀（如 `https://cdn.baka.website/files/bangumi`）。
-   *
-   * 配上之后：已经进 R2 的图由后端回 302，字节直接从 CDN 出，生产机不再承担图床
-   * 流量。留空即维持「本地分片直出」，线上要回滚只改这一个环境变量。
-   */
-  bangumiImageCdnBase?: string;
-  /**
-   * R2 写入配置。三项缺一就不启用：新图继续落本地分片，行为与改造前一致。
-   * 凭证只从环境变量读，不落仓库、不进日志。
-   */
-  r2?: EnvR2Writable;
   /** 运行时更新器（阶段 6）：缺省只在生产开启。 */
   bangumiUpdaterEnabled?: boolean;
   /**
@@ -105,22 +60,12 @@ const resolveDefaultBangumiEnrichmentPath = (): string => {
   return resolve(import.meta.dir, "../../../storage/bangumi-enrichment.sqlite");
 };
 
-/** 缺账号或令牌就等于没配：宁可不写云，也不要在运行时反复抛 401。 */
-const readR2Writable = (): EnvR2Writable | undefined => {
-  const accountId = Bun.env.R2_ACCOUNT_ID?.trim();
-  const apiToken = Bun.env.R2_API_TOKEN?.trim();
-  if (!accountId || !apiToken) return undefined;
-  return { accountId, apiToken, bucket: Bun.env.R2_BUCKET?.trim() || "files" };
-};
-
 export const readBangumiEnv = (deploymentEnvironment: string): EnvBangumi => ({
   bangumiApiUrl: (Bun.env.BANGUMI_API_URL ?? "https://api.bgm.tv").replace(/\/+$/, ""),
-  bangumiImageUrl: BANGUMI_IMAGE_ROUTE,
-  bangumiPublicImageUrl: (
-    Bun.env.BANGUMI_PUBLIC_IMAGE_URL?.trim() || DEFAULT_PUBLIC_IMAGE_URL
-  ).replace(/\/+$/, ""),
-  // 回源没有缺省值：对外前缀是相对路径的 `/api/bangumi`，跟它回源就是自己回自己。
-  bangumiImageSource: (Bun.env.BANGUMI_IMAGE_SOURCE ?? "").replace(/\/+$/, ""),
+  bangumiImageUrl: (Bun.env.BANGUMI_PUBLIC_IMAGE_URL?.trim() || DEFAULT_IMAGE_URL).replace(
+    /\/+$/,
+    ""
+  ),
   // 分片部署下每片可以指向各自的副本（多进程共写一份库会等锁）；缺省仍是单进程那一份。
   // 相对路径按工作目录解析，与 `BANGUMI_ENRICHMENT_PATH` 同一口径。
   bangumiDbPath: Bun.env.BANGUMI_DB_PATH?.trim()
@@ -128,11 +73,6 @@ export const readBangumiEnv = (deploymentEnvironment: string): EnvBangumi => ({
     : resolve(import.meta.dir, "../../../data/bangumi.sqlite"),
   // 默认可写（维持单进程与现有部署的行为）；只有显式 `=false` 的片才退成只读读取者。
   bangumiDatasetWriter: Bun.env.BANGUMI_DATASET_WRITER !== "false",
-  bangumiImagesDir: Bun.env.BANGUMI_IMAGES_DIR
-    ? resolve(Bun.env.BANGUMI_IMAGES_DIR)
-    : resolve(import.meta.dir, "../../../data/images"),
-  bangumiImageCdnBase: (Bun.env.BANGUMI_IMAGE_CDN_BASE ?? "").replace(/\/+$/, "") || undefined,
-  r2: readR2Writable(),
   // 运行时更新器默认只在生产开启：E2E / 测试与本地开发不该打在线上上游。
   bangumiUpdaterEnabled:
     Bun.env.BANGUMI_UPDATER_ENABLED !== undefined

@@ -95,7 +95,6 @@ const EXPECTED_HTTP_PATHS = [
   "/api/mcp/server-card",
   "/api/mcp",
   "/api/monitoring/sentry",
-  "/api/bangumi/*",
   "/api/songuessr/audio/{roomId}/{ticket}",
   "/api/client/register",
   "/api/client/challenge",

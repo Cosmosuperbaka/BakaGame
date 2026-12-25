@@ -61,7 +61,6 @@ describe("公开状态接口", () => {
     const { response, body } = await readStatus({
       meilisearchUrl: `${INTERNAL_SEARCH_URL}/`,
       datasetPath: DATASET_PATH,
-      imageCache: { available: true },
       version: () => "V1.2.3（abcdef1）",
       now: () => 1_700_000_000_000,
     });
@@ -91,13 +90,11 @@ describe("公开状态接口", () => {
       meilisearchUrl: INTERNAL_SEARCH_URL,
       fetcher: fakeFetch(async () => new Response(null, { status: 503 })),
       datasetPath: join(tmpdir(), `missing-dataset-${crypto.randomUUID()}.sqlite`),
-      imageCache: { available: false },
     });
 
     expect(componentLevel(body, "backend")).toBe("degraded");
     expect(componentLevel(body, "search")).toBe("degraded");
     expect(componentLevel(body, "dataset")).toBe("degraded");
-    expect(componentLevel(body, "images")).toBe("degraded");
     expect(body.level).toBe("degraded");
   });
 
@@ -115,7 +112,6 @@ describe("公开状态接口", () => {
       const { body } = await readStatus({
         meilisearchUrl: INTERNAL_SEARCH_URL,
         datasetPath: dataset,
-        imageCache: { available: true },
         externalProbe: external,
       });
 
@@ -153,12 +149,11 @@ describe("公开状态接口", () => {
     expect(componentLevel(body, "backend")).toBe("operational");
   });
 
-  test("未配置搜索、数据集与图床时对应项为未知", async () => {
+  test("未配置搜索与数据集时对应项为未知", async () => {
     const { body } = await readStatus();
 
     expect(componentLevel(body, "search")).toBe("unknown");
     expect(componentLevel(body, "dataset")).toBe("unknown");
-    expect(componentLevel(body, "images")).toBe("unknown");
     expect(componentLevel(body, "bangumi")).toBe("unknown");
   });
 

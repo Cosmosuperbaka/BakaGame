@@ -11,7 +11,7 @@ export function createCEECharacterFixture() {
   const db = new Database(dbPath);
   db.exec(`
     CREATE TABLE characters(id INTEGER PRIMARY KEY,role INTEGER,name TEXT,name_cn TEXT,gender TEXT,aliases TEXT,summary TEXT,comments INTEGER,collects INTEGER);
-    CREATE TABLE subjects(id INTEGER PRIMARY KEY,type INTEGER,name TEXT,name_cn TEXT,date TEXT,nsfw INTEGER,raw_tags TEXT,meta_tags TEXT,score REAL,rating_count INTEGER,heat INTEGER);
+    CREATE TABLE subjects(id INTEGER PRIMARY KEY,type INTEGER,name TEXT,name_cn TEXT,date TEXT,nsfw INTEGER,raw_tags TEXT,meta_tags TEXT,score REAL,rating_count INTEGER,heat INTEGER,image TEXT NOT NULL DEFAULT '');
     CREATE TABLE character_subject_relations(character_id INTEGER,subject_id INTEGER,relation_type INTEGER,relation_order INTEGER,PRIMARY KEY(character_id,subject_id));
     CREATE INDEX csr_character ON character_subject_relations(character_id,relation_order);
     CREATE INDEX csr_subject ON character_subject_relations(subject_id,relation_order);
@@ -75,7 +75,7 @@ export function createCEECharacterFixture() {
     [21, 2, "排位作品乙", "2024-01-01", 0, { 日常: 2 }, [], 7, 20, 600],
   ] as const;
   for (const [id, type, name, date, nsfw, tags, metas, score, ratingCount, heat] of subjects) {
-    db.query("INSERT INTO subjects VALUES (?,?,?,?,?,?,?,?,?,?,?)").run(
+    db.query("INSERT INTO subjects VALUES (?,?,?,?,?,?,?,?,?,?,?,'')").run(
       id,
       type,
       name,

@@ -567,8 +567,15 @@ describe("LocalBangumiProvider · Bangumi API 回填缓存", () => {
 });
 
 describe("LocalBangumiProvider · 图片接口与候选选取", () => {
-  test("resolveSubjectImage：合法 id 回源重写，非法输入不回源", async () => {
+  test("resolveSubjectImage：数据集里有就直接用，没有才回源，非法输入不回源", async () => {
     const { dbPath: songPath } = createDatasetFiles();
+    const dataset = new Database(songPath);
+    dataset.run("CREATE TABLE subjects (id INTEGER PRIMARY KEY, image TEXT)");
+    dataset.run("INSERT INTO subjects VALUES (7, ?), (8, ?)", [
+      "https://lain.bgm.tv/pic/cover/l/aa/bb/7_x.jpg",
+      "",
+    ]);
+    dataset.close();
     const enrichmentPath = join(tmpdir(), `bangumi-enrich-${crypto.randomUUID()}.sqlite`);
     const requested: string[] = [];
     const fetcher = async (input: RequestInfo | URL) => {
@@ -585,6 +592,10 @@ describe("LocalBangumiProvider · 图片接口与候选选取", () => {
       apiBase: "https://api.example",
       fetcher,
     });
+    expect(await provider.resolveSubjectImage("7")).toBe(
+      "https://mirror.example/r/200/pic/cover/l/aa/bb/7_x.jpg"
+    );
+    expect(requested).toEqual([]);
     expect(await provider.resolveSubjectImage("8")).toBe(
       "https://mirror.example/r/200/pic/cover/l/aa/bb/8_x.jpg"
     );

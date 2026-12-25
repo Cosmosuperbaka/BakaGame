@@ -22,7 +22,6 @@ import type { CEERankedCommand } from "../shared/CEERanked";
 import type { CEETournamentCommand, CEETournamentMatchDraft } from "../shared/CEETournament";
 import { CEE_LOBBY_ROOMS_EVENT } from "../shared/CEE";
 import { AppError } from "../domain/Errors";
-import type { BangumiImageBases } from "../infrastructure/BangumiImagePaths";
 import type { CEEDataProvider } from "../infrastructure/CEEData";
 import type { EventLogger } from "../infrastructure/EventLogger";
 import { SlidingWindowRateLimiter } from "../infrastructure/RateLimiter";
@@ -148,8 +147,8 @@ export class CEEService implements GameService<CEEClientMessage> {
   constructor(
     private readonly options: {
       data: CEEDataProvider;
-      /** 图床的站内与公开前缀；缺省不换算，角色图原样收发。 */
-      images?: BangumiImageBases;
+      /** 图床地址：原版送来的角色图统一换成它；缺省不换。 */
+      imageBase?: string;
       eventLogger?: EventLogger;
       serverUrl?: string;
       aesSecret?: string;

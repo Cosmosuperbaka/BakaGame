@@ -1065,8 +1065,7 @@
                               "qq",
                               "rooms",
                               "search",
-                              "dataset",
-                              "images"
+                              "dataset"
                             ]
                           },
                           "level": {
@@ -1144,8 +1143,7 @@
                               "qq",
                               "rooms",
                               "search",
-                              "dataset",
-                              "images"
+                              "dataset"
                             ]
                           },
                           "uptime": {
@@ -1283,8 +1281,7 @@
                               "qq",
                               "rooms",
                               "search",
-                              "dataset",
-                              "images"
+                              "dataset"
                             ]
                           },
                           "uptime": {
@@ -1420,8 +1417,7 @@
                                 "qq",
                                 "rooms",
                                 "search",
-                                "dataset",
-                                "images"
+                                "dataset"
                               ]
                             }
                           },
@@ -1542,16 +1538,6 @@
         "summary": "Sentry 异常与遥测同源反向代理隧道",
         "description": "接收前端 Sentry 信封包，安全校验后中转至 Sentry Ingest，免疫浏览器广告拦截插件并保障中国大陆连通性。",
         "operationId": "postApiMonitoringSentry"
-      }
-    },
-    "/api/bangumi/*": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "自建图床（avif 分片缓存）",
-        "description": "按源站路径提供 avif 图片：命中分片缓存直接返回，缺失时回源抓取并落库；路径即内容可长缓存。",
-        "operationId": "getApiBangumi*"
       }
     },
     "/api/songuessr/audio/{roomId}/{ticket}": {
@@ -5618,8 +5604,7 @@
                                     "qq",
                                     "rooms",
                                     "search",
-                                    "dataset",
-                                    "images"
+                                    "dataset"
                                   ]
                                 }
                               },
@@ -5756,7 +5741,7 @@
                       },
                       "components": {
                         "default": [],
-                        "maxItems": 10,
+                        "maxItems": 9,
                         "type": "array",
                         "items": {
                           "type": "string",
@@ -5769,8 +5754,7 @@
                             "qq",
                             "rooms",
                             "search",
-                            "dataset",
-                            "images"
+                            "dataset"
                           ]
                         }
                       },
@@ -5862,8 +5846,7 @@
                               "qq",
                               "rooms",
                               "search",
-                              "dataset",
-                              "images"
+                              "dataset"
                             ]
                           }
                         },
@@ -5996,7 +5979,7 @@
                         ]
                       },
                       "components": {
-                        "maxItems": 10,
+                        "maxItems": 9,
                         "type": "array",
                         "items": {
                           "type": "string",
@@ -6009,8 +5992,7 @@
                             "qq",
                             "rooms",
                             "search",
-                            "dataset",
-                            "images"
+                            "dataset"
                           ]
                         }
                       },
@@ -6098,8 +6080,7 @@
                               "qq",
                               "rooms",
                               "search",
-                              "dataset",
-                              "images"
+                              "dataset"
                             ]
                           }
                         },

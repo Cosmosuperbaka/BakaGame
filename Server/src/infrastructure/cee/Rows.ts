@@ -33,6 +33,7 @@ export interface SubjectRow {
   score: number;
   rating_count: number;
   heat: number;
+  image: string | null;
   relation_type?: number;
 }
 export const boundedLimit = (limit: number, maximum = 50) =>
@@ -42,9 +43,9 @@ export const positiveId = (id: number) => Number.isSafeInteger(id) && id > 0;
 export const validTypes = (types: number[]) =>
   [...new Set(types)].filter((type) => [1, 2, 3, 4, 6].includes(type));
 
-/** 封面只读已回填的那份，不在列表查询里回源；缺的由客户端按需经 `cee.subject.image` 补。 */
+/** 封面只读库里已有的，不在列表查询里回源；缺的由客户端按需经 `cee.subject.image` 补。 */
 export const toSubjectSummary = (enrichment: CEEEnrichment, row: SubjectRow): CEESubjectSummary => {
-  const imageUrl = enrichment.readImage(row.id, "subject");
+  const imageUrl = enrichment.imageUrl(row.image) ?? enrichment.readImage(row.id, "subject");
   return {
     id: row.id,
     type: row.type,
