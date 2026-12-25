@@ -1581,6 +1581,10 @@ describe("CEE 反作弊文案与旁观审批", () => {
     );
     // 未映射的错误码保留服务端原文，不做兜底改写。
     expect(ceeErrorMessage({ code: "ROOM_NOT_FOUND", message: "房间不存在" })).toBe("房间不存在");
+    // 服务端只说得出哪个字段不合格式。
+    expect(ceeErrorMessage({ code: "INVALID_MESSAGE", message: "payload.code 不合法" })).toBe(
+      "填的内容不对，检查一下再试"
+    );
   });
 
   it("reportError 触发提示，LOGIN_REQUIRED 顺带请求打开登录弹窗", () => {

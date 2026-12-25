@@ -7,9 +7,11 @@ import type {
 } from "@bakagame/shared";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEERankedStore } from "@/stores/UseCEERankedStore";
+import { createCEEQueries } from "@/lib/CEEQueries";
+import { send } from "@/lib/CEEWs";
 
 /**
- * 搜索与取图在多人房与排位下各有来源。组件只认这个接口：
+ * 搜索与取图在多人房、排位与赛事下各有来源。组件只认这个接口：
  * 命令发到哪、要不要房间凭据，都由外层挂的 Provider 决定。
  *
  * 成员写成函数属性而不是方法：调用点会把它们从对象上摘下来当回调传，
@@ -22,7 +24,7 @@ export interface CEEDataSource {
   /** 按编号查作品名；排位没有可编辑的题目范围，用不到，返回空。 */
   lookupSubjects: (subjectIds: number[]) => Promise<CEESubjectSummary[]>;
   characterImage: (characterId: number, size: CEEImageSize) => Promise<string | undefined>;
-  /** 排位没有作品封面命令，返回 undefined，组件显示类型图标。 */
+  /** 排位与赛事没有作品封面命令，返回 undefined，组件显示类型图标。 */
   subjectImage: (subjectId: number) => Promise<string | undefined>;
   /**
    * `LazyImage` 缓存键的前缀：解析结果与失败都按 `cacheKey` 全局记账，
@@ -69,6 +71,20 @@ export const CEEDataSourceContext = createContext<CEEDataSource>(roomCEEDataSour
 export function useCEEDataSource(): CEEDataSource {
   return useContext(CEEDataSourceContext);
 }
+
+const tournamentQueries = createCEEQueries("cee.tournament");
+
+/** 赛事页用的数据源。检索只在轮到自己作答、或主办方定题目范围时放行，取图对进了这场对局的人都放行。 */
+export const tournamentCEEDataSource: CEEDataSource = {
+  searchCharacters: tournamentQueries.searchCharacters,
+  searchSubjects: tournamentQueries.searchSubjects,
+  loadSubjectCharacters: tournamentQueries.loadSubjectCharacters,
+  lookupSubjects: async (subjectIds) =>
+    (await send("cee.tournament.subjectLookup", { subjectIds })).results,
+  characterImage: tournamentQueries.characterImage,
+  subjectImage: async () => undefined,
+  cacheKeyPrefix: "cee-tournament",
+};
 
 /** 排位页用的数据源：命令一律走 `useCEERankedStore`，不碰房间。 */
 export const rankedCEEDataSource: CEEDataSource = {

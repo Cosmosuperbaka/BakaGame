@@ -15,6 +15,7 @@ export function PhaseStage({
   before,
   overlays,
   reserveBottom = false,
+  flush = false,
   onPhaseSettled,
 }: {
   /** 阶段标识，变化即触发切换 */
@@ -26,6 +27,8 @@ export function PhaseStage({
   overlays?: ReactNode;
   /** 底部固定控件存在时为滚动内容留出空间 */
   reserveBottom?: boolean;
+  /** 外面没有框（见 `RoomShell`）：只留页面的边距 */
+  flush?: boolean;
   /** 新阶段进场落定后调用 */
   onPhaseSettled?: () => void;
 }) {
@@ -38,7 +41,7 @@ export function PhaseStage({
       )}
     >
       <ScrollArea data-testid="game-area-scroll" className="min-h-0 flex-1">
-        <div className="p-6 md:p-8">
+        <div className={flush ? "px-4 py-4" : "p-6 md:p-8"}>
           {before}
           <AnimatePresence mode="wait">
             <motion.div

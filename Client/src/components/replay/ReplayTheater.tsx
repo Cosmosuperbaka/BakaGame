@@ -8,7 +8,8 @@ import {
   type RefObject,
 } from "react";
 import { useReplayPlayer, type ReplayPlayer, type ReplayStart } from "@/hooks/UseReplayPlayer";
-import type { ReplayChapter, ReplayView } from "@/lib/replay/Timeline";
+import type { ReplayChapter, ReplayMark, ReplayView } from "@/lib/replay/Timeline";
+import { formatClockTime } from "@/lib/Time";
 import { ReplaySeekBar } from "./ReplaySeekBar";
 import { ReplayTransport } from "./ReplayTransport";
 import { ReplayUpNext } from "./ReplayUpNext";
@@ -22,6 +23,14 @@ export interface ReplayTheaterProps {
   start?: ReplayStart;
   /** 「看答案」开关的名字；不给就没有这个开关，`view.revealed` 恒为假。 */
   spoilerLabel?: string;
+  /** 各章的 `note` 说得出这一章的结果：开着「看答案」的开关才写。 */
+  sealedNotes?: boolean;
+  /** 「接着看」排进放映条，不浮在画面上：画面底边就有要看的内容时用。 */
+  dockNext?: boolean;
+  /** 钟点怎么写；缺省按北京时间。 */
+  formatClock?: (at: number) => string;
+  /** 进度条上的刻度各是什么意思；给了就在宽屏的放映条上写出来，只写这一章里有的。 */
+  marks?: Partial<Record<ReplayMark, string>>;
   /** 走到某一章时调用，用来取这一章与相邻章的内容。 */
   onChapterChange?: (index: number) => void;
   /** 按「第几章、第几步」画出那一刻。画面只能由这两个数推出来，不能靠上一步的画面往下累加。 */
@@ -101,11 +110,16 @@ export function ReplayTheater({
   unit = "回合",
   start,
   spoilerLabel,
+  sealedNotes = false,
+  dockNext = false,
+  formatClock = formatClockTime,
+  marks,
   onChapterChange,
   children,
 }: ReplayTheaterProps) {
   const player = useReplayPlayer(chapters, start);
   const [revealed, setRevealed] = useState(false);
+  const notes = revealed || !sealedNotes;
   const rootRef = useRef<HTMLDivElement>(null);
   const { chapter, index, step, running, linger } = player;
   const { barProps, onMenuClose } = useBarFocus(rootRef);
@@ -149,11 +163,15 @@ export function ReplayTheater({
         {...barProps}
         className="relative shrink-0 border-t bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 md:px-4"
       >
-        <ReplayUpNext player={player} />
-        <ReplaySeekBar player={player} unit={unit} />
+        {dockNext ? null : <ReplayUpNext player={player} />}
+        <ReplaySeekBar player={player} unit={unit} notes={notes} formatClock={formatClock} />
         <ReplayTransport
           player={player}
           unit={unit}
+          notes={notes}
+          formatClock={formatClock}
+          marks={marks}
+          dockNext={dockNext}
           onMenuClose={onMenuClose}
           spoiler={
             spoilerLabel

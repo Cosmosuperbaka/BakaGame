@@ -14,7 +14,6 @@ import {
   ShareBar,
   SwitchingContent,
 } from "@/components/admin/AdminParts";
-import { gridColumns } from "@/components/admin/GridColumns";
 import { DailyChart } from "@/components/admin/overview/DailyChart";
 import { METRICS, summarize, type MetricKey } from "@/components/admin/overview/DailyMetrics";
 import { useAdminQuery } from "@/hooks/UseAdminQuery";
@@ -22,6 +21,7 @@ import { useTabJump } from "@/hooks/UseTabJump";
 import { formatAgo, formatMs, formatNumber } from "@/lib/AdminFormat";
 import { GAME_OPTIONS } from "@/lib/GameLabels";
 import { OVERVIEW_DAYS, adminQueries } from "@/lib/AdminQueries";
+import { gridColumns } from "@/lib/GridColumns";
 import { sectionViews } from "@/lib/SiteSections";
 import { cn } from "@/lib/Utils";
 

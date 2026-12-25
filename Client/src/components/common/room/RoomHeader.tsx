@@ -170,6 +170,7 @@ export function RoomHeader({
   actions,
   connectionIssue,
   toggles = [],
+  flush = false,
 }: {
   onLeave: () => void;
   /** 放的是回放：返回键只退出回放，房名也不是大厅卡片的那一个。 */
@@ -186,16 +187,26 @@ export function RoomHeader({
   /** 断线提示文案（与本站断开时用 `CONNECTION_LOST_TEXT`）；为空表示连接正常 */
   connectionIssue?: string | null;
   toggles?: RoomHeaderToggle[];
+  /** 窄屏上把标题写出来：标签跟在标题旁，局面信息排在标题下面。 */
+  flush?: boolean;
 }) {
   // 房名与大厅卡片里的房名是同一个跨页共享元素；房间页本身就是过渡的一端，任何过渡都命名。
   // 单人模式没有对应的大厅卡片，不命名，免得返回主页时房名脱离整页单独淡出。
   const titleName = useSharedElementName("room-title", roomId && !replay ? undefined : false);
+  const tag = roomTag ? (
+    <Badge variant="subtle" size="xs" className="shrink-0">
+      {roomTag}
+    </Badge>
+  ) : null;
   return (
     // md 起三栏：两侧 1fr 平分剩余宽度，中栏按内容居中；右栏的按钮排不下时它按内容宽度占位、
     // 左栏（房名可截断）让出，中栏跟着左移，不会像三等分那样让右栏溢出压住中栏的徽章。
     <header
       data-room-part="header"
-      className="grid h-14 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-2 md:grid-cols-[1fr_auto_1fr] md:gap-2 md:px-4 lg:px-6"
+      className={cn(
+        "grid h-14 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-2 md:grid-cols-[1fr_auto_1fr] md:gap-2 md:px-4 lg:px-6",
+        flush && "border-b"
+      )}
     >
       <div className="flex min-w-0 items-center gap-2">
         <Button
@@ -224,17 +235,28 @@ export function RoomHeader({
           </span>
         ) : null}
         {/* 房间类别跟着房号走，与大厅卡片里接在房名后的标签同口径；手机上房号收起，标签仍留着。 */}
-        {roomTag ? (
-          <Badge variant="subtle" size="xs" className="shrink-0">
-            {roomTag}
-          </Badge>
-        ) : null}
+        {flush ? null : tag}
       </div>
 
-      {/* safe 居中：内容比中栏宽时退回左对齐，只裁右侧并由可截断的子项收窄，不会两端一起被裁。 */}
-      <div className="flex min-w-0 items-center justify-center-safe gap-1 overflow-hidden sm:gap-1.5 md:gap-2">
-        {center}
-      </div>
+      {flush ? (
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="min-w-0 truncate text-base leading-tight font-semibold"
+            >
+              {title}
+            </span>
+            {tag}
+          </div>
+          {center}
+        </div>
+      ) : (
+        // safe 居中：内容比中栏宽时退回左对齐，只裁右侧并由可截断的子项收窄，不会两端一起被裁。
+        <div className="flex min-w-0 items-center justify-center-safe gap-1 overflow-hidden sm:gap-1.5 md:gap-2">
+          {center}
+        </div>
+      )}
 
       <div className="flex items-center justify-end gap-0 md:gap-1">
         <ConnectionIssue text={connectionIssue} />

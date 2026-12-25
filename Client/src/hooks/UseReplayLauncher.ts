@@ -8,7 +8,16 @@ import { apiErrorMessage } from "@/lib/Api";
  */
 export function useReplayLauncher<Opened>(
   load: (signal: AbortSignal) => Promise<Opened | null>,
-  { emptyText, onError }: { emptyText: string; onError: (message: string) => void }
+  {
+    emptyText,
+    errorText = (cause) => apiErrorMessage(cause, "回放没有打开，再试一次"),
+    onError,
+  }: {
+    emptyText: string;
+    /** 没取到时怎么说；缺省按接口的报错。 */
+    errorText?: (cause: unknown) => string;
+    onError: (message: string) => void;
+  }
 ) {
   const [loading, setLoading] = useState(false);
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -35,7 +44,7 @@ export function useReplayLauncher<Opened>(
       }
     } catch (cause) {
       if (controller.signal.aborted) return;
-      onError(apiErrorMessage(cause, "回放没有打开，再试一次"));
+      onError(errorText(cause));
     }
     setLoading(false);
   };

@@ -1,7 +1,8 @@
 import { useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { useActiveTabIntoView, useScrollFade } from "./UseScrollFade";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { useActiveTabIntoView, useOpenAtCurrent, useScrollFade } from "./UseScrollFade";
 
 function Scroller({ axis }: { axis: "x" | "y" }) {
   const [, ref] = useScrollFade<HTMLDivElement>(axis);
@@ -49,6 +50,23 @@ describe("useScrollFade", () => {
     expect([start(node), end(node)]).toEqual(["", "0px"]);
   });
 
+  it("只剩几像素没滚到时，淡出也只有几像素", () => {
+    render(<Scroller axis="y" />);
+    const node = screen.getByTestId("scroller");
+    sized(node, 303, 300);
+    fireEvent.scroll(node);
+    expect([start(node), end(node)]).toEqual(["0px", "min(var(--scroll-fade-size, 0.75rem), 3px)"]);
+  });
+
+  it("横向的起头不写宽度：钉住首列的表格靠类把它收成 0", () => {
+    render(<Scroller axis="x" />);
+    const node = screen.getByTestId("scroller");
+    sized(node, 900, 300);
+    node.scrollLeft = 20;
+    fireEvent.scroll(node);
+    expect(start(node)).toBe("");
+  });
+
   it("放得下时两头都不淡出；横向按左右算", () => {
     render(<Scroller axis="x" />);
     const node = screen.getByTestId("scroller");
@@ -59,6 +77,67 @@ describe("useScrollFade", () => {
     node.scrollLeft = 200;
     fireEvent.scroll(node);
     expect([start(node), end(node)]).toEqual(["", "0px"]);
+  });
+});
+
+describe("useOpenAtCurrent", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** 五列、每列宽 200；第 `current` 列正在打。 */
+  function Columns({ current, lead }: { current: number | null; lead?: number }) {
+    const [scrollerRef, ref] = useScrollFade<HTMLDivElement>("x");
+    useOpenAtCurrent(scrollerRef, lead);
+    return (
+      <div ref={ref} data-testid="scroller">
+        {[0, 1, 2, 3, 4].map((index) => (
+          <p
+            key={index}
+            data-left={index * 200}
+            data-current={index === current ? "" : undefined}
+          />
+        ))}
+      </div>
+    );
+  }
+  /** jsdom 不排版：按写在元素上的左缘与当前滚动量给出位置。 */
+  function laidOut(viewport: number) {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const { left } = this.dataset;
+      if (left === undefined) return new DOMRect(0, 0, viewport, 100);
+      return new DOMRect(Number(left) - this.parentElement!.scrollLeft, 0, 200, 100);
+    });
+  }
+
+  it("打开时停到正在打的一列，左边整列露出前一列；窄屏放不下两列时只保证这一列完整", () => {
+    const openedAt = (viewport: number, current: number, lead?: number) => {
+      laidOut(viewport);
+      const { unmount } = render(<Columns current={current} lead={lead} />);
+      const { scrollLeft } = screen.getByTestId("scroller");
+      unmount();
+      vi.restoreAllMocks();
+      return scrollLeft;
+    };
+    expect(openedAt(600, 3)).toBe(2 * 200 - 32);
+    expect(openedAt(400, 3)).toBe(3 * 200 - 32);
+    expect(openedAt(210, 3)).toBe(3 * 200 - 10);
+    expect(openedAt(600, 0)).toBe(-32);
+    // 淡出收短了的，让出的也少，同样的宽就放得下两列。
+    expect(openedAt(410, 3, 8)).toBe(2 * 200 - 8);
+  });
+
+  it("只停一次：看着别处时进到下一轮，画面不动；都打完的从头看", () => {
+    laidOut(600);
+    const { rerender } = render(<Columns current={3} />);
+    const scroller = screen.getByTestId("scroller");
+    scroller.scrollLeft = 0;
+    rerender(<Columns current={4} />);
+    expect(scroller.scrollLeft).toBe(0);
+    render(<Columns current={null} />);
+    expect(screen.getAllByTestId("scroller")[1]!.scrollLeft).toBe(0);
   });
 });
 
@@ -79,10 +158,40 @@ function TabStrip() {
   );
 }
 
+function SegmentStrip() {
+  const ref = useRef<HTMLDivElement>(null);
+  useActiveTabIntoView(ref, "b");
+  return (
+    <div ref={ref} data-testid="strip">
+      <SegmentedControl
+        aria-label="看哪些"
+        value="b"
+        options={[
+          { value: "a", label: "甲" },
+          { value: "b", label: "乙" },
+        ]}
+        onValueChange={() => {}}
+      />
+    </div>
+  );
+}
+
 describe("useActiveTabIntoView", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("分段控件选中的那一段在外面时，也挪进来", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return (
+        this.dataset.testid === "strip" ? { left: 0, right: 340 } : { left: 320, right: 400 }
+      ) as DOMRect;
+    });
+    render(<SegmentStrip />);
+    expect(screen.getByTestId("strip").scrollLeft).toBe(92);
   });
 
   it("标签后来变宽、把当前标签挤出去时再挪一次；没挤出去就不动", () => {

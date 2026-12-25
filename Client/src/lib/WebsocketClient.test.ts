@@ -311,6 +311,19 @@ describe("WebSocketClient", () => {
     }
   });
 
+  it("没连上时发命令，用玩家看得懂的话说明", async () => {
+    vi.stubGlobal("WebSocket", createMockSocketClass());
+    try {
+      const pending = new WebSocketClient("/api/cee/ws").send("cee.room.reconnect");
+      await expect(pending).rejects.toEqual({
+        code: "NOT_CONNECTED",
+        message: "和服务器断开了，正在重连",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("主动断开取消正在等待的首次连接", async () => {
     const MockWebSocket = createMockSocketClass();
     vi.stubGlobal("WebSocket", MockWebSocket);

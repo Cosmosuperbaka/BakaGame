@@ -5,6 +5,7 @@ import type { GameReplay } from "@bakagame/shared";
 import { PhaseStage } from "@/components/common/room/PhaseStage";
 import { PlayerColumn, RoomShell, type RoomDrawerSpec } from "@/components/common/room/RoomShell";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { useMinWidth } from "@/hooks/UseMinWidth";
 import { receiptCard } from "@/lib/motion/NamedMoves";
 import type { ReplayView } from "@/lib/replay/Timeline";
 import { ReplayOpening, type ReplayLoad } from "../ReplayOpening";
@@ -85,6 +86,7 @@ export function ReplayRoom({
   openDrawer,
   onDrawerChange,
   inert = false,
+  page = false,
   stageKey,
   children,
 }: {
@@ -110,17 +112,21 @@ export function ReplayRoom({
   onDrawerChange?: (key: string | null) => void;
   /** 游戏区被展开的侧栏盖住。 */
   inert?: boolean;
+  /** 舞台的内容自己排成一页：窄屏上不套框、不加缩进，顶栏写出标题。 */
+  page?: boolean;
   /** 同一阶段里推进时不变，换掉整块内容时才变。 */
   stageKey: string;
   children?: ReactNode;
 }) {
   const [ownDrawer, setOwnDrawer] = useState<string | null>(null);
   const list = players ?? (load?.kind === "error" ? null : <PlayerListPlaceholder />);
+  const flush = !useMinWidth("md") && page;
   const opening = view.step === 0 || !children;
   const moment = view.chapter.steps?.[view.step - 1];
   return (
     <RoomShell
       replay
+      flush={flush}
       onLeave={onLeave}
       title={title}
       roomId={roomId}
@@ -148,7 +154,10 @@ export function ReplayRoom({
       }
       game={
         <div className="contents" inert={inert}>
-          <PhaseStage phaseKey={`${view.chapter.id}:${opening ? "opening" : stageKey}`}>
+          <PhaseStage
+            flush={flush}
+            phaseKey={`${view.chapter.id}:${opening ? "opening" : stageKey}`}
+          >
             <StageTop />
             {opening ? (
               <ReplayOpening chapter={view.chapter} load={load}>

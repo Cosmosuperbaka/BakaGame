@@ -1,8 +1,9 @@
 import { AnimatePresence, motion, useReducedMotion, useTransform } from "framer-motion";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { NEXT_CHAPTER_WAIT_MS, type ReplayPlayer } from "@/hooks/UseReplayPlayer";
+import { nextChapter, NEXT_CHAPTER_WAIT_MS, type ReplayPlayer } from "@/hooks/UseReplayPlayer";
 import { receiptCard } from "@/lib/motion/NamedMoves";
+import { cn } from "@/lib/Utils";
 
 /** 倒数中的「接着看」：底色随时间铺满，秒数写在字里，不只靠那道底色。 */
 function Countdown({ player, label }: { player: ReplayPlayer; label: string }) {
@@ -26,19 +27,35 @@ function Countdown({ player, label }: { player: ReplayPlayer; label: string }) {
 
 /**
  * 一章放完后浮在放映条上方的去向：正在播放时倒数几秒自动进下一章，随时可以留下；
- * 停着时只有一枚「接着看」。整场的最后一章没有它。
+ * 停着时只有一枚「接着看」。整场的最后一章没有它。`docked` 时排在放映条里，不盖住画面。
  */
-export function ReplayUpNext({ player }: { player: ReplayPlayer }) {
-  const { chapterDone, playing, chapters, index } = player;
-  const next = chapters[index + 1];
+export function ReplayUpNext({
+  player,
+  docked = false,
+}: {
+  player: ReplayPlayer;
+  docked?: boolean;
+}) {
+  const { playing, index } = player;
+  const next = nextChapter(player);
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-full z-panel flex justify-center pb-3">
+    <div
+      className={cn(
+        "flex",
+        docked
+          ? "shrink-0"
+          : "pointer-events-none absolute inset-x-0 bottom-full z-panel justify-center pb-3"
+      )}
+    >
       <AnimatePresence>
-        {chapterDone && next ? (
+        {next ? (
           <motion.div
             key={next.id}
             {...receiptCard}
-            className="floating-surface pointer-events-auto flex origin-bottom items-center gap-1 p-1 shadow-md"
+            className={cn(
+              "flex items-center gap-1",
+              !docked && "floating-surface pointer-events-auto origin-bottom p-1 shadow-md"
+            )}
           >
             {playing ? (
               <>

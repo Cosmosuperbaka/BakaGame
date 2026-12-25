@@ -1,21 +1,12 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useId, useRef, useState } from "react";
-import {
-  Bot,
-  Crown,
-  Download,
-  History,
-  ListOrdered,
-  MonitorSmartphone,
-  Search,
-} from "lucide-react";
+import { Bot, Crown, History, ListOrdered, Search } from "lucide-react";
 import type { CEERankedLeaderboard, CEERankedProfile, CEERankedState } from "@bakagame/shared";
-import { ClientDownloadDialog } from "@/components/ClientDownloadEntry";
+import { ClientRequiredHint } from "@/components/ClientRequiredHint";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
-import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { useSecondsLeft, useSecondsSince } from "@/hooks/UseSecondsLeft";
 import { dropIn, readoutTick } from "@/lib/motion/NamedMoves";
 import { cn } from "@/lib/Utils";
@@ -159,37 +150,6 @@ function QueuePanel({
 }
 
 /**
- * 网页端的开赛说明：开始按钮置灰的原因写在按钮下面，旁边就是下载入口。
- * 下载走与首页同一个平台选择弹窗，手机上默认停在安卓档，不把人直接带去 Windows 安装包。
- */
-function ClientRequiredHint({ id }: { id: string }) {
-  const [open, setOpen] = useState(false);
-  const { origin, capture } = useOriginTracker();
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-      <p id={id} className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <MonitorSmartphone className="size-3.5 shrink-0" aria-hidden="true" />
-        排位对局需要在客户端里进行
-      </p>
-      {/* 手机宽度下说明与按钮放不进一行：按钮换到下一行铺满，不留半截空白 */}
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full sm:w-auto"
-        onClick={(event) => {
-          capture(event);
-          setOpen(true);
-        }}
-      >
-        <Download aria-hidden="true" />
-        下载客户端
-      </Button>
-      <ClientDownloadDialog open={open} onOpenChange={setOpen} origin={origin} />
-    </div>
-  );
-}
-
-/**
  * 排位首页：左边是分数与匹配，右边是「战绩 / 排行榜」两个标签页。
  * 空闲态给「开始匹配」（定级中写作「开始定级赛」，对手都是人机），排队态原地换成排队读数。
  * 网页端（`clientRequired`）照常看分数、战绩与排行榜，只把开始按钮置灰并给出下载入口。
@@ -305,7 +265,11 @@ export function CEERankedHome({
               >
                 {placing ? "开始定级赛" : "开始匹配"}
               </Button>
-              {clientRequired ? <ClientRequiredHint id={clientHintId} /> : null}
+              {clientRequired ? (
+                <ClientRequiredHint id={clientHintId}>
+                  排位对局需要在客户端里进行
+                </ClientRequiredHint>
+              ) : null}
               {seasonClosed ? (
                 <p className="text-xs text-muted-foreground">
                   {profile?.nextSeason

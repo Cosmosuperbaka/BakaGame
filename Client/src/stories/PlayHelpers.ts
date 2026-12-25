@@ -16,7 +16,7 @@ export function dropFocus() {
  * （过渡中不响应点击是有意的），这时 userEvent 会直接报「pointer-events: none」。
  * 机器忙时过渡会拖长，所以按状态等，不按固定时长等。
  */
-async function untilPointerReady<T extends Element>(element: T): Promise<T> {
+export async function untilPointerReady<T extends Element>(element: T): Promise<T> {
   await waitFor(() => expect(getComputedStyle(element).pointerEvents).not.toBe("none"), {
     timeout: 5000,
   });

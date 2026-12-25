@@ -30,8 +30,11 @@ export function useCommandRunner<M extends CommandSpecMap>({
   /** 有 pollSync 命令在途时按固定间隔调用；不传则不轮询。 */
   pollSync?: () => void;
   onError: (error: unknown, type: keyof M & string) => void;
-  /** command：按命令名各一把锁；single：同一时刻只一条（阶段内命令互斥）。 */
-  lock: "command" | "single";
+  /**
+   * command：按命令名各一把锁；single：同一时刻只一条（阶段内命令互斥）；
+   * key：按登记的键各一把锁，列表里逐行操作时互不耽误。
+   */
+  lock: "command" | "single" | "key";
 }) {
   const inFlight = useRef(new Map<string, keyof M & string>());
   const [pendingMap, setPendingMap] = useState<ReadonlyMap<string, keyof M & string>>(new Map());
@@ -58,11 +61,12 @@ export function useCommandRunner<M extends CommandSpecMap>({
         onError: reportError,
         lock: lockMode,
       } = deps.current;
-      const blocked =
-        lockMode === "single"
-          ? inFlight.current.size > 0 || guardDepth.current > 0
-          : guardDepth.current > 0 || [...inFlight.current.values()].includes(type);
-      if (blocked) return undefined;
+      const locked = {
+        single: () => inFlight.current.size > 0,
+        command: () => [...inFlight.current.values()].includes(type),
+        key: () => inFlight.current.has(key),
+      }[lockMode];
+      if (guardDepth.current > 0 || locked()) return undefined;
       inFlight.current.set(key, type);
       setPendingMap(new Map(inFlight.current));
       try {

@@ -19,6 +19,7 @@ import { AdminFormDialog } from "@/components/admin/AdminParts";
 import { useAdminAction } from "@/hooks/UseAdminQuery";
 import { adminWrites } from "@/lib/AdminWrites";
 import { apiErrorMessage } from "@/lib/Api";
+import { fromDateTimeInput, toDateTimeInput } from "@/lib/DateTimeInput";
 import {
   STATUS_COMPONENT_LABELS,
   STATUS_EVENT_KIND_LABELS,
@@ -34,18 +35,6 @@ const KIND_OPTIONS = (["incident", "maintenance"] as const).map((value) => ({
 
 const stepOptions = (kind: PublicStatusIncidentKind) =>
   STATUS_EVENT_STEPS[kind].map((value) => ({ value, label: STATUS_EVENT_STATUS_LABELS[value] }));
-
-// 后台的时刻都按北京时间写，填的时候也按北京时间算，不随浏览器所在时区漂移。北京时间没有夏令时。
-const BEIJING_OFFSET_MS = 8 * 3_600_000;
-
-/** 时刻 → `datetime-local` 输入框的值，精确到分。 */
-const toInputValue = (ms: number): string =>
-  new Date(ms + BEIJING_OFFSET_MS).toISOString().slice(0, 16);
-
-const fromInputValue = (value: string): number | null => {
-  const ms = Date.parse(`${value}Z`);
-  return Number.isNaN(ms) ? null : ms - BEIJING_OFFSET_MS;
-};
 
 interface Draft {
   kind: PublicStatusIncidentKind;
@@ -64,8 +53,8 @@ const draftOf = (event: PublicStatusEvent | null): Draft => ({
   title: event?.title ?? "",
   body: event?.body ?? "",
   components: event?.components ?? [],
-  startedAt: toInputValue(event?.startedAt ?? serverNow()),
-  plannedEndAt: event?.plannedEndAt ? toInputValue(event.plannedEndAt) : "",
+  startedAt: toDateTimeInput(event?.startedAt ?? serverNow()),
+  plannedEndAt: event?.plannedEndAt ? toDateTimeInput(event.plannedEndAt) : "",
 });
 
 /** 受影响的部分，多选；一个都不选就是全站，所以「全站」自己也是一枚。 */
@@ -146,10 +135,12 @@ const changesOf = (before: Draft, draft: Draft) => ({
   ...(draft.title === before.title ? {} : { title: draft.title.trim() }),
   ...(draft.body === before.body ? {} : { body: draft.body.trim() }),
   ...(draft.components === before.components ? {} : { components: draft.components }),
-  ...(draft.startedAt === before.startedAt ? {} : { startedAt: fromInputValue(draft.startedAt)! }),
+  ...(draft.startedAt === before.startedAt
+    ? {}
+    : { startedAt: fromDateTimeInput(draft.startedAt)! }),
   ...(draft.plannedEndAt === before.plannedEndAt
     ? {}
-    : { plannedEndAt: fromInputValue(draft.plannedEndAt) }),
+    : { plannedEndAt: fromDateTimeInput(draft.plannedEndAt) }),
 });
 
 /** 删之前再问一遍。叠在修改的表单上面：只是点错了的话，退回去内容还在。 */
@@ -215,8 +206,8 @@ export function EventDialog({
   const patch = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
 
   const maintenance = draft.kind === "maintenance";
-  const startedAt = fromInputValue(draft.startedAt);
-  const plannedEndAt = fromInputValue(draft.plannedEndAt);
+  const startedAt = fromDateTimeInput(draft.startedAt);
+  const plannedEndAt = fromDateTimeInput(draft.plannedEndAt);
   const endsTooEarly = startedAt !== null && plannedEndAt !== null && plannedEndAt <= startedAt;
   const changes = changesOf(before, draft);
   const incomplete =

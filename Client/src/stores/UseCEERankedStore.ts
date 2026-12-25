@@ -11,7 +11,7 @@ import type {
   ServerMessage,
 } from "@bakagame/shared";
 import * as ws from "@/lib/CEEWs";
-import { createQueryReuseCache, keywordQueryKey, type QueryReuseCache } from "@/lib/QueryReuse";
+import { createCEEQueries } from "@/lib/CEEQueries";
 import { consumeStateSync } from "@bakagame/shared/values";
 import { isProtocolError } from "@/lib/WebsocketClient";
 import { rankedAntiCheatMessage } from "@/lib/AntiCheatCopy";
@@ -21,19 +21,9 @@ import { useCEEStore } from "./UseCEEStore";
 /** 排位状态事件名，与服务端 `CEE_RANKED_STATE_EVENT` 同值；那份常量住在带 TypeBox 的模块里，客户端不能引。 */
 const RANKED_STATE_EVENT = "cee.ranked.state";
 
-/**
- * 排位查询的复用窗口，与多人房各自一份、互不影响；窗口语义见 `lib/QueryReuse`。
- */
-const rankedCharacterSearchCache = createQueryReuseCache<CEECharacterSummary[]>(keywordQueryKey);
-const rankedSubjectSearchCache = createQueryReuseCache<CEESubjectSummary[]>(keywordQueryKey);
-const rankedSubjectCharactersCache = createQueryReuseCache<CEECharacterSummary[]>(keywordQueryKey);
-
-/** 清空排位复用窗口；测试用它隔离用例，运行期无需调用（查询结果与场次无关）。 */
-export function clearCEERankedQueryCache() {
-  rankedCharacterSearchCache.clear();
-  rankedSubjectSearchCache.clear();
-  rankedSubjectCharactersCache.clear();
-}
+const queries = createCEEQueries("cee.ranked");
+/** 清空排位复用窗口；测试用它隔离用例。 */
+export const clearCEERankedQueryCache = queries.clear;
 
 export type CEERankedAction =
   "queue" | "cancel" | "playBot" | "guess" | "surrender" | "exit" | "leave";
@@ -315,16 +305,6 @@ export const useCEERankedStore = create<CEERankedStore>((set, get) => {
     }
   };
 
-  /**
-   * 只读查询的共用壳：复用窗口 + 取 results。
-   * 排位按账号而非房间身份鉴权，命令直接走 ws，不套多人房那份注入房号与会话凭据的 sendCommand。
-   */
-  const query = <TResult>(
-    cache: QueryReuseCache<TResult>,
-    key: string,
-    load: () => Promise<{ results: TResult }>
-  ) => cache.run(key, async () => (await load()).results);
-
   return {
     ready: false,
     syncFailed: false,
@@ -448,27 +428,10 @@ export const useCEERankedStore = create<CEERankedStore>((set, get) => {
         if (ownsQuery(generation, epoch)) set({ leaderboardLoading: false });
       }
     },
-    searchCharacters: (keyword) =>
-      query(rankedCharacterSearchCache, keyword, () =>
-        ws.send("cee.ranked.characterSearch", { keyword })
-      ),
-    searchSubjects: (keyword) =>
-      query(rankedSubjectSearchCache, keyword, () =>
-        ws.send("cee.ranked.subjectSearch", { keyword })
-      ),
-    loadSubjectCharacters: (subjectId) =>
-      query(rankedSubjectCharactersCache, String(subjectId), () =>
-        ws.send("cee.ranked.subjectCharacters", { subjectId })
-      ),
-    // 取图要回源上游，耗时由服务端决定：不设客户端超时，与多人房的图片命令同一口径。
-    characterImage: async (characterId, size) => {
-      const { imageUrl } = await ws.send(
-        "cee.ranked.characterImage",
-        { characterId, size },
-        { timeout: 0 }
-      );
-      return imageUrl;
-    },
+    searchCharacters: queries.searchCharacters,
+    searchSubjects: queries.searchSubjects,
+    loadSubjectCharacters: queries.loadSubjectCharacters,
+    characterImage: queries.characterImage,
   };
 });
 

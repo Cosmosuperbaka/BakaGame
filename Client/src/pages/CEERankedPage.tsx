@@ -1,14 +1,13 @@
 import { useEffect } from "react";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { AnimatePresence, motion } from "framer-motion";
-import { CircleAlert, RotateCw } from "lucide-react";
 import type { CEERankedState } from "@bakagame/shared";
 import { CEE_RANKED_PLACEMENT_SERIES } from "@bakagame/shared/values";
 import { Seo } from "@/components/common/Seo";
 import { ConnectionIssue } from "@/components/common/room/ConnectionIssue";
+import { SyncSlot } from "@/components/common/SyncSlot";
 import { SettingsEntry } from "@/components/settings/SettingsEntry";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { BackToHomeButton } from "@/components/common/BackToHomeButton";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { CEERankedGameRecap } from "@/components/cee/ranked/CEERankedGameRecap";
@@ -23,7 +22,7 @@ import { RankedReplayButton } from "@/components/replay/RankedReplayButton";
 import { rankedReplayOf } from "@/lib/replay/RankedReplay";
 import { isBakaClient } from "@/lib/BakaChannel";
 import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
-import { dropIn, fadeSwap, seriesStart } from "@/lib/motion/NamedMoves";
+import { dropIn, seriesStart } from "@/lib/motion/NamedMoves";
 import { phaseSwap } from "@/lib/motion/Choreography";
 import { useAccountStore, type AccountStatus } from "@/stores/UseAccountStore";
 import { useCEEStore } from "@/stores/UseCEEStore";
@@ -221,62 +220,19 @@ export default function CEERankedPage() {
 }
 
 /**
- * 排位状态就绪之前的占位：连接中是一块呼吸的骨架加一行字，状态请求失败换成说明与重试。
- * 两态同一块固定高度、叠在同一格里交叉显影，来回切换时下方不跳。
- * 外层是常驻的 status 区：失败说明换上来时读屏会读到，焦点不被挪走；
+ * 排位状态就绪之前的占位。重试发出即撤下失败标记；在途期间仍停在失败态，让入口自己转圈，不来回闪成骨架。
  * 失败的具体原因已由提示条说过，这里只说结论和能做什么。
  */
 function RankedSyncSlot() {
   const failed = useCEERankedStore((store) => store.syncFailed);
   const retrying = useCEERankedStore((store) => store.syncRetrying);
-  // 重试发出即撤下失败标记；在途期间仍停在失败态，让入口自己转圈，不来回闪成骨架。
-  const showFailure = failed || retrying;
   return (
-    <div role="status" className="grid h-40">
-      <AnimatePresence initial={false}>
-        {showFailure ? (
-          <motion.div
-            key="failed"
-            variants={fadeSwap}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border bg-muted/40 px-6 text-center [grid-area:1/1]"
-          >
-            <p className="flex items-center gap-1.5 text-sm text-destructive">
-              <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-              暂时读不到排位状态
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              loading={retrying}
-              onClick={() => void useCEERankedStore.getState().retryStatus()}
-            >
-              {/* 在途由按钮自己的转圈表示，刷新图标让位：两枚旋转图标并排读不出哪个在转。 */}
-              {retrying ? null : <RotateCw aria-hidden="true" />}
-              重试
-            </Button>
-          </motion.div>
-        ) : (
-          <motion.div
-            key="connecting"
-            variants={fadeSwap}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="relative flex items-center justify-center [grid-area:1/1]"
-          >
-            {/* 呼吸只落在底板上：文字不跟着明暗起伏，减弱动效下底板静止、文字照常说明状态。 */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 rounded-md bg-muted motion-safe:animate-breathe"
-            />
-            <p className="relative text-sm text-muted-foreground">正在连接排位…</p>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+    <SyncSlot
+      failure={failed || retrying ? "暂时读不到排位状态" : null}
+      retrying={retrying}
+      connectingText="正在连接排位…"
+      onRetry={() => void useCEERankedStore.getState().retryStatus()}
+    />
   );
 }
 

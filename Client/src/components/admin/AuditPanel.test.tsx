@@ -64,7 +64,7 @@ describe("操作记录", () => {
     audit.list.mockResolvedValue({ items: [], total: 0 });
     await events.click(screen.getByRole("combobox", { name: "操作" }));
     const options = await screen.findAllByRole("option");
-    expect(options).toHaveLength(16);
+    expect(options).toHaveLength(19);
     expect(options.map((option) => option.textContent).join("")).not.toMatch(/[a-z]/i);
     await events.click(screen.getByRole("option", { name: "封禁" }));
     await vi.waitFor(() =>

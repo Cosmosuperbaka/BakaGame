@@ -3,3 +3,6 @@
  * CEE 原版房的上游断线另有自己的说法，那是原版服务器那一侧的状态，不并到这里。
  */
 export const CONNECTION_LOST_TEXT = "断线中...";
+
+/** 断着线时做了一步操作给的回应，也用在要把断线说完整的地方。 */
+export const RECONNECTING_TEXT = "和服务器断开了，正在重连";

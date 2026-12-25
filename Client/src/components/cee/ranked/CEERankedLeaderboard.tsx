@@ -1,38 +1,12 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Crown, Medal } from "lucide-react";
+import { Crown } from "lucide-react";
 import type { CEERankedLeaderboard, CEERankedLeaderboardEntry } from "@bakagame/shared";
+import { RankMark } from "@/components/common/RankMark";
 import { Badge } from "@/components/ui/Badge";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { listContainer, listItem, skeletonFade } from "@/lib/motion/Choreography";
 import { cn } from "@/lib/Utils";
 import { rankedRecordLabel, rankedWinRate } from "./CEERankedFormat";
-
-/** 名次：第一名皇冠、二三名奖牌，其余等宽数字。 */
-function RankCell({ rank }: { rank: number }) {
-  if (rank <= 3) {
-    const Icon = rank === 1 ? Crown : Medal;
-    return (
-      <span
-        role="img"
-        aria-label={`第 ${rank} 名`}
-        className={cn(
-          "flex size-7 items-center justify-center rounded-full border",
-          rank === 1 ? "border-primary/50 bg-primary/10 text-primary" : "bg-muted text-foreground"
-        )}
-      >
-        <Icon className="size-4" aria-hidden="true" />
-      </span>
-    );
-  }
-  return (
-    <span
-      className="flex size-7 items-center justify-center font-mono text-xs text-muted-foreground tabular-nums"
-      aria-label={`第 ${rank} 名`}
-    >
-      {rank}
-    </span>
-  );
-}
 
 function LeaderboardRow({ entry }: { entry: CEERankedLeaderboardEntry }) {
   const rate = rankedWinRate(entry.wins, entry.losses);
@@ -45,7 +19,7 @@ function LeaderboardRow({ entry }: { entry: CEERankedLeaderboardEntry }) {
         entry.self ? "border-primary/40 bg-primary/5" : "border-transparent"
       )}
     >
-      <RankCell rank={entry.rank} />
+      <RankMark rank={entry.rank} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm font-medium">{entry.name}</span>

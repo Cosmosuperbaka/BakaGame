@@ -46,10 +46,15 @@ interface DialogContentProps extends React.ComponentPropsWithoutRef<
   className?: string;
   /** 正文滚动区：默认 `grid gap-4 p-6`，需要贴边排版的弹窗在这里收掉内边距。 */
   bodyClassName?: string;
+  /**
+   * 标题与按钮留在原处，只滚中间的 `DialogBody`：字段可能超过一屏、又要随时看得到按钮的表单用。
+   * 从这里到 `DialogBody` 之间的每一层都要是能收缩的纵向 flex。
+   */
+  framed?: boolean;
 }
 
 const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
-  ({ className, bodyClassName, children, onInteractOutside, ...props }, ref) => {
+  ({ className, bodyClassName, framed = false, children, onInteractOutside, ...props }, ref) => {
     const origin = React.useContext(DialogOriginContext);
     // 退场途中按下的那一下（比如立刻再点触发按钮重开）不算点在外面，见 useExitSafeDismiss
     const handleInteractOutside = useExitSafeDismiss(useIsPresent(), onInteractOutside);
@@ -86,16 +91,20 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
               className={cn(
                 // 窄屏两侧各留 1rem：先从宽度里扣掉边距再居中；mx-4 配 w-full 会把右缘推出视口。
                 "fixed left-1/2 top-1/2 z-modal flex max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col",
-                "overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg",
+                // 聚焦的控件被换掉时 Radix 会把焦点退回外框；它不是控件，不画聚焦环。
+                "overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg outline-none",
                 className
               )}
             >
               {/* 超出 90vh 时只有正文滚动：外框的描边、圆角与投影不被遮罩裁掉，关闭钮停在右上角；
             还有内容的那一头边缘淡出，读得出页脚的按钮在下面（DesignGuide §7）。 */}
               <div
-                ref={bodyRef}
+                // 淡出的开关是会往下继承的 CSS 变量，里面另有滚动区时外层不能设。
+                ref={framed ? undefined : bodyRef}
                 className={cn(
-                  "scrollbar-hidden scroll-fade-y grid min-h-0 gap-4 p-6 [--scroll-fade-size:2rem]",
+                  framed
+                    ? "flex min-h-0 flex-col gap-4 p-6"
+                    : "scrollbar-hidden scroll-fade-y grid min-h-0 gap-4 p-6 [--scroll-fade-size:2rem]",
                   bodyClassName
                 )}
               >
@@ -112,6 +121,19 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
   }
 );
 DialogContent.displayName = DialogPrimitive.Content.displayName;
+
+/** `framed` 弹窗里滚动的那一段；左右贴到窗口边，字段的聚焦环不被裁掉。 */
+function DialogBody({ children }: { children: React.ReactNode }) {
+  const [, ref] = useScrollFade<HTMLDivElement>("y");
+  return (
+    <div
+      ref={ref}
+      className="scrollbar-hidden scroll-fade-y -mx-6 -my-1 grid min-h-0 grid-cols-1 gap-4 px-6 py-1 [--scroll-fade-size:2rem]"
+    >
+      {children}
+    </div>
+  );
+}
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div className={cn("flex flex-col space-y-1.5 pr-8 text-left", className)} {...props} />
@@ -155,6 +177,7 @@ export {
   DialogPortal,
   DialogClose,
   DialogContent,
+  DialogBody,
   DialogHeader,
   DialogFooter,
   DialogTitle,

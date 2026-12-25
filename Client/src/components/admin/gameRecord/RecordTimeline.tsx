@@ -12,7 +12,6 @@ import {
   Vote,
   type LucideIcon,
 } from "lucide-react";
-import { gridColumns } from "@/components/admin/GridColumns";
 import type {
   ChapterView,
   EntryContent,
@@ -20,6 +19,7 @@ import type {
   GuessOutcome,
   StrikeView,
 } from "@/lib/AdminGameRecord";
+import { gridColumns } from "@/lib/GridColumns";
 import { cn } from "@/lib/Utils";
 import { GUTTER, GUTTER_COLUMNS } from "./RecordGutter";
 

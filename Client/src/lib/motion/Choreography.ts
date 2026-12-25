@@ -177,10 +177,14 @@ export const sheetSlide: Variants = {
 /** 就近弹出层的起止尺度，`popover` 变体与 CSS 关键帧共用。 */
 export const popoverScale = { enter: 0.94, exit: 0.96 } as const;
 
-/** 弹出层。自触发点方向展开，保持点击位置与浮层的视觉因果。 */
+/**
+ * 弹出层。自触发点方向展开，保持点击位置与浮层的视觉因果。
+ * 入场要写回指针：退场一开始，样式表已让收起中的浮层不接收指针，framer-motion 会把这个值记成原值，
+ * 收起途中重开就再也点不动。`revert-layer` 是交还给样式表决定，本来就不接收指针的角标不会因此变得可点。
+ */
 export const popover: Variants = {
   initial: { opacity: 0, scale: popoverScale.enter },
-  animate: { opacity: 1, scale: 1, transition: spring.swift },
+  animate: { opacity: 1, scale: 1, pointerEvents: "revert-layer", transition: spring.swift },
   exit: {
     opacity: 0,
     scale: popoverScale.exit,
