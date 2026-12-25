@@ -44,6 +44,8 @@ export const DEFAULT_OG_IMAGE_ALT = "BakaGame 分享卡片：站名与谁是卧�
  * 免得同一串地址在三个地方各写一份、改一处漏两处。
  */
 export const REPOSITORY_URL = "https://github.com/Cosmosuperbaka/BakaGame";
+/** 官方 QQ 群的加群链接。 */
+export const QQ_GROUP_URL = "https://qm.qq.com/q/yIoCHg85iK";
 
 /** 静态外壳：不执行 JS 的爬虫（百度为主）能读到的正文。 */
 export interface PageShell {

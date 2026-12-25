@@ -1,9 +1,10 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CEETournamentListEntry, CEETournamentLobbyView } from "@bakagame/shared";
 import { TooltipProvider } from "@/components/ui/Tooltip";
+import { QQ_GROUP_URL } from "@/data/PageMeta";
 import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import type { StateWatchView } from "@/lib/StateWatch";
@@ -176,10 +177,21 @@ describe("往届赛事", () => {
 });
 
 describe("新建赛事", () => {
-  it("能办赛的人才有入口；没有赛事时按能不能办赛说", () => {
+  it("没有办赛权限的点开是去哪里申请；有徽章没登录的先登录", async () => {
+    const promptLogin = vi.fn();
+    useCEEStore.setState({ promptLogin });
     open({ lobby: { tournaments: [], canCreate: false } });
-    expect(screen.queryByRole("button", { name: "新建赛事" })).toBeNull();
     expect(screen.getByText(/拥有「共建者」徽章的玩家可以办赛/)).toBeInTheDocument();
+    await press("新建赛事");
+    const dialog = within(await screen.findByRole("dialog", { name: "还没有办赛权限" }));
+    expect(dialog.getByText(/进入官方 QQ 群申请权限/)).toBeInTheDocument();
+    expect(dialog.getByRole("link", { name: "进入官方 QQ 群" })).toHaveAttribute(
+      "href",
+      QQ_GROUP_URL
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "已有徽章，去登录" }));
+    expect(promptLogin).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("填好标题建成，直接去排赛制", async () => {

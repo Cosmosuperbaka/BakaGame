@@ -6,6 +6,7 @@ import type { CEETournamentListEntry, CEETournamentLobbyView } from "@bakagame/s
 import { CEETournamentCreateDialog } from "@/components/cee/tournament/lobby/CEETournamentCreateDialog";
 import { CEETournamentEntryCard } from "@/components/cee/tournament/lobby/CEETournamentEntryCard";
 import { CEETournamentPastList } from "@/components/cee/tournament/lobby/CEETournamentPastList";
+import { CEETournamentPermitDialog } from "@/components/cee/tournament/lobby/CEETournamentPermitDialog";
 import { CEETournamentShowcase } from "@/components/cee/tournament/lobby/CEETournamentShowcase";
 import {
   CEETournamentEmpty,
@@ -170,6 +171,7 @@ export default function CEETournamentLobbyPage() {
   const tabs = LOBBY_TABS.filter((tab) => tab !== "mine" || mine > 0);
   const active = tabs.find((tab) => tab === params.get(TAB_PARAM)) ?? "running";
   const playing = view?.tournaments.filter((entry) => entry.live > 0).length ?? 0;
+  const canCreate = view?.canCreate ?? false;
   return (
     <Tabs
       value={active}
@@ -183,9 +185,11 @@ export default function CEETournamentLobbyPage() {
         title="锦标赛"
         back={BACK}
         actions={
-          view?.canCreate ? (
+          // 没有办赛权限的人也看得到入口：点开告诉他去哪里申请。
+          view ? (
             <Button
               size="sm"
+              variant={canCreate ? "default" : "outline"}
               onClick={(event) => {
                 capture(event);
                 setCreating(true);
@@ -231,7 +235,12 @@ export default function CEETournamentLobbyPage() {
         )}
       </CEETournamentShell>
       <CEETournamentCreateDialog
-        open={creating}
+        open={creating && canCreate}
+        origin={origin}
+        onClose={() => setCreating(false)}
+      />
+      <CEETournamentPermitDialog
+        open={creating && !canCreate}
         origin={origin}
         onClose={() => setCreating(false)}
       />

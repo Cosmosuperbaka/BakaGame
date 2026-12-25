@@ -30,7 +30,7 @@ import { ClientDownloadEntry } from "@/components/ClientDownloadEntry";
 // 展示版本号构建期从 changelog.json 解析（与致谢页同一真相源），整份日志不随首屏下载。
 import appVersion from "virtual:app-version";
 import { currentCommit } from "virtual:build-info";
-import { REPOSITORY_URL } from "@/data/PageMeta";
+import { QQ_GROUP_URL, REPOSITORY_URL } from "@/data/PageMeta";
 import { GAME_ROUTES } from "@bakagame/shared/values";
 import { useSiteFeatures, type SiteFeatures } from "@/lib/SiteConfig";
 import { cn } from "@/lib/Utils";
@@ -184,7 +184,7 @@ interface ExternalLink {
 }
 
 const EXTERNAL_LINKS: ExternalLink[] = [
-  { href: "https://qm.qq.com/q/yIoCHg85iK", label: "加入 QQ 群", icon: "qq" },
+  { href: QQ_GROUP_URL, label: "加入 QQ 群", icon: "qq" },
   { href: REPOSITORY_URL, label: "GitHub 仓库", icon: "github" },
   { href: "https://space.bilibili.com/354780713", label: "作者哔哩哔哩主页", icon: "bilibili" },
 ];
