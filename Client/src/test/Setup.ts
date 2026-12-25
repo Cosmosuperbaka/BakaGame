@@ -85,7 +85,10 @@ if (typeof Element.prototype.scrollIntoView === "undefined") {
   Element.prototype.scrollIntoView = () => {};
 }
 
-// Radix Select 按下时会查询、释放指针捕获，jsdom 没有这两个方法。
+// 拖动时占住指针，Radix Select 按下时查询、释放，这三个方法 jsdom 都没有。
+if (typeof Element.prototype.setPointerCapture === "undefined") {
+  Element.prototype.setPointerCapture = () => {};
+}
 if (typeof Element.prototype.hasPointerCapture === "undefined") {
   Element.prototype.hasPointerCapture = () => false;
 }
