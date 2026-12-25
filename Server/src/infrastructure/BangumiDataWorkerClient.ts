@@ -281,7 +281,10 @@ export class BangumiDataWorkerClient {
     }
     // 线程崩溃没有回包可走，主线程是它唯一的观测点：不报出去就等于没发生。
     this.logger?.error("Bangumi 数据 Worker 线程崩溃", { error });
-    return error;
+    // 在途请求会把这个错误原样回给玩家：崩溃的位置是服务器上的路径，只留在日志里。
+    const failure = new AppError("BANGUMI_DATA_UNAVAILABLE", "Bangumi 数据暂时不可用，请稍后再试");
+    failure.cause = error;
+    return failure;
   }
 
   /**
