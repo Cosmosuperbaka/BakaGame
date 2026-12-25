@@ -122,10 +122,7 @@ const involves = (event: CEEReplayEvent, ids: ReadonlySet<string>) =>
     ? ids.has(event.playerId)
     : event.playerIds.some((playerId) => ids.has(playerId));
 
-const guessMark = ({ correct, partial }: GuessEvent, attempts: number) => {
-  if (correct) return attempts === 1 ? "✔👑" : "✔✌";
-  return partial ? "💡" : "❌";
-};
+const guessMark = ({ correct, partial }: GuessEvent) => (correct ? "✔" : partial ? "💡" : "❌");
 
 /** 与服务端同一套标记串：玩家栏据此画出每一次的结果。 */
 function progressOf(events: readonly CEEReplayEvent[], maxAttempts: number | null) {
@@ -136,7 +133,7 @@ function progressOf(events: readonly CEEReplayEvent[], maxAttempts: number | nul
   for (const event of events) {
     if (event.type === "guess") {
       attempts += 1;
-      marks += guessMark(event, attempts);
+      marks += guessMark(event);
       if (event.correct) solver = event.playerId;
     } else if (event.type === "surrender") {
       surrendered = true;

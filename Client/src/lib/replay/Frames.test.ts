@@ -192,7 +192,7 @@ describe("猜角色的推导", () => {
   it("每人一张表，出手一次多一行；标记串与对局同一口径", () => {
     const boards = ceeReplayFrame(replay, last, "1234").boards;
     const mine = boards.find(({ id }) => id === ME.id)!;
-    expect(mine.marks).toBe("❌💡✔✌");
+    expect(mine.marks).toBe("❌💡✔");
     expect(mine.attempts).toBe(3);
     expect(boards.find(({ id }) => id === STORY_PLAYERS[0].id)?.marks).toBe("❌🏳️");
     const early = ceeReplayFrame(replay, 2, "1234").boards;

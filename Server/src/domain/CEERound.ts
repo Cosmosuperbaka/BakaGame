@@ -320,7 +320,6 @@ function awardCEEWinner(
     detail,
   });
   if (round.settings.nonstopMode) player.score += detail.score;
-  unit.marks += score.firstGuess ? "👑" : "✌";
   markUnitSolved(room, unit, player);
 }
 export function applyCEEGuess(

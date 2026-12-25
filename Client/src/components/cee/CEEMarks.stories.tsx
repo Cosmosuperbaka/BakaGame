@@ -15,7 +15,7 @@ export const AllMarks: Story = {
   name: "全部标记",
   render: () => (
     <div className="w-72 rounded-md border bg-panel p-3">
-      <CEEMarks name="小布丁" marks="✔✅💡👑✌🏆❌⏱️💀🏳️" />
+      <CEEMarks name="小布丁" marks="✔✅💡🏆❌⏱️💀🏳️" />
     </div>
   ),
 };

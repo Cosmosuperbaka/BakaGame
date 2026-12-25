@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, Clock, Crown, Flag, Lightbulb, Skull, Star, Trophy, X } from "lucide-react";
+import { Check, Clock, Flag, Lightbulb, Skull, Trophy, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Hint } from "@/components/ui/Tooltip";
 import { receiptMark } from "@/lib/motion/NamedMoves";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/Utils";
  * 服务端 `marks` 是逐次猜测的结果串，原版房直接沿用上游原样，客户端不改协议，
  * 只在渲染层把标记翻译成图标：结果由形状区分，颜色只做强调。
  * 逐次错误与超时是最常见的标记，取次要前景色保持整行安静；
- * 命中、首猜与获胜才着色，让该被看见的结果浮出来。
+ * 命中与获胜才着色，让该被看见的结果浮出来。
  */
 interface MarkStyle {
   icon: LucideIcon;
@@ -21,8 +21,6 @@ const MARK_STYLES: Record<string, MarkStyle> = {
   "✔": { icon: Check, label: "猜中", tone: "text-success" },
   "✅": { icon: Check, label: "猜中", tone: "text-success" },
   "💡": { icon: Lightbulb, label: "作品命中", tone: "text-warning" },
-  "👑": { icon: Crown, label: "首次猜中", tone: "text-warning" },
-  "✌": { icon: Star, label: "猜中", tone: "text-success" },
   "🏆": { icon: Trophy, label: "队伍获胜", tone: "text-warning" },
   "❌": { icon: X, label: "未命中", tone: "text-muted-foreground" },
   // 上游有的标记带变体选择符、有的不带，两种写法都要认。
@@ -37,8 +35,11 @@ const MARK_STYLES: Record<string, MarkStyle> = {
 // 兜底分支按码位切分，上游新增标记时仍能原样显示，不会静默丢字符。
 const MARK_TOKEN = /⏱️|🏳️|[\s\S]/gu;
 
-/** 孤立的选择符是上面兜底切分的残留，不单独成项。 */
-const VARIATION_SELECTOR = /^️$/u;
+/**
+ * 不单独成项的标记：孤立的选择符是上面兜底切分的残留；
+ * 「✌」「👑」是原版在「✔」之后追加的获胜记号，说的是同一件事，只画一个勾。
+ */
+const SKIPPED = /^[\uFE0F✌👑]$/u;
 
 /**
  * 猜测进度。整串作为一个图像读给读屏，逐次结果以图标呈现，
@@ -47,7 +48,7 @@ const VARIATION_SELECTOR = /^️$/u;
  */
 export function CEEMarks({ marks, name }: { marks: string; name: string }) {
   const items = (marks.match(MARK_TOKEN) ?? [])
-    .filter((token) => !VARIATION_SELECTOR.test(token))
+    .filter((token) => !SKIPPED.test(token))
     .map((token, index) => ({ token, index, style: MARK_STYLES[token] as MarkStyle | undefined }));
   if (!items.length) return null;
 

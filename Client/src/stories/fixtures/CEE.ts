@@ -870,7 +870,7 @@ export function ceeSettledRoom(): CEERoomScenario {
         {
           [HOST.id]: { status: "observing", score: 16 },
           [ME.id]: { attempts: 2, marks: "❌💡", score: 7 },
-          [PEACH.id]: { status: "solved", attempts: 2, marks: "💡✔✌", score: 13 },
+          [PEACH.id]: { status: "solved", attempts: 2, marks: "💡✔", score: 13 },
           [AZUMI.id]: { attempts: 1, marks: "❌", score: 3, ready: false },
           [KANADE.id]: { attempts: 1, marks: "❌", score: 2 },
           [LONG.id]: { score: 1 },
