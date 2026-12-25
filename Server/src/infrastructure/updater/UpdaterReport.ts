@@ -16,13 +16,15 @@ const COUNTERS = {
   characters: "新增角色",
   characterLinks: "新增角色关联",
   music: "新增曲目",
+  characterImages: "角色图片地址",
   indexFailed: "索引同步失败",
+  imageFailed: "角色图片地址没问到",
 } as const;
 
 export type UpdaterCounter = keyof typeof COUNTERS;
 
 /** 出现任何一项就按告警级记：这些是需要人看的故障，其余只是进度。 */
-const PROBLEMS: ReadonlySet<UpdaterCounter> = new Set(["failed", "indexFailed"]);
+const PROBLEMS: ReadonlySet<UpdaterCounter> = new Set(["failed", "indexFailed", "imageFailed"]);
 
 /**
  * 更新器的运行摘要：逐条结果只计数，按固定间隔合成一条日志。

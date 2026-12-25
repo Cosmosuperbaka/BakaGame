@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SubjectUpdater } from "../src/infrastructure/SubjectUpdater";
+import { EnrichmentStore } from "../src/infrastructure/EnrichmentStore";
 import { DEFAULT_REFRESH_TIERS } from "../src/infrastructure/updater/RefreshPlanner";
 import type {
   BangumiSearchIndex,
@@ -774,6 +775,49 @@ const seedAiring = (db: Database) => {
   db.query("INSERT INTO characters VALUES (701, 1, '主角', '', '?', '[]', '', 0, 0)").run();
   db.query("INSERT INTO character_subject_relations VALUES (701, 61, 1, 0)").run();
 };
+
+test("角色图片地址：核对关联时顺手记下，其余作品在每轮末尾成批补上，都不逐个角色去问", async () => {
+  await withTemp(async (directory) => {
+    const db = withRelationTables(
+      dataset(directory, [
+        { id: 61, heat: 10 },
+        { id: 62, heat: 5 },
+      ])
+    );
+    seedAiring(db);
+    db.query("INSERT INTO characters VALUES (703, 1, '老角色', '', '?', '[]', '', 0, 0)").run();
+    db.query("INSERT INTO character_subject_relations VALUES (703, 62, 1, 0)").run();
+    const image = (id: number) => `https://lain.bgm.tv/pic/crt/l/${id}.jpg`;
+    const payloads: Record<string, unknown> = {
+      ...airingPayloads(),
+      [`${API}/v0/subjects/61/characters`]: [
+        { id: 701, name: "主角", type: 1, relation: "主角", images: { large: image(701) } },
+      ],
+      [`${API}/v0/subjects/62/characters`]: [{ id: 703, images: { large: image(703) } }],
+    };
+    const { calls, fetcher } = upstream((url) =>
+      url in payloads ? { body: payloads[url] } : { status: 404 }
+    );
+    const enrichment = new EnrichmentStore();
+    const updater = new SubjectUpdater({
+      db,
+      enrichment,
+      base: API,
+      fetcher,
+      now: () => NOW_2026,
+      sleep: () => Promise.resolve(),
+    });
+    updater.markImported([62]);
+    expect(await updater.runRound()).toBe(1);
+    expect(calls.map((call) => call.url).filter((url) => url.endsWith("/characters"))).toEqual([
+      `${API}/v0/subjects/61/characters`,
+      `${API}/v0/subjects/62/characters`,
+    ]);
+    for (const id of [701, 703]) expect(enrichment.read("character", id)?.image).toBe(image(id));
+    enrichment.close();
+    db.close();
+  });
+});
 
 test("近期作品刷新时补上上游新加的角色与主题曲，新角色排进角色索引", async () => {
   await withTemp(async (directory) => {

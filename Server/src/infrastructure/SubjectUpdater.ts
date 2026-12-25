@@ -30,6 +30,8 @@ import {
   type RelationDetails,
   type RelationLists,
 } from "./SubjectRelations";
+import type { EnrichmentStore } from "./EnrichmentStore";
+import { CharacterImageSync } from "./updater/CharacterImageSync";
 import { IndexQueue } from "./updater/IndexQueue";
 import {
   DAY_MS,
@@ -86,6 +88,8 @@ export interface SubjectUpdaterOptions extends SubjectUpdaterInit {
   /** 数据集连接（Worker 内可写）。 */
   db: Database;
   search?: BangumiSearchIndex;
+  /** 回填表：配上就在每轮末尾成批补齐角色图片地址。 */
+  enrichment?: EnrichmentStore;
   tiers?: RefreshTier[];
   roundLimit?: number;
   roundDelayMs?: number;
@@ -122,6 +126,7 @@ export class SubjectUpdater {
   private readonly playerScale: number;
   private readonly planner: RefreshPlanner;
   private readonly indexQueue: IndexQueue;
+  private readonly images?: CharacterImageSync;
   private readonly roundLimit: number;
   private readonly roundDelayMs: number;
   private readonly upstream: BangumiUpstream;
@@ -169,6 +174,15 @@ export class SubjectUpdater {
       warn: (message) => this.report.problem("indexFailed", message),
     });
     this.ensureSchema();
+    this.images =
+      options.enrichment &&
+      new CharacterImageSync({
+        db: this.db,
+        store: options.enrichment,
+        getJson: this.getJson,
+        report: this.report,
+        now: this.now,
+      });
   }
 
   /**
@@ -276,7 +290,7 @@ export class SubjectUpdater {
   }
 
   /**
-   * 跑一轮：先按三层挑出到期的条目，再补玩家刚看过的条目，最后统一 flush 索引。
+   * 跑一轮：先按三层挑出到期的条目，再补玩家刚看过的条目，然后统一 flush 索引，末尾补一批角色图片地址。
    * 返回本轮成功刷新的条数。
    *
    * 只认 `paused`（备份期间）：`running` 是循环开关，由 `tick` 负责 ——
@@ -298,6 +312,7 @@ export class SubjectUpdater {
       if (await this.refresh(subjectId)) refreshed += 1;
     }
     await this.flushIndex();
+    await this.images?.run(() => this.paused);
     return refreshed;
   }
 
@@ -441,6 +456,7 @@ export class SubjectUpdater {
     now: number
   ): void {
     const written = writeRelations(this.db, subjectId, relations.lists, relations.details);
+    this.images?.save(subjectId, relations.lists.characterRows);
     this.db
       .query("INSERT OR REPLACE INTO bangumi_relation_sync (subject_id, synced_at) VALUES (?,?)")
       .run(subjectId, now);

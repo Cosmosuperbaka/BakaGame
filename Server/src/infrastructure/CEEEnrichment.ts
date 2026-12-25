@@ -5,7 +5,7 @@ import { LRUCache } from "lru-cache";
 import PQueue from "p-queue";
 import { AppError, isAppError } from "../domain/Errors";
 import { bangumiImageUrl } from "./BangumiImagePaths";
-import { EnrichmentStore, type BangumiEnrichment, type EnrichmentEntity } from "./EnrichmentStore";
+import { EnrichmentStore, pickBangumiImages, type EnrichmentEntity } from "./EnrichmentStore";
 import { BangumiUpstream } from "./BangumiUpstream";
 import type { CEEDirectoryResult, CEEImageSize } from "../shared/CEE";
 import type { CEEDataOptions, CEEImageLookupMetric } from "./CEEData";
@@ -29,35 +29,6 @@ const DirectoryPage = Type.Object({
 });
 
 const MISS_TTL_MS = 300_000;
-
-const isHttpUrl = (candidate: string | null | undefined): candidate is string => {
-  if (!candidate) return false;
-  try {
-    return ["https:", "http:"].includes(new URL(candidate).protocol);
-  } catch {
-    return false;
-  }
-};
-
-/**
- * 一次回源挑出本次要存的**原始**地址，之后按用途各取所需。只有两档，不留中间档：
- *
- * - 长条一律 `large`。`common` 比 `medium` 还低一档（且只有作品才有），不取。
- * - 方形一律 `grid`。**作品的 `grid` 是 `large` 直接裁出来的**，存它没有意义，
- *   所以只有角色落 `grid`；角色没有 `grid` 时退回 `large`，不让老缓存变空白。
- *
- * 列表框是 36~40px 的方形且按 `object-top` 裁切，竖版大图只会被裁到头顶，
- * `grid` 比例正对方框、体积也小一个量级。
- */
-function pickImages(
-  images: Record<string, string | null> | undefined,
-  entity: EnrichmentEntity
-): BangumiEnrichment {
-  const source = images ?? {};
-  const image = [source.large].find(isHttpUrl);
-  const grid = entity === "character" ? [source.grid, source.large].find(isHttpUrl) : undefined;
-  return { ...(image ? { image } : {}), ...(grid ? { grid } : {}) };
-}
 
 export interface CEECharacterSupplement {
   name?: string;
@@ -228,7 +199,8 @@ export class CEEEnrichment {
     value: string | undefined | Promise<string | undefined>;
   } {
     const persisted = this.readImage(id, entity, size);
-    if (persisted) return { source: "cache", value: persisted };
+    if (persisted || this.store.isBlank(entity, id, this.now()))
+      return { source: "cache", value: persisted };
     const key = `${entity}:${id}`;
     if (!this.apiBase) return { source: "offline", value: undefined };
     if ((this.misses.get(key) ?? 0) > this.now())
@@ -258,7 +230,7 @@ export class CEEEnrichment {
     if (raw === undefined) return undefined;
     if (!Value.Check(SubjectResponse, raw))
       throw new AppError("CEE_DATA_INVALID", "作品资料格式无效");
-    const picked = pickImages(raw.images, "subject");
+    const picked = pickBangumiImages(raw.images, "subject");
     const chosen = size === "grid" ? (picked.grid ?? picked.image) : (picked.image ?? picked.grid);
     if (!chosen) {
       this.misses.set(`subject:${id}`, this.now() + MISS_TTL_MS);
@@ -274,7 +246,7 @@ export class CEEEnrichment {
     if (!Value.Check(CharacterResponse, raw))
       throw new AppError("CEE_DATA_INVALID", "角色补充资料格式无效");
     const next = mergeCharacterSupplement(this.readCharacter(id), raw);
-    const picked = pickImages(raw.images, "character");
+    const picked = pickBangumiImages(raw.images, "character");
     const chosen = size === "grid" ? (picked.grid ?? picked.image) : (picked.image ?? picked.grid);
     this.db.transaction(() => {
       if (Object.keys(next).length)

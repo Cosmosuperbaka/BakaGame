@@ -13,6 +13,32 @@ export interface BangumiEnrichment {
   grid?: string;
 }
 
+/** 图片地址多久重问一次：图会换，旧地址不一定还打得开；没有图的也可能后来补上。 */
+export const IMAGE_RECHECK_MS = 30 * 86_400_000;
+
+const isHttpUrl = (value: string | null | undefined): value is string =>
+  !!value && URL.canParse(value) && ["https:", "http:"].includes(new URL(value).protocol);
+
+/**
+ * 从上游给的几档里挑出要存的**原始**地址，之后按用途各取所需。只有两档，不留中间档：
+ *
+ * - 长条一律 `large`。`common` 比 `medium` 还低一档（且只有作品才有），不取。
+ * - 方形一律 `grid`。**作品的 `grid` 是 `large` 直接裁出来的**，存它没有意义，
+ *   所以只有角色落 `grid`；角色没有 `grid` 时退回 `large`，不让老缓存变空白。
+ *
+ * 列表框是 36~40px 的方形且按 `object-top` 裁切，竖版大图只会被裁到头顶，
+ * `grid` 比例正对方框、体积也小一个量级。
+ */
+export function pickBangumiImages(
+  images: Record<string, string | null> | null | undefined,
+  entity: EnrichmentEntity
+): BangumiEnrichment {
+  const { large, grid } = images ?? {};
+  const image = isHttpUrl(large) ? large : undefined;
+  const square = entity === "character" ? [grid, large].find(isHttpUrl) : undefined;
+  return { ...(image ? { image } : {}), ...(square ? { grid: square } : {}) };
+}
+
 /**
  * Bangumi API 回填缓存：数据集是只读产物（或由更新器单独写），上游补来的图片地址
  * 只能落在这个独立的可写 SQLite 里。猜歌与 CEE 共用同一张表，所以建表、读取与合并写入
@@ -52,7 +78,18 @@ export class EnrichmentStore {
     return row ? (JSON.parse(row.payload) as BangumiEnrichment) : undefined;
   }
 
-  /** 合并写入：只覆盖本次给出的字段，已有的其他字段保留。 */
+  /** 问过而上游没有图，并且还没到重问的时候：不必为它再去问一次。 */
+  isBlank(entity: EnrichmentEntity, id: number, now: number): boolean {
+    return (
+      this.db
+        .query(
+          "SELECT 1 FROM enrichment WHERE entity = ? AND id = ? AND payload = '{}' AND fetched_at > ?"
+        )
+        .get(entity, id, now - IMAGE_RECHECK_MS) !== null
+    );
+  }
+
+  /** 合并写入：只覆盖本次给出的字段，已有的其他字段保留；一个字段都没给就是空记录。 */
   merge(entity: EnrichmentEntity, id: number, payload: BangumiEnrichment, fetchedAt: number): void {
     this.db
       .query<null, [string, number, string, number]>(

@@ -31,6 +31,7 @@ export interface ApiCharacter {
   type?: number;
   /** 关联关系的中文名，只有作品的角色列表接口才带。 */
   relation?: string;
+  images?: Record<string, string | null> | null;
   name?: string;
   gender?: string | null;
   summary?: string;

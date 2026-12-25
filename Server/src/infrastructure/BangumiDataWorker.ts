@@ -244,6 +244,7 @@ const createUpdater = (request: InitRequest): void => {
             db: openDataset(request.dataset.dbPath),
             // 没配搜索就不建索引适配器：否则待同步队列会一直攒着却永远没人消费。
             search: searchIndex,
+            enrichment,
             upstream,
             logger: bridgedLogger("updater"),
             ...request.updater,
