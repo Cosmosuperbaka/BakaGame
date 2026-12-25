@@ -229,6 +229,23 @@ describe("立即捡钱", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "押下" })).toBeNull());
   });
 
+  it("快捷金额点一下就填上：只给押得起的，「全部」填到余额为止", async () => {
+    open("playoffs", "betting", "predictions", (own) => ({ ...own, balance: 87, bets: [] }));
+    await userEvent.click(within(market("谁会赢")).getAllByRole("button")[0]!);
+    const amount = screen.getByRole("textbox", { name: "押" });
+    const presets = within(screen.getByRole("group", { name: "快捷金额" }));
+    expect(presets.getAllByRole("button").map(({ textContent }) => textContent)).toEqual([
+      "10",
+      "50",
+      "全部",
+    ]);
+    await userEvent.click(presets.getByRole("button", { name: "50" }));
+    expect(amount).toHaveValue("50");
+    await userEvent.click(presets.getByRole("button", { name: "全部" }));
+    expect(amount).toHaveValue("87");
+    expect(presets.getByRole("button", { pressed: true })).toHaveTextContent("全部");
+  });
+
   it("押过的只能在同一项上加注", () => {
     open("playoffs", "betting", "predictions");
     const [other, held] = within(market("谁会赢")).getAllByRole("button");
@@ -256,6 +273,28 @@ describe("立即捡钱", () => {
     );
     act(() => useCEETournamentStore.setState({ wallet: null }));
     expect(screen.queryByText("没参加")).toBeNull();
+  });
+
+  it("能参加的、我参加的、已截止的分开看，看的是哪些写进地址", async () => {
+    const { scene } = open("playoffs", "betting", "predictions");
+    const joined = new Set(
+      [...scene.wallet!.bets, ...scene.wallet!.picks].map(({ predictionId }) => predictionId)
+    );
+    const which = within(screen.getByRole("radiogroup", { name: "看哪些预测" }));
+    await userEvent.click(which.getByRole("radio", { name: `我参加的 ${joined.size}` }));
+    expect(address()).toContain("show=mine");
+    expect(screen.getByText(/押过的还能加注/)).toBeInTheDocument();
+    await userEvent.click(which.getByRole("radio", { name: /^已截止/ }));
+    expect(address()).toContain("show=done");
+    expect(screen.queryByText(/押过的还能加注/)).toBeNull();
+  });
+
+  it("没登录的写明登录给多少积分，点一下去登录", async () => {
+    open("playoffs", "betting", "predictions", () => null);
+    const before = useCEEStore.getState().requestLoginAt;
+    const mine = within(screen.getByRole("region", { name: "我的钱包" }));
+    await userEvent.click(mine.getByRole("button", { name: "登录参加" }));
+    expect(useCEEStore.getState().requestLoginAt).not.toBe(before);
   });
 
   it("今天的只能捡一次", async () => {
