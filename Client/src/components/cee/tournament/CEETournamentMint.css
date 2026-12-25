@@ -1,0 +1,104 @@
+/* 硬币与奖章：四种金属的本色自成一套、只分明暗两档，不随主题换；高光与暗部由本色混出来。 */
+:root {
+  --coin-bronze: oklch(0.62 0.11 52);
+  --coin-silver: oklch(0.74 0.014 250);
+  --coin-gold: oklch(0.78 0.14 86);
+  --coin-diamond: oklch(0.8 0.085 215);
+}
+
+:root.dark {
+  --coin-bronze: oklch(0.66 0.11 52);
+  --coin-silver: oklch(0.79 0.014 250);
+  --coin-gold: oklch(0.82 0.135 86);
+  --coin-diamond: oklch(0.86 0.075 215);
+}
+
+.cee-mint {
+  --mint: var(--coin-bronze);
+  --mint-light: color-mix(in oklab, var(--mint) 72%, white);
+  --mint-bright: color-mix(in oklab, var(--mint) 38%, white);
+  --mint-deep: color-mix(in oklab, var(--mint) 66%, black);
+
+  overflow: visible;
+}
+
+.cee-mint[data-metal="silver"] {
+  --mint: var(--coin-silver);
+}
+
+.cee-mint[data-metal="gold"] {
+  --mint: var(--coin-gold);
+}
+
+.cee-mint[data-metal="diamond"] {
+  --mint: var(--coin-diamond);
+}
+
+/* 还没拿到的：只剩压印的轮廓，褪成纸面上的灰。 */
+.cee-mint[data-locked] {
+  --mint: color-mix(in oklab, var(--muted-foreground) 45%, var(--card));
+
+  opacity: 0.5;
+}
+
+.cee-mint-bright {
+  stop-color: var(--mint-bright);
+}
+
+.cee-mint-light {
+  stop-color: var(--mint-light);
+}
+
+.cee-mint-base {
+  stop-color: var(--mint);
+}
+
+.cee-mint-deep {
+  stop-color: var(--mint-deep);
+}
+
+.cee-mint [data-face="bright"] {
+  fill: var(--mint-bright);
+}
+
+.cee-mint [data-face="light"] {
+  fill: var(--mint-light);
+}
+
+.cee-mint [data-face="base"] {
+  fill: var(--mint);
+}
+
+.cee-mint [data-face="deep"] {
+  fill: var(--mint-deep);
+}
+
+/* 币边的滚齿：细密的短划围成一圈。 */
+.cee-mint-reeds {
+  fill: none;
+  stroke: var(--mint-deep);
+  stroke-width: 3;
+  stroke-dasharray: 1.14 1.14;
+  opacity: 0.55;
+}
+
+/* 浮雕：图案右下方压一道暗影，左上方提一道亮边。 */
+.cee-mint-relief {
+  filter: drop-shadow(0.8px 1px 0 var(--mint-deep)) drop-shadow(-0.4px -0.5px 0 var(--mint-bright));
+}
+
+.cee-mint-glint {
+  fill: none;
+  stroke: var(--mint-bright);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.cee-mint-shine {
+  fill: var(--mint-bright);
+  opacity: 0.5;
+}
+
+.cee-mint[data-locked] .cee-mint-shine {
+  display: none;
+}
