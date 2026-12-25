@@ -1,7 +1,11 @@
 import { useId, useState, type ReactNode } from "react";
 import { CircleQuestionMark } from "lucide-react";
 import type { CEETournamentRatingPart } from "@bakagame/shared";
-import { CEE_TOURNAMENT_RATING_WEIGHTS } from "@bakagame/shared/values";
+import {
+  CEE_TOURNAMENT_RATING_GOOD as GOOD,
+  CEE_TOURNAMENT_RATING_POOR as POOR,
+  CEE_TOURNAMENT_RATING_WEIGHTS,
+} from "@bakagame/shared/values";
 import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
 import {
@@ -9,9 +13,7 @@ import {
   METRIC_TEXT,
   metricValue,
   PLAYER_METRICS,
-  RATING_GOOD,
   RATING_PARTS,
-  RATING_POOR,
 } from "@/lib/tournament/Stats";
 import "../CEETournament.css";
 
@@ -45,9 +47,9 @@ export function CEETournamentStatFilters({ children }: { children: ReactNode }) 
             就是平均水平。没几个人猜中的题分量更重，人人都猜中的题分量更轻。
           </p>
           <p>
-            Rating 在 {metricValue("rating", RATING_GOOD)} 及以上写成
-            <span className="text-success">绿色</span>，{metricValue("rating", RATING_POOR)}{" "}
-            及以下写成<span className="text-destructive">红色</span>，中间是灰色。
+            Rating 在 {metricValue("rating", GOOD)} 及以上写成
+            <span className="text-success">绿色</span>，{metricValue("rating", POOR)} 及以下写成
+            <span className="text-destructive">红色</span>，中间是灰色。
           </p>
           <dl className="cee-rating-parts">
             {PARTS.map(([part, weight]) => (

@@ -55,6 +55,26 @@ it("开打后先看谁在赢，再是赛制走到哪；参赛身份跟在对局�
   expect(order().slice(0, 5)).toEqual(["正在打", "你已参赛", "赛制", "公告", "规则"]);
 });
 
+it("打完后名次下面公布 MVP 与 EVP，没打完时不提", () => {
+  const { unmount } = show("playoffs");
+  expect(order().some((title) => title!.includes("MVP"))).toBe(false);
+  unmount();
+  const scene = tournamentScene("finished");
+  render(page(scene));
+  const nameOf = (memberId: string) => scene.view.players.find(({ id }) => id === memberId)!.label;
+  for (const title of ["MVP", "EVP"] as const) {
+    const names = scene.view.stars.flatMap((star) =>
+      star.title === title ? [nameOf(star.memberId)] : []
+    );
+    const rows = within(screen.getByRole("list", { name: title })).getAllByRole("listitem");
+    expect(rows).toHaveLength(names.length);
+    rows.forEach((row, index) => {
+      expect(within(row).getByText(names[index]!)).toBeInTheDocument();
+      expect(within(row).getByText("Rating")).toBeInTheDocument();
+    });
+  }
+});
+
 it("点邀请链接进来的，开打后也先看到报名", () => {
   show("major", "guest", "?invite=ABCD2345EFGH");
   expect(order().slice(0, 3)).toEqual(["凭邀请码参赛", "正在打", "接下来的对局"]);
@@ -93,7 +113,7 @@ it("一场都没排时不说「别的」，自己有场次才说", () => {
 
 it("打完了先看成绩", () => {
   show("finished");
-  expect(order().slice(0, 3)).toEqual(["最终成绩", "赛制", "公告"]);
+  expect(order().slice(0, 4)).toEqual(["最终成绩", "MVP 与 EVP", "赛制", "公告"]);
 });
 
 it.each([

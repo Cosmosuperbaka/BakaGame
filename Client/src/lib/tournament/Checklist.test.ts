@@ -96,6 +96,27 @@ describe("开赛还差什么", () => {
     ]);
   });
 
+  it("说好手动颁的奖项，赛事打完还没挑人才提醒", () => {
+    const starRules = {
+      MVP: { by: "host" as const, memberIds: [] },
+      EVP: { by: "host" as const, memberIds: [] },
+    };
+    const over = { ...scene("finished"), starRules };
+    expect(tournamentChecklist(over, Date.now())).toMatchObject([
+      {
+        key: "stars",
+        text: "MVP 和 EVP 还没颁发",
+        path: expect.stringMatching(/\/manage\/stars$/),
+      },
+    ]);
+    const given = { ...starRules, MVP: { by: "host" as const, memberIds: [over.players[0]!.id] } };
+    expect(tournamentChecklist({ ...over, starRules: given }, Date.now())[0]!.text).toBe(
+      "EVP 还没颁发"
+    );
+    expect(keys(scene("finished"))).not.toContain("stars");
+    expect(keys({ ...scene("playoffs"), starRules })).not.toContain("stars");
+  });
+
   it("约好的抽签到点才算一件事，没到点的不催", () => {
     const planned = scene("drawPlanned");
     const at = nextDrawAt(planned.stages)!;

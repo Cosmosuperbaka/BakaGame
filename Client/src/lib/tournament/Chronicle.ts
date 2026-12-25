@@ -365,18 +365,3 @@ export function chronicleStages({
     };
   });
 }
-
-// ---------- 名次与奖项 ----------
-
-/** 各个奖项给了谁，次序同记录：最有价值选手在前。 */
-export function chronicleStars(
-  { stars }: Pick<CEETournamentChronicle, "stars">,
-  entrants: TournamentEntrants
-): Array<{ title: string; names: string[] }> {
-  return [...new Set(stars.map(({ title }) => title))].map((title) => ({
-    title,
-    names: stars
-      .filter((star) => star.title === title)
-      .map(({ memberId }) => entrants.get(memberId)!.name),
-  }));
-}

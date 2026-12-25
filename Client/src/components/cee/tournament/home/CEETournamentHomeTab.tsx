@@ -32,6 +32,7 @@ import { CEETournamentPodium } from "../CEETournamentPodium";
 import { CEETournamentRoster } from "./CEETournamentRoster";
 import { CEETournamentRulesSheet } from "./CEETournamentRulesSheet";
 import { useCEETournamentScope } from "../CEETournamentScope";
+import { CEETournamentStars } from "../stars/CEETournamentStars";
 import { CEETournamentEmpty, CEETournamentSection } from "../CEETournamentShell";
 import {
   CEETournamentExhibitionTag,
@@ -241,6 +242,7 @@ export function CEETournamentHomeTab() {
     <div className="space-y-10">
       <CEETournamentOwnMatch />
       {phase === "finished" ? <Results /> : <CEETournamentDrawCards />}
+      <CEETournamentStars />
       {phase === "upcoming" ? <About enroll={enroll} /> : null}
       {phase === "upcoming" ? <Matches /> : null}
       {phase === "running" ? (

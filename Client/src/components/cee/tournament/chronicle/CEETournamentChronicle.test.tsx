@@ -51,6 +51,17 @@ it("没决出名次的没有领奖台与排名页，名单不全的写明原因�
   expect(screen.queryByText("参赛")).toBeNull();
 });
 
+it("评过奖的写出 MVP 与 EVP；没有选手数据，不留去看数据的入口", () => {
+  open("trios", "home");
+  expect(screen.getByRole("heading", { name: "MVP 与 EVP" })).toBeInTheDocument();
+  const listed = (title: string) =>
+    within(screen.getByRole("list", { name: title })).getAllByRole("listitem");
+  expect(listed("MVP")).toHaveLength(1);
+  expect(listed("EVP")).toHaveLength(5);
+  expect(screen.queryByText("Rating")).toBeNull();
+  expect(screen.queryByText("看选手数据")).toBeNull();
+});
+
 it("点开一场，写出每个人的分是怎么来的", async () => {
   const events = open("year", "bracket");
   await events.click(screen.getByRole("button", { name: /^决赛：/ }));

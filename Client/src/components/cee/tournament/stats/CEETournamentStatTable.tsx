@@ -1,7 +1,7 @@
 import { Fragment, useState, type MouseEvent } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowDown } from "lucide-react";
-import type { CEETournamentMetric } from "@bakagame/shared";
+import type { CEETournamentMetric, CEETournamentStarTitle } from "@bakagame/shared";
 import { RankMark } from "@/components/common/RankMark";
 import { Button } from "@/components/ui/Button";
 import {
@@ -27,6 +27,7 @@ import {
 } from "@/lib/tournament/Stats";
 import { cn } from "@/lib/Utils";
 import { CEETournamentOwnMark } from "../CEETournamentOwnMark";
+import { CEETournamentStarMark } from "../stars/CEETournamentStarMark";
 import { CEETournamentMetricValue } from "./CEETournamentMetricValue";
 import "../CEETournament.css";
 
@@ -41,6 +42,7 @@ function Row({
   sort,
   visibility,
   own,
+  star,
   onOpen,
 }: {
   ranked: Ranked;
@@ -48,9 +50,15 @@ function Row({
   sort: CEETournamentMetric;
   visibility: (metric: CEETournamentMetric) => string | undefined;
   own: boolean;
+  star: CEETournamentStarTitle | undefined;
   onOpen?: (row: StatRow, event: MouseEvent) => void;
 }) {
-  const name = <span className="truncate font-serif text-base font-semibold">{row.name}</span>;
+  const name = (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className="truncate font-serif text-base font-semibold">{row.name}</span>
+      {star ? <CEETournamentStarMark title={star} /> : null}
+    </span>
+  );
   return (
     <motion.tr
       layout="position"
@@ -77,6 +85,7 @@ function Row({
           <button
             type="button"
             aria-label={`${row.name}的详细数据`}
+            aria-description={star}
             className="cee-row-button flex max-w-full cursor-pointer"
             onClick={(event) => onOpen(row, event)}
           >
@@ -118,6 +127,7 @@ export function CEETournamentStatTable({
   sort: wanted,
   onSort,
   own,
+  stars,
   onOpen,
 }: {
   rows: readonly StatRow[];
@@ -127,6 +137,8 @@ export function CEETournamentStatTable({
   sort: CEETournamentMetric;
   onSort: (metric: CEETournamentMetric) => void;
   own: ReadonlySet<string>;
+  /** 谁评上了 MVP 或 EVP；队伍榜不用。 */
+  stars?: ReadonlyMap<string, CEETournamentStarTitle>;
   onOpen?: (row: StatRow, event: MouseEvent) => void;
 }) {
   const sort = metrics.includes(wanted) ? wanted : "rating";
@@ -228,6 +240,7 @@ export function CEETournamentStatTable({
                 sort={sort}
                 visibility={visibility}
                 own={own.has(entry.row.id)}
+                star={stars?.get(entry.row.id)}
                 onOpen={onOpen}
               />
             </Fragment>

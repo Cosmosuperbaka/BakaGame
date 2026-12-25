@@ -85,6 +85,9 @@ export type CEETournamentCoin = (typeof CEE_TOURNAMENT_COINS)[number];
 export const ceeTournamentCoinTiers = (tiers: readonly number[], live: number): number[] =>
   tiers.map((tier) => Math.max(1, Math.min(tier, live)));
 
+/** 主办方颁奖时，MVP 与 EVP 各最多几位。 */
+export const CEE_TOURNAMENT_STAR_LIMITS = { MVP: 1, EVP: 10 } as const;
+
 /**
  * 押对的一注派回多少：全部彩池由押对的几个选项平分，再按各人在那一项里的份额分；至少拿回本金。
  * 服务端结算与页面上的预估用同一条。

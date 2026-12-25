@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
-import type { CEETournamentMemberView } from "@bakagame/shared";
+import type {
+  CEETournamentMemberView,
+  CEETournamentStar,
+  CEETournamentStarRules,
+} from "@bakagame/shared";
 import type { TournamentManagePart } from "@/lib/tournament/Labels";
 import { tournamentPageScene } from "@/stories/CEETournamentPageScene";
 import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
@@ -132,6 +136,41 @@ const nothing = () => ({
   predictions: { ...panelScene("betting").predictions, predictions: [], board: [], gamblers: 0 },
 });
 export const 预测还没开过: Story = manage("major", "predictions", { query: BETS, more: nothing });
+
+const awards = (
+  moment: "finished" | "playoffs",
+  starRules: CEETournamentStarRules,
+  stars?: CEETournamentStar[]
+): Story =>
+  manage(moment, "stars", {
+    alter: ({ view, self }) => ({
+      self,
+      view: { ...view, starRules, stars: stars ?? view.stars },
+    }),
+    more: () => ({ stats: panelScene(moment).stats }),
+  });
+const BY_DATA: CEETournamentStarRules = { MVP: { by: "data" }, EVP: { by: "data" } };
+export const 奖项系统评选: Story = awards("finished", BY_DATA);
+export const 奖项打到一半: Story = awards("playoffs", BY_DATA);
+/** 时间到了，还有对局没打。 */
+export const 奖项评不出来: Story = awards("finished", BY_DATA, []);
+/** 从系统评的那几位改起。 */
+export const 奖项手动颁发: Story = {
+  ...奖项系统评选,
+  play: async () => {
+    const page = within(document.body);
+    for (const title of ["MVP", "EVP"]) {
+      const group = await page.findByRole("group", { name: `${title} 怎么评` });
+      await userEvent.click(within(group).getByRole("radio", { name: /手动颁发/ }));
+    }
+  },
+};
+/** 说好手动颁发、还没挑人；EVP 不设。 */
+export const 奖项还没挑人: Story = awards(
+  "finished",
+  { MVP: { by: "host", memberIds: [] }, EVP: { by: "none" } },
+  []
+);
 
 export const 赛事通行证还没开: Story = manage("signup", "predictions", { more: nothing });
 export const 赛事通行证排好了: Story = {

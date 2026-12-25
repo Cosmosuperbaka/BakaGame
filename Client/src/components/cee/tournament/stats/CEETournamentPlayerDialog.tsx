@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import { ChevronRight } from "lucide-react";
+import type { CEETournamentStarTitle } from "@bakagame/shared";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import { spring } from "@/lib/motion/Transitions";
@@ -16,6 +17,7 @@ import {
   type StatRow,
 } from "@/lib/tournament/Stats";
 import { useCEETournamentScope } from "../CEETournamentScope";
+import { CEETournamentStarMark } from "../stars/CEETournamentStarMark";
 import { CEETournamentMetricValue } from "./CEETournamentMetricValue";
 import "../CEETournament.css";
 
@@ -109,6 +111,7 @@ export function CEETournamentPlayerDialog({
   open,
   row,
   rank,
+  star,
   rows,
   matches,
   origin,
@@ -119,6 +122,7 @@ export function CEETournamentPlayerDialog({
   row: StatRow | null;
   /** 题数还少的没有名次。 */
   rank: number | null;
+  star: CEETournamentStarTitle | undefined;
   rows: readonly StatRow[];
   matches: readonly StatMatch[];
   origin: OriginPoint | null;
@@ -132,7 +136,10 @@ export function CEETournamentPlayerDialog({
           <div className="grid grid-cols-1 gap-5">
             <div className="flex items-end gap-4 pr-8">
               <div className="min-w-0 flex-1">
-                <DialogTitle className="truncate font-serif text-2xl">{row.name}</DialogTitle>
+                <DialogTitle className="flex items-center gap-2 font-serif text-2xl">
+                  <span className="truncate">{row.name}</span>
+                  {star ? <CEETournamentStarMark title={star} /> : null}
+                </DialogTitle>
                 <DialogDescription>
                   {[row.note, `打了 ${row.matches} 场`, `${row.stats.questions} 题`]
                     .filter(Boolean)

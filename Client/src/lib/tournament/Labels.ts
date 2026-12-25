@@ -74,6 +74,7 @@ export const TOURNAMENT_MANAGE_PARTS = [
   "people",
   "matches",
   "predictions",
+  "stars",
   "info",
 ] as const;
 export type TournamentManagePart = (typeof TOURNAMENT_MANAGE_PARTS)[number];
@@ -83,6 +84,7 @@ export const TOURNAMENT_MANAGE_TEXT: Record<TournamentManagePart, string> = {
   people: "人员",
   matches: "对局",
   predictions: "预测",
+  stars: "奖项",
   info: "信息",
 };
 

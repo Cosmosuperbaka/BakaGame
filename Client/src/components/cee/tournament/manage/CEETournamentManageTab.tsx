@@ -22,6 +22,7 @@ import { CEETournamentPredictionPanel } from "../predictions/CEETournamentPredic
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentRulesPanel } from "./CEETournamentRulesPanel";
 import { CEETournamentStageEditor } from "../stages/CEETournamentStageEditor";
+import { CEETournamentStarsPanel } from "../stars/CEETournamentStarsPanel";
 import {
   ceeTournamentDraftKey,
   useCEETournamentDraftStore,
@@ -37,7 +38,7 @@ function ChronicleInfo() {
   );
 }
 
-/** 赛制、规则、人员、对局、预测与赛事信息各一块。切走或离开赛事页再回来，没保存的草稿都还在。 */
+/** 赛制、规则、人员、对局、预测、奖项与赛事信息各一块。切走或离开赛事页再回来，没保存的草稿都还在。 */
 function Parts() {
   const { view } = useCEETournamentScope();
   const navigate = useNavigate();
@@ -53,6 +54,8 @@ function Parts() {
   const info = useCEETournamentDraft(view.id, "info", view.info, view.revision);
   const savedTeams = useMemo(() => teamDrafts(view.teams), [view.teams]);
   const teams = useCEETournamentDraft(view.id, "people", savedTeams, view.revision);
+  // 进得了管理页的人一定看得到怎么评。
+  const stars = useCEETournamentDraft(view.id, "stars", view.starRules!, view.revision);
   // 赛事通行证的数据只在开着那一块时才有，草稿归它自己管，这里只看有没有没保存的。
   const pickem = useCEETournamentDraftStore(
     ({ drafts }) => drafts[ceeTournamentDraftKey(view.id, "pickem")]?.dirty ?? false
@@ -64,6 +67,7 @@ function Parts() {
     rules: rules.dirty,
     people: teams.dirty,
     predictions: pickem,
+    stars: stars.dirty,
     info: info.dirty,
   };
   return (
@@ -106,6 +110,9 @@ function Parts() {
       </TabsKeepAlive>
       <TabsKeepAlive value="predictions">
         <CEETournamentPredictionPanel />
+      </TabsKeepAlive>
+      <TabsKeepAlive value="stars">
+        <CEETournamentStarsPanel draft={stars} />
       </TabsKeepAlive>
       <TabsKeepAlive value="info">
         <CEETournamentInfoPanel draft={info} />

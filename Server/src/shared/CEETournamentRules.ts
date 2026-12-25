@@ -8,6 +8,7 @@ import {
   CEE_TOURNAMENT_LIMITS as LIMITS,
   CEE_TOURNAMENT_REGISTRATION_MODES,
   CEE_TOURNAMENT_STAFF,
+  CEE_TOURNAMENT_STAR_LIMITS,
   CEE_TOURNAMENT_VISIBILITIES,
 } from "./CEETournamentValues";
 
@@ -387,3 +388,21 @@ export const CEETournamentLiveDrawSchema = t.Object(
   strict
 );
 export type CEETournamentLiveDraw = Static<typeof CEETournamentLiveDrawSchema>;
+
+// ---------- 奖项 ----------
+
+/** 一个奖项怎么评：系统按数据评、主办方颁给谁，或不设。 */
+const starRule = (most: number) =>
+  t.Union([
+    t.Object({ by: t.Literal("data") }, strict),
+    t.Object(
+      { by: t.Literal("host"), memberIds: t.Array(id, { maxItems: most, uniqueItems: true }) },
+      strict
+    ),
+    t.Object({ by: t.Literal("none") }, strict),
+  ]);
+export const CEETournamentStarRulesSchema = t.Object(
+  { MVP: starRule(CEE_TOURNAMENT_STAR_LIMITS.MVP), EVP: starRule(CEE_TOURNAMENT_STAR_LIMITS.EVP) },
+  strict
+);
+export type CEETournamentStarRules = Static<typeof CEETournamentStarRulesSchema>;

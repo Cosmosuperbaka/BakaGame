@@ -463,6 +463,14 @@ export const coinShine = {
     transition: { duration: duration.slow * 2, delay: duration.base, ease: ease.inOut },
   },
 } as const;
+/** 奖章挂出来：捏着绶带垂下来，晃两下停住。 */
+export const medalHang = {
+  /** 每一枚比上一枚晚多久。 */
+  step: 0.08,
+  initial: { opacity: 0, rotate: -18 },
+  animate: { opacity: 1, rotate: 0 },
+  transition: { ...spring.swing, opacity: { duration: duration.base } },
+} as const;
 /** 掉到斩杀线下面：一刀从左划到右。 */
 export const killSlash = {
   initial: { scaleX: 0 },

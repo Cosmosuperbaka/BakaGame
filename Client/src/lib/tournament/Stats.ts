@@ -10,6 +10,8 @@ import type {
   CEETournamentView,
 } from "@bakagame/shared";
 import {
+  CEE_TOURNAMENT_RATING_GOOD as GOOD,
+  CEE_TOURNAMENT_RATING_POOR as POOR,
   CEE_TOURNAMENT_RATING_SMOOTHING as SMOOTHING,
   CEE_TOURNAMENT_RATING_WEIGHTS as WEIGHTS,
   ceeTournamentBaseline,
@@ -94,15 +96,12 @@ export function metricValue(metric: CEETournamentMetric, value: number): string 
   return metric === "push" || unit ? `${value.toFixed(1)}${unit}` : String(value);
 }
 
-/** 与 HLTV 同样的两道线：到了这里算打得好，到了那里算没打好，中间是平均水平。 */
-export const RATING_GOOD = 1.05;
-export const RATING_POOR = 0.95;
 export type RatingTone = "good" | "even" | "poor";
 /** 按写出来的两位小数判断：写着同一个数的两个人，颜色一定相同。 */
 export function ratingTone(rating: number): RatingTone {
   const shown = Number(metricValue("rating", rating));
-  if (shown >= RATING_GOOD) return "good";
-  return shown <= RATING_POOR ? "poor" : "even";
+  if (shown >= GOOD) return "good";
+  return shown <= POOR ? "poor" : "even";
 }
 
 /** 榜上的一行：一名选手，或一支队伍。 */

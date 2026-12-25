@@ -14,6 +14,7 @@ import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import { tournamentWatchPath } from "@/lib/tournament/Labels";
+import { starTitles } from "@/lib/tournament/Stars";
 import {
   PLAYER_METRICS,
   playerRows,
@@ -55,6 +56,7 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
   );
   const players = useMemo(() => playerRows(matches, entrants, view), [matches, entrants, view]);
   const teams = useMemo(() => teamRows(matches, view), [matches, view]);
+  const stars = useMemo(() => starTitles(view), [view]);
   if (!every.length)
     return (
       <CEETournamentEmpty icon={ChartColumn}>
@@ -141,6 +143,7 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
           sort={sort}
           onSort={chooseSort}
           own={own}
+          stars={stars}
           onOpen={open}
         />
       )}
@@ -151,6 +154,7 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
         open={detail?.open ?? false}
         row={row}
         rank={rankRows(players, "rating").find((entry) => entry.row === row)?.rank ?? null}
+        star={row ? stars.get(row.id) : undefined}
         rows={players}
         matches={matches}
         origin={detail?.origin ?? null}

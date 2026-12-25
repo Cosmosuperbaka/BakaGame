@@ -17,6 +17,10 @@ const PARTS = Object.keys(CEE_TOURNAMENT_RATING_WEIGHTS) as CEETournamentRatingP
 /** 算赛事 Rating 时另补这么多题的平均表现：只打过一两题的人不会冲到榜首。 */
 export const CEE_TOURNAMENT_RATING_SMOOTHING = 10;
 
+/** 与 HLTV 同样的两道线：到了 GOOD 算打得好，到了 POOR 算没打好，中间是平均水平。 */
+export const CEE_TOURNAMENT_RATING_GOOD = 1.05;
+export const CEE_TOURNAMENT_RATING_POOR = 0.95;
+
 /** 可以累加的各项数据，只算正常结算的题。 */
 export interface CEETournamentStats {
   /** 他这一方参加的题数；作废的、加赛里没上场的不算。 */

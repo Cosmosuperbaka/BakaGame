@@ -10,12 +10,10 @@ import {
   chronicleLine,
   chronicleMatchup,
   chronicleStages,
-  chronicleStars,
   daysText,
   pastDate,
   pastSpan,
 } from "./Chronicle";
-import { tournamentEntrants } from "./Entrants";
 
 const entrants = new Map(["甲", "乙", "丙", "丁"].map((id) => [id, { id, name: id, members: [] }]));
 const side = (
@@ -227,14 +225,5 @@ describe("往届的一个阶段", () => {
     expect(rooms!.heats[0]!.title).toBe("双败淘汰赛 · 胜者组第一轮 · A 组");
     expect(final!.board.kind).toBe("single");
     expect(final!.heats[0]!.title).toBe("决赛");
-  });
-
-  it("奖项按记录的次序分开列", () => {
-    const view = chronicleView("trios");
-    const stars = chronicleStars(view.chronicle!, tournamentEntrants(view));
-    expect(stars.map(({ title, names }) => [title, names.length])).toEqual([
-      ["MVP", 1],
-      ["EVP", 5],
-    ]);
   });
 });

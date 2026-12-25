@@ -60,6 +60,7 @@ import {
   revokeCEETournamentInvites,
   withdrawFromCEETournament,
 } from "../../domain/tournament/CEETournamentRoster";
+import { changeCEETournamentStars } from "../../domain/tournament/CEETournamentStars";
 import {
   betCEETournament,
   blankCEETournamentWallet,
@@ -481,6 +482,10 @@ export class CEETournamentService {
     "cee.tournament.pickem": (watch, { tournamentId, revision, pickem }) =>
       this.manage(watch, tournamentId, (record) =>
         changeCEETournamentPickem(record, revision, pickem, this.now(), createId)
+      ),
+    "cee.tournament.stars": (watch, { tournamentId, revision, stars }) =>
+      this.manage(watch, tournamentId, (record) =>
+        changeCEETournamentStars(record, revision, stars)
       ),
     "cee.tournament.predictionCreate": (watch, { tournamentId, specs }) =>
       this.manage(watch, tournamentId, (record) =>

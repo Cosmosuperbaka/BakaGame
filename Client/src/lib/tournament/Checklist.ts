@@ -1,6 +1,7 @@
 import type { CEETournamentStageView, CEETournamentView } from "@bakagame/shared";
 import { SEEDS_FOCUS, tournamentManagePath, tournamentPath } from "./Labels";
 import { freeSeats, freeSeatsText } from "./StageCards";
+import { missingStars } from "./Stars";
 
 // ==================== 还差什么 ====================
 // 管理页顶部的一条，也是页签上的数目：只列主办方现在就能动手的事，每件都指到能做它的地方。
@@ -16,6 +17,12 @@ export interface ChecklistItem {
 /** 好几个阶段都有同一件事时只写一条，点过去先看第一个。 */
 const stageNames = (stages: readonly Pick<CEETournamentStageView, "name">[]) =>
   stages.length > 1 ? `${stages.length} 个阶段` : `「${stages[0]!.name}」`;
+
+/** 还有名额空着的阶段：只有一个时写明差几方。 */
+const seatsText = (short: readonly CEETournamentStageView[]) =>
+  short.length > 1
+    ? `${short.length} 个阶段还有空着的名额`
+    : `「${short[0]!.name}」${freeSeatsText(short[0]!)}`;
 
 /** 约好了时间、到点还没开始抽的。 */
 const lateDraw =
@@ -39,9 +46,23 @@ export function nextDrawAt(
   return times.length ? Math.min(...times) : null;
 }
 
+/** 说好手动颁、打完还没挑人的奖项；看不到怎么评的人没有这一条。 */
+const starsText = ({ starRules }: Pick<CEETournamentView, "starRules">) => {
+  const missing = starRules ? missingStars(starRules) : [];
+  return missing.length ? `${missing.join(" 和 ")} 还没颁发` : null;
+};
+
 type View = Pick<
   CEETournamentView,
-  "id" | "phase" | "locked" | "stages" | "players" | "members" | "matches" | "unanswered"
+  | "id"
+  | "phase"
+  | "locked"
+  | "stages"
+  | "players"
+  | "members"
+  | "matches"
+  | "unanswered"
+  | "starRules"
 >;
 
 export function tournamentChecklist(view: View, now: number): ChecklistItem[] {
@@ -57,8 +78,12 @@ export function tournamentChecklist(view: View, now: number): ChecklistItem[] {
     add("expired", `${expired} 场过了时间还没结果`, `${manage("matches")}?show=expired`, true);
   // 押了的人在等结果，赛事打完了也要公布。
   if (unanswered) add("answers", `${unanswered} 项预测等你公布结果`, manage("predictions"));
-  // 赛事已经结束：没排完、没抽完的都不必再补。
-  if (phase === "finished") return items;
+  // 赛事已经结束：没排完、没抽完的都不必再补，只剩颁奖。
+  if (phase === "finished") {
+    const stars = starsText(view);
+    if (stars) add("stars", stars, manage("stars"));
+    return items;
+  }
 
   const due = stages.filter(lateDraw(now));
   if (due.length)
@@ -77,13 +102,7 @@ export function tournamentChecklist(view: View, now: number): ChecklistItem[] {
     add("teamless", `${teamless} 名选手还没分队`, `${manage("people")}?who=teamless`);
   const short = stages.filter((stage) => freeSeats(stage) > 0);
   if (players.length && short.length)
-    add(
-      "seeds",
-      short.length > 1
-        ? `${short.length} 个阶段还有空着的名额`
-        : `「${short[0]!.name}」${freeSeatsText(short[0]!)}`,
-      `${manage("format")}?stage=${short[0]!.id}&${SEEDS_FOCUS}`
-    );
+    add("seeds", seatsText(short), `${manage("format")}?stage=${short[0]!.id}&${SEEDS_FOCUS}`);
   // 定对阵、排时间都要等整个赛制锁定，没锁定时只提锁定这一件。
   if (!locked) {
     if (stages.length) add("lock", "赛制还没锁定，锁定后才能定对阵", manage("format"));

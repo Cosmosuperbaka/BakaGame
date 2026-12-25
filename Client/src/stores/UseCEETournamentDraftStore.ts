@@ -11,6 +11,7 @@ export const CEE_TOURNAMENT_DRAFT_TEXT = {
   people: "队伍",
   info: "赛事信息",
   pickem: "赛事通行证的设置",
+  stars: "奖项",
   pick: "竞猜的选择",
 } as const;
 export type CEETournamentDraftPart = keyof typeof CEE_TOURNAMENT_DRAFT_TEXT;

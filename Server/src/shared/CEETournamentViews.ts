@@ -16,9 +16,11 @@ import type {
   CEETournamentRuleOverrides,
   CEETournamentRuling,
   CEETournamentStage,
+  CEETournamentStarRules,
   CEETournamentUnit,
 } from "./CEETournamentRules";
-import type { CEETournamentPackedStats } from "./CEETournamentStats";
+import type { CEETournamentStarPick } from "./CEETournamentStars";
+import type { CEETournamentPackedStats, CEETournamentPlayerTotal } from "./CEETournamentStats";
 import type { CEE_TOURNAMENT_PHASES, CEETournamentStaffRole } from "./CEETournamentValues";
 
 // ---------- 大厅 ----------
@@ -326,6 +328,12 @@ export interface CEETournamentBoard {
   rows: CEETournamentStanding[];
 }
 
+/** 评出来的一位 MVP 或 EVP。 */
+export interface CEETournamentStar extends CEETournamentStarPick {
+  /** 他在整个赛事里的数据；一场都没打过为 null。 */
+  total: Omit<CEETournamentPlayerTotal, "memberId"> | null;
+}
+
 // ---------- 赛事页 ----------
 
 /**
@@ -380,6 +388,10 @@ export interface CEETournamentView {
   matches: CEETournamentMatchEntry[];
   stages: CEETournamentStageView[];
   boards: CEETournamentBoard[];
+  /** MVP 与 EVP，MVP 在前。赛事结束才公布，之前与看不到赛况时为空；往届的在 chronicle 里。 */
+  stars: CEETournamentStar[];
+  /** 两个奖项各怎么评；只告诉管理员，其余人为 null。 */
+  starRules: CEETournamentStarRules | null;
   /** 往届记录：赛程与名次都在这里，上面三项为空。看不到赛况、或不是往届记录时为 null。 */
   chronicle: CEETournamentChronicle | null;
   /** 此刻还能参加的预测有几项。 */

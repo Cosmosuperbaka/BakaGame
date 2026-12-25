@@ -24,6 +24,8 @@ export const spring = {
   wobble: { type: "spring", stiffness: 240, damping: 21, mass: 1 },
   /** 收回来源：起步快、几乎不回弹，配反向初速度做蓄力 */
   recall: { type: "spring", stiffness: 520, damping: 34, mass: 0.9 },
+  /** 挂着的东西：来回晃两下才停，过冲约四分之一 */
+  swing: { type: "spring", stiffness: 300, damping: 14, mass: 1 },
   /** 整幅推移（标签内容）：过冲约 1.7%，读作一条被推了一下的胶片 */
   push: { type: "spring", stiffness: 340, damping: 29, mass: 1 },
 } satisfies Record<string, Transition>;

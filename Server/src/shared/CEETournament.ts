@@ -1,6 +1,7 @@
 // ==================== 赛事共享契约 ====================
-// 事件与命令只在这里定义一份。规则、赛制推算、往届记录、视图与纯值分别在 ./CEETournamentRules、./CEETournamentPlan、
-// ./CEETournamentChronicle、./CEETournamentViews 与 ./CEETournamentValues；对 ./CEE 一律 import type，避免共享层内部成环。
+// 事件与命令只在这里定义一份。规则、赛制推算、评奖、往届记录、视图与纯值分别在 ./CEETournamentRules、
+// ./CEETournamentPlan、./CEETournamentStars、./CEETournamentChronicle、./CEETournamentViews 与 ./CEETournamentValues；
+// 对 ./CEE 一律 import type，避免共享层内部成环。
 import { Type as t, type Static } from "@sinclair/typebox";
 import { QQ_NUMBER_PATTERN } from "./Account";
 import type {
@@ -26,6 +27,7 @@ import {
   CEETournamentStaffSchema,
   CEETournamentStageIdSchema,
   CEETournamentStageSchema,
+  CEETournamentStarRulesSchema,
   CEETournamentTimestampSchema,
   tournamentStrict as strict,
 } from "./CEETournamentRules";
@@ -43,6 +45,7 @@ export * from "./CEETournamentChronicle";
 export * from "./CEETournamentPlan";
 export * from "./CEETournamentPredictions";
 export * from "./CEETournamentRules";
+export * from "./CEETournamentStars";
 export * from "./CEETournamentStats";
 export * from "./CEETournamentValues";
 export * from "./CEETournamentViews";
@@ -167,6 +170,11 @@ export const CEETournamentPayloadSchemas = {
   ),
   "cee.tournament.rules": t.Object(
     { ...tournament, revision, rules: CEETournamentMatchRulesSchema },
+    strict
+  ),
+  /** MVP 与 EVP 各怎么评、颁给谁；赛事结束才公布，可以提前挑好。 */
+  "cee.tournament.stars": t.Object(
+    { ...tournament, revision, stars: CEETournamentStarRulesSchema },
     strict
   ),
   /** 队伍表：带编号的是改名，没带的是新增，漏掉的是删除。 */

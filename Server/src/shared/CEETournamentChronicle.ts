@@ -143,7 +143,7 @@ export const CEETournamentChronicleSchema = t.Object(
         strict
       )
     ),
-    /** 最有价值选手与优秀选手。 */
+    /** 当年评的 MVP 与 EVP。 */
     stars: t.Array(
       t.Object({ memberId: id, title: t.Union([t.Literal("MVP"), t.Literal("EVP")]) }, strict)
     ),

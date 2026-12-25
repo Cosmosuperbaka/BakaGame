@@ -1,0 +1,45 @@
+/* 绶带跟着主题走，金属的部分在 CEETournamentMint.css。 */
+.cee-ribbon {
+  fill: var(--primary);
+}
+
+.cee-ribbon-stripe {
+  fill: color-mix(in oklab, var(--primary) 40%, white);
+}
+
+/* 刻进去的字：比底子深，右下方提一道亮边。 */
+.cee-medal-title {
+  fill: color-mix(in oklab, var(--mint) 38%, black);
+  font-family: var(--font-serif);
+  font-size: 18.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.cee-medal-hang {
+  display: block;
+  flex: none;
+  transform-origin: 50% 0;
+}
+
+.cee-star-mark {
+  --metal: var(--coin-silver);
+
+  display: inline-block;
+  flex: none;
+  padding-inline: 0.375rem;
+  border: 1px solid color-mix(in oklab, var(--metal) 60%, transparent);
+  border-radius: 999px;
+  background-color: color-mix(in oklab, var(--metal) 18%, transparent);
+  color: color-mix(in oklab, var(--metal) 40%, var(--foreground));
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+}
+
+.cee-star-mark[data-title="MVP"] {
+  --metal: var(--coin-gold);
+}

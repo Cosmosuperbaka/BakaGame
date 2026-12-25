@@ -46,13 +46,21 @@ import {
   rankCEETournamentGame,
 } from "../../domain/tournament/CEETournamentScoring";
 import {
+  ceeTournamentStarRulesOf,
+  settleCEETournamentStars,
+} from "../../domain/tournament/CEETournamentStars";
+import {
   ceeTournamentEntrancesOf,
   ceeTournamentMemberOf,
   type CEETournamentAccess,
   type CEETournamentVisitor,
   ceeTournamentStaffOf,
 } from "./CEETournamentAccess";
-import { ceeTournamentWindowOf, type CEETournamentRuntime } from "./CEETournamentRuntime";
+import {
+  ceeTournamentWindowOf,
+  countedCEETournamentStats,
+  type CEETournamentRuntime,
+} from "./CEETournamentRuntime";
 
 // ---------- 对局 ----------
 
@@ -260,6 +268,8 @@ export function ceeTournamentView(
     matches: open ? record.matches.map((match) => matchEntry(runtime, match, manage, now)) : [],
     stages: open ? stageViews(record, now) : [],
     boards: open ? ceeTournamentScheduleOf(record).boards : [],
+    stars: open ? settleCEETournamentStars(record, countedCEETournamentStats(runtime), now) : [],
+    starRules: manage ? ceeTournamentStarRulesOf(record) : null,
     chronicle: open ? record.chronicle : null,
     predictions: open ? countOpenCEETournamentPredictions(record, now) : 0,
     unanswered: manage ? countUnansweredCEETournamentPredictions(record, now) : 0,

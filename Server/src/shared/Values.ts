@@ -53,6 +53,8 @@ export {
 } from "./CEETournamentPlan";
 export {
   CEE_TOURNAMENT_METRICS,
+  CEE_TOURNAMENT_RATING_GOOD,
+  CEE_TOURNAMENT_RATING_POOR,
   CEE_TOURNAMENT_RATING_SMOOTHING,
   CEE_TOURNAMENT_RATING_WEIGHTS,
   ceeTournamentBaseline,
@@ -64,6 +66,7 @@ export {
   totalCEETournamentStats,
   unpackCEETournamentLines,
 } from "./CEETournamentStats";
+export { CEE_TOURNAMENT_EVP_PICKED, pickCEETournamentStars } from "./CEETournamentStars";
 export {
   CEE_TOURNAMENT_CLUES,
   CEE_TOURNAMENT_FORMATS,
@@ -75,6 +78,7 @@ export {
   CEE_TOURNAMENT_REGISTRATION_MODES,
   CEE_TOURNAMENT_SCORING,
   CEE_TOURNAMENT_STAFF,
+  CEE_TOURNAMENT_STAR_LIMITS,
   CEE_TOURNAMENT_VISIBILITIES,
   ceeTournamentPayout,
 } from "./CEETournamentValues";
