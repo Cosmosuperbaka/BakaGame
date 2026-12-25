@@ -28,7 +28,14 @@ beforeEach(() => {
     seed = (seed * 16807 + 11) % 2147483647;
     return seed / 2147483647;
   });
-  engine.setPalette({ core: "white", rim: "blue" });
+  engine.setPalette({
+    flakeCore: "white",
+    flakeRim: "blue",
+    core: "white",
+    foot: "blue",
+    edge: "gray",
+    shadow: "black",
+  });
 });
 
 describe("雪花数量", () => {
@@ -84,17 +91,72 @@ describe("雪花数量", () => {
   });
 });
 
+describe("指针搅动空中的雪", () => {
+  /** 走一小段时间，返回每片雪各挪了多少；第二、三个参数是贴图的左上角。 */
+  const travelled = (act: () => void) => {
+    const positions = () => {
+      back.drawImage.mockClear();
+      engine.draw();
+      return back.drawImage.mock.calls.map(([, x, y]) => [x as number, y as number] as const);
+    };
+    const before = positions();
+    act();
+    for (let index = 0; index < 6; index += 1) engine.step(0.05);
+    const after = positions();
+    return before.map(([x, y], index) => ({
+      x,
+      y,
+      dx: after[index]![0] - x,
+      dy: after[index]![1] - y,
+    }));
+  };
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+  beforeEach(() => {
+    engine.resize(1440, 900, 1);
+    engine.setDensity("lobby");
+    for (let index = 0; index < 100; index += 1) engine.step(0.05);
+  });
+
+  it("沿路的雪花顺着指针飘，远处的不受影响，过一会儿恢复原来的落法", () => {
+    const calm = travelled(() => undefined);
+    // 只划中间一段：靠边的雪花被推出去会从另一侧接上，挪动量就不能直接比了
+    const stirred = travelled(() => {
+      for (let x = 200; x < 1100; x += 40) engine.stir({ fromX: x, fromY: 450, x: x + 40, y: 450 });
+    }).filter(({ x }) => x > 200 && x < 1100);
+    const near = stirred.filter(({ y }) => Math.abs(y - 450) < 60);
+    const far = stirred.filter(({ y }) => Math.abs(y - 450) > 200);
+    expect(near.length).toBeGreaterThan(3);
+    expect(mean(near.map(({ dx }) => dx))).toBeGreaterThan(25);
+    expect(Math.abs(mean(far.map(({ dx }) => dx)))).toBeLessThan(10);
+    for (let index = 0; index < 100; index += 1) engine.step(0.05);
+    const later = travelled(() => undefined);
+    const fall = (moves: typeof calm) => mean(moves.filter(({ dy }) => dy > 0).map(({ dy }) => dy));
+    expect(Math.abs(fall(later) - fall(calm))).toBeLessThan(2);
+  });
+
+  it("往上划能把雪花托起来；指针没动时什么也不发生", () => {
+    const lifted = travelled(() => {
+      for (let y = 900; y > 0; y -= 30) engine.stir({ fromX: 700, fromY: y, x: 700, y: y - 30 });
+    }).filter(({ x }) => Math.abs(x - 700) < 40);
+    expect(lifted.length).toBeGreaterThan(0);
+    expect(mean(lifted.map(({ dy }) => dy))).toBeLessThan(-20);
+    const still = travelled(() => engine.stir({ fromX: 700, fromY: 450, x: 700, y: 450 }));
+    expect(still.every(({ dx, dy }) => Number.isFinite(dx) && Number.isFinite(dy))).toBe(true);
+  });
+});
+
 it("碎雪的多少跟着扫掉的面积走，来回猛扫也有上限", () => {
   const burst = { x: 100, y: 100, width: 40, speed: 0 };
   engine.resize(800, 600, 1);
-  engine.shed({ ...burst, area: 0 });
-  expect(engine.bitCount).toBe(0);
-  engine.shed({ ...burst, area: 100 });
-  const few = engine.bitCount;
-  engine.shed({ ...burst, area: 600 });
-  expect(engine.bitCount - few).toBeGreaterThan(few);
-  for (let index = 0; index < 100; index += 1) engine.shed({ ...burst, area: 600 });
-  expect(engine.bitCount).toBeLessThanOrEqual(220);
+  engine.bits.shed({ ...burst, area: 0 });
+  expect(engine.bits.count).toBe(0);
+  engine.bits.shed({ ...burst, area: 100 });
+  const few = engine.bits.count;
+  engine.bits.shed({ ...burst, area: 600 });
+  expect(engine.bits.count - few).toBeGreaterThan(few);
+  for (let index = 0; index < 100; index += 1) engine.bits.shed({ ...burst, area: 600 });
+  expect(engine.bits.count).toBeLessThanOrEqual(220);
 });
 
 it("碎雪顺着指针的方向飞", () => {
@@ -102,7 +164,7 @@ it("碎雪顺着指针的方向飞", () => {
   // 贴图的第二个参数是横坐标：同样的一把雪，往右扫的整体落在更右边
   const landing = (speed: number) => {
     front.drawImage.mockClear();
-    engine.shed({ x: 400, y: 100, width: 40, area: 600, speed });
+    engine.bits.shed({ x: 400, y: 100, width: 40, area: 600, speed });
     for (let index = 0; index < 8; index += 1) engine.step(0.05);
     engine.draw();
     const xs = front.drawImage.mock.calls.map((call) => call[1] as number);
@@ -116,7 +178,7 @@ it("碎雪顺着指针的方向飞", () => {
 it("扫落的碎雪画在前景，消散后把前景清干净就不再碰它", () => {
   engine.resize(800, 600, 1);
   engine.setDensity("lobby");
-  engine.shed({ x: 100, y: 100, width: 40, area: 400, speed: 0 });
+  engine.bits.shed({ x: 100, y: 100, width: 40, area: 400, speed: 0 });
   engine.step(0.016);
   engine.draw();
   expect(front.drawImage).toHaveBeenCalled();

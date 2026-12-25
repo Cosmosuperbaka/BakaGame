@@ -16,10 +16,10 @@ import { whenIdle } from "@/lib/WhenIdle";
 /** 首页海报间也有几片从眼前飘过；大厅只落在内容背后；其余页面（房间、对局、后台、长文）只剩稀疏几片。 */
 export type SnowDensity = "home" | "lobby" | "sparse";
 /**
- * 积雪落在父元素的哪种边上：`card` 是卡片与海报的上沿；`line` 是顶栏底边那条分隔线，薄薄一层；
+ * 积雪落在父元素的哪种边上：`card` 是海报的上沿；`row` 是列表里一条条卡片的上沿，上面紧挨着别的内容；`line` 是顶栏底边那条分隔线，薄薄一层；
  * `ground` 是页脚的上边线，相当于这一页的地面，堆得厚一些。
  */
-export type SnowLedgeKind = "card" | "line" | "ground";
+export type SnowLedgeKind = "card" | "row" | "line" | "ground";
 
 export interface SnowScene {
   SnowField: ComponentType<{ density: SnowDensity }>;

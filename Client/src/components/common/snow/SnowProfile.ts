@@ -53,7 +53,7 @@ export function snowProfile(width: number, seed: number, kind: SnowLedgeKind): S
   return positions.map((x) => {
     const lump = noise(x, 38, seed + 7);
     const grain = noise(x, 15, seed + 19);
-    if (kind !== "card") {
+    if (kind === "line" || kind === "ground") {
       const drift = smooth(clamp01((noise(x, 210, seed) - 0.3) / 0.62));
       const shape = drift * (0.62 + 0.28 * lump + 0.1 * grain);
       return { x, height: DRIFT_THICKNESS[kind] * shape };
@@ -76,19 +76,23 @@ export function coveredProfile(samples: readonly SnowSample[], cover: SnowCover)
   }));
 }
 
-/** 扫过 `from` 到 `to` 这一段：中间扫净，两侧缓坡接回原来的厚度。`removed` 是扫掉的面积（平方像素）。 */
+/**
+ * 扫过 `from` 到 `to` 这一段：中间扫净，两侧缓坡接回原来的厚度。`removed` 是扫掉的面积（平方像素）。
+ * `brush` 是两头各多扫多宽、再往外多宽是缓坡。
+ */
 export function sweepCover(
   samples: readonly SnowSample[],
   cover: SnowCover | null,
   from: number,
-  to: number
+  to: number,
+  brush: { core: number; edge: number } = snowSweep
 ): { cover: SnowCover; removed: number } {
   let removed = 0;
   const next = samples.map(({ x, height }, index) => {
     const before = cover?.[index] ?? 1;
     const distance = Math.max(from - x, x - to, 0);
-    const slope = smooth(clamp01((distance - snowSweep.core) / snowSweep.edge));
-    const after = Math.min(before, distance <= snowSweep.core ? -snowSweep.rest : slope);
+    const slope = smooth(clamp01((distance - brush.core) / brush.edge));
+    const after = Math.min(before, distance <= brush.core ? -snowSweep.rest : slope);
     const span = ((samples[index + 1]?.x ?? x) - (samples[index - 1]?.x ?? x)) / 2;
     removed += (Math.max(0, before) - Math.max(0, after)) * height * span;
     return after;

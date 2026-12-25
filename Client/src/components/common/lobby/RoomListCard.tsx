@@ -194,7 +194,7 @@ export function RoomListCard({
           />
         </button>
       </Card>
-      <SnowCap />
+      <SnowCap kind="row" />
     </motion.div>
   );
 }

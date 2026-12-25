@@ -159,7 +159,7 @@ function AppearanceFields() {
       {snowSeason ? (
         <SettingSwitchRow
           label="圣诞落雪"
-          description="页面飘雪，卡片慢慢积雪；1 月 6 日后自动收起。"
+          description="页面飘雪、卡片积雪，竖着划扫掉，横着划滚雪球；1 月 6 日后自动收起。"
           checked={snowfall}
           onCheckedChange={setSnowfallEnabled}
         />

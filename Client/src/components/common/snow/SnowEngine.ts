@@ -1,11 +1,15 @@
 import type { SnowDensity } from "@/lib/Snowfall";
-import { closeFlake, flakeDepth, flakeFade, snowShed, wind } from "@/lib/motion/Snowfall";
-
-/** 雪花的两种颜色，取自画布元素的计算样式：芯子与冷色的边。 */
-export interface SnowPalette {
-  core: string;
-  rim: string;
-}
+import { closeFlake, flakeDepth, flakeFade, flakeStir, wind } from "@/lib/motion/Snowfall";
+import { SnowBalls } from "./SnowBalls";
+import { SnowBits } from "./SnowBits";
+import {
+  createBallSprites,
+  paintFlake,
+  stampFlake,
+  type BallStamp,
+  type SnowPalette,
+} from "./SnowSprites";
+import { awayFromStroke, type SnowPath } from "./SnowSweep";
 
 interface Flake {
   x: number;
@@ -14,37 +18,17 @@ interface Flake {
   depth: number;
   phase: number;
   swayRate: number;
+  /** 被指针带起来的速度，慢慢归零。 */
+  driftX: number;
+  driftY: number;
   /** 不透明度的进度，1 为完全显出；负值是还没轮到它显出来。增减数量时单片淡入淡出，不整批出现或消失。 */
   presence: number;
-}
-
-interface Bit {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  radius: number;
-  age: number;
-}
-
-/** 从一段边沿上扫落的雪。 */
-export interface SnowBurst {
-  /** 这一段的左端与边线的高度。 */
-  x: number;
-  y: number;
-  width: number;
-  /** 扫掉的面积（平方像素），决定扬起多少粒。 */
-  area: number;
-  /** 指针的横向速度（像素每秒）。 */
-  speed: number;
 }
 
 /** 每多少平方像素一片雪，以及无论屏幕多大的上限。 */
 const AREA_PER_FLAKE = 8_200;
 const MAX_FLAKES = 170;
 const MAX_CLOSE_FLAKES = 14;
-/** 同时在空中的碎雪上限：沿着顶栏来回猛扫时也不拖慢画面。 */
-const MAX_BITS = 220;
 /** 窄屏（手机）再少一些：屏幕小、离眼睛近，同样的密度看着更挤，电也更金贵。 */
 const NARROW_WIDTH = 768;
 const NARROW_SHARE = 0.8;
@@ -62,59 +46,39 @@ const EMERGE_SPREAD = 3;
 const SLOW_STEP = 0.7;
 const MIN_QUALITY = 0.25;
 
-/** 预先画好的雪花贴图边长；运行时只做缩放贴图，不逐片算渐变。 */
-const SPRITE_SIZE = 48;
 const TAU = Math.PI * 2;
 
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 
-/** 一片雪的贴图：芯子亮、边上带冷色；`crisp` 越大边缘越实。 */
-function paintSprite(palette: SnowPalette, crisp: number): HTMLCanvasElement {
-  const sprite = document.createElement("canvas");
-  sprite.width = SPRITE_SIZE;
-  sprite.height = SPRITE_SIZE;
-  const ctx = sprite.getContext("2d");
-  if (!ctx) return sprite;
-  const center = SPRITE_SIZE / 2;
-  const tint = ctx.createRadialGradient(
-    center * 0.86,
-    center * 0.82,
-    0,
-    center,
-    center,
-    center * 0.96
-  );
-  tint.addColorStop(0, palette.core);
-  tint.addColorStop(0.3, palette.core);
-  tint.addColorStop(1, palette.rim);
-  ctx.fillStyle = tint;
-  ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
-  // 只留下圆形的一团：颜色与透明度分开画，任意颜色写法都不必换算出带透明度的版本
-  const mask = ctx.createRadialGradient(center, center, center * crisp, center, center, center);
-  mask.addColorStop(0, "rgb(0 0 0 / 1)");
-  mask.addColorStop(1, "rgb(0 0 0 / 0)");
-  ctx.globalCompositeOperation = "destination-in";
-  ctx.fillStyle = mask;
-  ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
-  return sprite;
+/** 雪花此刻看得见的横坐标：左右摆动画在落点之外。 */
+const swayedX = ({ x, phase, depth }: Flake, sway: { far: number; near: number }) =>
+  x + Math.sin(phase) * lerp(sway.far, sway.near, depth);
+
+interface Sprites {
+  soft: HTMLCanvasElement;
+  crisp: HTMLCanvasElement;
+  crumb: HTMLCanvasElement;
+  ball: BallStamp;
+  shadow: string;
 }
 
 /**
  * 落雪的模拟与绘制。两张画布：`back` 垫在页面内容背后（卡片与面板是实底，天然挡住雪），
- * `front` 在内容之上、弹窗之下，只画首页的几片近雪与扫落的碎雪。
+ * `front` 在内容之上、弹窗之下，只画首页的几片近雪、雪球与碎雪。
  * 本类不碰时间与 DOM 事件：调度见 SnowLoop，挂载见 SnowScene。
  */
 export class SnowEngine {
+  readonly bits: SnowBits;
+  readonly balls: SnowBalls;
   private readonly flakes: Flake[] = [];
   private readonly closeFlakes: Flake[] = [];
-  private bits: Bit[] = [];
   private width = 0;
   private height = 0;
   private time = 0;
   private quality = 1;
   private alpha = 1;
   private density: SnowDensity = "sparse";
-  private sprites: { soft: HTMLCanvasElement; crisp: HTMLCanvasElement } | null = null;
+  private sprites: Sprites | null = null;
   private frontDirty = false;
 
   private readonly back: CanvasRenderingContext2D;
@@ -129,6 +93,8 @@ export class SnowEngine {
     this.back = back;
     this.front = front;
     this.random = random;
+    this.bits = new SnowBits(random);
+    this.balls = new SnowBalls((burst, puff) => this.bits.shed(burst, puff));
   }
 
   /** 目标雪花数：随画布面积、场景与机器快慢变化。 */
@@ -149,10 +115,6 @@ export class SnowEngine {
     return this.flakes.length;
   }
 
-  get bitCount(): number {
-    return this.bits.length;
-  }
-
   resize(width: number, height: number, pixelRatio: number): void {
     // 拉宽窗口时把已有的雪按比例摊开，不让新露出的一侧空着
     const ratio = this.width ? width / this.width : 1;
@@ -167,7 +129,14 @@ export class SnowEngine {
   }
 
   setPalette(palette: SnowPalette): void {
-    this.sprites = { soft: paintSprite(palette, 0.05), crisp: paintSprite(palette, 0.4) };
+    const { stamp, crumb } = createBallSprites(palette);
+    this.sprites = {
+      soft: paintFlake(palette, 0.05),
+      crisp: paintFlake(palette, 0.4),
+      crumb,
+      ball: stamp,
+      shadow: palette.shadow,
+    };
   }
 
   setDensity(density: SnowDensity): void {
@@ -181,23 +150,30 @@ export class SnowEngine {
     return true;
   }
 
-  /** 扬起刚扫落的碎雪。 */
-  shed({ x, y, width, area, speed }: SnowBurst): void {
-    // 慢慢挪动时每一下只扫掉不到一粒的量：零头按概率进位，累计起来不多不少
-    const wanted = Math.floor(area / snowShed.areaPerBit + this.random());
-    const count = Math.min(wanted, MAX_BITS - this.bits.length);
-    const thickness = width > 0 ? area / width : 0;
-    const carry = Math.min(snowShed.maxCarry, Math.max(-snowShed.maxCarry, speed * snowShed.carry));
-    for (let index = 0; index < count; index += 1) {
-      this.bits.push({
-        x: x + this.random() * width,
-        y: y - this.random() * thickness,
-        vx: (this.random() * 2 - 1) * snowShed.scatter + carry * lerp(0.3, 1, this.random()),
-        vy: -this.random() * snowShed.hop,
-        radius: lerp(0.9, 2.9, this.random() ** 2),
-        age: 0,
-      });
-    }
+  /** 指针划过空中：近旁的雪花被带着走，并向两侧让开。 */
+  stir(path: SnowPath): void {
+    const dx = path.x - path.fromX;
+    const dy = path.y - path.fromY;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) return;
+    // 一下甩出很远时，每片雪也只吃到从身边经过的那一截
+    const push = Math.min(length, flakeStir.reach) * flakeStir.drag;
+    const stirLayer = (flakes: Flake[], sway: { far: number; near: number }) => {
+      for (const flake of flakes) {
+        const away = awayFromStroke(path, swayedX(flake, sway), flake.y);
+        if (away.distance >= flakeStir.reach) continue;
+        const near = 1 - away.distance / flakeStir.reach;
+        const force = push * near * near * lerp(flakeStir.farShare, 1, flake.depth);
+        const part = away.distance > 0 ? flakeStir.part / away.distance : 0;
+        const driftX = flake.driftX + (dx / length + away.x * part) * force;
+        const driftY = flake.driftY + (dy / length + away.y * part) * force;
+        const over = Math.max(1, Math.hypot(driftX, driftY) / flakeStir.maxSpeed);
+        flake.driftX = driftX / over;
+        flake.driftY = driftY / over;
+      }
+    };
+    stirLayer(this.flakes, flakeDepth.sway);
+    stirLayer(this.closeFlakes, closeFlake.sway);
   }
 
   step(seconds: number): void {
@@ -210,13 +186,8 @@ export class SnowEngine {
     );
     this.advance(this.flakes, this.targetCount, seconds, breeze, flakeDepth);
     this.advance(this.closeFlakes, this.targetCloseCount, seconds, breeze, closeFlake);
-    for (const bit of this.bits) {
-      bit.age += seconds;
-      bit.vy += snowShed.gravity * seconds;
-      bit.x += bit.vx * seconds;
-      bit.y += bit.vy * seconds;
-    }
-    this.bits = this.bits.filter((bit) => bit.age < snowShed.life);
+    this.balls.step(seconds, this.width, this.height);
+    this.bits.step(seconds);
   }
 
   private advance(
@@ -234,6 +205,7 @@ export class SnowEngine {
         presence: -this.random() * EMERGE_SPREAD,
       });
     const fade = seconds / flakeFade;
+    const calm = Math.exp(-seconds / flakeStir.calm);
     for (let index = flakes.length - 1; index >= 0; index -= 1) {
       const flake = flakes[index]!;
       const leaving = index >= target;
@@ -242,8 +214,11 @@ export class SnowEngine {
         flakes.splice(index, 1);
         continue;
       }
-      flake.y += lerp(range.fall.far, range.fall.near, flake.depth) * seconds;
-      flake.x += breeze * wind.strength * (0.35 + 0.65 * flake.depth) * seconds;
+      const fall = lerp(range.fall.far, range.fall.near, flake.depth);
+      flake.y += (fall + flake.driftY) * seconds;
+      flake.x += (breeze * wind.strength * (0.35 + 0.65 * flake.depth) + flake.driftX) * seconds;
+      flake.driftX *= calm;
+      flake.driftY *= calm;
       flake.phase += flake.swayRate * seconds;
       if (flake.y > this.height + 12) Object.assign(flake, this.spawn());
       // 被风吹出一侧就从另一侧接上，左右两边始终有雪
@@ -261,6 +236,8 @@ export class SnowEngine {
       depth: this.random() ** 2.1,
       phase: this.random() * TAU,
       swayRate: lerp(flakeDepth.swayRate.slow, flakeDepth.swayRate.fast, this.random()),
+      driftX: 0,
+      driftY: 0,
       presence: 1,
     };
   }
@@ -272,42 +249,30 @@ export class SnowEngine {
     for (const flake of this.flakes) {
       const { depth } = flake;
       // 中段最实，最远与最近都略虚：像有一个焦平面
-      const sprite = depth > 0.12 && depth < 0.72 ? sprites.crisp : sprites.soft;
-      const radius = lerp(flakeDepth.radius.far, flakeDepth.radius.near, depth);
-      const x =
-        flake.x + Math.sin(flake.phase) * lerp(flakeDepth.sway.far, flakeDepth.sway.near, depth);
-      this.stamp(back, sprite, x, flake.y, radius, lerp(0.55, 0.95, depth) * flake.presence);
+      stampFlake(back, depth > 0.12 && depth < 0.72 ? sprites.crisp : sprites.soft, {
+        x: swayedX(flake, flakeDepth.sway),
+        y: flake.y,
+        radius: lerp(flakeDepth.radius.far, flakeDepth.radius.near, depth),
+        alpha: lerp(0.55, 0.95, depth) * flake.presence * this.alpha,
+      });
     }
+    back.globalAlpha = 1;
 
     // 前景大多数时候是空的：没有东西可画就不去清一整张画布
-    const busy = this.closeFlakes.length > 0 || this.bits.length > 0;
+    const busy = this.closeFlakes.length > 0 || this.balls.count > 0 || this.bits.count > 0;
     if (busy || this.frontDirty) front.clearRect(0, 0, this.width, this.height);
     this.frontDirty = busy;
+    this.balls.draw(front, sprites.ball, sprites.shadow);
     for (const flake of this.closeFlakes) {
       const { depth } = flake;
-      const radius = lerp(closeFlake.radius.far, closeFlake.radius.near, depth);
-      const x =
-        flake.x + Math.sin(flake.phase) * lerp(closeFlake.sway.far, closeFlake.sway.near, depth);
-      this.stamp(front, sprites.soft, x, flake.y, radius, lerp(0.6, 0.38, depth) * flake.presence);
+      stampFlake(front, sprites.soft, {
+        x: swayedX(flake, closeFlake.sway),
+        y: flake.y,
+        radius: lerp(closeFlake.radius.far, closeFlake.radius.near, depth),
+        alpha: lerp(0.6, 0.38, depth) * flake.presence * this.alpha,
+      });
     }
-    for (const bit of this.bits) {
-      const left = 1 - bit.age / snowShed.life;
-      this.stamp(front, sprites.crisp, bit.x, bit.y, bit.radius, Math.min(1, left * 2));
-    }
+    this.bits.draw(front, sprites.crumb);
     front.globalAlpha = 1;
-    back.globalAlpha = 1;
-  }
-
-  private stamp(
-    ctx: CanvasRenderingContext2D,
-    sprite: HTMLCanvasElement,
-    x: number,
-    y: number,
-    radius: number,
-    alpha: number
-  ): void {
-    if (alpha <= 0) return;
-    ctx.globalAlpha = alpha * this.alpha;
-    ctx.drawImage(sprite, x - radius, y - radius, radius * 2, radius * 2);
   }
 }

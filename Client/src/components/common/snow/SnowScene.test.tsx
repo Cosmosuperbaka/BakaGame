@@ -25,6 +25,14 @@ beforeEach(() => {
       fillRect: vi.fn(),
       drawImage: vi.fn(),
       setTransform: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      beginPath: vi.fn(),
+      closePath: vi.fn(),
+      lineTo: vi.fn(),
+      arc: vi.fn(),
+      ellipse: vi.fn(),
+      fill: vi.fn(),
       createRadialGradient: () => gradient,
     } as unknown as RenderingContext;
   });
@@ -80,13 +88,31 @@ describe("积雪", () => {
         : new DOMRect(40, 100, 320, 0);
     });
   };
-  const sweep = (container: HTMLElement, from: number, to: number, y: number) => {
-    for (let x = from; x <= to; x += 20)
-      fireEvent(
-        container,
-        new MouseEvent("pointermove", { bubbles: true, clientX: x, clientY: y })
-      );
+  const glide = (container: HTMLElement, points: ReadonlyArray<readonly [number, number]>) => {
+    for (const [clientX, clientY] of points)
+      fireEvent(container, new MouseEvent("pointermove", { bubbles: true, clientX, clientY }));
   };
+  /** 竖着从 `from` 划到 `to`。 */
+  const sweep = (container: HTMLElement, x: number, from: number, to: number) =>
+    glide(
+      container,
+      Array.from({ length: 9 }, (_, index) => [x, from + ((to - from) * index) / 8] as const)
+    );
+  /** 横着从 `from` 划到 `to`，每一步都让落雪走一帧。 */
+  const roll = (container: HTMLElement, y: number, from: number, to: number) => {
+    for (let index = 0; index <= 16; index += 1) {
+      glide(container, [[from + ((to - from) * index) / 16, y]]);
+      frame();
+    }
+  };
+  let clock = 0;
+  const frame = () =>
+    act(() => {
+      clock += 16;
+      const due = [...frames.values()];
+      frames.clear();
+      for (const callback of due) callback(clock);
+    });
   const outline = (container: HTMLElement) =>
     container.querySelector(".snow-crest")!.getAttribute("d");
 
@@ -98,21 +124,21 @@ describe("积雪", () => {
     expect(ledge).toHaveAttribute("aria-hidden", "true");
     expect(ledge).toHaveAttribute("data-still");
     const before = outline(container);
-    sweep(container, 100, 300, 95);
+    sweep(container, 200, 60, 140);
+    roll(container, 95, 100, 300);
     expect(outline(container)).toBe(before);
   });
 
-  it("指针从雪上划过就扫掉，不用点；离得远的不受影响，之后自己积回来", () => {
+  it("指针竖着划过就扫掉，不用点；离得远的不受影响，之后自己积回来", () => {
     vi.useFakeTimers();
     stubMatchMedia(false);
     placeLedge();
     const { container } = render(<Host snowing />);
     const full = outline(container);
     // 在卡片中间移动，离上沿还远
-    sweep(container, 100, 300, 200);
+    sweep(container, 200, 180, 260);
     expect(outline(container)).toBe(full);
-    // 雪画在边线上方，指针在卡片外面也算
-    sweep(container, 100, 300, 88);
+    sweep(container, 200, 40, 160);
     const swept = outline(container);
     expect(swept).not.toBe(full);
     act(() => {
@@ -125,6 +151,24 @@ describe("积雪", () => {
     expect(outline(container)).toBe(full);
   });
 
+  it("横着划过滚起雪球，只铲掉滚过的一段；还没划到的地方原样不动", () => {
+    stubMatchMedia(false);
+    placeLedge();
+    const { container } = render(<Host snowing />);
+    const full = outline(container)!;
+    roll(container, 92, 60, 200);
+    const rolled = outline(container)!;
+    expect(rolled).not.toBe(full);
+    // 描边从滚过的一段断开，右边剩下的一截和原来一样
+    expect(rolled.match(/M/g)!.length).toBeGreaterThanOrEqual(1);
+    expect(rolled.slice(-80)).toBe(full.slice(-80));
+    // 指针停下之后不再继续铲
+    for (let index = 0; index < 40; index += 1) frame();
+    const rested = outline(container);
+    for (let index = 0; index < 5; index += 1) frame();
+    expect(outline(container)).toBe(rested);
+  });
+
   it("手指抹过也能扫掉，扫雪不拦截下面的点击", () => {
     stubMatchMedia(false);
     placeLedge();
@@ -132,8 +176,11 @@ describe("积雪", () => {
     const full = outline(container);
     const clicked = vi.fn();
     getByTestId("host").addEventListener("click", clicked);
-    const touches = [{ clientX: 180, clientY: 104 }];
-    expect(fireEvent.touchStart(getByTestId("host"), { touches })).toBe(true);
+    const touches = (clientY: number) => ({ touches: [{ clientX: 180, clientY }] });
+    expect(fireEvent.touchStart(getByTestId("host"), touches(120))).toBe(true);
+    // 点一下不算，抹开才扫
+    expect(outline(container)).toBe(full);
+    expect(fireEvent.touchMove(getByTestId("host"), touches(90))).toBe(true);
     expect(outline(container)).not.toBe(full);
     fireEvent.click(getByTestId("host"));
     expect(clicked).toHaveBeenCalledOnce();

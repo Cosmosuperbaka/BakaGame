@@ -20,15 +20,12 @@
   --snow-shadow: oklch(0.12 0.03 260 / 0.28);
 }
 
-/* 两种颜色挂在 color 与 fill 上，画布脚本从计算样式取回解析后的值。 */
 .snow-field {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  color: var(--flake-core);
-  fill: var(--flake-rim);
 }
 
 /* 垫在整页内容背后、页面底色之上：body 不建层叠上下文，负层级正好落在两者之间，
@@ -51,7 +48,7 @@
   pointer-events: none;
 }
 
-.snow-ledge[data-kind="card"] {
+.snow-ledge:is([data-kind="card"], [data-kind="row"]) {
   /* 从圆角快要走平的地方起：再往外雪就悬在圆角外面了。按最大一档圆角算，小一档的卡片只是略短一点。 */
   inset-inline: calc((var(--radius) + 2 * var(--radius-step)) * 0.55);
 }

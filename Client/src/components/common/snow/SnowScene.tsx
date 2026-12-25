@@ -9,9 +9,10 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
-import { ledgeGrowth, snowSweep } from "@/lib/motion/Snowfall";
+import { ledgeGrowth, snowRoll, snowSweep } from "@/lib/motion/Snowfall";
 import type { SnowDensity, SnowLedgeKind } from "@/lib/Snowfall";
-import { SnowEngine, type SnowPalette } from "./SnowEngine";
+import type { SnowTrack } from "./SnowBalls";
+import { SnowEngine } from "./SnowEngine";
 import { runSnowLoop } from "./SnowLoop";
 import {
   bodyPath,
@@ -22,6 +23,7 @@ import {
   sweepCover,
   type SnowCover,
 } from "./SnowProfile";
+import type { SnowPalette } from "./SnowSprites";
 import { onSameLayer, strokeWithin, trackSnowStrokes, type SnowStroke } from "./SnowSweep";
 import "./Snow.css";
 
@@ -38,7 +40,7 @@ const subscribeReducedMotion = (notify: () => void) => {
 const useReducedMotion = () =>
   useSyncExternalStore(subscribeReducedMotion, () => matchMedia(REDUCED_MOTION).matches);
 
-/** 正在播放的落雪：积雪被扫落时把碎雪交给它画。没有落雪（减弱动效）时为空，积雪也就扫不动。 */
+/** 正在播放的落雪：积雪上的碎雪与雪球都交给它画。没有落雪（减弱动效）时为空，积雪也就碰不动。 */
 let activeEngine: SnowEngine | null = null;
 /** 本次打开页面从什么时候开始下的雪：换页后新挂载的积雪接着原来的厚度，不从零重积。 */
 let snowingSince: number | null = null;
@@ -47,10 +49,18 @@ const snowingFor = () => {
   return (performance.now() - snowingSince) / 1000;
 };
 
-/** 颜色写在 Snow.css 里、跟着明暗变；画布读不到变量，经计算样式取回解析好的颜色。 */
+/** 颜色写在 Snow.css 里、跟着明暗变，画布经计算样式取回当前的一套。 */
 const readPalette = (canvas: HTMLCanvasElement): SnowPalette => {
   const style = getComputedStyle(canvas);
-  return { core: style.color, rim: style.fill };
+  const read = (name: string) => style.getPropertyValue(name).trim();
+  return {
+    flakeCore: read("--flake-core"),
+    flakeRim: read("--flake-rim"),
+    core: read("--snow-core"),
+    foot: read("--snow-foot"),
+    edge: read("--snow-edge"),
+    shadow: read("--snow-shadow"),
+  };
 };
 
 function FallingSnow({ density }: { density: SnowDensity }) {
@@ -82,11 +92,16 @@ function FallingSnow({ density }: { density: SnowDensity }) {
       },
       onSlow: () => next.reduce(),
     });
+    const ignoreStrokes = trackSnowStrokes((stroke) => {
+      next.stir(stroke);
+      if (stroke.gesture === "sweep") next.balls.smash(stroke);
+    });
     activeEngine = next;
     // 画布挂上之后才造得出引擎：放进状态，下面的 Effect 才接得上当前密度
     setEngine(next);
     return () => {
       stop();
+      ignoreStrokes();
       appearance.disconnect();
       window.removeEventListener("resize", fit);
       if (activeEngine === next) activeEngine = null;
@@ -113,11 +128,15 @@ const REFILL_STEP_MS = 80;
 /** 受光面到背光面的落差（像素）：横线上的雪薄，按卡片的落差取色会整条发蓝。 */
 const LIGHT_SPAN = {
   card: { top: -7, foot: 5 },
+  row: { top: -7, foot: 5 },
   line: { top: -2, foot: 7 },
   ground: { top: -5, foot: 7 },
 } as const;
 
-/** 父元素一条边上的积雪：轮廓按实际宽度生成，随时间积厚；指针划过就扫掉那一段，空一会儿再慢慢积回来。 */
+/**
+ * 父元素一条边上的积雪：轮廓按实际宽度生成，随时间积厚。
+ * 指针竖着划过扫掉那一段，横着划过滚起一个雪球；空出来的地方过一会儿再积回来。
+ */
 export function SnowLedge({ kind }: { kind: SnowLedgeKind }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const driftRef = useRef<SVGSVGElement>(null);
@@ -125,7 +144,7 @@ export function SnowLedge({ kind }: { kind: SnowLedgeKind }) {
   const [seed] = useState(() => Math.random() * 1000);
   const [settledFor] = useState(snowingFor);
   const [cover, setCover] = useState<SnowCover | null>(null);
-  // 一帧里可能连着扫几笔，下一笔要接着上一笔的结果算，等不到重新渲染
+  // 一帧里可能连着扫几笔、滚几步，下一步要接着上一步的结果算，等不到重新渲染
   const latestCover = useRef<SnowCover | null>(null);
   const still = useReducedMotion();
   const lightId = useId();
@@ -147,30 +166,61 @@ export function SnowLedge({ kind }: { kind: SnowLedgeKind }) {
     latestCover.current = next;
     setCover(next);
   };
-  const onStroke = useEffectEvent((stroke: SnowStroke) => {
-    const host = hostRef.current;
-    const drift = driftRef.current;
-    if (!host || !drift || !activeEngine) return;
-    const rect = host.getBoundingClientRect();
-    const hit = strokeWithin(stroke, rect.top - snowSweep.above, rect.top + snowSweep.below);
-    if (!hit || hit.to < rect.left - snowSweep.core || hit.from > rect.right + snowSweep.core)
-      return;
-    if (!onSameLayer(host, stroke.target)) return;
-    const from = hit.from - rect.left;
-    const to = hit.to - rect.left;
-    const swept = sweepCover(samples, latestCover.current, from, to);
+  /** 从离左端 `from` 到 `to` 的一段取走雪，返回取走的面积。 */
+  const take = (from: number, to: number, brush: { core: number; edge: number }) => {
+    const swept = sweepCover(samples, latestCover.current, from, to, brush);
+    if (swept.removed === 0) return 0;
     publish(swept.cover);
-    const start = Math.max(0, from - snowSweep.core);
-    activeEngine.shed({
-      x: rect.left + start,
-      y: rect.top,
-      width: Math.min(rect.width, to + snowSweep.core) - start,
-      // 画布高 1 像素，量出来的高度就是此刻积到了几成：刚开始下的薄雪扬不起多少
-      area: swept.removed * drift.getBoundingClientRect().height,
-      speed: stroke.speed,
-    });
+    // 画布高 1 像素，量出来的高度就是此刻积到了几成：刚开始下的薄雪没有多少可取
+    return swept.removed * (driftRef.current?.getBoundingClientRect().height ?? 0);
+  };
+  const onScoop = useEffectEvent((from: number, to: number, core: number) =>
+    take(from, to, { core, edge: snowRoll.edge })
+  );
+  const onStroke = useEffectEvent((stroke: SnowStroke, track: SnowTrack) => {
+    const host = hostRef.current;
+    if (!host || !activeEngine) return;
+    const { balls, bits } = activeEngine;
+    const rect = host.getBoundingClientRect();
+    const above = Math.max(snowSweep.above, balls.heightOn(track));
+    const hit = strokeWithin(stroke, rect.top - above, rect.top + snowSweep.below);
+    const { core } = snowSweep;
+    if (
+      !hit ||
+      hit.to < rect.left - core ||
+      hit.from > rect.right + core ||
+      !onSameLayer(host, stroke.target)
+    ) {
+      balls.release(track);
+      return;
+    }
+    if (stroke.gesture === "roll") {
+      const rightward = stroke.x >= stroke.fromX;
+      balls.push(track, rightward ? hit.from : hit.to, rightward ? hit.to : hit.from);
+    } else if (stroke.gesture === "sweep") {
+      const from = hit.from - rect.left;
+      const to = hit.to - rect.left;
+      const start = Math.max(0, from - core);
+      bits.shed({
+        x: rect.left + start,
+        y: rect.top,
+        width: Math.min(rect.width, to + core) - start,
+        area: take(from, to, snowSweep),
+        speed: stroke.speed,
+      });
+    }
   });
-  useEffect(() => trackSnowStrokes((stroke) => onStroke(stroke)), []);
+  useEffect(() => {
+    const track: SnowTrack = {
+      edge: () => {
+        const rect = hostRef.current?.getBoundingClientRect();
+        return rect ? { left: rect.left, right: rect.right, y: rect.top } : null;
+      },
+      scoop: (from, to, core) => onScoop(from, to, core),
+      maxRadius: snowRoll.radius[kind],
+    };
+    return trackSnowStrokes((stroke) => onStroke(stroke, track));
+  }, [kind]);
 
   const refilling = cover !== null;
   const onRefill = useEffectEvent((seconds: number) => {
