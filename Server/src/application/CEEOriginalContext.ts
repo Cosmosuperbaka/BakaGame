@@ -29,6 +29,8 @@ export interface CEEOriginalOptions {
   images?: BangumiImageBases;
   /** 上游请求与事件确认的等待上限；缺省取生产值，测试注入小值避免真实等待。 */
   ackTimeoutMs?: number;
+  /** 出题与猜测等角色图的上限；缺省取生产值，测试注入小值避免真实等待。 */
+  imageWaitMs?: number;
 }
 
 /** 日志里的失败原因：业务错误取码，我们自己抛的简短说明原样保留，其余取异常名；不含载荷与密钥。 */

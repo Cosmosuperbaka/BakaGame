@@ -6,7 +6,8 @@ import {
   toOriginalCharacter,
   toOriginalSettings,
 } from "../infrastructure/CEEOriginalProtocol";
-import type { CEECharacterView } from "../shared/CEE";
+import { raceWithTimeout } from "../infrastructure/RaceTimeout";
+import type { CEECharacterView, CEEImageSize } from "../shared/CEE";
 import {
   cancelPreparation,
   publish,
@@ -19,6 +20,9 @@ import {
 import type { CEEOriginalPreparation, CEEOriginalSession } from "./CEEOriginalModel";
 import type { CEEOriginalRoundData } from "./CEEOriginalRoundData";
 import { originalPrivateState } from "./CEEOriginalView";
+
+/** 平时取一张图远用不到这么久；上游没回音时，这就是全房多等的时间。 */
+const IMAGE_WAIT_MS = 1_500;
 
 export function beginPreparation(
   ctx: CEEOriginalContext,
@@ -98,6 +102,26 @@ export function leaveChoosingSetter(session: CEEOriginalSession): void {
   delete session.choosingSetterFrom;
 }
 
+/**
+ * 随题目与猜测一起发出去的图：本站页面缺图会自己再取，原版网页不会，所以发之前要取一次。
+ * 图只是陪衬，取不到或迟迟没有回音就不带，不能拦下出题与猜测。
+ */
+const attachedImage = (
+  ctx: CEEOriginalContext,
+  id: number,
+  size?: CEEImageSize
+): Promise<string | undefined> =>
+  raceWithTimeout(
+    ctx.options.data.resolveCharacterImage(id, size),
+    ctx.options.imageWaitMs ?? IMAGE_WAIT_MS,
+    () => {
+      throw new Error("迟迟没有回音");
+    }
+  ).catch((error: unknown) => {
+    ctx.options.logger?.warn("原版房取图失败", { characterId: id, reason: reasonOf(error) });
+    return undefined;
+  });
+
 /** 出题要带两张图：原版的图片提示用大图，公布答案用方格图。 */
 async function encodeAnswer(
   ctx: CEEOriginalContext,
@@ -105,11 +129,13 @@ async function encodeAnswer(
   operation: ReturnType<typeof beginPreparation>,
   character: CEECharacterView
 ): Promise<string> {
-  const { data, images } = ctx.options;
-  character.imageUrl ||= await data.resolveCharacterImage(character.id);
-  const grid = await data.resolveCharacterImage(character.id, "grid");
+  const [imageUrl, grid] = await Promise.all([
+    character.imageUrl ?? attachedImage(ctx, character.id),
+    attachedImage(ctx, character.id, "grid"),
+  ]);
   requirePreparation(ctx, session, operation);
-  return encodeOriginalCharacter(character, ctx.options.aesSecret!, { images, grid });
+  const { aesSecret, images } = ctx.options;
+  return encodeOriginalCharacter({ ...character, imageUrl }, aesSecret!, { images, grid });
 }
 
 export async function startRound(
@@ -160,13 +186,6 @@ export async function submitAnswer(
   }
 }
 
-/** 本站页面缺图会自己再取，原版网页不会，猜测发出去时就得带上；取不到图不该拦下猜测。 */
-const guessImage = (ctx: CEEOriginalContext, id: number): Promise<string | undefined> =>
-  ctx.options.data.resolveCharacterImage(id).catch((error: unknown) => {
-    ctx.options.logger?.warn("原版房猜测取图失败", { characterId: id, reason: reasonOf(error) });
-    return undefined;
-  });
-
 export async function submitGuess(
   ctx: CEEOriginalContext,
   session: CEEOriginalSession,
@@ -183,7 +202,7 @@ export async function submitGuess(
   const [answer, character, image] = await Promise.all([
     supplementAnswer(ctx, session),
     data.getCharacter(id, session.settings),
-    guessImage(ctx, id),
+    attachedImage(ctx, id),
   ]);
   if (
     !isCurrentRound(ctx, session, roundKey) ||

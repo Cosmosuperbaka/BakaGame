@@ -315,6 +315,50 @@ describe("原版房间对局代数", () => {
       ]);
     });
 
+    // 资料上游抽风的两种样子：直接报错，或者连上了却一直不回话。
+    const outages: Array<[string, () => Promise<undefined>]> = [
+      ["取图失败", () => Promise.reject(new Error("取图失败"))],
+      ["取图没有回音", () => new Promise(() => {})],
+    ];
+    for (const [label, resolveCharacterImage] of outages) {
+      const withoutImages = () => {
+        const bare = (id?: number) => ({ ...character(id), imageUrl: undefined });
+        const data = {
+          getCharacter: async (id: number) => bare(id),
+          chooseRandomCharacter: async () => bare(),
+          resolveCharacterImage,
+        };
+        return setup(data, { images, imageWaitMs: 1 });
+      };
+      const answerOf = (h: Awaited<ReturnType<typeof setup>>, event: string) => {
+        const sent = h.upstream.sockets[0].sent.find((item) => item.event === event)!;
+        const { character: sealed } = sent.payload as { character: string };
+        return JSON.parse(aesDecrypt(sealed, "round-key")) as Record<string, unknown>;
+      };
+
+      test(`${label}时照常随机开局与猜测，只是不带图`, async () => {
+        const h = await withoutImages();
+        await h.join("two");
+        await h.send("one", "cee.game.start", {});
+        const answer = answerOf(h, "gameStart");
+        expect(answer.id).toBe(900);
+        expect(answer).not.toContainAnyKeys(["image", "imageGrid"]);
+        await h.send("one", "cee.game.guess", { characterId: 901 });
+        expect(h.guesses()).toHaveLength(1);
+      });
+
+      test(`${label}时出题人照常提交答案，只是不带图`, async () => {
+        const h = await withoutImages();
+        await h.join("two");
+        const answerSetterId = h.upstream.sockets[0].id;
+        h.upstream.broadcast("waitForAnswer", { answerSetterId });
+        await h.send("one", "cee.game.setAnswer", { characterId: 900, hints: ["提示"] });
+        const answer = answerOf(h, "setAnswer");
+        expect(answer.id).toBe(900);
+        expect(answer).not.toContainAnyKeys(["image", "imageGrid"]);
+      });
+    }
+
     test("原版送来的图换回自建图床，官方图床与公开图床一视同仁，别处的图不动", async () => {
       const h = await withImages();
       const answer = { ...character(900), imageUrl: `https://lain.bgm.tv${large}` };
