@@ -75,6 +75,58 @@ it("作废要先写原因，作废的是点开时的那一题", async () => {
   ]);
 });
 
+it("裁定赛果：选了谁赢、写了原因才能提，胜者排在前面", async () => {
+  const match = ready();
+  const [left, right] = match.entrants;
+  render(desk(match));
+  await press("裁定赛果");
+  const submit = screen.getByRole("button", { name: "裁定" });
+  expect(submit).toBeDisabled();
+  await userEvent.click(screen.getByRole("radio", { name: new RegExp(`^${right!.name}胜`) }));
+  expect(submit).toBeDisabled();
+  await userEvent.type(screen.getByRole("textbox", { name: "原因" }), " 对方弃赛 ");
+  await userEvent.click(submit);
+  const ranking = [[right!.id], [left!.id]];
+  expect(sent()).toEqual([
+    ["cee.tournament.ruling", { ruling: { kind: "award", ranking, note: "对方弃赛" } }],
+  ]);
+});
+
+it("清空已锁的系列先问一声，清的是点开时的那一题", async () => {
+  const match = ready();
+  const { number } = match.question!;
+  const open = { ...match, actions: { ...match.actions, resetBans: true } };
+  const { rerender } = render(desk(open));
+  await press("清空已锁系列");
+  await screen.findByRole("dialog", { name: "清空已锁的系列？" });
+  expect(sent()).toEqual([]);
+  rerender(desk({ ...open, question: { ...open.question!, number: number + 1 } }));
+  await press("清空");
+  expect(sent()).toEqual([["cee.tournament.ruling", { ruling: { kind: "resetBans", number } }]]);
+});
+
+it("打到一半换裁判：从现在这几位改起，只改这一场", async () => {
+  const match = ready();
+  const [kept, added] = match.staff.filter(({ roles }) => roles.includes("referee"));
+  const crew = { refereeIds: [kept!.id], directorIds: null, pauseWithoutDirector: true };
+  render(desk({ ...match, crew }));
+  await press("换裁判与导播");
+  const group = within(screen.getByRole("group", { name: "裁判" }));
+  expect(group.getAllByRole("button", { pressed: true })).toHaveLength(1);
+  await userEvent.click(group.getByRole("button", { name: added!.label }));
+  await press("保存");
+  expect(sent()).toEqual([
+    [
+      "cee.tournament.matchCrew",
+      {
+        tournamentId: match.tournamentId,
+        matchId: match.id,
+        crew: { ...crew, refereeIds: [kept!.id, added!.id] },
+      },
+    ],
+  ]);
+});
+
 it("别的裁判提的裁决要自己表态，有结果之前不能提下一项", async () => {
   const match = matchScene("motion");
   const motionId = match.motion!.id;
