@@ -31,7 +31,7 @@ import {
   settleCEETournamentSeries,
   type CEETournamentHit,
 } from "./CEETournamentScoring";
-import { ceeTournamentCloseness, tallyCEETournamentQuestion } from "./CEETournamentTally";
+import { ceeTournamentCloseness, type CEETournamentShotSheet } from "./CEETournamentTally";
 import { AppError } from "../Errors";
 
 // ---------- 检查 ----------
@@ -293,10 +293,13 @@ function outcomesOf(
   });
 }
 
-function tallyQuestion(play: CEETournamentPlay, question: CEETournamentQuestion): void {
+function shotSheetOf(
+  play: CEETournamentPlay,
+  question: CEETournamentQuestion
+): CEETournamentShotSheet {
   const { participants, guesses, settings } = play.room.round!;
   const { exactPoints, franchisePoints } = play.frozen.rules.scoring;
-  tallyCEETournamentQuestion(play.tally, {
+  return {
     game: play.series.number,
     seats: participants.map((seatId) => ({
       seatId,
@@ -317,17 +320,18 @@ function tallyQuestion(play: CEETournamentPlay, question: CEETournamentQuestion)
         syncRound: guess.syncRound,
       };
     }),
-    points: { exact: exactPoints, franchise: franchisePoints },
+    // 加时与加赛只认猜中。
+    points: { exact: exactPoints, franchise: question.overtime ? 0 : franchisePoints },
     maxAttempts: settings.maxAttempts,
     syncMode: settings.syncMode,
-  });
+  };
 }
 
 function settleIfDone(play: CEETournamentPlay): void {
   const question = play.question!;
   if (play.room.phase !== "settled") return;
   question.phase = "settled";
-  tallyQuestion(play, question);
+  play.tally = [...play.tally, shotSheetOf(play, question)];
   const { entrants, cuts, rules } = play.frozen;
   const { scoring } = rules;
   const hits = new Map(entrants.map(({ id }) => [id, hitOf(question, play, id)] as const));

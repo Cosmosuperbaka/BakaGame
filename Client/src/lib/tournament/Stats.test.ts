@@ -94,9 +94,24 @@ describe("选手与队伍的数据", () => {
       lines.some(({ entrantId }) => entrantId === team!.id)
     );
     expect(team!.matches).toBe(played.length);
-    expect(team!.stats.questions).toBeLessThanOrEqual(
+    expect(team!.stats.questions).toBe(
       played.reduce((total, { questions }) => total + questions, 0)
     );
+  });
+
+  it("两名队员各打了一局的，队伍的题数是整场的，不是打得多的那个人的", () => {
+    const [team] = view.teams;
+    const lines = matches
+      .map((match) => match.lines.filter(({ entrantId }) => entrantId === team!.id))
+      .find((own) => own.length === 2)!;
+    const [first, second] = lines;
+    const split = [
+      { ...first!, questions: 5 },
+      { ...second!, questions: 7 },
+    ];
+    const [row] = teamRows([{ questions: 12, lines: split }], view);
+    expect(row!.stats.questions).toBe(12);
+    expect(row!.stats.hits).toBe(first!.hits + second!.hits);
   });
 
   it("五项各乘比重加起来就是 Rating", () => {

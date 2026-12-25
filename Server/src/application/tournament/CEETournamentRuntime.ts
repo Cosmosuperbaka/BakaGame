@@ -193,7 +193,7 @@ export function ceeTournamentStatsOf(
   play: CEETournamentPlay | null
 ): CEETournamentTalliedStats | null {
   const settled = runtime.stats.get(id);
-  if (settled || !play || play.tally.questions === 0) return settled ?? null;
+  if (settled || !play || play.tally.length === 0) return settled ?? null;
   const entrants = new Map(play.frozen.seats.map((seat) => [seat.memberId, seat.entrantId]));
   return readCEETournamentTally(
     id,

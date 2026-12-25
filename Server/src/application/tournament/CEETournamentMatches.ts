@@ -16,6 +16,7 @@ import type { CEETournamentEvent } from "../../domain/tournament/CEETournamentEv
 import {
   ceeTournamentActiveSeats,
   ceeTournamentPlayDeadline,
+  copyCEETournamentPlay,
   createCEETournamentPlay,
   type CEETournamentPlay,
 } from "../../domain/tournament/CEETournamentPlay";
@@ -93,7 +94,7 @@ export class CEETournamentMatches {
     const now = options.at ?? ctx.now();
     // 在副本上应用，全部成功再换上：中途出错时这一场仍停在上一件事之后。
     const play = state.play
-      ? structuredClone(state.play)
+      ? copyCEETournamentPlay(state.play)
       : createCEETournamentPlay(matchId, match.frozen!, now);
     // 时钟回拨时沿用上一件事的时刻：日志里的时间只能往前走。
     const event = { ...draft, at: Math.max(now, play.lastAt) } as CEETournamentEvent;

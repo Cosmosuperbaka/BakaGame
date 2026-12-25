@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   ceeTournamentCloseness,
-  createCEETournamentTally,
   readCEETournamentTally,
-  tallyCEETournamentQuestion,
   type CEETournamentEarlier,
   type CEETournamentShot,
+  type CEETournamentShotSheet,
   type CEETournamentTalliedStats,
 } from "../src/domain/tournament/CEETournamentTally";
 import { buildCEEFeedback } from "../src/domain/CEERules";
@@ -41,10 +40,9 @@ function play(
     points = { exact: 1, franchise: 0 },
   } = {}
 ): CEETournamentTalliedStats {
-  const tally = createCEETournamentTally();
-  for (const [number, shots] of questions.entries()) {
+  const tally = questions.map((shots, number): CEETournamentShotSheet => {
     const used = new Map<string, number>();
-    tallyCEETournamentQuestion(tally, {
+    return {
       game: games[number] ?? 1,
       seats: seats.map((seatId) => ({ seatId, entrantId: teamOf(seatId) })),
       shots: shots.map(([seatId, closeness, extra], index) => {
@@ -65,12 +63,76 @@ function play(
       points,
       maxAttempts,
       syncMode,
-    });
-  }
+    };
+  });
   return readCEETournamentTally("m1", tally, teamOf, earlier);
 }
 const lineOf = (stats: CEETournamentStatSheet, memberId: string): CEETournamentStatLine =>
   stats.lines.find((line) => line.memberId === memberId)!;
+
+describe("谁算在场", () => {
+  const total = ({ lines }: CEETournamentStatSheet) =>
+    lines.reduce((sum, { swing }) => sum + swing, 0);
+  const questions: Shot[][] = [
+    [
+      ["a1", "hit"],
+      ["b1", 20],
+      ["b2", 30],
+    ],
+    [
+      ["b1", "hit"],
+      ["a1", 10],
+      ["a2", 40],
+    ],
+    [
+      ["b2", "hit"],
+      ["a2", 25],
+    ],
+  ];
+
+  test("整场没出过手的不算：名单里多几个替补，各人的数字一点不变，各方摆动加起来是零", () => {
+    const stats = play(["a1", "a2", "b1", "b2"], questions);
+    expect(play(["a1", "a2", "a3", "a4", "b1", "b2"], questions)).toEqual(stats);
+    expect(stats.lines).toHaveLength(4);
+    expect(total(stats)).toBeCloseTo(0, 3);
+  });
+
+  test("一整方都没出手的也不算一方：赢没来的人不加分", () => {
+    const shots: Shot[][] = [[["a1", "hit"]], [["a1", 30]]];
+    const stats = play(["a1", "b1"], shots);
+    expect(stats).toEqual(play(["a1"], shots));
+    expect(lineOf(stats, "a1")).toMatchObject({ hits: 1, swing: 0 });
+  });
+
+  test("按局看：只打了其中一局的只算那一局的题，队友的人数也按那一局算", () => {
+    const stats = play(
+      ["a1", "a2", "b1"],
+      [
+        [
+          ["a1", "hit"],
+          ["b1", 10],
+        ],
+        [
+          ["b1", "hit"],
+          ["a1", 20],
+        ],
+        [
+          ["b1", "hit"],
+          ["a2", 20],
+          ["a1", 10],
+        ],
+      ],
+      { games: [1, 1, 2] }
+    );
+    expect(lineOf(stats, "a1").questions).toBe(3);
+    expect(lineOf(stats, "a2").questions).toBe(1);
+    // 第一局只有一个人，跌的全归他；第二局两个人平摊。
+    expect(lineOf(stats, "a1").swing).toBeCloseTo(0.5 - 0.5 - 0.25, 4);
+    expect(lineOf(stats, "a2").swing).toBeCloseTo(-0.25, 4);
+    expect(stats.games.map(({ lines }) => lines.length)).toEqual([2, 3]);
+    for (const sheet of [stats, ...stats.games]) expect(total(sheet)).toBeCloseTo(0, 3);
+  });
+});
 
 describe("每题记账", () => {
   test("先猜中的记首中，只有一方猜中的记独中，用完最后一次机会才中的记残局", () => {
@@ -491,8 +553,9 @@ describe("分小局的数据", () => {
     const rated = games.flatMap(({ lines: own }) =>
       own.filter(({ memberId }) => memberId === "a1")
     );
-    // 第三局他没出手，那一题在整场里照算，所以分母是整场的题数。
-    const average = rated.reduce((sum, line) => sum + line.rating * line.questions, 0) / 6;
+    // 第三局他没出手，那一局的题不算他的。
+    expect(whole.questions).toBe(5);
+    const average = rated.reduce((sum, line) => sum + line.rating * line.questions, 0) / 5;
     expect(Math.abs(average - whole.rating)).toBeLessThan(0.02);
     expect(rated[0]!.rating).toBeGreaterThan(rated[1]!.rating);
   });

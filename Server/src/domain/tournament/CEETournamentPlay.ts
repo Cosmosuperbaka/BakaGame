@@ -12,7 +12,7 @@ import {
   createCEETournamentSeries,
   type CEETournamentSeries,
 } from "./CEETournamentScoring";
-import { createCEETournamentTally, type CEETournamentTally } from "./CEETournamentTally";
+import type { CEETournamentTally } from "./CEETournamentTally";
 
 /** 猜测之外另记的赛事判定，按猜测编号查。 */
 export interface CEETournamentMark {
@@ -68,8 +68,8 @@ export interface CEETournamentPlay {
   question: CEETournamentQuestion | null;
   series: CEETournamentSeries;
   bans: CEETournamentBans;
-  /** 选手数据：结算一题记一笔。 */
-  readonly tally: CEETournamentTally;
+  /** 选手数据：结算一题添一笔。 */
+  tally: CEETournamentTally;
   readonly rulings: CEETournamentPlayRuling[];
   /** 导播的 X 光开着。 */
   xray: boolean;
@@ -142,12 +142,18 @@ export function createCEETournamentPlay(
       ceeTournamentHeadStartsOf(frozen.entrants)
     ),
     bans: createCEETournamentBans(entrantIds),
-    tally: createCEETournamentTally(),
+    tally: [],
     rulings: [],
     xray: false,
     pause: null,
   };
 }
+
+/** 复制一份，好在上面试着应用下一件事。打过的题越攒越多，却不会再变，所以不跟着复制。 */
+export const copyCEETournamentPlay = ({
+  tally,
+  ...play
+}: CEETournamentPlay): CEETournamentPlay => ({ ...structuredClone(play), tally });
 
 // ---------- 查询 ----------
 

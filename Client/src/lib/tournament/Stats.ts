@@ -159,27 +159,28 @@ export function playerRows(
   }));
 }
 
-/** 一方在一场里的合计：各人的加在一起，题数只算一遍。 */
-const sideStats = (lines: readonly CEETournamentStatLine[]): CEETournamentStats => ({
+type SideMatch = Pick<CEETournamentMatchStats, "lines" | "questions">;
+/** 一方在一场里的合计：各人的加在一起；题数是这一场的，队员可能各打了其中几局。 */
+const sideStats = ({ lines, questions }: SideMatch): CEETournamentStats => ({
   ...sumCEETournamentStats(lines),
-  questions: Math.max(...lines.map(({ questions }) => questions)),
+  questions,
 });
 
 /** 队伍榜：只有组队打的对局才有。Rating 是队员们的平均。 */
 export function teamRows(
-  matches: readonly Pick<CEETournamentMatchStats, "lines">[],
+  matches: readonly SideMatch[],
   { teams }: Pick<CEETournamentView, "teams">
 ): StatRow[] {
   const names = new Map(teams.map(({ id, name }) => [id, name]));
-  const sides = matches.flatMap(({ lines }) =>
+  const sides = matches.flatMap(({ lines, questions }) =>
     [...new Set(lines.map(({ entrantId }) => entrantId))]
       .filter((id) => names.has(id))
-      .map((id) => ({ id, lines: lines.filter((line) => line.entrantId === id) }))
+      .map((id) => ({ id, questions, lines: lines.filter((line) => line.entrantId === id) }))
   );
   return [...new Set(sides.map(({ id }) => id))]
     .map((id): StatRow => {
       const own = sides.filter((side) => side.id === id);
-      const stats = sumCEETournamentStats(own.map((side) => sideStats(side.lines)));
+      const stats = sumCEETournamentStats(own.map(sideStats));
       const members = sumCEETournamentStats(own.flatMap((side) => side.lines));
       const rating = rateCEETournament(members, SMOOTHING);
       return { id, name: names.get(id)!, note: null, matches: own.length, stats, rating };

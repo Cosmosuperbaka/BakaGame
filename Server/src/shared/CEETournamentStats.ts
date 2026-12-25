@@ -26,7 +26,7 @@ export const CEE_TOURNAMENT_RATING_POOR = 0.95;
 
 /** 可以累加的各项数据，只算正常结算的题。 */
 export interface CEETournamentStats {
-  /** 他这一方参加的题数；作废的、加赛里没上场的不算。 */
+  /** 他出过手的那几局里，本方参加的题数；作废的、加赛里没上场的不算。 */
   questions: number;
   guesses: number;
   hits: number;

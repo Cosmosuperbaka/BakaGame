@@ -1,5 +1,5 @@
 // ==================== 赛事：选手数据 ====================
-// 每结算一题就给在场的人各记一笔。它是对局状态的一部分，重放日志时跟着重算，结果与当时一致。
+// 每结算一题就把这一题记下来，读的时候再算到人。它是对局状态的一部分，重放日志时跟着重算，结果与当时一致。
 import { Type as t } from "@sinclair/typebox";
 import type { CEEFeedback } from "../../shared/CEE";
 import { CEETournamentIdSchema, tournamentStrict as strict } from "../../shared/CEETournament";
@@ -51,6 +51,11 @@ export interface CEETournamentShotSheet {
   readonly maxAttempts: number;
   readonly syncMode: boolean;
 }
+/**
+ * 一场依次打过的题，作废的不在内。谁算在场要看整局出没出过手，所以只记题，读的时候才算到人。
+ * 只往后添、不改旧题，复制对局状态时可以共用。
+ */
+export type CEETournamentTally = readonly CEETournamentShotSheet[];
 /** 一个席位的累计，外加正连着猜中几题。 */
 interface Entry {
   readonly stats: CEETournamentStats;
@@ -60,15 +65,11 @@ interface Ledger {
   questions: number;
   readonly entries: Map<string, Entry>;
 }
-/** 整场记一份；每局另记一份，连中从那一局重新数。 */
-export interface CEETournamentTally extends Ledger {
-  readonly games: Map<number, Ledger>;
-}
 const createLedger = (): Ledger => ({ questions: 0, entries: new Map() });
-export const createCEETournamentTally = (): CEETournamentTally => ({
-  ...createLedger(),
-  games: new Map(),
-});
+interface Settled {
+  readonly whole: Ledger;
+  readonly games: ReadonlyMap<number, Ledger>;
+}
 
 const NUMBERS = [
   "popularity",
@@ -148,14 +149,32 @@ function readSwings(
 /** 只留四位小数：再细没有意义，存盘与推送里却会多出一长串尾数。 */
 const tidy = (value: number) => Math.round(value * 1e4) / 1e4;
 
-/** 记一题。作废的题不记。 */
-export function tallyCEETournamentQuestion(
-  tally: CEETournamentTally,
-  sheet: CEETournamentShotSheet
-): void {
-  const game = tally.games.get(sheet.game) ?? createLedger();
-  tally.games.set(sheet.game, game);
-  for (const ledger of [tally, game]) recordQuestion(ledger, sheet);
+/** 每次有人作答都要推送，同一份账会读很多遍：算过的记着，添了新题才重算。 */
+const settledOf = new WeakMap<CEETournamentTally, Settled>();
+/**
+ * 算出整场一份、每局一份，连中在每局里重新数。席位是定名单时的全队，替补与没来的人都在里面：
+ * 整局一次都没猜过的不算在场，否则带替补的队按人数放大后虚高，跌的那份还会记到看不见的人头上。
+ */
+function settleLedgers(tally: CEETournamentTally): Settled {
+  const known = settledOf.get(tally);
+  if (known) return known;
+  const present = new Map<number, Set<string>>();
+  for (const { game, shots } of tally) {
+    const seatIds = present.get(game) ?? new Set();
+    present.set(game, seatIds);
+    for (const { seatId } of shots) seatIds.add(seatId);
+  }
+  const whole = createLedger();
+  const games = new Map<number, Ledger>();
+  for (const sheet of tally) {
+    const game = games.get(sheet.game) ?? createLedger();
+    games.set(sheet.game, game);
+    const seats = sheet.seats.filter(({ seatId }) => present.get(sheet.game)!.has(seatId));
+    for (const ledger of [whole, game]) recordQuestion(ledger, { ...sheet, seats });
+  }
+  const settled = { whole, games };
+  settledOf.set(tally, settled);
+  return settled;
 }
 function recordQuestion(ledger: Ledger, sheet: CEETournamentShotSheet): void {
   const { seats, shots, maxAttempts, syncMode } = sheet;
@@ -260,7 +279,7 @@ const gauge = (
   eachPart((part) => (average[part] > 0 ? tidy(parts[part] / average[part]) : questions));
 
 /**
- * 一场对局此刻的数据。一次都没猜过的人不列：替补名单上的人不该拿到一行零分。
+ * 一场对局此刻的数据，只列出过手的人；只打了其中几局的，题数也只算那几局。
  * `earlier` 与这一场合起来当 Rating 的尺子；表演赛只跟自己比，两样都传空。
  */
 export function readCEETournamentTally(
@@ -269,13 +288,12 @@ export function readCEETournamentTally(
   entrantOf: (seatId: string) => string,
   earlier: CEETournamentEarlier
 ): CEETournamentTalliedStats {
-  const playedIn = ({ entries }: Ledger) =>
-    [...entries].flatMap(([seatId, { stats }]) => (stats.guesses > 0 ? { seatId, stats } : []));
-  const yardstick = totalOf(playedIn(tally).map(({ stats }) => stats));
+  const { whole, games } = settleLedgers(tally);
+  const yardstick = totalOf([...whole.entries.values()].map(({ stats }) => stats));
   const average = averageOf(yardstick, earlier);
-  const read = (ledger: Ledger): CEETournamentStatSheet => ({
-    questions: ledger.questions,
-    lines: playedIn(ledger).map(({ seatId, stats }) => {
+  const read = ({ questions, entries }: Ledger): CEETournamentStatSheet => ({
+    questions,
+    lines: [...entries].map(([seatId, { stats }]) => {
       const parts = gauge(stats, average);
       return {
         ...stats,
@@ -286,8 +304,8 @@ export function readCEETournamentTally(
       };
     }),
   });
-  const games = [...tally.games].map(([game, ledger]) => ({ game, ...read(ledger) }));
-  return { matchId, ...read(tally), games: games.length > 1 ? games : [], yardstick };
+  const rounds = [...games].map(([game, ledger]) => ({ game, ...read(ledger) }));
+  return { matchId, ...read(whole), games: rounds.length > 1 ? rounds : [], yardstick };
 }
 
 // ---------- 存盘格式 ----------

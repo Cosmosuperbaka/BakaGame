@@ -45,11 +45,11 @@ const TIPS: readonly CEETournamentTip[] = [
   {
     icon: Hourglass,
     lead: "题数还少",
-    text: "Rating 会往 1.00 靠。按平均排的，要打到最多那位的四分之一、至少 3 题才有名次。",
+    text: "Rating 和五项倍数会往 1.00 靠。按平均排的，要打到最多那位的四分之一、至少 3 题才有名次。",
   },
   { icon: Swords, lead: "对手强弱", text: "不折进 Rating，点开选手能看到对手平均有多强。" },
   { icon: Trophy, lead: "每场最佳", text: "那一场 Rating 最高的人，一样高再比猜中几题。" },
-  { icon: Ban, lead: "不算的", text: "表演赛和作废的题。" },
+  { icon: Ban, lead: "不算的", text: "表演赛、作废的题，和他没出过手的局。" },
 ];
 
 /** 筛选那一行，末尾是「数据怎么算」：Rating 与各项的算法，点开在下面看。 */

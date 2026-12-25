@@ -9,6 +9,7 @@ import {
   ceeTournamentEntrantStatus,
   ceeTournamentPlayDeadline,
   ceeTournamentUnitOf,
+  copyCEETournamentPlay,
   createCEETournamentPlay,
   isCEETournamentBenched,
   isCEETournamentBetweenGames,
@@ -20,6 +21,7 @@ import {
   requireCEETournamentAction,
   requireCEETournamentGuess,
 } from "../src/domain/tournament/CEETournamentPlayFlow";
+import { readCEETournamentTally } from "../src/domain/tournament/CEETournamentTally";
 import { judgeCEEGuess } from "../src/domain/CEERound";
 import type { CEETournamentFrozen } from "../src/domain/tournament/CEETournamentRecord";
 import type { CEETournamentScoring } from "../src/shared/CEETournament";
@@ -114,6 +116,41 @@ describe("赛事对局：计分", () => {
     expect(match.play.question).toMatchObject({ phase: "voided", number: 2 });
     expect(match.play.bans.locked.team1).toEqual([]);
     expect(ceeTournamentPlayProblem(match.play, "start")).toBeNull();
+  });
+
+  test("加时里同系列不得分，数据里的摆动也不动；猜中的一方照常涨", () => {
+    const swings = ({ play }: Match) =>
+      readCEETournamentTally("m1", play.tally, (seatId) => seatId, {
+        same: [],
+        rest: [],
+      }).lines.map(({ swing }) => swing);
+    const regular = new Match(2, 1);
+    regular.question(201, { [A]: [202, 901, 902], [B]: MISS });
+    expect(swings(regular)).toEqual([0.5, -0.5]);
+
+    const match = new Match(2, 1, { win: { mode: "questions", count: 1 } });
+    match.question(101, { [A]: MISS, [B]: MISS });
+    match.question(201, { [A]: [202, 901, 902], [B]: MISS });
+    expect(match.play.question!.overtime).toBe(true);
+    expect(swings(match)).toEqual([0, 0]);
+    match.question(301, { [A]: [302, 901, 902], [B]: [301] });
+    expect(swings(match)).toEqual([-0.5, 0.5]);
+  });
+
+  test("在副本上接着打，原来那一份连同选手数据都停在原处", () => {
+    const [match, next] = [new Match(2, 1), new Match(2, 1)];
+    match.question(101, { [A]: [101], [B]: MISS });
+    next.question(201, { [A]: MISS, [B]: [201] });
+    const copy = copyCEETournamentPlay(match.play);
+    for (const event of next.events) applyCEETournamentEvent(copy, event);
+    const hits = (play: typeof copy) =>
+      readCEETournamentTally("m1", play.tally, (seatId) => seatId, {
+        same: [],
+        rest: [],
+      }).lines.map((line) => line.hits);
+    expect(hits(copy)).toEqual([1, 1]);
+    expect(hits(match.play)).toEqual([1, 0]);
+    expect(scoresOf(match)).toEqual([3, 0]);
   });
 
   test("到赛点后再猜中才赢下这一局；三局两胜打满两胜为止", () => {
