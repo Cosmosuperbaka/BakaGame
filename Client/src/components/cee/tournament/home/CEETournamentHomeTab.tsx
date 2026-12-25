@@ -82,7 +82,7 @@ function Matches({ before, after }: { before?: ReactNode; after?: ReactNode }) {
     <CEETournamentColumns before={before} after={after}>
       {quiet ? (
         <CEETournamentEmpty icon={CalendarClock}>
-          现在没有{mine ? "别的" : ""}对局，排好后会出现在这里。
+          现在没有{mine ? "别的" : ""}对局。
         </CEETournamentEmpty>
       ) : null}
       {live.length ? (
@@ -110,7 +110,7 @@ function Matches({ before, after }: { before?: ReactNode; after?: ReactNode }) {
                   <CEETournamentMatchCard
                     matchup={matchup(match, entrants, now, found?.node?.up)}
                     title={found?.full ?? match.title}
-                    heading={found?.full}
+                    heading={found?.name}
                     own={own}
                     onOpen={(event) => openMatch(target, event)}
                   />

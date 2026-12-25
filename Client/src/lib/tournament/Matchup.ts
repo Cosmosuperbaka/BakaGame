@@ -23,11 +23,11 @@ export interface MatchupRow {
   name: string;
   /**
    * 最大的那个数，和比分板上一样：正在打的是眼下这一局的得分；打完的多局制是赢下的局数，一局定胜负是得分。
-   * 一对一打进加时后胜负只看加时，写加时里的得分。还没有、或结果是裁定的为 null。
+   * 一对一打进加时的，是常规时间与加时加起来的总分。还没有、或结果是裁定的为 null。
    */
   score: number | null;
-  /** 一对一打进加时的，加时之前的得分：两边可以差着几分，不能当成比分来看。其余为 null。 */
-  regular: number | null;
+  /** 一对一打进加时的，加时里的得分：胜负只看它，常规时间两边可以差着几分，总分高的不一定赢。其余为 null。 */
+  overtime: number | null;
   /** 多局制正在打时已经赢下几局，画成圆点；其余为 null。 */
   wins: number | null;
   /**
@@ -62,6 +62,8 @@ export interface Matchup {
   game: number | null;
   /** 什么时候打、打到哪、怎么结束的；还没排对局的写在等什么。 */
   caption: string;
+  /** 正在打的到了第几题。第几局、是不是加时写在比分下面，这里不重复；没在打、还没开题为 null。 */
+  step: string | null;
   /** 这一场的规则与所在阶段不同。 */
   special: boolean;
   /** 结果是裁定出来的，不是打出来的。 */
@@ -71,7 +73,7 @@ export interface Matchup {
 /** 还没有比分与结果的一方。 */
 const BLANK = {
   score: null,
-  regular: null,
+  overtime: null,
   wins: null,
   verdict: null,
   before: null,
@@ -93,6 +95,15 @@ function progressText(
   return [part, question === null ? "" : `第 ${question} 题`].filter(Boolean).join(" · ");
 }
 
+/** 比分下面已经写着第几局、是不是加时，只说到了第几题；混战没有那一行，加赛写在这里。 */
+function stepText({ game, question, betweenGames, scores, extra }: CEETournamentLiveScore) {
+  if (betweenGames) return `第 ${game} 局结束`;
+  const playoff = extra && scores.length > 2 ? "加赛" : "";
+  return (
+    [playoff, question === null ? "" : `第 ${question} 题`].filter(Boolean).join(" · ") || null
+  );
+}
+
 function captionOf(
   { status, live, result, startAt, bestOf, entrantIds }: CEETournamentMatchEntry,
   now: number
@@ -105,6 +116,21 @@ function captionOf(
   if (result?.reason === "awarded") return `裁定 · ${time}`;
   const extended = bestOf === 1 && entrantIds.length === 2 && result?.games.at(-1)?.extra;
   return extended ? `加时 · ${time}` : time;
+}
+
+/** 一对一的一局：总分是常规时间加上加时；赢家只看加时，没打加时的看得分。 */
+export function duelGame({
+  scores,
+  extra,
+}: {
+  scores: readonly (number | null)[];
+  extra: readonly (number | null)[] | null;
+}): { totals: (number | null)[]; winner: number | null } {
+  const [left, right] = (extra ?? scores).map((score) => score ?? 0) as [number, number];
+  return {
+    totals: scores.map((score, index) => (score === null ? null : score + (extra?.[index] ?? 0))),
+    winner: left === right ? null : Number(right > left),
+  };
 }
 
 /** 从高到低的名次表换成每一方的名次，并列的相同。 */
@@ -133,12 +159,13 @@ function playedRows(
     const rank = ranks.get(id) ?? null;
     const won = rank === null || up === 0 ? null : rank <= up;
     const points = (single || live ? game?.scores : result?.wins)?.[index] ?? null;
-    const score = overtime ? overtime[index]! : points;
+    const late = overtime?.[index] ?? null;
+    const score = points === null ? null : points + (late ?? 0);
     return {
       entrantId: id,
       name,
       score: awarded ? null : score,
-      regular: overtime ? points : null,
+      overtime: late,
       wins: single || !live ? null : (live.wins[index] ?? null),
       verdict: !awarded || won === null ? null : won ? "胜" : "负",
       before: awarded && result.games.length ? score : null,
@@ -196,6 +223,7 @@ export function nodeMatchup(
       status === "undrawn" && stage.pairing === "manual"
         ? PLACING_WAIT
         : TOURNAMENT_MATCH_STATUS_TEXT[status],
+    step: null,
     special: false,
     awarded: false,
   };
@@ -205,11 +233,11 @@ export function matchupLabel(
   title: string,
   { rows, caption, special }: Pick<Matchup, "rows" | "caption" | "special">
 ): string {
-  const sides = rows.map(({ name, score, regular, wins, extra, verdict, won }) =>
+  const sides = rows.map(({ name, score, overtime, wins, extra, verdict, won }) =>
     [
       name,
       verdict ?? score,
-      regular === null || verdict ? null : `加时前 ${regular}`,
+      overtime === null || verdict ? null : `加时 ${overtime}`,
       extra === null ? null : `加赛 ${extra}`,
       wins === null ? null : `已赢 ${wins} 局`,
       won && rows.length === 2 && verdict === null ? "获胜" : null,
@@ -244,6 +272,7 @@ export function matchup(
     bestOf,
     game,
     caption: captionOf(match, now),
+    step: status === "live" && live ? stepText(live) : null,
     special: Object.keys(overrides).length > 0,
     awarded: match.result?.reason === "awarded",
   };
@@ -251,7 +280,7 @@ export function matchup(
 /** 大厅卡片上正在打的那一场：那里没有名单可查，名字随比分一起来，编号只用来分清各方。 */
 export function playingMatchup(
   playing: CEETournamentPlaying
-): Pick<Matchup, "rows" | "bestOf" | "game" | "caption"> {
+): Pick<Matchup, "rows" | "bestOf" | "game" | "step"> {
   const { names, scores, extra, ranks, wins, bestOf, game } = playing;
   const series = bestOf > 1;
   const overtime = names.length === 2 ? extra : null;
@@ -261,8 +290,8 @@ export function playingMatchup(
         ...BLANK,
         entrantId: String(index),
         name,
-        score: overtime ? overtime[index]! : scores[index]!,
-        regular: overtime ? scores[index]! : null,
+        score: scores[index]! + (overtime?.[index] ?? 0),
+        overtime: overtime?.[index] ?? null,
         wins: series ? wins[index]! : null,
         extra: overtime ? null : (extra?.[index] ?? null),
       })),
@@ -270,6 +299,6 @@ export function playingMatchup(
     ),
     bestOf,
     game: series ? game : null,
-    caption: progressText(playing, series),
+    step: stepText(playing),
   };
 }

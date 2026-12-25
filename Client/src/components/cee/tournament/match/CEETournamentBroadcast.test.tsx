@@ -40,16 +40,18 @@ it("一题结束时，得分的那一方分数旁飞出加了几分，没得分�
   expect(gains()).toEqual(["+3"]);
 });
 
-it("打完的各局小分，打到加时的写加时与加时前的，状态条带上最后一题的结果", () => {
+it("打完的各局小分，打到加时的写总分与加时比分，状态条带上最后一题的结果", () => {
   const match = matchScene("finished");
   show(match, false);
   const board = screen.getByRole("region", { name: "比分" });
   const extras = match.result!.games.filter(({ extra }) => extra);
   expect(extras.length).toBeGreaterThan(0);
-  for (const { extra, scores } of extras)
+  for (const { extra, scores } of extras) {
+    const totals = scores.map((score, side) => score + extra![side]!);
     expect(board).toHaveTextContent(
-      new RegExp(`局加时${extra!.join(" ?: ?")} ?此前 ${scores.join(" : ")}`)
+      new RegExp(`局 ?${totals.join(" ?: ?")} ?加时 ?${extra!.join(" ?: ?")}`)
     );
+  }
   expect(board).toHaveTextContent(`第 ${match.question!.number} 题：`);
 });
 
@@ -70,7 +72,7 @@ it("状态条念出来是一整句，每一方的结果自成一段", () => {
 
 it("答题时不公开作答的场次，这一题结束就摆出作答；确实没人猜的说没有人作答", () => {
   const match = matchScene("overtime");
-  const hidden = /这场约好答题时不公开作答/;
+  const hidden = /作答在这一题结束后公开/;
   const { unmount } = show(match, false);
   expect(screen.getByText(hidden)).toBeInTheDocument();
   unmount();

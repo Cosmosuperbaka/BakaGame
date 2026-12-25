@@ -72,20 +72,20 @@ describe("往届的日期", () => {
 });
 
 describe("往届的一场", () => {
-  it("一局定胜负的写得分，打到加时的写加时得分、另记加时前的，多局的写赢下几局", () => {
+  it("一局定胜负的写得分，打到加时的写总分、另记加时得分，多局的写赢下几局", () => {
     const sides = [side("甲"), side("乙")];
     const game = { scores: [30, 31] as [number, number], extra: [4, 0] as [number, number] };
     expect(matchup({ sides, games: [{ ...game, winner: 0 }] }).rows).toMatchObject([
-      { score: 4, regular: 30, won: true },
-      { score: 0, regular: 31, won: false },
+      { score: 34, overtime: 4, won: true },
+      { score: 31, overtime: 0, won: false },
     ]);
     const lost = { scores: [12, 30] as [number, number], extra: null, winner: 1 as const };
     expect(
       matchup({ sides, bestOf: 3, games: [{ ...game, winner: 0 }, lost, { ...game, winner: 0 }] })
         .rows
     ).toMatchObject([
-      { score: 2, regular: null },
-      { score: 1, regular: null },
+      { score: 2, overtime: null },
+      { score: 1, overtime: null },
     ]);
   });
 

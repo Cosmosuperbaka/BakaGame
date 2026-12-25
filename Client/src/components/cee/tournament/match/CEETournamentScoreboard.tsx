@@ -1,5 +1,6 @@
-import { Pause, Timer } from "lucide-react";
+import { Flag, Pause, Timer } from "lucide-react";
 import type { CEETournamentMatchView } from "@bakagame/shared";
+import { Badge } from "@/components/ui/Badge";
 import { useSecondsLeft } from "@/hooks/UseSecondsLeft";
 import {
   liveNotice,
@@ -9,10 +10,12 @@ import {
   type LiveSide,
 } from "@/lib/tournament/Live";
 import { TOURNAMENT_MATCH_STATUS_TEXT } from "@/lib/tournament/Labels";
+import type { MatchName } from "@/lib/tournament/Locate";
 import { overtimeLabel, winLabel } from "@/lib/tournament/Rules";
 import { formatTournamentClock } from "@/lib/tournament/Time";
 import { CEETournamentDuelBoard, CEETournamentDuelProgress } from "./CEETournamentDuelBoard";
 import { CEETournamentLiveDot } from "../CEETournamentMatchCard";
+import { CEETournamentMatchName } from "../CEETournamentMatchName";
 import { CEETournamentNotice } from "./CEETournamentNotice";
 import { CEETournamentRankBoard } from "./CEETournamentRankBoard";
 import "../CEETournamentLive.css";
@@ -75,11 +78,11 @@ function Goal({ match: { board, rules, question, pause } }: { match: CEETourname
 
 function Caption({
   match,
-  title,
+  name,
   still,
 }: {
   match: CEETournamentMatchView;
-  title?: string;
+  name?: MatchName;
   /** 画面不是正在打的：放的是回放，或断线停住了。 */
   still: boolean;
 }) {
@@ -90,12 +93,23 @@ function Caption({
     <div className="cee-caption flex min-h-8 flex-wrap items-center gap-x-4 gap-y-0.5 border-b px-4 py-1.5 font-ui text-xs text-muted-foreground tabular-nums">
       <span className="flex min-w-0 items-center gap-1.5">
         {live ? <CEETournamentLiveDot /> : null}
-        {title ? <span className="min-w-0 truncate text-sm text-foreground">{title}</span> : null}
-        {series ? <span className="shrink-0">{series}</span> : null}
-        {!title && !series ? (match.entrants.length > 2 ? "混战" : "一局定胜负") : null}
+        {name ? <CEETournamentMatchName name={name} className="text-sm" /> : null}
+        {series ? (
+          <Badge variant="subtle" size="xs" className="shrink-0">
+            {series}
+          </Badge>
+        ) : null}
+        {!name && !series ? (match.entrants.length > 2 ? "混战" : "一局定胜负") : null}
       </span>
-      <span className="ml-auto shrink-0">
-        {result ? TOURNAMENT_MATCH_STATUS_TEXT.done : <Goal match={match} />}
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        {result ? (
+          TOURNAMENT_MATCH_STATUS_TEXT.done
+        ) : (
+          <>
+            <Flag aria-hidden="true" className="size-3.5 text-primary" />
+            <Goal match={match} />
+          </>
+        )}
       </span>
     </div>
   );
@@ -145,14 +159,14 @@ function Strip({
 export function CEETournamentScoreboard({
   match,
   size = "page",
-  title,
+  name,
   loss = null,
   replay = false,
 }: {
   match: CEETournamentMatchView;
   size?: "compact" | "page" | "screen";
   /** 页首没有写是哪一场时，写在比分板顶上。 */
-  title?: string;
+  name?: MatchName;
   /** 和服务器断开了：停住的计时变淡，下面那条说明停在什么时候。 */
   loss?: LiveLoss | null;
   /** 回放里不标「正在打」，也没有人在等。 */
@@ -166,7 +180,7 @@ export function CEETournamentScoreboard({
       data-lost={(loss !== null && !ticksOffline(match)) || undefined}
       className="cee-board overflow-hidden rounded-md border bg-card text-card-foreground shadow-sm"
     >
-      <Caption match={match} title={title} still={replay || loss !== null} />
+      <Caption match={match} name={name} still={replay || loss !== null} />
       {sides.length > 2 ? (
         <CEETournamentRankBoard match={match} sides={sides} screen={size === "screen"} />
       ) : (

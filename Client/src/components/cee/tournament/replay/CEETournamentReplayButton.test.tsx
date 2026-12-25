@@ -6,7 +6,7 @@ import { stubMatchMedia } from "@/test/MatchMedia";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import { siteOrigin } from "@/lib/SiteOrigin";
 import { tournamentMatchPath, tournamentPath, tournamentReplayPath } from "@/lib/tournament/Labels";
-import { matchViewTitle } from "@/lib/tournament/Locate";
+import { matchNameText, matchViewName } from "@/lib/tournament/Locate";
 import { replayScene } from "@/stories/fixtures/CEETournament";
 import { CEETournamentReplayButton } from "./CEETournamentReplayButton";
 
@@ -209,7 +209,7 @@ it("窄屏上顶栏写出对局名，「回放」跟在旁边，游戏区不套�
   show(at(1));
   const shown = await theater();
   const tag = within(shown).getByText("回放");
-  expect(tag.previousElementSibling).toHaveTextContent(matchViewTitle(log.match));
+  expect(tag.previousElementSibling).toHaveTextContent(matchNameText(matchViewName(log.match)));
   expect(tag.previousElementSibling).not.toHaveClass("hidden");
   expect(within(shown).getByRole("main")).not.toHaveClass("border");
 });

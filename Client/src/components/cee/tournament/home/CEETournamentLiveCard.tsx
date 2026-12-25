@@ -30,7 +30,7 @@ export function CEETournamentLiveCard({
       className="flex h-full w-full cursor-pointer flex-col rounded-md border border-primary/50 bg-card px-5 pt-3 pb-5 text-card-foreground shadow-sm transition-colors hover:bg-primary/5"
     >
       <CEETournamentLiveMatch
-        title={found?.full ?? match.title}
+        name={found?.name ?? { tag: null, title: match.title }}
         matchup={matchup(match, entrants, now, found?.node?.up)}
         size={size}
         own={own}

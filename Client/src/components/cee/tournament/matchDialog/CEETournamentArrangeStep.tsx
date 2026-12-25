@@ -26,7 +26,10 @@ export function CEETournamentArrangeStep({
   title,
   onBack,
   onDone,
-}: Omit<MatchPlace, "place" | "full"> & { onBack: (() => void) | null; onDone: () => void }) {
+}: Omit<MatchPlace, "place" | "name" | "full"> & {
+  onBack: (() => void) | null;
+  onDone: () => void;
+}) {
   const { view, entrants } = useCEETournamentScope();
   const form = useCEETournamentForm(onDone);
   const [now] = useState(serverNow);

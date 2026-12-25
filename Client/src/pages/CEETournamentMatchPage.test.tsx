@@ -79,7 +79,7 @@ describe("按身份给不同的正文", () => {
         },
       };
     });
-    expect(screen.getByText(/你的名次已经定了/)).toBeInTheDocument();
+    expect(screen.getByText(/你的名次已定/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "我方的猜测" })).toBeNull();
   });
 

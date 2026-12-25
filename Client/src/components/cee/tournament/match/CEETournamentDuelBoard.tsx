@@ -6,8 +6,10 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Badge } from "@/components/ui/Badge";
 import { podiumRise, readoutSwap } from "@/lib/motion/NamedMoves";
 import type { LiveSide } from "@/lib/tournament/Live";
+import { duelGame } from "@/lib/tournament/Matchup";
 import { cn } from "@/lib/Utils";
 import { CEETournamentName } from "../CEETournamentName";
+import { CEETournamentOvertime } from "../CEETournamentOvertime";
 import { CEETournamentPips } from "../CEETournamentPips";
 import { CEETournamentArrivalMark } from "./CEETournamentArrival";
 import { CEETournamentSideProgress } from "./CEETournamentSideProgress";
@@ -80,24 +82,19 @@ function Side({
   );
 }
 
-/** 打完的各局比分，赢下的一边加重；打到加时的胜负看加时，加时前的写在后面。 */
+/** 打完的各局比分，赢下的一边加重；打到加时的写总分，后面跟着决出胜负的加时比分。 */
 function Games({ games }: Pick<CEETournamentMatchResult, "games">) {
   return (
     <ol className="cee-series flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-ui text-sm text-muted-foreground tabular-nums">
       {games.map(({ scores, extra }, index) => {
-        const [left, right] = (extra ?? scores).map((score) => score ?? 0) as [number, number];
+        const { totals, winner } = duelGame({ scores, extra });
         return (
           <li key={index} className="flex items-baseline gap-1.5">
-            <span className="text-xs">
-              第 {index + 1} 局{extra ? "加时" : ""}
-            </span>
-            <span className={cn(left > right && "font-semibold text-foreground")}>{left}</span>:
-            <span className={cn(right > left && "font-semibold text-foreground")}>{right}</span>
-            {extra ? (
-              <span className="text-xs">
-                此前 {scores[0]} : {scores[1]}
-              </span>
-            ) : null}
+            <span className="text-xs">第 {index + 1} 局</span>
+            <span className={cn(winner === 0 && "font-semibold text-foreground")}>{totals[0]}</span>
+            :
+            <span className={cn(winner === 1 && "font-semibold text-foreground")}>{totals[1]}</span>
+            {extra ? <CEETournamentOvertime scores={extra} className="text-xs" /> : null}
           </li>
         );
       })}
@@ -105,7 +102,7 @@ function Games({ games }: Pick<CEETournamentMatchResult, "games">) {
   );
 }
 
-/** 中间一栏：最大的字永远是决定胜负的那个比分。打完的多局制写局数比，下面列各局；打进加时的写加时。 */
+/** 中间一栏：最大的字是这一局的总比分，打进加时的在下面写加时比分；打完的多局制写局数比，下面列各局。 */
 function Score({ match, sides }: { match: CEETournamentMatchView; sides: LiveSide[] }) {
   const { board, result, question } = match;
   const [left, right] = sides as [LiveSide, LiveSide];
@@ -120,7 +117,7 @@ function Score({ match, sides }: { match: CEETournamentMatchView; sides: LiveSid
     );
   const number = (side: LiveSide) => (
     <AnimatedNumber
-      value={final ? side.wins : ((overtime ? side.extra : null) ?? side.score)}
+      value={final ? side.wins : side.score + (side.extra ?? 0)}
       gain={final ? undefined : "above"}
       className={cn(side.won === false && "text-muted-foreground")}
     />
@@ -129,8 +126,7 @@ function Score({ match, sides }: { match: CEETournamentMatchView; sides: LiveSid
     <div className="flex flex-col items-center gap-3">
       <AnimatePresence initial={false} mode="popLayout">
         <motion.p
-          // 进加时是另起一段比分：换一组数字，不从原来的分数往回数。
-          key={final ? "series" : `game-${board.game}${overtime ? "-overtime" : ""}`}
+          key={final ? "series" : `game-${board.game}`}
           variants={readoutSwap}
           initial="initial"
           animate="animate"
@@ -146,10 +142,7 @@ function Score({ match, sides }: { match: CEETournamentMatchView; sides: LiveSid
         </motion.p>
       </AnimatePresence>
       {overtime ? (
-        <p className="cee-series flex items-center gap-2 font-ui text-sm text-muted-foreground tabular-nums">
-          <span className="font-semibold text-foreground">加时</span>
-          此前 {left.score} : {right.score}
-        </p>
+        <CEETournamentOvertime scores={[left.extra, right.extra]} className="cee-series" />
       ) : null}
       {final ? (
         <Games games={result.games} />

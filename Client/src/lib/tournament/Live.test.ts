@@ -285,14 +285,15 @@ describe("此刻在等什么", () => {
     expect(liveNotice(match, { replay: true })).toMatchObject({ next: null, countdown: null });
   });
 
-  it("一局结束写谁赢了、打到几比几，有加时写加时的；开了下一局就不再挂着上一题", () => {
+  it("一局结束写谁赢了、打到几比几，有加时补上加时的；开了下一局就不再挂着上一题", () => {
     const match = matchScene("betweenGames", NOW);
     const [loser, winner] = match.board.rows;
     expect(loser!.rank).toBeGreaterThan(winner!.rank);
     const name = nameOf(match, 1);
+    const total = ({ score, extra }: typeof loser & {}) => score + (extra ?? 0);
     expect(liveNotice(match)).toMatchObject({
       // 左右和比分板一致：输的在左边，他的分也写在左边。
-      text: `第 1 局 ${name}胜（加时 ${loser!.extra} : ${winner!.extra}）`,
+      text: `第 1 局 ${name}胜，${total(loser!)} : ${total(winner!)}（加时 ${loser!.extra} : ${winner!.extra}）`,
       next: "等裁判开始第 2 局",
     });
     const rows = [

@@ -15,7 +15,7 @@ import {
   type CEEValueField,
 } from "@/components/cee/CEEComparison";
 import type { CEEFeedbackEntry } from "@/components/cee/CEEFeedbackTable";
-import { cutAfter, ranksOf } from "./Matchup";
+import { cutAfter, duelGame, ranksOf } from "./Matchup";
 import { formatMatchTime, formatPlanned, formatTournamentMoment } from "./Time";
 
 // ==================== 一场对局此刻的样子 ====================
@@ -346,9 +346,12 @@ function gameText({ board, entrants }: CEETournamentMatchView): string {
   const [left, right] = board.rows as [CEETournamentScoreRow, CEETournamentScoreRow];
   const winner = left.rank < right.rank ? left : right;
   const won = `第 ${board.game} 局 ${entrants.find(({ id }) => id === winner.entrantId)!.name}胜`;
-  return left.extra === null
-    ? `${won}，${left.score} : ${right.score}`
-    : `${won}（加时 ${left.extra} : ${right.extra}）`;
+  const { totals } = duelGame({
+    scores: [left.score, right.score],
+    extra: left.extra === null ? null : [left.extra, right.extra],
+  });
+  const overtime = left.extra === null ? "" : `（加时 ${left.extra} : ${right.extra}）`;
+  return `${won}，${totals.join(" : ")}${overtime}`;
 }
 
 function questionNotice(match: CEETournamentMatchView, replay: boolean): LiveNotice | null {

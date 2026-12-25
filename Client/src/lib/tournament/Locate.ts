@@ -20,38 +20,49 @@ export const matchTitle = (
 const contested = (stages: readonly Pick<CEETournamentStageView, "format">[]) =>
   stages.filter(({ format }) => format.kind !== "split").length;
 
-/**
- * 只写一行标题的地方：不止一个阶段在比赛时带上阶段名，不然两个小组的「第 1 轮第 1 场」分不清。
- * 标题里本来就写着阶段的不再重复。
- */
-export const fullMatchTitle = (title: string, stageName: string | null, stages: number): string =>
-  stageName && stages > 1 && !title.includes(stageName) ? `${stageName} · ${title}` : title;
+/** 一场对局怎么叫：`tag` 是所在的阶段或「表演赛」，画成标签；标题里本来就写着的不再重复，为 null。 */
+export interface MatchName {
+  tag: string | null;
+  title: string;
+}
+const named = (title: string, tag: string | null): MatchName => ({
+  tag: tag !== null && !title.includes(tag) ? tag : null,
+  title,
+});
+/** 只能写一行字的地方，与念给读屏的。 */
+export const matchNameText = ({ tag, title }: MatchName): string =>
+  tag === null ? title : `${tag} · ${title}`;
 
-/** 表演赛不在赛程里，单列一行时要说明；名字里常常已经写着，不再重复。 */
-const exhibitionTitle = (title: string): string =>
-  title.includes("表演赛") ? title : `表演赛 · ${title}`;
+/** 不止一个阶段在比赛时带上阶段名，不然两个小组的「第 1 轮第 1 场」分不清。 */
+export const matchName = (title: string, stageName: string | null, stages: number): MatchName =>
+  named(title, stages > 1 ? stageName : null);
+
+/** 表演赛不在赛程里，单列一行时要说明。 */
+const exhibitionName = (title: string): MatchName => named(title, "表演赛");
 
 /** 对局页与回放的标题，和主页、选场条的叫法一样；表演赛在旁边另有说明，这里只写主办方起的名字。 */
-export const matchViewTitle = ({
+export const matchViewName = ({
   title,
   stageName,
   stages,
   exhibition,
-}: Pick<CEETournamentMatchView, "title" | "stageName" | "stages" | "exhibition">): string =>
-  exhibition ? title : fullMatchTitle(title, stageName, stages);
+}: Pick<CEETournamentMatchView, "title" | "stageName" | "stages" | "exhibition">): MatchName =>
+  exhibition ? named(title, null) : matchName(title, stageName, stages);
 
 /** 大厅卡片上正在打的那一场，和赛事页里的叫法一样。 */
-export const playingTitle = (
+export const playingName = (
   { title, stageName }: Pick<CEETournamentPlaying, "title" | "stageName">,
   outline: CEETournamentListEntry["outline"]
-): string =>
+): MatchName =>
   stageName === null
-    ? exhibitionTitle(title)
-    : fullMatchTitle(title, stageName, outline.filter(({ kind }) => kind !== "split").length);
+    ? exhibitionName(title)
+    : matchName(title, stageName, outline.filter(({ kind }) => kind !== "split").length);
 
 export interface MatchPlace {
   title: string;
   /** 旁边没写在哪个阶段时用这个。 */
+  name: MatchName;
+  /** `name` 写成一行字。 */
   full: string;
   /** 在哪个阶段。 */
   place: string;
@@ -98,15 +109,25 @@ export function locateMatch(
       // 点开时还没安排、弹窗开着时排好了的，也找得到。
       const arranged = match ?? matches.find((entry) => entry.nodeId === node.id);
       const title = matchTitle(node, stage, arranged);
-      const full = fullMatchTitle(title, stage.name, contested(stages));
-      return { title, full, place: stage.name, match: arranged, stage, node };
+      const name = matchName(title, stage.name, contested(stages));
+      return {
+        title,
+        name,
+        full: matchNameText(name),
+        place: stage.name,
+        match: arranged,
+        stage,
+        node,
+      };
     }
   }
   if (!match) return null;
   const stage = stages.find(({ id }) => id === match.exhibition?.stageId);
+  const name = exhibitionName(match.title);
   return {
     title: match.title,
-    full: exhibitionTitle(match.title),
+    name,
+    full: matchNameText(name),
     place: stage ? `${stage.name} · 表演赛` : "表演赛",
     match,
     stage,

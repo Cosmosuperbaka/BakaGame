@@ -32,7 +32,8 @@ function Broadcast({ match: { id, title: fallback, nodeId } }: { match: CEETourn
         onRetry={retry}
       />
     );
-  return <CEETournamentBroadcast match={match} loss={loss} title={found?.full ?? fallback} />;
+  const name = found?.name ?? { tag: null, title: fallback };
+  return <CEETournamentBroadcast match={match} loss={loss} name={name} />;
 }
 
 /** 自己要上场、执裁或转播的那一场从这里进去：进去才算到场，在这里看不算。 */

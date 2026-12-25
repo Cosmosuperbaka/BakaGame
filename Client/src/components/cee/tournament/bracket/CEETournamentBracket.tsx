@@ -41,7 +41,7 @@ export function CEETournamentBracket({ stage }: { stage: CEETournamentStageView 
             <CEETournamentMatchCard
               matchup={nodeMatchup(node, match, stage, view.stages, entrants, now)}
               title={`${stage.name}${title}`}
-              heading={named ? title : undefined}
+              heading={named ? { tag: null, title } : undefined}
               own={own}
               onOpen={(event) => openMatch({ nodeId: node.id, matchId: node.matchId }, event)}
             />

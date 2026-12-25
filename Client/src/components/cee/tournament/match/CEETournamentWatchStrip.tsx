@@ -12,6 +12,7 @@ import { matchup, type MatchupRow } from "@/lib/tournament/Matchup";
 import { spotlightMatches } from "@/lib/tournament/Spotlight";
 import { cn } from "@/lib/Utils";
 import { CEETournamentLiveDot } from "../CEETournamentMatchCard";
+import { CEETournamentMatchName } from "../CEETournamentMatchName";
 import { CEETournamentPips } from "../CEETournamentPips";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentWinMark } from "../CEETournamentWinMark";
@@ -89,7 +90,7 @@ function MatchOption({
       <span className="w-full space-y-0.5 font-ui text-xs text-muted-foreground tabular-nums">
         <span className={cn("flex items-center gap-1.5", live && "text-primary")}>
           {live ? <CEETournamentLiveDot /> : null}
-          <span className="min-w-0 truncate">{found?.full ?? match.title}</span>
+          <CEETournamentMatchName name={found?.name ?? { tag: null, title: match.title }} />
         </span>
         <span className="block truncate">
           {rows.length > 2 ? `${rows.length} 方 · ${caption}` : caption}

@@ -5,7 +5,7 @@ import { HeaderCounter } from "@/components/common/room/RoomHeader";
 import type { ReplayLoad } from "@/components/replay/ReplayOpening";
 import { ReplayRoom } from "@/components/replay/stages/ReplayRoom";
 import { tournamentReplayPath } from "@/lib/tournament/Labels";
-import { matchViewTitle } from "@/lib/tournament/Locate";
+import { matchNameText, matchViewName } from "@/lib/tournament/Locate";
 import type { ReplayView } from "@/lib/replay/Timeline";
 import {
   tournamentReplayFrame,
@@ -47,7 +47,7 @@ export function CEETournamentReplayStage({
         load={load}
         solo
         page
-        title={matchViewTitle(log.match)}
+        title={matchNameText(matchViewName(log.match))}
         actions={
           <CEETournamentCopyLink
             path={tournamentReplayPath(log.match.tournamentId, log.match.id, number)}

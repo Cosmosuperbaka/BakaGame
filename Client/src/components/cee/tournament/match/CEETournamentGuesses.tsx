@@ -134,11 +134,7 @@ export function CEETournamentGuesses({
   const { question, entrants } = match;
   if (!question) return null;
   if (question.hidden)
-    return (
-      <CEETournamentEmpty icon={EyeOff}>
-        这场约好答题时不公开作答，这一题结束后会一起显示在这里。
-      </CEETournamentEmpty>
-    );
+    return <CEETournamentEmpty icon={EyeOff}>作答在这一题结束后公开。</CEETournamentEmpty>;
   if (question.phase !== "guessing" && !question.guesses.length)
     return <CEETournamentEmpty icon={Hourglass}>{noGuessText(match)}。</CEETournamentEmpty>;
   return entrants.length > 2 ? (

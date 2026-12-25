@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import type { LiveLoss } from "@/lib/tournament/Live";
+import type { MatchName } from "@/lib/tournament/Locate";
 import { CEETournamentAnswer } from "./CEETournamentAnswer";
 import { CEETournamentGuesses } from "./CEETournamentGuesses";
 import { CEETournamentMatchNotes } from "./CEETournamentMatchNotes";
@@ -12,13 +13,13 @@ import { CEETournamentScoreboard } from "./CEETournamentScoreboard";
  */
 export function CEETournamentBroadcast({
   match,
-  title,
+  name,
   desk,
   loss = null,
   replay = false,
 }: {
   match: CEETournamentMatchView;
-  title?: string;
+  name?: MatchName;
   desk?: ReactNode;
   loss?: LiveLoss | null;
   /** 放的是打完的对局，不是正在打的。 */
@@ -29,7 +30,7 @@ export function CEETournamentBroadcast({
     <div className="space-y-2">
       <CEETournamentScoreboard
         match={match}
-        title={title}
+        name={name}
         size={desk ? "compact" : "page"}
         loss={loss}
         replay={replay}

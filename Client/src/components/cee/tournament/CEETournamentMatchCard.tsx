@@ -4,8 +4,10 @@ import { Hint } from "@/components/ui/Tooltip";
 import { playerRelayout } from "@/lib/motion/Choreography";
 import { optionTappable } from "@/lib/motion/Feedback";
 import { readoutSwap } from "@/lib/motion/NamedMoves";
+import type { MatchName } from "@/lib/tournament/Locate";
 import { matchupLabel, type Matchup, type MatchupRow } from "@/lib/tournament/Matchup";
 import { cn } from "@/lib/Utils";
+import { CEETournamentMatchName } from "./CEETournamentMatchName";
 import { CEETournamentPips } from "./CEETournamentPips";
 import { CEETournamentSpecialMark } from "./CEETournamentSpecialMark";
 import { CEETournamentWinMark } from "./CEETournamentWinMark";
@@ -29,7 +31,7 @@ export function CEETournamentLiveDot({ className }: { className?: string }) {
 
 /** 右缘的比分格；没有比分的结果写「胜」「负」。 */
 function Score({ row, brawl }: { row: MatchupRow; brawl: boolean }) {
-  const { score, regular, verdict } = row;
+  const { score, verdict } = row;
   if (score === null && verdict === null) return null;
   return (
     <span
@@ -43,8 +45,7 @@ function Score({ row, brawl }: { row: MatchupRow; brawl: boolean }) {
         row.won === false && "text-muted-foreground"
       )}
     >
-      {/* 进加时是另起一段比分，不是得分往回退。 */}
-      {score === null ? verdict : <AnimatedNumber key={String(regular !== null)} value={score} />}
+      {score === null ? verdict : <AnimatedNumber value={score} />}
       {row.won && !brawl && score !== null ? (
         <CEETournamentWinMark className="cee-win-corner" />
       ) : null}
@@ -114,9 +115,14 @@ function Row({
         </span>
       ) : null}
       {/* 正在打的多局制，时间那一行已经写着在打加时，宽度让给名字与局分。 */}
-      {row.regular !== null && row.score !== null && row.wins === null ? (
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          加时前 {row.regular}
+      {row.overtime !== null && row.score !== null && row.wins === null ? (
+        <span
+          className={cn(
+            "shrink-0 text-xs tabular-nums",
+            row.won ? "font-semibold" : "text-muted-foreground"
+          )}
+        >
+          加时 {row.overtime}
         </span>
       ) : null}
       {row.wins !== null ? (
@@ -127,8 +133,14 @@ function Row({
   );
 }
 
-/** 时间与进度，是卡片上最弱的一行。 */
-function Caption({ matchup: { status, special }, text }: { matchup: Matchup; text: string }) {
+/** 时间与进度，是卡片上最弱的一行；卡片外没写是哪一场的，写在最前面。 */
+function Caption({
+  matchup: { status, special, caption },
+  name,
+}: {
+  matchup: Matchup;
+  name: MatchName | undefined;
+}) {
   const live = status === "live";
   return (
     <span
@@ -139,11 +151,12 @@ function Caption({ matchup: { status, special }, text }: { matchup: Matchup; tex
       )}
     >
       {live ? <CEETournamentLiveDot /> : null}
-      <span className="min-w-0 truncate">{text}</span>
+      {name ? <CEETournamentMatchName name={name} /> : null}
+      <span className={cn("min-w-0 truncate", name && "ml-auto")}>{caption}</span>
       {/* 卡片窄，只留图标，宽度让给打到哪一题。 */}
       {special ? (
         <Hint label="这一场另有规定">
-          <span className="ml-auto flex shrink-0">
+          <span className={cn("flex shrink-0", !name && "ml-auto")}>
             <CEETournamentSpecialMark room="icon" />
           </span>
         </Hint>
@@ -171,7 +184,7 @@ export function CEETournamentMatchCard({
   /** 哪个阶段的哪一场，给读屏；卡片外已经写过的不再写上去。 */
   title: string;
   /** 卡片外没有写轮次的，写在时间前面。 */
-  heading?: string;
+  heading?: MatchName;
   own: ReadonlySet<string>;
   /** 赛程密的地方：正常打完的不写时间，只剩谁对谁与比分。 */
   compact?: boolean;
@@ -185,7 +198,6 @@ export function CEETournamentMatchCard({
   // 还没打出名次的先空着，打完也没有名次的不留这一列。
   const ranked = brawl && (status !== "done" || rows.some(({ rank }) => rank !== null));
   const shown = full ? rows : rows.slice(0, MAX_ROWS);
-  const text = [heading, matchup.caption].filter(Boolean).join(" · ");
   return (
     <motion.button
       type="button"
@@ -199,8 +211,8 @@ export function CEETournamentMatchCard({
         className
       )}
     >
-      {text && (!compact || status !== "done" || awarded || special) ? (
-        <Caption matchup={matchup} text={text} />
+      {(heading || matchup.caption) && (!compact || status !== "done" || awarded || special) ? (
+        <Caption matchup={matchup} name={heading} />
       ) : null}
       {shown.map((row, index) => (
         <Row

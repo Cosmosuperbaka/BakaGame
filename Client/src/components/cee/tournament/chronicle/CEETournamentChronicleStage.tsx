@@ -22,11 +22,12 @@ import { CEETournamentSection } from "../CEETournamentShell";
 
 function HeatCard({ entry, heading }: { entry: ChronicleHeat; heading?: string }) {
   const { entrants, own, openMatch } = useCEETournamentScope();
+  const name = heading ?? entry.heat.name;
   return (
     <CEETournamentMatchCard
       matchup={chronicleMatchup(entry, entrants)}
       title={entry.title}
-      heading={heading ?? entry.heat.name ?? undefined}
+      heading={name ? { tag: null, title: name } : undefined}
       own={own}
       full
       onOpen={(event) => openMatch({ nodeId: entry.id, matchId: null }, event)}

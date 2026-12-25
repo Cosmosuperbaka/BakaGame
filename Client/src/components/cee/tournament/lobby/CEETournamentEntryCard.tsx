@@ -12,7 +12,7 @@ import {
   tournamentWatchPath,
 } from "@/lib/tournament/Labels";
 import { dutiesText, entryRegistration, outlineSummary } from "@/lib/tournament/Lobby";
-import { playingTitle } from "@/lib/tournament/Locate";
+import { playingName } from "@/lib/tournament/Locate";
 import { playingMatchup } from "@/lib/tournament/Matchup";
 import { formatTournamentWait } from "@/lib/tournament/Time";
 import { cn } from "@/lib/Utils";
@@ -112,7 +112,7 @@ function Playing({
           className="flex h-full flex-col rounded-md p-5 transition-colors hover:bg-primary/5"
         >
           <CEETournamentLiveMatch
-            title={playingTitle(playing, entry.outline)}
+            name={playingName(playing, entry.outline)}
             matchup={playingMatchup(playing)}
             size="md"
             more={entry.live - 1}

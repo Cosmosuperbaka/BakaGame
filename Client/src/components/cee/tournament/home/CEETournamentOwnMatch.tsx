@@ -10,7 +10,9 @@ import { matchup, type Matchup, type MatchupRow } from "@/lib/tournament/Matchup
 import { ownMatches, type OwnMatch } from "@/lib/tournament/OwnMatches";
 import { formatMatchTime, formatTournamentWait } from "@/lib/tournament/Time";
 import { CEETournamentLiveDot } from "../CEETournamentMatchCard";
+import { CEETournamentMatchName } from "../CEETournamentMatchName";
 import { CEETournamentName } from "../CEETournamentName";
+import { CEETournamentOvertime } from "../CEETournamentOvertime";
 import { useCEETournamentScope } from "../CEETournamentScope";
 
 /** 开打前这么久起，进场就是眼下最该做的事。 */
@@ -74,11 +76,7 @@ function Enter({ match }: Pick<OwnMatch, "match">) {
 /** 一对一：两边的名字夹着比分，比分是这一条里最大的字；多局制下面写各赢了几局。 */
 function DuelScore({ rows: [left, right] }: Pick<Matchup, "rows">) {
   if (!left || !right) return null;
-  const { regular, wins } = left;
-  const note = [
-    wins === null ? null : `局分 ${wins} : ${right.wins}`,
-    regular === null ? null : `加时前 ${regular} : ${right.regular}`,
-  ].filter(Boolean);
+  const { overtime, wins } = left;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <p className="flex min-w-0 items-center gap-3 font-serif text-lg font-semibold sm:text-xl">
@@ -90,9 +88,12 @@ function DuelScore({ rows: [left, right] }: Pick<Matchup, "rows">) {
         </span>
         <CEETournamentName inline name={right.name} />
       </p>
-      {note.length ? (
-        <p className="font-ui text-sm text-muted-foreground tabular-nums">{note.join(" · ")}</p>
-      ) : null}
+      {overtime === null ? null : <CEETournamentOvertime scores={[overtime, right.overtime]} />}
+      {wins === null ? null : (
+        <p className="font-ui text-sm text-muted-foreground tabular-nums">
+          局分 {wins} : {right.wins}
+        </p>
+      )}
     </div>
   );
 }
@@ -145,9 +146,9 @@ export function CEETournamentOwnMatch() {
             <When match={match} caption={caption} />
           </p>
           <Versus live={match.status === "live"} rows={rows} own={own} />
-          <p className="font-ui text-sm text-muted-foreground">
-            {found?.full ?? match.title}
-            {later.length ? `，之后还有 ${later.length} 场` : null}
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 font-ui text-sm text-muted-foreground">
+            <CEETournamentMatchName name={found?.name ?? { tag: null, title: match.title }} />
+            {later.length ? <span>之后还有 {later.length} 场</span> : null}
           </p>
         </div>
         <Enter match={match} />

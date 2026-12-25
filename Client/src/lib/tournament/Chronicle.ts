@@ -82,7 +82,7 @@ const missing = ({ status }: CEETournamentChronicleSide) =>
   status === null || status === "direct" ? null : STATUS_TEXT[status];
 
 const emptyRow = {
-  regular: null,
+  overtime: null,
   wins: null,
   before: null,
   points: null,
@@ -110,8 +110,8 @@ function duelRows(
       ...emptyRow,
       entrantId: side.entrantId,
       name: chronicleSide(side, entrants).name,
-      score: judged ? null : (overtime?.[index] ?? score),
-      regular: overtime ? score : null,
+      score: judged ? null : score + (overtime?.[index] ?? 0),
+      overtime: overtime?.[index] ?? null,
       points: tied ? score : null,
       verdict: judged && won !== null ? (won ? "胜" : "负") : null,
       rank: index + 1,
@@ -162,6 +162,7 @@ export function chronicleMatchup(
     bestOf,
     game: null,
     caption: [reason, dated ? daysText([day]) : ""].filter(Boolean).join(" · "),
+    step: null,
     special: false,
     awarded,
   };

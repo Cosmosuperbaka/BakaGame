@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { tournamentScene } from "@/stories/fixtures/CEETournament";
 import type { TournamentMoment } from "@/stories/fixtures/CEETournament";
 import { nodeTitle } from "./Labels";
-import { begunAfter, fullMatchTitle, locateMatch, matchViewTitle, playingTitle } from "./Locate";
+import {
+  begunAfter,
+  locateMatch,
+  matchName,
+  matchNameText,
+  matchViewName,
+  playingName,
+} from "./Locate";
 
 const { view } = tournamentScene("playoffs");
 
@@ -77,10 +84,19 @@ describe("找到一场对局", () => {
 
 describe("一场对局叫什么", () => {
   it("不止一个阶段在比赛时带上阶段名，标题里写着的不再重复", () => {
-    expect(fullMatchTitle("第 1 轮第 1 场", "小组赛 A", 2)).toBe("小组赛 A · 第 1 轮第 1 场");
-    expect(fullMatchTitle("第 1 轮第 1 场", "瑞士轮", 1)).toBe("第 1 轮第 1 场");
-    expect(fullMatchTitle("小组赛 A 揭幕战", "小组赛 A", 2)).toBe("小组赛 A 揭幕战");
-    expect(fullMatchTitle("第 1 轮第 1 场", null, 2)).toBe("第 1 轮第 1 场");
+    const title = "第 1 轮第 1 场";
+    expect(matchName(title, "小组赛 A", 2)).toEqual({ tag: "小组赛 A", title });
+    expect(matchName(title, "瑞士轮", 1)).toEqual({ tag: null, title });
+    expect(matchName("小组赛 A 揭幕战", "小组赛 A", 2)).toEqual({
+      tag: null,
+      title: "小组赛 A 揭幕战",
+    });
+    expect(matchName(title, null, 2)).toEqual({ tag: null, title });
+  });
+
+  it("只能写一行字的地方，阶段写在前面", () => {
+    expect(matchNameText({ tag: "淘汰赛", title: "决赛" })).toBe("淘汰赛 · 决赛");
+    expect(matchNameText({ tag: null, title: "决赛" })).toBe("决赛");
   });
 
   it("主办方改过名字的用改过的；只用来分组的阶段不算比赛", () => {
@@ -94,6 +110,7 @@ describe("一场对局叫什么", () => {
     const at = { nodeId: match.nodeId, matchId: match.id };
     expect(locateMatch(named, at)).toMatchObject({
       title: "决胜之夜",
+      name: { tag: "淘汰赛", title: "决胜之夜" },
       full: "淘汰赛 · 决胜之夜",
     });
     const [split] = tournamentScene("drawn").view.stages;
@@ -103,21 +120,19 @@ describe("一场对局叫什么", () => {
 
   it("对局页的标题和别处一个样；表演赛只有自己的名字", () => {
     const match = { title: "决赛", stageName: "淘汰赛", stages: 4, exhibition: false };
-    expect(matchViewTitle(match)).toBe("淘汰赛 · 决赛");
-    expect(matchViewTitle({ ...match, exhibition: true })).toBe("决赛");
+    expect(matchViewName(match)).toEqual({ tag: "淘汰赛", title: "决赛" });
+    expect(matchViewName({ ...match, exhibition: true })).toEqual({ tag: null, title: "决赛" });
   });
 
   it("大厅卡片上的也一样：分组的阶段不算，表演赛写明", () => {
     const stage = (kind: "split" | "swiss" | "double") =>
       ({ layer: 0, kind, unit: "team", size: 2, entrants: 8 }) as const;
     const shown = { title: "第 1 轮第 1 场", stageName: "小组赛 A" };
-    expect(playingTitle(shown, [stage("swiss"), stage("double")])).toBe(
-      "小组赛 A · 第 1 轮第 1 场"
-    );
-    expect(playingTitle(shown, [stage("split"), stage("swiss")])).toBe("第 1 轮第 1 场");
-    expect(playingTitle({ title: "主播对抗赛", stageName: null }, [stage("swiss")])).toBe(
-      "表演赛 · 主播对抗赛"
-    );
+    expect(playingName(shown, [stage("swiss"), stage("double")]).tag).toBe("小组赛 A");
+    expect(playingName(shown, [stage("split"), stage("swiss")]).tag).toBeNull();
+    const show = (title: string) => playingName({ title, stageName: null }, [stage("swiss")]);
+    expect(show("主播对抗赛")).toEqual({ tag: "表演赛", title: "主播对抗赛" });
+    expect(show("主播表演赛").tag).toBeNull();
   });
 
   it("故事数据里没改过名字的对局，和赛程图上按轮次叫的一致", () => {

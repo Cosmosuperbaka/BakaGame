@@ -2,10 +2,16 @@ import { CircleCheck, Crown } from "lucide-react";
 import type { CEETournamentGameScore } from "@bakagame/shared";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Badge } from "@/components/ui/Badge";
-import type { Matchup, MatchupLine, MatchupRow } from "@/lib/tournament/Matchup";
+import {
+  duelGame,
+  type Matchup,
+  type MatchupLine,
+  type MatchupRow,
+} from "@/lib/tournament/Matchup";
 import { cn } from "@/lib/Utils";
 import { CEETournamentDuelScore } from "../CEETournamentDuelScore";
 import { CEETournamentName } from "../CEETournamentName";
+import { CEETournamentOvertime } from "../CEETournamentOvertime";
 import { useCEETournamentScope } from "../CEETournamentScope";
 
 type Lines = ReadonlyMap<string, MatchupLine>;
@@ -160,7 +166,7 @@ type Game = Pick<CEETournamentGameScore, "scores" | "extra"> & {
 };
 const pairText = (scores: readonly (number | null)[]) =>
   scores.map((score) => score ?? "–").join(" : ");
-/** 打完的各局；只打一局的不必再写一遍。打到加时的，大字写决出胜负的加时。 */
+/** 打完的各局；只打一局的不必再写一遍。打到加时的大字写总分，下面是决出胜负的加时比分。 */
 function Games({ games }: { games: readonly Game[] }) {
   return (
     <ol className="flex flex-wrap justify-center gap-2 font-ui">
@@ -170,10 +176,10 @@ function Games({ games }: { games: readonly Game[] }) {
           className="flex flex-col items-center rounded-md border px-3 py-1.5 tabular-nums"
         >
           <span className="text-xs text-muted-foreground">第 {index + 1} 局</span>
-          <span className="font-serif text-lg font-semibold">{pairText(extra ?? scores)}</span>
-          {extra ? (
-            <span className="text-xs text-muted-foreground">加时 · 此前 {pairText(scores)}</span>
-          ) : null}
+          <span className="font-serif text-lg font-semibold">
+            {pairText(duelGame({ scores, extra }).totals)}
+          </span>
+          {extra ? <CEETournamentOvertime scores={extra} className="text-xs" /> : null}
           {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
         </li>
       ))}

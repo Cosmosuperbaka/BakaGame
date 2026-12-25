@@ -5,7 +5,15 @@ import {
   type TournamentMoment,
 } from "@/stories/fixtures/CEETournament";
 import { tournamentEntrants } from "./Entrants";
-import { awardText, cutAfter, matchup, matchupLabel, nodeMatchup, playingMatchup } from "./Matchup";
+import {
+  awardText,
+  cutAfter,
+  duelGame,
+  matchup,
+  matchupLabel,
+  nodeMatchup,
+  playingMatchup,
+} from "./Matchup";
 
 const NOW = Date.now();
 function read(moment: TournamentMoment) {
@@ -49,7 +57,7 @@ describe("一场对局的比分", () => {
     expect(matchup(fresh, entrants, NOW).caption).toBe("第 2 局");
   });
 
-  it("一对一打进加时后，大数是加时里的得分，加时前的另记；进度写明在打加时", () => {
+  it("一对一打进加时后，大数是总分，加时里的得分另记；进度写明在打加时", () => {
     const live = view.matches.find((match) => match.live && match.bestOf > 1)!;
     const extended = {
       ...live,
@@ -57,23 +65,25 @@ describe("一场对局的比分", () => {
     };
     expect(matchup(extended, entrants, NOW)).toMatchObject({
       caption: "第 2 局加时 · 第 9 题",
+      // 比分下面已经写着第几局与加时，单写到了第几题。
+      step: "第 9 题",
       rows: [
-        { score: 1, regular: 6, extra: null },
-        { score: 3, regular: 4, extra: null },
+        { score: 7, overtime: 1, extra: null },
+        { score: 7, overtime: 3, extra: null },
       ],
     });
     expect(matchup({ ...extended, bestOf: 1 }, entrants, NOW).caption).toBe("加时 · 第 9 题");
   });
 
-  it("加时决出的一局定胜负写明是加时；裁定前打进过加时的，留下的是加时里的比分", () => {
+  it("加时决出的一局定胜负写明是加时；裁定前打进过加时的，留下总分与加时比分", () => {
     const over = view.matches.find((match) => match.result && match.entrantIds.length === 2)!;
     const games = [{ ...over.result!.games[0]!, scores: [6, 4], extra: [2, 4] }];
     const done = { ...over, bestOf: 1 as const, result: { ...over.result!, games } };
     const shown = matchup(done, entrants, NOW);
     expect(shown.caption).toMatch(/^加时 · /);
     expect(shown.rows).toMatchObject([
-      { score: 2, regular: 6 },
-      { score: 4, regular: 4 },
+      { score: 8, overtime: 2 },
+      { score: 8, overtime: 4 },
     ]);
     const awarded = matchup(
       { ...done, result: { ...done.result, reason: "awarded" as const } },
@@ -81,8 +91,8 @@ describe("一场对局的比分", () => {
       NOW
     );
     expect(awarded.rows).toMatchObject([
-      { score: null, regular: 6, before: 2 },
-      { score: null, regular: 4, before: 4 },
+      { score: null, overtime: 2, before: 8 },
+      { score: null, overtime: 4, before: 8 },
     ]);
   });
 
@@ -217,12 +227,12 @@ describe("读屏念的一句", () => {
     expect(label.endsWith(`${shown.caption}，另有规定`)).toBe(true);
   });
 
-  it("打完的念出谁赢了；打到加时的补一句加时前几分", () => {
+  it("打完的念出谁赢了；打到加时的补一句加时几分", () => {
     const done = nodeAt("p-u1-0");
     const winner = done.rows.find(({ won }) => won)!;
     expect(matchupLabel("首轮", done)).toContain(`${winner.name} ${winner.score} 获胜`);
-    const rows = done.rows.map((row) => ({ ...row, score: row.won ? 4 : 1, regular: 6 }));
-    expect(matchupLabel("首轮", { ...done, rows })).toContain(`${winner.name} 4 加时前 6 获胜`);
+    const rows = done.rows.map((row) => ({ ...row, score: 9, overtime: row.won ? 4 : 1 }));
+    expect(matchupLabel("首轮", { ...done, rows })).toContain(`${winner.name} 9 加时 4 获胜`);
   });
 });
 
@@ -232,12 +242,12 @@ describe("大厅卡片上正在打的那一场", () => {
   it("和赛事页里同一场的写法一样", () => {
     const { view, entrants } = read("playoffs");
     const match = view.matches.find(({ live }) => live)!;
-    const { rows, bestOf, game, caption } = matchup(match, entrants, NOW);
+    const { rows, bestOf, game, step } = matchup(match, entrants, NOW);
     const names = rows.map(({ name }) => name);
     expect(playingMatchup({ ...playing, ...match.live!, bestOf: match.bestOf, names })).toEqual({
       bestOf,
       game,
-      caption,
+      step,
       // 大厅没有名单可查，编号只用来分清各方。
       rows: rows.map((row, index) => ({ ...row, entrantId: String(index) })),
     });
@@ -259,7 +269,7 @@ describe("大厅卡片上正在打的那一场", () => {
     };
     expect(playingMatchup(brawl)).toMatchObject({
       game: null,
-      caption: "加赛 · 第 4 题",
+      step: "加赛 · 第 4 题",
       rows: [
         { name: "乙", score: 6, extra: null, wins: null },
         { name: "甲", score: 3, extra: 1 },
@@ -268,15 +278,22 @@ describe("大厅卡片上正在打的那一场", () => {
     });
   });
 
-  it("一对一打进加时的，大数换成加时里的得分", () => {
+  it("一对一打进加时的，大数是总分，加时里的得分另记", () => {
     const duel = { ...playing, bestOf: 1 as const, names: ["甲", "乙"], ranks: [2, 1] };
     const extended = { ...duel, scores: [3, 6], extra: [0, 2], question: 8, betweenGames: false };
     expect(playingMatchup(extended)).toMatchObject({
-      caption: "加时 · 第 8 题",
+      step: "第 8 题",
       rows: [
-        { name: "甲", score: 0, regular: 3, extra: null },
-        { name: "乙", score: 2, regular: 6, extra: null },
+        { name: "甲", score: 3, overtime: 0, extra: null },
+        { name: "乙", score: 8, overtime: 2, extra: null },
       ],
     });
+    expect(playingMatchup({ ...extended, betweenGames: true, game: 2 }).step).toBe("第 2 局结束");
   });
+});
+
+it("一局的总分是常规时间加上加时；赢家只看加时，总分低的也可能赢", () => {
+  expect(duelGame({ scores: [4, 6], extra: [3, 2] })).toEqual({ totals: [7, 8], winner: 0 });
+  expect(duelGame({ scores: [4, 6], extra: null })).toEqual({ totals: [4, 6], winner: 1 });
+  expect(duelGame({ scores: [5, 5], extra: null })).toEqual({ totals: [5, 5], winner: null });
 });

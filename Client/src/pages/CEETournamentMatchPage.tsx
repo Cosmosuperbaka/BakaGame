@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/Badge";
 import { DotSeparated } from "@/components/ui/DotSeparated";
 import { TOURNAMENT_DUTY_TEXT, tournamentMatchPath, tournamentPath } from "@/lib/tournament/Labels";
 import { ownSideId, type LiveLoss } from "@/lib/tournament/Live";
-import { matchViewTitle } from "@/lib/tournament/Locate";
+import { matchNameText, matchViewName } from "@/lib/tournament/Locate";
 import { formatMatchTime } from "@/lib/tournament/Time";
 
 /** 混战加赛里已经没他的事了：余下的题按观众看。 */
@@ -33,7 +33,7 @@ function MatchBody({ match, loss }: { match: CEETournamentMatchView; loss: LiveL
     return (
       <div className="space-y-4">
         <CEETournamentEmpty icon={Medal} className="min-h-0">
-          你的名次已经定了，剩下几方在加赛分先后，等他们打完就行。
+          你的名次已定，剩下几方正在加赛。
         </CEETournamentEmpty>
         <CEETournamentBroadcast match={match} loss={loss} />
       </div>
@@ -58,7 +58,7 @@ export default function CEETournamentMatchPage() {
     gone,
     retry,
   } = useCEETournamentMatch(tournamentId, matchId);
-  const title = match ? matchViewTitle(match) : "对局";
+  const title = match ? matchNameText(matchViewName(match)) : "对局";
   const back = { label: "返回赛事", to: tournamentPath(tournamentId, "bracket") };
   return (
     <CEETournamentShell

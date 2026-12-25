@@ -3,10 +3,12 @@ import { motion } from "framer-motion";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Badge } from "@/components/ui/Badge";
 import { playerRelayout } from "@/lib/motion/Choreography";
+import type { MatchName } from "@/lib/tournament/Locate";
 import type { Matchup, MatchupRow } from "@/lib/tournament/Matchup";
 import { cn } from "@/lib/Utils";
 import { CEETournamentDuelScore } from "./CEETournamentDuelScore";
 import { CEETournamentLiveDot } from "./CEETournamentMatchCard";
+import { CEETournamentMatchName } from "./CEETournamentMatchName";
 import { CEETournamentName } from "./CEETournamentName";
 import "./CEETournament.css";
 
@@ -71,15 +73,15 @@ function Brawl({ rows, own }: { rows: readonly MatchupRow[]; own: ReadonlySet<st
  * 整块由调用处包成按钮或链接，点了去观战，所以只用行内元素。
  */
 export function CEETournamentLiveMatch({
-  title,
+  name,
   matchup,
   size,
   own = NOBODY,
   members,
   more = 0,
 }: {
-  title: string;
-  matchup: Pick<Matchup, "rows" | "bestOf" | "game" | "caption">;
+  name: MatchName;
+  matchup: Pick<Matchup, "rows" | "bestOf" | "game" | "step">;
   /** 只有这一场在打时放大。 */
   size: "md" | "lg";
   /** 本人与本人的队伍。 */
@@ -89,7 +91,7 @@ export function CEETournamentLiveMatch({
   /** 同时还有几场在打；别处已经摆出来的不传。 */
   more?: number;
 }) {
-  const { rows, caption } = matchup;
+  const { rows, step } = matchup;
   const [left, right] = rows;
   const brawl = rows.length > 2;
   const hidden = brawl ? rows.length - BRAWL_SHOWN : 0;
@@ -110,9 +112,13 @@ export function CEETournamentLiveMatch({
       <span className="flex w-full items-center gap-2 font-ui text-sm text-muted-foreground tabular-nums">
         <CEETournamentLiveDot />
         {/* 一行放不下时，打到哪一题另起一行，两样都看得全。 */}
-        <span className="flex min-w-0 flex-wrap gap-x-2 text-left">
-          <span className="text-foreground">{title}</span>
-          <span>{caption}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-left">
+          <CEETournamentMatchName name={name} />
+          {step ? (
+            <Badge variant="active" size="sm">
+              {step}
+            </Badge>
+          ) : null}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-0.5 text-primary">
           观战

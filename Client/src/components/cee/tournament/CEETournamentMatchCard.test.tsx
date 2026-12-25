@@ -23,7 +23,7 @@ const show = (match: (typeof view.matches)[number]) => {
   return { button: screen.getByRole("button"), marks: container.querySelectorAll(".cee-win-mark") };
 };
 
-it("加时决出的一场，大数写加时得分，赢家的总是大的那个；加时前的写在旁边", () => {
+it("加时决出的一场，大数写总分，加时里的得分写在旁边；总分低的也可能赢，标记跟着赢家", () => {
   const [winner, loser] = over.result!.ranking.flat() as [string, string];
   const at = (id: string, scores: [number, number]) =>
     over.entrantIds.map((entrantId) => scores[entrantId === id ? 0 : 1]);
@@ -36,21 +36,21 @@ it("加时决出的一场，大数写加时得分，赢家的总是大的那个�
         {
           ...over.result!.games[0]!,
           scores: at(winner, [4, 6]),
-          extra: at(winner, [5, 2]),
+          extra: at(winner, [3, 2]),
         },
       ],
     },
   });
   expect(marks).toHaveLength(1);
   expect(button).toHaveAccessibleName(
-    expect.stringContaining(`${entrants.get(winner)!.name} 5 加时前 4 获胜`)
+    expect.stringContaining(`${entrants.get(winner)!.name} 7 加时 3 获胜`)
   );
   expect(button).toHaveAccessibleName(
-    expect.stringContaining(`${entrants.get(loser)!.name} 2 加时前 6`)
+    expect.stringContaining(`${entrants.get(loser)!.name} 8 加时 2`)
   );
   const row = (id: string) => button.querySelector(`[data-entrant="${id}"]`);
-  expect(row(winner)).toHaveTextContent(`${entrants.get(winner)!.name}加时前 45`);
-  expect(row(loser)).toHaveTextContent(`${entrants.get(loser)!.name}加时前 62`);
+  expect(row(winner)).toHaveTextContent(`${entrants.get(winner)!.name}加时 37`);
+  expect(row(loser)).toHaveTextContent(`${entrants.get(loser)!.name}加时 28`);
 });
 
 it("还没打完的没有赢家标记；多局制大数是这一局的得分，赢下几局画成圆点", () => {

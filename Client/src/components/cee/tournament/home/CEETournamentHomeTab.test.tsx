@@ -104,11 +104,11 @@ it("一场都没排时不说「别的」，自己有场次才说", () => {
       })
     );
   const { unmount } = idle(() => false);
-  expect(screen.getByText("现在没有对局，排好后会出现在这里。")).toBeInTheDocument();
+  expect(screen.getByText("现在没有对局。")).toBeInTheDocument();
   unmount();
   const [mine] = ownMatches(scene.view.matches, scene.self, ownEntrantIds(scene.self));
   idle((id) => id === mine!.match.id);
-  expect(screen.getByText("现在没有别的对局，排好后会出现在这里。")).toBeInTheDocument();
+  expect(screen.getByText("现在没有别的对局。")).toBeInTheDocument();
 });
 
 it("打完了先看成绩", () => {
