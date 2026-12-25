@@ -15,12 +15,14 @@ import {
   CEETournamentRecordSchema,
   type CEETournamentRecord,
 } from "../../domain/tournament/CEETournamentRecord";
-import { CEETournamentMatchStatsSchema } from "../../domain/tournament/CEETournamentTally";
+import {
+  CEETournamentTalliedStatsSchema,
+  type CEETournamentTalliedStats,
+} from "../../domain/tournament/CEETournamentTally";
 import {
   CEETournamentWalletSchema,
   type CEETournamentWallet,
 } from "../../domain/tournament/CEETournamentWallets";
-import type { CEETournamentMatchStats } from "../../shared/CEETournament";
 
 /** 第一次用到时再编译：没开锦标赛的进程不为它花启动时间。 */
 const compiled = <T extends TSchema>(schema: T): (() => TypeCheck<T>) => {
@@ -29,7 +31,7 @@ const compiled = <T extends TSchema>(schema: T): (() => TypeCheck<T>) => {
 };
 const recordShape = compiled(CEETournamentRecordSchema);
 const eventShape = compiled(CEETournamentEventSchema);
-const statsShape = compiled(CEETournamentMatchStatsSchema);
+const statsShape = compiled(CEETournamentTalliedStatsSchema);
 const walletShape = compiled(CEETournamentWalletSchema);
 
 /** 原因只说哪一处不对，不带内容：里面有账号编号和还没公布的答案。 */
@@ -55,8 +57,9 @@ const withoutImages = (event: CEETournamentEvent): CEETournamentEvent => {
 };
 export const checkCEETournamentEvent = (event: CEETournamentEvent): CEETournamentEvent =>
   withoutImages(requireShape(eventShape(), event, "对局事件"));
-export const checkCEETournamentStats = (stats: CEETournamentMatchStats): CEETournamentMatchStats =>
-  requireShape(statsShape(), stats, "选手数据");
+export const checkCEETournamentStats = (
+  stats: CEETournamentTalliedStats
+): CEETournamentTalliedStats => requireShape(statsShape(), stats, "选手数据");
 export const checkCEETournamentWallet = (wallet: CEETournamentWallet): CEETournamentWallet =>
   requireShape(walletShape(), wallet, "钱包");
 

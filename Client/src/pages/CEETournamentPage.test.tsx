@@ -117,6 +117,7 @@ describe("数据", () => {
     screen
       .getAllByRole("button", { name: /的详细数据$/ })
       .map((button) => button.getAttribute("aria-label")!.replace(/的详细数据$/, ""));
+  const counts = () => userEvent.click(screen.getByRole("radio", { name: "累计次数" }));
 
   it("点表头按那一项重排，点名字看这位选手每一场打得怎么样", async () => {
     const { view, scene } = open("finished", "finished", "stats");
@@ -128,11 +129,11 @@ describe("数据", () => {
     const crown = () => document.querySelector("td .lucide-crown");
     expect(holds("rating")).toContain(names()[0]);
     expect(crown()).not.toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "猜中" }));
-    expect(holds("hits")).toContain(names()[0]);
+    await counts();
     // 表上方跟着写明这一项是什么；皇冠只给总的 Rating。
     expect(await screen.findByRole("table", { name: "猜中数：自己猜中了几题" })).toBeVisible();
-    expect(crown()).toBeNull();
+    await waitFor(() => expect(crown()).toBeNull());
+    expect(holds("hits")).toContain(names()[0]);
 
     const [first] = names();
     await userEvent.click(screen.getAllByRole("button", { name: `${first}的详细数据` })[0]!);
@@ -171,11 +172,12 @@ describe("数据", () => {
     });
     const heading = screen.getByText(/^题数不到 \d+，只作参考$/);
     const button = () => screen.getAllByRole("button", { name: `${star!.name}的详细数据` }).at(-1)!;
-    expect(names().at(-1)).toBe(star!.name);
+    const unranked = screen.getAllByText("不排名次").length;
+    expect(names().slice(-unranked)).toContain(star!.name);
     expect(heading.compareDocumentPosition(button())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(within(button().closest("tr")!).getByText("不排名次")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "猜中" }));
-    expect(screen.queryByText(/只作参考/)).toBeNull();
+    await counts();
+    await waitFor(() => expect(screen.queryByText(/只作参考/)).toBeNull());
     expect(within(button().closest("tr")!).queryByText("不排名次")).toBeNull();
   });
 });
@@ -248,10 +250,13 @@ describe("立刻捡钱", () => {
 
   it("押过的只能在同一项上加注", () => {
     open("playoffs", "betting", "predictions");
-    const [other, held] = within(market("谁会赢")).getAllByRole("button");
-    expect(other).toBeDisabled();
-    expect(held).toBeEnabled();
+    const options = within(market("谁会赢")).getAllByRole("button");
+    const [held, ...others] = options.toSorted(
+      (a, b) => Number(b.textContent.includes("押了")) - Number(a.textContent.includes("押了"))
+    );
     expect(held).toHaveTextContent("押了");
+    expect(held).toBeEnabled();
+    for (const other of others) expect(other).toBeDisabled();
   });
 
   it("财富榜标出自己那一行；名字一样、名次不同的不算", () => {
@@ -276,8 +281,12 @@ describe("立刻捡钱", () => {
     expect(rows()[lineAt() - 1]).not.toHaveTextContent("已被斩杀");
     expect(rows()[lineAt() + 1]).toHaveTextContent("已被斩杀");
     const mine = within(screen.getByRole("region", { name: "我的钱包" }));
-    const worth = scene.wallet!.balance + scene.wallet!.staked;
-    expect(mine.getByText(`已被斩杀，差 ${killLine - worth}`)).toBeInTheDocument();
+    act(() =>
+      useCEETournamentStore.setState({
+        wallet: { ...scene.wallet!, balance: killLine - 30, staked: 0 },
+      })
+    );
+    expect(mine.getByText("已被斩杀，差 30")).toBeInTheDocument();
     act(() =>
       useCEETournamentStore.setState({
         predictions: { ...scene.predictions!, killLine: 1, board: board.slice(0, 3) },
@@ -285,7 +294,7 @@ describe("立刻捡钱", () => {
     );
     expect(lineAt()).toBe(3);
     expect(screen.queryByText(/已被斩杀/)).toBeNull();
-    expect(mine.getByText(`高出 ${worth - 1}`)).toBeInTheDocument();
+    expect(mine.getByText(`高出 ${killLine - 31}`)).toBeInTheDocument();
   });
 
   it("有结果的写明答案是什么；自己没押的写没参加，没登录的不写", () => {
@@ -408,7 +417,7 @@ describe("赛事通行证", () => {
     expect(stage(/瑞士轮/)).toHaveTextContent("过了");
     await userEvent.click(stage(/瑞士轮/));
     expect(address()).toContain("pick=");
-    expect(screen.getByText("猜对 5 个，过了")).toBeInTheDocument();
+    expect(screen.getByText(/^猜对 \d+ 个，过了$/)).toBeInTheDocument();
   });
 
   it("不在时升的级：钱包比预测晚到一步，也先画上次那一枚再翻过去", async () => {

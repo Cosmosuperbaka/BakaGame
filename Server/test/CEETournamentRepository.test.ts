@@ -8,13 +8,11 @@ import {
   type CEETournamentBatch,
 } from "../src/application/tournament/CEETournamentStore";
 import type { CEETournamentEvent } from "../src/domain/tournament/CEETournamentEvents";
+import type { CEETournamentTalliedStats } from "../src/domain/tournament/CEETournamentTally";
 import { blankCEETournamentWallet } from "../src/domain/tournament/CEETournamentWallets";
 import { CEETournamentRepository } from "../src/infrastructure/db/CEETournamentRepository";
 import { createDrizzleStub, stamp, tupleOf } from "./DrizzleStub";
-import {
-  blankCEETournamentStats,
-  type CEETournamentMatchStats,
-} from "../src/shared/CEETournamentStats";
+import { blankCEETournamentStats } from "../src/shared/CEETournamentStats";
 import {
   TOURNAMENT_NOW,
   tournamentCharacter,
@@ -41,7 +39,7 @@ const startedWith = (imageUrl?: string): CEETournamentEvent => ({
   waived: null,
 });
 const LINES = [{ ...blankCEETournamentStats(), memberId: "a", entrantId: "a", rating: 1.2 }];
-const STATS: CEETournamentMatchStats = {
+const STATS: CEETournamentTalliedStats = {
   matchId: "m1",
   questions: 3,
   lines: LINES,
@@ -49,6 +47,7 @@ const STATS: CEETournamentMatchStats = {
     { game: 1, questions: 2, lines: LINES },
     { game: 2, questions: 1, lines: [] },
   ],
+  yardstick: { questions: 3, parts: blankCEETournamentStats().parts },
 };
 const WALLET = blankCEETournamentWallet("老玩家");
 const batchOf = (changes: Partial<CEETournamentBatch>): CEETournamentBatch => ({

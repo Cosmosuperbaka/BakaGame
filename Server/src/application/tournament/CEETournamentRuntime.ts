@@ -3,7 +3,6 @@
 import type { CEECharacterSummary } from "../../shared/CEE";
 import {
   CEE_TOURNAMENT_LIMITS,
-  type CEETournamentMatchStats,
   type CEETournamentMotionEnd,
   type CEETournamentRuling,
 } from "../../shared/CEETournament";
@@ -26,11 +25,16 @@ import {
 import { ceeTournamentPlayProblem } from "../../domain/tournament/CEETournamentPlayFlow";
 import {
   ceeTournamentRulesOf,
+  ceeTournamentStageOf,
   type CEETournamentMatchRecord,
   type CEETournamentMemberRecord,
   type CEETournamentRecord,
 } from "../../domain/tournament/CEETournamentRecord";
-import { readCEETournamentTally } from "../../domain/tournament/CEETournamentTally";
+import {
+  readCEETournamentTally,
+  type CEETournamentEarlier,
+  type CEETournamentTalliedStats,
+} from "../../domain/tournament/CEETournamentTally";
 import type { CEETournamentWallet } from "../../domain/tournament/CEETournamentWallets";
 import { AppError } from "../../domain/Errors";
 import type { CEEDataProvider } from "../../infrastructure/CEEData";
@@ -94,7 +98,7 @@ export interface CEETournamentRuntime {
   /** 没打完的、与有人正在看的对局；打完又没人看的会移出去，再打开时重读。 */
   readonly matches: Map<string, CEETournamentMatchRuntime>;
   /** 打完的各场数据，键是对局编号；第一次有赛果时定下来，之后改判也不变。 */
-  readonly stats: Map<string, CEETournamentMatchStats>;
+  readonly stats: Map<string, CEETournamentTalliedStats>;
   /** 「立刻捡钱」里各人的钱包，键是账号编号。 */
   readonly wallets: Map<string, CEETournamentWallet>;
   /** 记录刚改过：名单、规则与赛果会影响别的对局，下次推送要全部推一遍。 */
@@ -178,7 +182,7 @@ export function ceeTournamentMatchState(
 export const countedCEETournamentStats = ({
   record,
   stats,
-}: CEETournamentRuntime): CEETournamentMatchStats[] =>
+}: CEETournamentRuntime): CEETournamentTalliedStats[] =>
   record.matches.flatMap(({ id, draft }) =>
     draft.contest.mode === "node" ? (stats.get(id) ?? []) : []
   );
@@ -187,12 +191,31 @@ export function ceeTournamentStatsOf(
   runtime: CEETournamentRuntime,
   { id, draft }: CEETournamentMatchRecord,
   play: CEETournamentPlay | null
-): CEETournamentMatchStats | null {
+): CEETournamentTalliedStats | null {
   const settled = runtime.stats.get(id);
   if (settled || !play || play.tally.questions === 0) return settled ?? null;
   const entrants = new Map(play.frozen.seats.map((seat) => [seat.memberId, seat.entrantId]));
-  const others = draft.contest.mode === "node" ? countedCEETournamentStats(runtime) : [];
-  return readCEETournamentTally(id, play.tally, (seatId) => entrants.get(seatId)!, others);
+  return readCEETournamentTally(
+    id,
+    play.tally,
+    (seatId) => entrants.get(seatId)!,
+    earlierStats(runtime, draft)
+  );
+}
+/** 赛事里此前打完的各场，按是不是与这一场同一阶段分开；表演赛不和它们比。 */
+function earlierStats(
+  { record, stats }: CEETournamentRuntime,
+  draft: CEETournamentMatchRecord["draft"]
+): CEETournamentEarlier {
+  const same: CEETournamentTalliedStats[] = [];
+  const rest: CEETournamentTalliedStats[] = [];
+  if (draft.contest.mode !== "node") return { same, rest };
+  const stage = ceeTournamentStageOf(record, draft);
+  for (const other of record.matches) {
+    const played = other.draft.contest.mode === "node" ? stats.get(other.id) : undefined;
+    if (played) (ceeTournamentStageOf(record, other.draft) === stage ? same : rest).push(played);
+  }
+  return { same, rest };
 }
 
 /** 一场对局此刻的全貌：安排、运行状态与到场的人。 */

@@ -52,12 +52,12 @@ export {
   ceeTournamentLineageOf,
 } from "./CEETournamentPlan";
 export {
+  CEE_TOURNAMENT_BET_METRICS,
   CEE_TOURNAMENT_METRICS,
   CEE_TOURNAMENT_RATING_GOOD,
   CEE_TOURNAMENT_RATING_POOR,
   CEE_TOURNAMENT_RATING_SMOOTHING,
   CEE_TOURNAMENT_RATING_WEIGHTS,
-  ceeTournamentBaseline,
   ceeTournamentMetricOf,
   rateCEETournament,
   ceeTournamentQuestionFloor,

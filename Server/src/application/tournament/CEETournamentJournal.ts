@@ -3,7 +3,7 @@
 // 期间的改动并进下一批；写不进去就退避重试，不拦着比赛继续。
 import type { CEETournamentRecord } from "../../domain/tournament/CEETournamentRecord";
 import type { CEETournamentWallet } from "../../domain/tournament/CEETournamentWallets";
-import type { CEETournamentMatchStats } from "../../shared/CEETournament";
+import type { CEETournamentTalliedStats } from "../../domain/tournament/CEETournamentTally";
 import { describeError, type EventLogger } from "../../infrastructure/EventLogger";
 import { ceeTournamentRowOf } from "./CEETournamentListing";
 import type { CEETournamentAppend, CEETournamentStore } from "./CEETournamentStore";
@@ -18,7 +18,7 @@ const MAX_RETRY_MS = 30_000;
 interface Pending {
   readonly record: CEETournamentRecord | null;
   readonly events: readonly CEETournamentAppend[];
-  readonly stats: readonly CEETournamentMatchStats[];
+  readonly stats: readonly CEETournamentTalliedStats[];
   readonly wallets: ReadonlyMap<string, CEETournamentWallet>;
 }
 const NOTHING: Pending = { record: null, events: [], stats: [], wallets: new Map() };
@@ -58,7 +58,7 @@ export class CEETournamentJournal {
   append(tournamentId: string, event: CEETournamentAppend): void {
     this.add(tournamentId, { events: [event] });
   }
-  saveStats(tournamentId: string, stats: CEETournamentMatchStats): void {
+  saveStats(tournamentId: string, stats: CEETournamentTalliedStats): void {
     this.add(tournamentId, { stats: [stats] });
   }
   saveWallet(tournamentId: string, accountId: string, wallet: CEETournamentWallet): void {

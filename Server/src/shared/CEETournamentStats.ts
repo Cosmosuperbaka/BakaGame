@@ -2,13 +2,16 @@
 // 每场对局按选手记一行，榜单、单场数据与预测结算都由这些行算出：服务端结算与客户端按阶段筛选用同一套算法。
 // 不依赖 schema，可以进浏览器首屏包。
 
-/** Rating 的五项构成：猜中、推进、影响力、参与、效率。 */
+/**
+ * Rating 的五项构成：猜中、摆动、效率、推进、参与。
+ * 比重拿排位与多人房的真实对局检验过：在很宽的一片范围里都差不多准，取的是好记的整数。
+ */
 export const CEE_TOURNAMENT_RATING_WEIGHTS = {
-  hits: 0.35,
-  push: 0.25,
-  impact: 0.2,
+  hits: 0.3,
+  swing: 0.25,
+  speed: 0.2,
+  push: 0.15,
   helped: 0.1,
-  speed: 0.1,
 } as const;
 export type CEETournamentRatingPart = keyof typeof CEE_TOURNAMENT_RATING_WEIGHTS;
 export type CEETournamentRatingParts = Record<CEETournamentRatingPart, number>;
@@ -43,12 +46,18 @@ export interface CEETournamentStats {
   push: number;
   /** 出了力的题数：猜中、同系列、助攻，或推进过半。 */
   helped: number;
+  /** 摆动：每题让本方的赢面多了几成，逐题相加；别的方拿了分而本方没拿到时是负的。 */
+  swing: number;
+  /** 效率：猜中时本方的机会还剩几成，没猜中为 0，逐题相加。 */
+  speed: number;
   /** 猜中的那些题一共用了几次机会、多少毫秒。 */
   hitAttempts: number;
   hitMs: number;
-  /** 五项构成按题目难易折算后的合计：没几个人猜中的题分量重，人人都中的题分量轻。 */
+  /** 五项构成：这些题里做到的，各抵得上平均水平的几题。 */
   parts: CEETournamentRatingParts;
 }
+/** 算 Rating 要的两样：打了几题，五项各做到多少。 */
+export type CEETournamentRatingSum = Pick<CEETournamentStats, "questions" | "parts">;
 /** 一名选手在一场对局里的数据；整场一次都没猜过的人不列。 */
 export interface CEETournamentStatLine extends CEETournamentStats {
   memberId: string;
@@ -105,9 +114,11 @@ export const blankCEETournamentStats = (): CEETournamentStats => ({
   streak: 0,
   push: 0,
   helped: 0,
+  swing: 0,
+  speed: 0,
   hitAttempts: 0,
   hitMs: 0,
-  parts: { hits: 0, push: 0, helped: 0, impact: 0, speed: 0 },
+  parts: { hits: 0, swing: 0, speed: 0, push: 0, helped: 0 },
 });
 export function sumCEETournamentStats(rows: readonly CEETournamentStats[]): CEETournamentStats {
   const total = blankCEETournamentStats();
@@ -129,6 +140,8 @@ const SUMMED = [
   "clutches",
   "push",
   "helped",
+  "swing",
+  "speed",
   "hitAttempts",
   "hitMs",
 ] as const satisfies readonly (keyof CEETournamentStats)[];
@@ -172,43 +185,32 @@ export const unpackCEETournamentLines = (
     return line;
   });
 
-/** 平均每题的五项表现，也就是 Rating 1.00 的那把尺子；一题都没打过时全为 0。 */
-export function ceeTournamentBaseline(
-  rows: readonly CEETournamentStats[]
-): CEETournamentRatingParts {
-  const { questions, parts } = sumCEETournamentStats(rows);
-  return Object.fromEntries(
-    PARTS.map((part) => [part, questions > 0 ? parts[part] / questions : 0])
-  ) as CEETournamentRatingParts;
-}
-
 /**
- * Rating：五项各除以平均再加权，1.00 即平均水平。`smoothing` 是另补几题的平均表现。
- * 大家都是 0 的一项分不出高下，按平均算。
+ * Rating：五项各抵平均水平的几题，按比重加起来再除以题数，1.00 即平均水平。
+ * 几场合在一起算，得到的正是各场 Rating 按题数的平均。`smoothing` 是另补几题的平均表现。
  */
 export function rateCEETournament(
-  { questions, parts }: Pick<CEETournamentStats, "questions" | "parts">,
-  baseline: CEETournamentRatingParts,
+  { questions, parts }: CEETournamentRatingSum,
   smoothing = 0
 ): number {
   const counted = questions + smoothing;
   if (counted === 0) return 0;
-  let rating = 0;
-  for (const part of PARTS) {
-    const average = baseline[part];
-    const own = (parts[part] + smoothing * average) / counted;
-    rating += CEE_TOURNAMENT_RATING_WEIGHTS[part] * (average > 0 ? own / average : 1);
-  }
-  return Math.round(rating * 100) / 100;
+  const worth = PARTS.reduce(
+    (sum, part) => sum + CEE_TOURNAMENT_RATING_WEIGHTS[part] * (parts[part] + smoothing),
+    0
+  );
+  return Math.round((worth / counted) * 100) / 100;
 }
 
-/** 榜上能排序、也能拿来开预测的各项。 */
+/** 榜上能排序的各项：先是按平均算的，再是按次数算的。 */
 export const CEE_TOURNAMENT_METRICS = [
   "rating",
-  "hits",
   "hitRate",
+  "swing",
+  "speed",
   "push",
   "helpRate",
+  "hits",
   "firsts",
   "soles",
   "clutches",
@@ -216,10 +218,23 @@ export const CEE_TOURNAMENT_METRICS = [
   "streak",
 ] as const;
 export type CEETournamentMetric = (typeof CEE_TOURNAMENT_METRICS)[number];
+/** 能拿来开预测的各项。摆动有正有负，猜高低的界线写不清楚，不开。 */
+export const CEE_TOURNAMENT_BET_METRICS = CEE_TOURNAMENT_METRICS.filter(
+  (metric) => metric !== "swing"
+);
+export type CEETournamentBetMetric = (typeof CEE_TOURNAMENT_BET_METRICS)[number];
 
 /** 按平均算的几项：打得越少越容易偏高或偏低，要够题数才排名次。 */
+const AVERAGES: readonly CEETournamentMetric[] = [
+  "rating",
+  "hitRate",
+  "swing",
+  "speed",
+  "push",
+  "helpRate",
+];
 export const isCEETournamentAverageMetric = (metric: CEETournamentMetric): boolean =>
-  metric === "rating" || metric === "hitRate" || metric === "push" || metric === "helpRate";
+  AVERAGES.includes(metric);
 /** 按平均算的榜要打满几题才排名次：打得最多的人的四分之一，至少 3 题；大家都没打到时按最多的算。 */
 export function ceeTournamentQuestionFloor(
   totals: readonly { readonly stats: Pick<CEETournamentStats, "questions"> }[]
@@ -229,13 +244,14 @@ export function ceeTournamentQuestionFloor(
 }
 
 const share = (part: number, questions: number) => (questions > 0 ? part / questions : 0);
-/** 一项的取值：比率是 0 到 100 的百分数，推进是每题平均，都保留一位小数；其余是次数。 */
+/** 一项的取值：比率、摆动与效率是百分数，推进是每题平均，都保留一位小数；其余是次数。 */
 export function ceeTournamentMetricOf(
   stats: CEETournamentStats,
   rating: number,
   metric: CEETournamentMetric
 ): number {
-  const tenths = (value: number) => Math.round(value * 10) / 10;
+  // 末尾的 || 0 把 -0 变回 0：摆动会算出很小的负数。
+  const tenths = (value: number) => Math.round(value * 10) / 10 || 0;
   switch (metric) {
     case "rating":
       return rating;
@@ -243,6 +259,9 @@ export function ceeTournamentMetricOf(
       return tenths(share(stats.hits, stats.questions) * 100);
     case "helpRate":
       return tenths(share(stats.helped, stats.questions) * 100);
+    case "swing":
+    case "speed":
+      return tenths(share(stats[metric], stats.questions) * 100);
     case "push":
       return tenths(share(stats.push, stats.questions));
     default:
@@ -265,11 +284,10 @@ export function totalCEETournamentStats(
   const rows = new Map<string, CEETournamentStatLine[]>();
   for (const line of matches.flatMap(({ lines }) => lines))
     rows.set(line.memberId, [...(rows.get(line.memberId) ?? []), line]);
-  const baseline = ceeTournamentBaseline([...rows.values()].flat());
   return [...rows]
     .map(([memberId, lines]) => {
       const stats = sumCEETournamentStats(lines);
-      const rating = rateCEETournament(stats, baseline, CEE_TOURNAMENT_RATING_SMOOTHING);
+      const rating = rateCEETournament(stats, CEE_TOURNAMENT_RATING_SMOOTHING);
       return { memberId, matches: lines.length, stats, rating };
     })
     .sort((left, right) => right.rating - left.rating || right.stats.hits - left.stats.hits);

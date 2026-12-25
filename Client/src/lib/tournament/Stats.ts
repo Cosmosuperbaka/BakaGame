@@ -14,7 +14,6 @@ import {
   CEE_TOURNAMENT_RATING_POOR as POOR,
   CEE_TOURNAMENT_RATING_SMOOTHING as SMOOTHING,
   CEE_TOURNAMENT_RATING_WEIGHTS as WEIGHTS,
-  ceeTournamentBaseline,
   ceeTournamentMetricOf,
   ceeTournamentQuestionFloor,
   isCEETournamentAverageMetric,
@@ -30,10 +29,12 @@ import type { TournamentEntrants } from "./Entrants";
 /** 各项数据的叫法，预测里也这么写。 */
 export const METRIC_TEXT: Record<CEETournamentMetric, string> = {
   rating: "Rating",
-  hits: "猜中数",
   hitRate: "猜中率",
+  swing: "题均摆动",
+  speed: "效率",
   push: "题均推进",
   helpRate: "参与率",
+  hits: "猜中数",
   firsts: "首中数",
   soles: "独中数",
   clutches: "残局猜中数",
@@ -43,10 +44,12 @@ export const METRIC_TEXT: Record<CEETournamentMetric, string> = {
 /** 表头里的短写。 */
 export const METRIC_SHORT: Record<CEETournamentMetric, string> = {
   rating: "Rating",
-  hits: "猜中",
   hitRate: "猜中率",
-  push: "题均推进",
+  swing: "摆动",
+  speed: "效率",
+  push: "推进",
   helpRate: "参与率",
+  hits: "猜中",
   firsts: "首中",
   soles: "独中",
   clutches: "残局",
@@ -55,51 +58,51 @@ export const METRIC_SHORT: Record<CEETournamentMetric, string> = {
 };
 export const METRIC_HINT: Record<CEETournamentMetric, string> = {
   rating: "综合表现，1.00 是平均水平",
-  hits: "自己猜中了几题",
   hitRate: "参加的题里，自己猜中的占几成",
+  swing: "平均每题让本方的赢面多了几成；别人没中自己中了就涨，反过来就跌",
+  speed: "猜中时还剩几成机会，没猜中算 0；用的次数越少越高",
   push: "平均每题让本方离答案近了多少，满分 100",
   helpRate: "出了力的题占几成：猜中、猜到同系列、助攻，或推近一半以上",
+  hits: "自己猜中了几题",
   firsts: "各方里最先猜中的题数",
   soles: "别的方都没猜中、只有自己猜中的题数",
   clutches: "用本方最后一次机会猜中的题数",
   assists: "队友猜中，而自己也推近了不少的题数",
   streak: "一场里最长连着猜中几题",
 };
-export const PLAYER_METRICS: readonly CEETournamentMetric[] = [
-  "rating",
-  "hits",
-  "hitRate",
-  "push",
-  "helpRate",
-  "firsts",
-  "soles",
-  "clutches",
-  "assists",
-  "streak",
-];
+/** 榜分两张：平均每题打得怎样，一共做到了几次。两张都从 Rating 起头。 */
+export type MetricBoard = "average" | "count";
+export type MetricBoards = Record<MetricBoard, readonly CEETournamentMetric[]>;
+export const PLAYER_METRICS: MetricBoards = {
+  average: ["rating", "hitRate", "swing", "speed", "push", "helpRate"],
+  count: ["rating", "hits", "firsts", "soles", "clutches", "assists", "streak"],
+};
 /** 按队伍合起来还说得通的几项。 */
-export const TEAM_METRICS: readonly CEETournamentMetric[] = [
-  "rating",
-  "hits",
-  "hitRate",
-  "push",
-  "firsts",
-  "soles",
-  "clutches",
-];
+export const TEAM_METRICS: MetricBoards = {
+  average: ["rating", "hitRate", "swing", "speed", "push"],
+  count: ["rating", "hits", "firsts", "soles", "clutches"],
+};
 
+const PERCENTS: readonly CEETournamentMetric[] = ["hitRate", "swing", "speed", "helpRate"];
 export const metricUnit = (metric: CEETournamentMetric): string =>
-  metric === "hitRate" || metric === "helpRate" ? "%" : "";
+  PERCENTS.includes(metric) ? "%" : "";
 export function metricValue(metric: CEETournamentMetric, value: number): string {
   if (metric === "rating") return value.toFixed(2);
   const unit = metricUnit(metric);
+  if (metric === "swing") {
+    const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+    return `${sign}${Math.abs(value).toFixed(1)}${unit}`;
+  }
   return metric === "push" || unit ? `${value.toFixed(1)}${unit}` : String(value);
 }
 
-export type RatingTone = "good" | "even" | "poor";
-/** 按写出来的两位小数判断：写着同一个数的两个人，颜色一定相同。 */
-export function ratingTone(rating: number): RatingTone {
-  const shown = Number(metricValue("rating", rating));
+export type MetricTone = "good" | "even" | "poor";
+/** 哪几项带好坏的颜色：Rating 按两道线分，摆动按正负分，其余没有好坏之分。 */
+export function metricTone(metric: CEETournamentMetric, value: number): MetricTone | null {
+  if (metric === "swing") return value > 0 ? "good" : value < 0 ? "poor" : "even";
+  if (metric !== "rating") return null;
+  // 按写出来的两位小数判断：写着同一个数的两个人，颜色一定相同。
+  const shown = Number(metricValue("rating", value));
   if (shown >= GOOD) return "good";
   return shown <= POOR ? "poor" : "even";
 }
@@ -162,7 +165,7 @@ const sideStats = (lines: readonly CEETournamentStatLine[]): CEETournamentStats 
   questions: Math.max(...lines.map(({ questions }) => questions)),
 });
 
-/** 队伍榜：只有组队打的对局才有。Rating 同样以 1.00 为各队的平均。 */
+/** 队伍榜：只有组队打的对局才有。Rating 是队员们的平均。 */
 export function teamRows(
   matches: readonly Pick<CEETournamentMatchStats, "lines">[],
   { teams }: Pick<CEETournamentView, "teams">
@@ -171,14 +174,14 @@ export function teamRows(
   const sides = matches.flatMap(({ lines }) =>
     [...new Set(lines.map(({ entrantId }) => entrantId))]
       .filter((id) => names.has(id))
-      .map((id) => ({ id, stats: sideStats(lines.filter((line) => line.entrantId === id)) }))
+      .map((id) => ({ id, lines: lines.filter((line) => line.entrantId === id) }))
   );
-  const baseline = ceeTournamentBaseline(sides.map(({ stats }) => stats));
   return [...new Set(sides.map(({ id }) => id))]
     .map((id): StatRow => {
       const own = sides.filter((side) => side.id === id);
-      const stats = sumCEETournamentStats(own.map((side) => side.stats));
-      const rating = rateCEETournament(stats, baseline, SMOOTHING);
+      const stats = sumCEETournamentStats(own.map((side) => sideStats(side.lines)));
+      const members = sumCEETournamentStats(own.flatMap((side) => side.lines));
+      const rating = rateCEETournament(members, SMOOTHING);
       return { id, name: names.get(id)!, note: null, matches: own.length, stats, rating };
     })
     .sort((left, right) => right.rating - left.rating);
@@ -253,25 +256,49 @@ export const statLeaders = (
     return tied ? [{ metric, tied, top: placed.slice(0, count) }] : [];
   });
 
-export const RATING_PARTS: Record<CEETournamentRatingPart, { name: string; hint: string }> = {
-  hits: { name: "猜中", hint: "自己猜中的题" },
-  push: { name: "推进", hint: "每次猜测让本方离答案近了多少，没猜中也算" },
-  impact: { name: "影响力", hint: "最先猜中、只有自己猜中，或用最后一次机会猜中" },
-  helped: { name: "参与", hint: "出了力的题：猜中、猜到同系列、助攻，或推近一半以上" },
-  speed: { name: "效率", hint: "猜中时用掉的机会越少越高" },
+/** 五项各对应榜上的哪一项数据。 */
+export const RATING_PARTS: Record<
+  CEETournamentRatingPart,
+  { name: string; hint: string; metric: CEETournamentMetric }
+> = {
+  hits: { name: "猜中", hint: "自己猜中了多少题", metric: "hitRate" },
+  swing: { name: "摆动", hint: "别人没中自己中了就涨，别人中了自己没中就跌", metric: "swing" },
+  speed: { name: "效率", hint: "猜中时用掉的机会越少越高", metric: "speed" },
+  push: { name: "推进", hint: "每次猜测让本方离答案近了多少", metric: "push" },
+  helped: { name: "参与", hint: "猜中、猜到同系列、助攻，或推近一半以上", metric: "helpRate" },
 };
-/** 五项各是平均的几倍，乘上比重加起来正好是 Rating。 */
-export function ratingParts(
-  { stats }: Pick<StatRow, "stats">,
-  rows: readonly Pick<StatRow, "stats">[]
-): { part: CEETournamentRatingPart; weight: number; ratio: number }[] {
-  const baseline = ceeTournamentBaseline(rows.map((row) => row.stats));
-  return (Object.keys(WEIGHTS) as CEETournamentRatingPart[]).map((part) => {
-    const average = baseline[part];
-    const own = (stats.parts[part] + SMOOTHING * average) / (stats.questions + SMOOTHING);
-    return { part, weight: WEIGHTS[part], ratio: average > 0 ? own / average : 1 };
-  });
+/** 交过手的人平均有多强，按一起打的题数算；没有对手的为空。Rating 不按对手折算，所以另写出来。 */
+export function rivalRating(
+  memberId: string,
+  matches: readonly Pick<CEETournamentMatchStats, "lines">[],
+  rows: readonly Pick<StatRow, "id" | "rating">[]
+): number | null {
+  const ratings = new Map(rows.map(({ id, rating }) => [id, rating]));
+  let total = 0;
+  let questions = 0;
+  for (const { lines } of matches) {
+    const own = lines.find((line) => line.memberId === memberId);
+    const rivals = own ? lines.filter(({ entrantId }) => entrantId !== own.entrantId) : [];
+    if (!own || !rivals.length) continue;
+    const sum = rivals.reduce((all, rival) => all + (ratings.get(rival.memberId) ?? 1), 0);
+    total += (sum / rivals.length) * own.questions;
+    questions += own.questions;
+  }
+  return questions > 0 ? total / questions : null;
 }
+/** 五项各是平均的几倍，乘上比重加起来正好是总榜上的 Rating。 */
+export const ratingParts = ({
+  stats,
+}: Pick<StatRow, "stats">): {
+  part: CEETournamentRatingPart;
+  weight: number;
+  ratio: number;
+}[] =>
+  (Object.keys(WEIGHTS) as CEETournamentRatingPart[]).map((part) => ({
+    part,
+    weight: WEIGHTS[part],
+    ratio: (stats.parts[part] + SMOOTHING) / (stats.questions + SMOOTHING),
+  }));
 
 /** 一名选手打过的各场，最近的在前。 */
 export const playerMatches = (

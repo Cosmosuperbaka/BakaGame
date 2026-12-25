@@ -1,6 +1,7 @@
 import { useMemo, useState, type MouseEvent } from "react";
 import { ChartColumn } from "lucide-react";
 import type { CEETournamentMetric, CEETournamentStatsView } from "@bakagame/shared";
+import { CEE_TOURNAMENT_METRICS } from "@bakagame/shared/values";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import {
   Select,
@@ -35,7 +36,7 @@ import { CEETournamentStatLeaders } from "./CEETournamentStatLeaders";
 import { CEETournamentStatTable } from "./CEETournamentStatTable";
 
 const EVERY = "all";
-const LEADERS = ["rating", "hits", "push", "firsts", "soles", "clutches"] as const;
+const LEADERS = ["rating", "hitRate", "swing", "speed", "firsts", "soles"] as const;
 
 function Stats({ data }: { data: CEETournamentStatsView }) {
   const { view, entrants, own } = useCEETournamentScope();
@@ -63,7 +64,7 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
         打完第一场对局，这里就有每名选手的数据。
       </CEETournamentEmpty>
     );
-  const sort = PLAYER_METRICS.find((metric) => metric === params.get("sort")) ?? "rating";
+  const sort = CEE_TOURNAMENT_METRICS.find((metric) => metric === params.get("sort")) ?? "rating";
   const board = teams.length > 1 && params.get("board") === "team" ? "team" : "player";
   const choose = (key: string, value: string | null) =>
     setParams(
@@ -129,7 +130,7 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
           key="team"
           rows={teams}
           unit="队伍"
-          metrics={TEAM_METRICS}
+          boards={TEAM_METRICS}
           sort={sort}
           onSort={chooseSort}
           own={own}
@@ -139,7 +140,7 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
           key="player"
           rows={players}
           unit="选手"
-          metrics={PLAYER_METRICS}
+          boards={PLAYER_METRICS}
           sort={sort}
           onSort={chooseSort}
           own={own}

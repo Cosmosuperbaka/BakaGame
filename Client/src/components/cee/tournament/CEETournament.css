@@ -723,7 +723,7 @@
 }
 
 /* 摆不下全部各项时只留常看的几项，占固定的宽，其余归名字；别的项用表上方的下拉换。 */
-@media (width < 72rem) {
+@media (width < 56rem) {
   .cee-stat-name {
     inline-size: auto;
   }
@@ -737,16 +737,9 @@
   }
 }
 
-@media (width >= 72rem) {
+@media (width >= 56rem) {
   .cee-stat-picker {
     display: none;
-  }
-}
-
-/* 刚摆得下全部各项时，平分到的宽装不下百分数和 Rating 的箭头，这几列多让一点。 */
-@media (width >= 72rem) and (width < 80rem) {
-  .cee-stat-wide {
-    inline-size: 4.5rem;
   }
 }
 
@@ -764,6 +757,11 @@
 
   .cee-stat-filters > :not(:first-child, .cee-stat-help) {
     order: 1;
+  }
+
+  /* 手机上的下拉已经列着两张榜的全部各项。 */
+  .cee-stat-boards {
+    display: none;
   }
 
   .cee-stat-table :is(th, td) {
@@ -809,8 +807,13 @@
   inline-size: 3rem;
 }
 
-.cee-line-push {
+.cee-line-swing {
   inline-size: 3.75rem;
+}
+
+/* 窄处放不下五列：先收起推进，名字要写得全。 */
+.cee-line-push {
+  display: none;
 }
 
 @container (width >= 26rem) {
@@ -818,8 +821,12 @@
     inline-size: 4rem;
   }
 
-  .cee-line-push {
+  .cee-line-swing {
     inline-size: 4.5rem;
+  }
+
+  .cee-line-push {
+    display: table-cell;
   }
 }
 
@@ -857,7 +864,7 @@
 
 .cee-part {
   display: grid;
-  grid-template-columns: 4rem minmax(0, 1fr) 2.5rem;
+  grid-template-columns: 2.5rem 3.75rem minmax(0, 1fr) 2.5rem;
   gap: 0.75rem;
 }
 
@@ -872,7 +879,8 @@
   display: none;
 }
 
-.cee-rating-parts {
+.cee-rating-parts,
+.cee-rating-weights {
   display: grid;
   gap: 0.75rem 1.5rem;
 }
@@ -886,7 +894,8 @@
     display: block;
   }
 
-  .cee-rating-parts {
+  .cee-rating-parts,
+  .cee-rating-weights {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 

@@ -4,20 +4,19 @@ import {
   createCEETournamentTally,
   readCEETournamentTally,
   tallyCEETournamentQuestion,
+  type CEETournamentEarlier,
   type CEETournamentShot,
+  type CEETournamentTalliedStats,
 } from "../src/domain/tournament/CEETournamentTally";
 import { buildCEEFeedback } from "../src/domain/CEERules";
 import {
   blankCEETournamentStats,
-  ceeTournamentBaseline,
   ceeTournamentMetricOf,
   ceeTournamentQuestionFloor,
   rateCEETournament,
-  sumCEETournamentStats,
   totalCEETournamentStats,
   packCEETournamentStats,
   unpackCEETournamentLines,
-  type CEETournamentMatchStats,
   type CEETournamentStatLine,
   type CEETournamentStatSheet,
 } from "../src/shared/CEETournamentStats";
@@ -37,10 +36,11 @@ function play(
   {
     maxAttempts = 3,
     syncMode = false,
-    others = [] as readonly CEETournamentMatchStats[],
+    earlier = { same: [], rest: [] } as CEETournamentEarlier,
     games = [] as readonly number[],
+    points = { exact: 1, franchise: 0 },
   } = {}
-): CEETournamentMatchStats {
+): CEETournamentTalliedStats {
   const tally = createCEETournamentTally();
   for (const [number, shots] of questions.entries()) {
     const used = new Map<string, number>();
@@ -62,11 +62,12 @@ function play(
           ...extra,
         };
       }),
+      points,
       maxAttempts,
       syncMode,
     });
   }
-  return readCEETournamentTally("m1", tally, teamOf, others);
+  return readCEETournamentTally("m1", tally, teamOf, earlier);
 }
 const lineOf = (stats: CEETournamentStatSheet, memberId: string): CEETournamentStatLine =>
   stats.lines.find((line) => line.memberId === memberId)!;
@@ -177,6 +178,108 @@ describe("每题记账", () => {
   });
 });
 
+describe("摆动与效率", () => {
+  const swingsOf = (stats: CEETournamentStatSheet) => stats.lines.map((line) => line.swing);
+
+  test("只有自己猜中多一半赢面，两边都中或都没中不变，只有对手猜中少一半", () => {
+    const stats = play(
+      ["a1", "b1"],
+      [
+        [
+          ["a1", "hit"],
+          ["b1", 10],
+        ],
+      ]
+    );
+    expect(swingsOf(stats)).toEqual([0.5, -0.5]);
+    const even = play(
+      ["a1", "b1"],
+      [
+        [
+          ["a1", "hit"],
+          ["b1", "hit"],
+        ],
+        [
+          ["a1", 60],
+          ["b1", 10],
+        ],
+      ]
+    );
+    expect(swingsOf(even)).toEqual([0, 0]);
+  });
+
+  test("混战里猜中的人越少，摆动越大，各方加起来是零", () => {
+    const seats = ["a1", "b1", "c1", "d1"];
+    const swings = (...solved: string[]) =>
+      swingsOf(play(seats, [seats.map((id): Shot => [id, solved.includes(id) ? "hit" : 10])]));
+    expect(swings("a1")).toEqual([0.75, -0.25, -0.25, -0.25]);
+    expect(swings("a1", "b1")).toEqual([0.25, 0.25, -0.25, -0.25]);
+  });
+
+  test("组队时拿分的人先得一半，另一半按推进分；丢掉的在场的人平摊", () => {
+    const stats = play(
+      ["a1", "a2", "b1", "b2"],
+      [
+        [
+          ["a1", 60],
+          ["a2", "hit"],
+          ["b1", 30],
+          ["b2", 30],
+        ],
+      ]
+    );
+    expect(swingsOf(stats)).toEqual([0.15, 0.35, -0.25, -0.25]);
+  });
+
+  test("同系列也给分时，按这一题各方拿到的分算", () => {
+    const shots: Shot[] = [
+      ["a1", "hit"],
+      ["b1", 40, { franchise: true }],
+    ];
+    const swings = (franchise: number) =>
+      swingsOf(play(["a1", "b1"], [shots], { points: { exact: 3, franchise } }));
+    expect(swings(1)).toEqual([0.25, -0.25]);
+    expect(swings(0)).toEqual([0.5, -0.5]);
+  });
+
+  test("效率看猜中时还剩几成机会，没猜中为零", () => {
+    const stats = play(
+      ["a1", "b1"],
+      [
+        [
+          ["a1", "hit"],
+          ["b1", 10],
+          ["b1", 20],
+          ["b1", "hit"],
+        ],
+        [
+          ["a1", 10],
+          ["b1", 10],
+        ],
+      ],
+      { maxAttempts: 4 }
+    );
+    expect(stats.lines.map((line) => line.speed)).toEqual([1, 0.5]);
+    const [a] = stats.lines;
+    expect(ceeTournamentMetricOf(a!, a!.rating, "speed")).toBe(50);
+    expect(ceeTournamentMetricOf(a!, a!.rating, "swing")).toBe(0);
+  });
+
+  test("对手也猜中的题分量轻一些：四分之三，不少到一半", () => {
+    const both: Shot[] = [
+      ["a1", "hit"],
+      ["b1", "hit"],
+    ];
+    const alone: Shot[] = [
+      ["a1", "hit"],
+      ["b1", 10],
+    ];
+    const [a, b] = play(["a1", "b1"], [both, alone]).lines;
+    expect(a!.parts.hits / b!.parts.hits).toBeCloseTo((0.75 + 1) / 0.75);
+    expect(a!.rating).toBeGreaterThan(b!.rating);
+  });
+});
+
 test("离答案多近：同系列与共同登场占大头，没猜中的不会到顶", () => {
   const settings = createDefaultCEESettings(2026);
   const answer = tournamentCharacter(101);
@@ -207,45 +310,91 @@ describe("排名次的题数门槛", () => {
 });
 
 describe("Rating", () => {
-  const line = (memberId: string, questions: number, hits: number): CEETournamentStatLine => ({
+  const five = (value: number) => ({
+    hits: value,
+    swing: value,
+    speed: value,
+    push: value,
+    helped: value,
+  });
+  /** 每题都做到平均水平的 `level` 倍。 */
+  const line = (memberId: string, questions: number, level: number): CEETournamentStatLine => ({
     ...blankCEETournamentStats(),
     memberId,
     entrantId: memberId,
-    rating: 1,
+    rating: level,
     questions,
-    hits,
-    push: hits * 100,
-    parts: { hits, push: hits, helped: hits, impact: hits, speed: hits },
+    parts: five(questions * level),
+  });
+  const totalOf = (...lines: CEETournamentStatLine[]) =>
+    totalCEETournamentStats(lines.map((own) => ({ lines: [own] })))[0]!;
+
+  test("做到平均的两倍就是 2.00，只有一项做到的按那一项的比重算；一题没打不给分", () => {
+    expect(rateCEETournament(line("a", 10, 2))).toBe(2);
+    expect(rateCEETournament({ questions: 10, parts: { ...five(0), hits: 10 } })).toBe(0.3);
+    expect(rateCEETournament(blankCEETournamentStats())).toBe(0);
   });
 
-  test("全体合起来就是 1.00，发挥两倍于平均的就是 2.00", () => {
-    const lines = [line("strong", 10, 8), line("weak", 10, 0)];
-    const baseline = ceeTournamentBaseline(lines);
-    expect(rateCEETournament(sumCEETournamentStats(lines), baseline)).toBe(1);
-    expect(lines.map((row) => rateCEETournament(row, baseline))).toEqual([2, 0]);
+  test("一场里大家平均就是 1.00；谁都没做到的一项分不出高下，按平均算", () => {
+    const { lines } = play(
+      ["a1", "b1", "c1"],
+      [
+        [
+          ["a1", "hit"],
+          ["b1", 40],
+          ["c1", 10],
+        ],
+        [
+          ["b1", "hit"],
+          ["a1", 10],
+          ["c1", "hit"],
+        ],
+      ]
+    );
+    expect(lines.reduce((sum, { rating }) => sum + rating, 0) / 3).toBeCloseTo(1);
+    const blank = play(
+      ["a1", "b1"],
+      [
+        [
+          ["a1", 0],
+          ["b1", 0],
+        ],
+      ]
+    );
+    expect(blank.lines.map(({ rating }) => rating)).toEqual([1, 1]);
   });
 
-  test("谁都没做到的一项分不出高下，按平均算；一题没打不给分", () => {
-    const row = {
-      ...line("a", 10, 5),
-      parts: { hits: 5, push: 5, helped: 5, impact: 0, speed: 5 },
-    };
-    expect(rateCEETournament(row, ceeTournamentBaseline([row]))).toBe(1);
-    expect(rateCEETournament(blankCEETournamentStats(), ceeTournamentBaseline([]))).toBe(0);
+  test("组队时一题只有一个人能猜中：两个人对半分的，不比一个人全包的低", () => {
+    const { lines } = play(
+      ["a1", "a2", "b1"],
+      [
+        [
+          ["a1", "hit"],
+          ["b1", "hit"],
+        ],
+        [
+          ["a2", "hit"],
+          ["b1", "hit"],
+        ],
+      ]
+    );
+    const [a1, a2, b1] = lines.map(({ parts }) => parts.hits);
+    expect([a1, a2]).toEqual([b1, b1]);
   });
 
-  test("赛事榜补十题平均：只打了一题的人冲不到榜首", () => {
-    const regular = [line("steady", 40, 28), line("other", 40, 8)];
-    const totals = totalCEETournamentStats([{ lines: [...regular, line("lucky", 1, 1)] }]);
+  test("赛事榜就是各场按题数平均，再补十题的 1.00：只打了一题的人冲不到榜首", () => {
+    expect(totalOf(line("a", 10, 1.5), line("a", 30, 0.9)).rating).toBe(1.04);
+    const regular = [line("steady", 40, 1.5), line("other", 40, 0.5)];
+    const totals = totalCEETournamentStats([{ lines: [...regular, line("lucky", 1, 2)] }]);
     expect(totals.map((row) => row.memberId)).toEqual(["steady", "lucky", "other"]);
     expect(totals[1]!.rating).toBeLessThan(1.2);
   });
 
   test("同一个人的各场合在一起算，连中取最长的一场", () => {
-    const [total] = totalCEETournamentStats([
-      { lines: [{ ...line("a", 10, 5), streak: 4 }] },
-      { lines: [{ ...line("a", 10, 9), streak: 2 }] },
-    ]);
+    const total = totalOf(
+      { ...line("a", 10, 1), hits: 5, push: 500, streak: 4 },
+      { ...line("a", 10, 1), hits: 9, push: 900, streak: 2 }
+    );
     expect(total).toMatchObject({ memberId: "a", matches: 2 });
     expect(total!.stats).toMatchObject({ questions: 20, hits: 14, streak: 4 });
     expect(ceeTournamentMetricOf(total!.stats, total!.rating, "hitRate")).toBe(70);
@@ -253,18 +402,25 @@ describe("Rating", () => {
     expect(ceeTournamentMetricOf(total!.stats, total!.rating, "hits")).toBe(14);
   });
 
-  test("单场 Rating 以此前各场加这一场当尺子：对手越强的赛事，同样的发挥分越低", () => {
+  test("单场 Rating 以此前各场加这一场当尺子：同阶段的分量重，别的阶段只垫一点", () => {
     const shots: Shot[][] = [[["a1", "hit"]], [["b1", 10]]];
     const alone = play(["a1", "b1"], shots);
-    const strong: CEETournamentMatchStats = {
-      matchId: "m0",
-      questions: 10,
-      lines: [line("c", 10, 10), line("d", 10, 10)],
-      games: [],
-    };
-    const among = play(["a1", "b1"], shots, { others: [strong] });
-    expect(lineOf(alone, "a1").rating).toBeGreaterThan(lineOf(among, "a1").rating);
-    expect({ ...lineOf(alone, "a1"), rating: 0 }).toEqual({ ...lineOf(among, "a1"), rating: 0 });
+    const strong = [{ yardstick: { questions: 400, parts: five(800) } }];
+    const among = play(["a1", "b1"], shots, { earlier: { same: strong, rest: [] } });
+    const after = play(["a1", "b1"], shots, { earlier: { same: [], rest: strong } });
+    const ratings = [alone, after, among].map((stats) => lineOf(stats, "a1").rating);
+    expect(ratings[0]!).toBeGreaterThan(ratings[1]!);
+    expect(ratings[1]!).toBeGreaterThan(ratings[2]!);
+    // 这一阶段自己打得多了，别的阶段就几乎不算数。
+    const own = [{ yardstick: { questions: 4_000, parts: five(2_000) } }];
+    const [mixed, pure] = [strong, []].map(
+      (rest) => lineOf(play(["a1", "b1"], shots, { earlier: { same: own, rest } }), "a1").rating
+    );
+    expect(Math.abs(mixed! - pure!)).toBeLessThan(0.05);
+    // 只有和平均比出来的数会变，做到了几次不变。
+    const facts = ({ rating: _, parts: __, ...rest }: CEETournamentStatLine) => rest;
+    expect(facts(lineOf(alone, "a1"))).toEqual(facts(lineOf(among, "a1")));
+    expect(among.yardstick).toEqual(alone.yardstick);
   });
 
   test("推送用的紧凑写法能原样还原", () => {

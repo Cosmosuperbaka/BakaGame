@@ -7,12 +7,14 @@ import { spring } from "@/lib/motion/Transitions";
 import { matchEntrants } from "@/lib/tournament/Entrants";
 import { locateMatch } from "@/lib/tournament/Locate";
 import {
-  METRIC_TEXT,
+  METRIC_SHORT,
   metricOf,
   metricValue,
+  PLAYER_METRICS,
   playerMatches,
   RATING_PARTS,
   ratingParts,
+  rivalRating,
   type StatMatch,
   type StatRow,
 } from "@/lib/tournament/Stats";
@@ -38,22 +40,35 @@ function Bar({ ratio }: { ratio: number }) {
   );
 }
 
-function Parts({ row, rows }: { row: StatRow; rows: readonly StatRow[] }) {
+/** 五项各写两个数：他自己打出来的，和这是平均的几倍。 */
+function Parts({ row }: { row: StatRow }) {
   return (
     <section aria-label="Rating 的五项构成" className="space-y-2">
-      <h3 className="text-sm font-semibold">Rating 的五项构成</h3>
+      <h3 className="flex items-baseline justify-between gap-3 text-sm font-semibold">
+        Rating 的五项构成
+        <span className="font-ui text-xs font-normal text-muted-foreground">
+          竖线是平均，末尾是平均的几倍
+        </span>
+      </h3>
       <dl className="space-y-1.5 font-ui text-sm tabular-nums">
-        {ratingParts(row, rows).map(({ part, ratio }) => (
-          <div key={part} className="cee-part items-center">
-            <dt className="text-muted-foreground">{RATING_PARTS[part].name}</dt>
-            <dd className="contents">
-              <Bar ratio={ratio} />
-              <span className="text-right">{ratio.toFixed(2)}</span>
-            </dd>
-          </div>
-        ))}
+        {ratingParts(row).map(({ part, ratio }) => {
+          const { name, metric } = RATING_PARTS[part];
+          return (
+            <div key={part} className="cee-part items-center">
+              <dt className="text-muted-foreground">{name}</dt>
+              <dd className="contents">
+                <span className="text-right font-semibold">
+                  <CEETournamentMetricValue metric={metric} value={metricOf(row, metric)} />
+                </span>
+                <Bar ratio={ratio} />
+                <span className="text-right">
+                  <CEETournamentMetricValue metric="rating" value={ratio} />
+                </span>
+              </dd>
+            </div>
+          );
+        })}
       </dl>
-      <p className="text-xs text-muted-foreground">竖线是所有人的平均 1.00。</p>
     </section>
   );
 }
@@ -104,9 +119,33 @@ function Played({
   );
 }
 
-const FACTS = ["hits", "hitRate", "push", "helpRate"] as const;
+/** 一共做到了几次；猜中的那些题平均用了几次机会、多少秒，跟在后面。 */
+function Counts({ row }: { row: StatRow }) {
+  const { hits, hitAttempts, hitMs } = row.stats;
+  const facts = PLAYER_METRICS.count
+    .filter((metric) => metric !== "rating")
+    .map((metric) => ({
+      name: METRIC_SHORT[metric],
+      value: metricValue(metric, metricOf(row, metric)),
+    }));
+  if (hits)
+    facts.push(
+      { name: "几次猜中", value: (hitAttempts / hits).toFixed(1) },
+      { name: "几秒猜中", value: String(Math.round(hitMs / hits / 1_000)) }
+    );
+  return (
+    <dl className="grid grid-cols-4 gap-x-3 gap-y-2 border-y py-3 font-ui">
+      {facts.map(({ name, value }) => (
+        <div key={name} className="min-w-0">
+          <dt className="truncate text-xs text-muted-foreground">{name}</dt>
+          <dd className="text-base font-semibold tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
-/** 一名选手的详细数据：综合表现、五项构成与打过的每一场。 */
+/** 一名选手的详细数据：综合表现、累计次数、五项构成与打过的每一场。 */
 export function CEETournamentPlayerDialog({
   open,
   row,
@@ -129,6 +168,7 @@ export function CEETournamentPlayerDialog({
   onClose: () => void;
   onMatch: (matchId: string) => void;
 }) {
+  const rivals = row ? rivalRating(row.id, matches, rows) : null;
   return (
     <Dialog open={open} origin={origin} onOpenChange={(next) => next || onClose()}>
       <DialogContent>
@@ -141,7 +181,11 @@ export function CEETournamentPlayerDialog({
                   {star ? <CEETournamentStarMark title={star} /> : null}
                 </DialogTitle>
                 <DialogDescription>
-                  {[row.note, `打了 ${row.matches} 场`, `${row.stats.questions} 题`]
+                  {[
+                    row.note,
+                    `${row.matches} 场 ${row.stats.questions} 题`,
+                    rivals === null ? null : `对手平均 ${metricValue("rating", rivals)}`,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </DialogDescription>
@@ -155,17 +199,8 @@ export function CEETournamentPlayerDialog({
                 </span>
               </p>
             </div>
-            <dl className="grid grid-cols-4 gap-3 border-y py-3 font-ui">
-              {FACTS.map((metric) => (
-                <div key={metric} className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{METRIC_TEXT[metric]}</dt>
-                  <dd className="text-base font-semibold tabular-nums">
-                    {metricValue(metric, metricOf(row, metric))}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <Parts row={row} rows={rows} />
+            <Parts row={row} />
+            <Counts row={row} />
             <Played memberId={row.id} matches={matches} onMatch={onMatch} />
           </div>
         ) : null}

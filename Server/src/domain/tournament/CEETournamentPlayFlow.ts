@@ -295,6 +295,7 @@ function outcomesOf(
 
 function tallyQuestion(play: CEETournamentPlay, question: CEETournamentQuestion): void {
   const { participants, guesses, settings } = play.room.round!;
+  const { exactPoints, franchisePoints } = play.frozen.rules.scoring;
   tallyCEETournamentQuestion(play.tally, {
     game: play.series.number,
     seats: participants.map((seatId) => ({
@@ -316,6 +317,7 @@ function tallyQuestion(play: CEETournamentPlay, question: CEETournamentQuestion)
         syncRound: guess.syncRound,
       };
     }),
+    points: { exact: exactPoints, franchise: franchisePoints },
     maxAttempts: settings.maxAttempts,
     syncMode: settings.syncMode,
   });
