@@ -155,7 +155,8 @@ export class SnowBalls {
   handles(): SnowHandle[] {
     return this.balls.flatMap((ball) => {
       const radius = radiusOf(ball);
-      if (radius < MIN_GRIP) return [];
+      // 拿在手里的不看大小：把手中途没了，这个雪球就再也放不下来
+      if (radius < MIN_GRIP && !ball.hold) return [];
       const body = { key: `${ball.id}`, x: ball.x, y: ball.y, radius };
       if (!ball.head) return [body];
       return [body, { key: `${ball.id}${HEAD_KEY}`, ...crownOf(ball) }];

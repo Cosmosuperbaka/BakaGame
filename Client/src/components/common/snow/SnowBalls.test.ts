@@ -529,6 +529,20 @@ describe("雪人", () => {
     expect(balls.count).toBe(2);
   });
 
+  it("再小的雪人，头摘下来也一直拿在手里，松手就放下", () => {
+    // 两个都刚够捏得住；叠好之后头还会让一点雪给身子，单独拿出来就小得捏不住了
+    const body = rolled(110, 111);
+    const head = rolled(390, 389);
+    balls.drop(lift(head.key, body.x, body.y - body.radius - head.radius));
+    wait(1.5);
+    const [, crown] = balls.handles();
+    expect(crown!.radius).toBeLessThan(head.radius);
+    const held = lift(crown!.key, body.x + 60, 300);
+    expect(balls.handles().map(({ key }) => key)).toEqual([body.key, held]);
+    balls.drop(held);
+    expect(balls.holding).toBe(false);
+  });
+
   it("比雪球结实，打散后雪都留在原地", () => {
     const { x } = buildSnowman();
     const total = balls.handles().reduce((sum, { radius }) => sum + areaOf(radius), 0);
