@@ -1,7 +1,4 @@
 import type {
-  CEECompetitionClues,
-  CEECompetitionGuess,
-  CEEFeedbackValue,
   CEEGuess,
   CEEPrivateState,
   CEERoomSnapshot,
@@ -55,35 +52,10 @@ function ceeSpectateRequests(room: CEERoom): CEESpectateRequest[] {
     .filter((request) => request.name)
     .sort((a, b) => a.requestedAt - b.requestedAt);
 }
-function competitionGuess(guess: CEEGuess, clues: CEECompetitionClues): CEECompetitionGuess {
-  const clue = ({ value, comparison }: CEEFeedbackValue): CEEFeedbackValue => ({
-    value,
-    comparison,
-  });
-  const { id, playerId, playerName, character, correct, syncRound, createdAt, feedback } = guess;
-  return {
-    id,
-    playerId,
-    playerName,
-    character: { id: character.id, name: character.name, nameCn: character.nameCn },
-    correct,
-    syncRound,
-    createdAt,
-    feedback: {
-      ...(clues.gender ? { gender: clue(feedback.gender) } : {}),
-      ...(clues.year ? { latestAppearance: clue(feedback.latestAppearance) } : {}),
-      ...(clues.rating ? { rating: clue(feedback.rating) } : {}),
-      ...(clues.popularity ? { popularity: clue(feedback.popularity) } : {}),
-    },
-  };
-}
-
 export function ceeSnapshot(
   room: CEERoom,
   isMcpControlled?: (playerId: string) => boolean
 ): CEERoomSnapshot {
-  const competition = room.round?.settings.competitionClues;
-  const summary = room.summary;
   return {
     roomId: room.id,
     source: "native",
@@ -100,16 +72,7 @@ export function ceeSnapshot(
     setterPlayerId: room.setterPlayerId,
     phaseDeadlineAt: room.phaseDeadlineAt,
     chat: room.chat,
-    roundSummary:
-      summary && competition
-        ? {
-            ...summary,
-            guesses: [],
-            competitionGuesses: summary.guesses.map((guess) =>
-              competitionGuess(guess, competition)
-            ),
-          }
-        : summary,
+    roundSummary: room.summary,
     upstreamConnected: true,
     spectateRequests: ceeSpectateRequests(room),
     players: [...room.players.values()].map((player) => ({
@@ -122,7 +85,7 @@ export function ceeSnapshot(
       score: player.score,
       status: player.status,
       attempts: player.attempts,
-      marks: competition ? player.marks.replaceAll("💡", "❌") : player.marks,
+      marks: player.marks,
       syncCompleted: player.syncCompleted,
       ...(player.isAgent ? { isAgent: true } : {}),
       ...(isMcpControlled?.(player.id) ? { mcpControlled: true } : {}),
@@ -177,9 +140,16 @@ function emptyCEEPrivateState(player: CEEPlayerRecord, spectatePending: boolean)
     spectatePending,
   };
 }
-function privateSecretVisibility(room: CEERoom, player: CEEPlayerRecord) {
+export function ceePrivateState(
+  room: CEERoom,
+  player: CEEPlayerRecord,
+  testRooms: TestRoomPolicy
+): CEEPrivateState {
   const round = room.round;
-  const competition = round?.settings.competitionClues;
+  const spectatePending = player.membership === "pendingSpectator";
+  // 待批准旁观按「尚未入房」处理：私有状态整体清空，否则请求者能提前看到答案与全场猜测。
+  if (spectatePending) return emptyCEEPrivateState(player, true);
+  const unit = getCEEUnit(room, player);
   const observing = room.phase === "settled" || player.status !== "playing";
   // 答完的正式玩家（猜中、用尽、认输）与出题一方照旧看得到答案；本局不在参与名单里的人
   // （旁观者、中途加入者、开局时不在线者）是旁观位：局中是否可见由房间开关决定，揭晓后恒可见。
@@ -190,36 +160,19 @@ function privateSecretVisibility(room: CEERoom, player: CEEPlayerRecord) {
   const spectatorsSeeAnswers = isCEEAntiCheatRoom(room.settings)
     ? player.membership === "spectator"
     : (room.settings.spectatorsSeeAnswers ?? false);
-  const seesSecrets = competition
-    ? room.phase === "settled"
-    : observing &&
-      (!bystander ||
-        canSeeRoundSecrets(
-          { setsRound: false, spectator: true },
-          room.phase === "guessing",
-          spectatorsSeeAnswers
-        ));
-  return { bystander, seesSecrets };
-}
-
-export function ceePrivateState(
-  room: CEERoom,
-  player: CEEPlayerRecord,
-  testRooms: TestRoomPolicy
-): CEEPrivateState {
-  const round = room.round;
-  const competition = round?.settings.competitionClues;
-  const spectatePending = player.membership === "pendingSpectator";
-  // 待批准旁观按「尚未入房」处理：私有状态整体清空，否则请求者能提前看到答案与全场猜测。
-  if (spectatePending) return emptyCEEPrivateState(player, true);
-  const unit = getCEEUnit(room, player);
-  const { bystander, seesSecrets } = privateSecretVisibility(room, player);
+  const seesSecrets =
+    observing &&
+    (!bystander ||
+      canSeeRoundSecrets(
+        { setsRound: false, spectator: true },
+        room.phase === "guessing",
+        spectatorsSeeAnswers
+      ));
   const remaining = ceeRemainingAttempts(round, unit);
   const inGame = room.phase === "guessing" && Boolean(unit) && player.status === "playing";
   const canGuess = inGame && Boolean(round && unit && canSubmitCEEGuess(round, unit));
   const isHost = player.id === room.hostPlayerId;
   const imageHint = ceeImageHintAvailability(room, player);
-  const guesses = visibleGuesses(room, player, seesSecrets);
   return {
     playerId: player.id,
     canGuess,
@@ -233,13 +186,10 @@ export function ceePrivateState(
       room.phase === "choosingSetter" && isHost
         ? ceeSetterCandidates(room).map((candidate) => candidate.id)
         : [],
-    guesses: competition ? [] : guesses,
-    ...(competition
-      ? { competitionGuesses: guesses.map((guess) => competitionGuess(guess, competition)) }
-      : {}),
+    guesses: visibleGuesses(room, player, seesSecrets),
     answer: round && seesSecrets ? round.answer : null,
     hints:
-      round && inGame && !competition
+      round && inGame
         ? round.hints.filter(
             (_, index) =>
               round.settings.useHints[index]! > 0 && remaining <= round.settings.useHints[index]!

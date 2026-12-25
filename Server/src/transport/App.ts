@@ -43,10 +43,6 @@ import type { StatusSampleStore } from "../infrastructure/StatusSampleStore";
 import type { StatusEventRepository } from "../infrastructure/db/StatusEventRepository";
 import { PUBLIC_STATUS_SAMPLE_INTERVAL_MS } from "../shared/Status";
 import { resolveServerRelease } from "../infrastructure/Release";
-import {
-  createPrivateTournamentSite,
-  type PrivateTournamentSiteOptions,
-} from "./PrivateTournamentSite";
 
 export interface AppDependencies {
   env: AppEnv;
@@ -71,8 +67,6 @@ export interface AppDependencies {
   statusExternalProbe?: ExternalStatusProbe;
   /** 账号系统（登录、oRPC、头像代理）：未提供时相关路由回 503 `ACCOUNT_DISABLED`。 */
   account?: AccountDependencies;
-  /** Private tournament routes are mounted only by an explicit trusted site composition. */
-  privateTournament?: PrivateTournamentSiteOptions;
   /**
    * 握手配额：默认按常量新建一份。压测目标进程注入放开额度的实例，
    * 否则同一台机器上的几百条连接会被按客户端地址算出的闸门先挡掉。
@@ -113,34 +107,19 @@ export const createApp = ({
   statusEvents,
   statusExternalProbe,
   account,
-  privateTournament,
   handshakeQuota: handshakeQuotaOverride,
   clientChannel,
   clientArtifacts,
   clientWebBundle,
   siteFeatures,
 }: AppDependencies) => {
-  if (privateTournament && !account) throw new Error("Private tournaments require site accounts");
-  const tournament =
-    privateTournament && account
-      ? createPrivateTournamentSite(account, env.clientUrl, privateTournament)
-      : undefined;
   warnMissingDeploymentMarker(env, logger);
   const endpoints = createGameEndpoints(games);
   // 版本在进程内不会变：装配时解析一次，状态接口的首个请求不再同步 spawn git。
   const releaseVersion = resolveServerRelease() ?? "unknown";
   let disposal: Promise<void> | undefined;
   const dispose = (): Promise<void> =>
-    (disposal ??= (async () => {
-      const tournamentResult = await Promise.allSettled([tournament?.dispose()]);
-      const siteResult = await Promise.allSettled([
-        disposeResources ? disposeResources() : games.cee.close(),
-      ]);
-      const failures = [...tournamentResult, ...siteResult].flatMap((result) =>
-        result.status === "rejected" ? [result.reason] : []
-      );
-      if (failures.length) throw new AggregateError(failures, "服务资源释放失败");
-    })());
+    (disposal ??= disposeResources ? disposeResources() : games.cee.close());
   const remoteMcpSessions = new RemoteMcpSessions(logger, {
     // 游戏连接只连本机回环：目标不能取自请求的 Host。
     selfUrl: `http://127.0.0.1:${env.serverPort}`,
@@ -293,8 +272,6 @@ export const createApp = ({
         siteFeatures,
       })
     );
-
-  if (tournament) app.use(tournament.transport);
 
   return {
     app,

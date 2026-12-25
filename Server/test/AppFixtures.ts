@@ -5,21 +5,10 @@ import { CEEService } from "../src/application/CEEService";
 import type { GameServices } from "../src/application/GameRegistry";
 import { AppError } from "../src/domain/Errors";
 
-const releases = new Set<() => Promise<void>>();
-let automatedCleanup = false;
-try {
-  afterEach(async () => {
-    for (const release of releases) await release();
-  });
-  automatedCleanup = true;
-} catch (error) {
-  // The opt-in local preview is a normal Bun script with explicit resource ownership.
-  if (
-    !(error instanceof Error) ||
-    !error.message.includes("Cannot use afterEach() outside of the test runner")
-  )
-    throw error;
-}
+const releases: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const release of releases.splice(0)) await release();
+});
 
 // HTTP、信封与来源校验测试保留真实游戏服务，仅隔离本用例不应访问的外部数据。
 export function createTestApp(
@@ -65,17 +54,6 @@ export function createTestApp(
         close() {},
       },
     });
-  const assembled = createApp({ ...options, games: { faker: options.games.faker, song, cee } });
-  let closed = false;
-  const closeTestApp = async () => {
-    if (closed) return;
-    closed = true;
-    releases.delete(closeTestApp);
-    await assembled.dispose();
-  };
-  if (automatedCleanup) releases.add(closeTestApp);
-  return {
-    ...assembled,
-    closeTestApp,
-  };
+  releases.push(() => cee.close());
+  return createApp({ ...options, games: { faker: options.games.faker, song, cee } });
 }

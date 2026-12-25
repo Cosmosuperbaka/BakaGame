@@ -45,7 +45,6 @@ import type { FeedbackStatus } from "../src/shared/ApiContract";
 import { BADGE_KINDS, type AccountBadge, type BadgeKind } from "../src/shared/Badges";
 import { isAllowedOrigin } from "../src/transport/Origin";
 import { createTestApp } from "./AppFixtures";
-import type { PrivateTournamentSiteOptions } from "../src/transport/PrivateTournamentSite";
 
 export const ACCOUNT_TEST_SECRET = "fixture-secret-fixture-secret-fixture-secret";
 
@@ -399,7 +398,6 @@ export const createAccountTestApp = (
      * 与后端同主机时写错的取值也会「看起来对」。
      */
     clientUrl?: string;
-    privateTournament?: PrivateTournamentSiteOptions;
   } = {}
 ) => {
   const env: AppEnv = {
@@ -499,12 +497,11 @@ export const createAccountTestApp = (
     logger,
     now: options.now,
   });
-  const { app, closeTestApp } = createTestApp({
+  const { app } = createTestApp({
     env,
     logger,
     games: { faker: whoIsFakerService },
     account: { auth, service, userData, admin, visits, ready: Promise.resolve() },
-    privateTournament: options.privateTournament,
   });
 
   /** `B` 是响应信封里 `json` 的类型：默认按对象写，输出为标量的过程显式传。 */
@@ -561,7 +558,6 @@ export const createAccountTestApp = (
 
   return {
     app,
-    closeTestApp,
     auth,
     service,
     userData,

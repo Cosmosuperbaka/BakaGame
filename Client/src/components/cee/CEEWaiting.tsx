@@ -18,11 +18,7 @@ import { useRoomSettingsRestore } from "@/hooks/UseRoomSettingsRestore";
 import { useSettingsDraft } from "@/hooks/UseSettingsDraft";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
 import { ceeRoomPath } from "@/lib/CEESession";
-import {
-  reusableCEESettings,
-  updateRoomSettingsMemory,
-  type CEERoomSettingsMemory,
-} from "@/lib/RoomSettingsMemory";
+import { updateRoomSettingsMemory, type CEERoomSettingsMemory } from "@/lib/RoomSettingsMemory";
 import { CEEGameSettings } from "./CEEGameSettings";
 import { CEETeamPicker } from "./CEETeamPicker";
 import { waitingSnapshotOf } from "./CEEWaitingSave";
@@ -32,23 +28,15 @@ import { waitingSnapshotOf } from "./CEEWaitingSave";
  * 目录同步失败即整体放弃——宁可用服务端默认值，也不要一份抽不出题的设置。
  */
 export async function restoreCEESettings(memory: CEERoomSettingsMemory): Promise<void> {
-  const settings = reusableCEESettings(memory.settings);
+  const { settings } = memory;
   if (settings.useIndex && settings.indexId !== null) {
     await useCEEStore.getState().sendCommand("cee.directory.import", { indexId: settings.indexId });
   }
   // MCP 开关属于房间级独立设置，不从上一局的玩法记忆里继承；沿用本次建房得到的值。
-  const snapshot = useCEEStore.getState().snapshot;
-  const allowAgents = snapshot?.settings.allowAgents === true;
-  // 恢复普通偏好时不能继承旧房间的比赛开关，也不能清除本房间显式开启的设置。
-  const competitionClues =
-    snapshot?.source === "native" ? snapshot.settings.competitionClues : undefined;
-  await useCEEStore.getState().sendCommand("cee.room.settings", {
-    settings: {
-      ...settings,
-      allowAgents,
-      ...(competitionClues === undefined ? {} : { competitionClues }),
-    },
-  });
+  const allowAgents = useCEEStore.getState().snapshot?.settings.allowAgents === true;
+  await useCEEStore
+    .getState()
+    .sendCommand("cee.room.settings", { settings: { ...settings, allowAgents } });
 }
 
 /** 房主的房间设置草稿：名称、是否公开、是否允许旁观与私密密码。 */

@@ -37,7 +37,7 @@ type NumericField = Exclude<
  * 一格数值：值与指向答案的箭头同处一个色块；成对的字段上下叠放，读屏先报字段名再报值。
  * `flip` 只在新到的那一行上打开：色块挂 `clueFlipChip`，跟着行的错峰逐格翻开。
  */
-export function ValueChip({
+function ValueChip({
   field,
   data,
   flip = false,

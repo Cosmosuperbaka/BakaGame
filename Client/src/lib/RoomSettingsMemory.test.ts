@@ -82,46 +82,6 @@ describe("room settings memory", () => {
       expect(await readRoomSettingsMemory("cee")).toEqual(cee);
     });
 
-    it("never persists CEE competition clues from direct saves or another waiting-room preference writer", async () => {
-      const settings = {
-        ...createDefaultCEESettings(2020),
-        competitionClues: { gender: false, year: true, popularity: false, rating: true },
-      };
-      saveRoomSettingsMemory("cee", { settings });
-      expect(window.localStorage.getItem("bakagame:room-settings:cee")).not.toContain(
-        "competitionClues"
-      );
-      expect(settings.competitionClues.gender).toBe(false);
-      window.localStorage.removeItem("bakagame:room-settings:cee");
-      updateRoomSettingsMemory("cee", (current) => ({
-        settings: { ...(current?.settings ?? settings), spectatorsSeeAnswers: true },
-      }));
-      await vi.waitFor(() =>
-        expect(window.localStorage.getItem("bakagame:room-settings:cee")).toContain(
-          '"spectatorsSeeAnswers":true'
-        )
-      );
-      expect(window.localStorage.getItem("bakagame:room-settings:cee")).not.toContain(
-        "competitionClues"
-      );
-      expect((await readRoomSettingsMemory("cee"))?.settings.spectatorsSeeAnswers).toBe(true);
-    });
-
-    it("strips a stored CEE competition opt-in while keeping validated legacy preferences", async () => {
-      const ordinary = { ...createDefaultCEESettings(2020), spectatorsSeeAnswers: true };
-      window.localStorage.setItem(
-        "bakagame:room-settings:cee",
-        JSON.stringify({
-          settings: {
-            ...ordinary,
-            competitionClues: { gender: false, year: true, popularity: false, rating: true },
-          },
-        })
-      );
-      markPendingRestore("cee", "new-room");
-      expect(await takePendingRestoreMemory("cee", "new-room")).toEqual({ settings: ordinary });
-    });
-
     it("merges question and game patches without dropping the other side", async () => {
       const question: SongRoomQuestionMemory = {
         questionType: "anime",

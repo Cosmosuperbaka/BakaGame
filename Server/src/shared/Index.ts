@@ -36,6 +36,3 @@ export type {
 } from "./ApiContract";
 export * from "./TextUnits";
 export * from "./ClientUserAgent";
-export type * from "./CEEMatchBroadcast";
-
-export * from "./CEETournamentClues";

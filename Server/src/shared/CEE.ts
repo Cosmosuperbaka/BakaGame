@@ -16,11 +16,6 @@ export * from "./CEEDefaults";
 const strict = { additionalProperties: false } as const;
 const integer = (minimum: number, maximum: number) => t.Integer({ minimum, maximum });
 const bounded = (bounds: { min: number; max: number }) => integer(bounds.min, bounds.max);
-const CEECompetitionCluesSchema = t.Object(
-  { gender: t.Boolean(), year: t.Boolean(), rating: t.Boolean(), popularity: t.Boolean() },
-  strict
-);
-export type CEECompetitionClues = Static<typeof CEECompetitionCluesSchema>;
 export const CEESettingsSchema = t.Object(
   {
     startYear: bounded(SUBJECT_YEAR_BOUNDS),
@@ -59,8 +54,6 @@ export const CEESettingsSchema = t.Object(
      * 揭晓后答案随结算公开，这个开关只管局中。晚于设置格式加入，所以只能 optional。
      */
     spectatorsSeeAnswers: t.Optional(t.Boolean()),
-    /** Native rooms only; absent/null retains the standard clue view. */
-    competitionClues: t.Optional(t.Union([CEECompetitionCluesSchema, t.Null()])),
   },
   strict
 );
@@ -183,17 +176,6 @@ export interface CEEGuess {
   createdAt: number;
   feedback: CEEFeedback;
 }
-/** Narrow native competition wire row. Domain guesses and scoring keep full CEEFeedback. */
-export interface CEECompetitionGuess {
-  id: string;
-  playerId: string;
-  playerName: string;
-  character: Pick<CEECharacterSummary, "id" | "name" | "nameCn">;
-  correct: boolean;
-  syncRound: number;
-  createdAt: number;
-  feedback: Partial<Pick<CEEFeedback, "gender" | "latestAppearance" | "rating" | "popularity">>;
-}
 export type CEEPlayerStatus =
   "waiting" | "playing" | "solved" | "teamWon" | "exhausted" | "surrendered" | "observing";
 export interface CEEPlayer {
@@ -234,7 +216,6 @@ export interface CEERoundSummary {
   answer: CEECharacterView;
   scores: CEEScoreDetail[];
   guesses: CEEGuess[];
-  competitionGuesses?: CEECompetitionGuess[];
   winners: Array<{ playerId: string; rank: number; score: number }>;
 }
 export interface CEESpectateRequest {
@@ -273,7 +254,6 @@ export interface CEEPrivateState {
   canSetAnswer: boolean;
   setterCandidateIds: string[];
   guesses: CEEGuess[];
-  competitionGuesses?: CEECompetitionGuess[];
   answer: CEECharacterView | null;
   hints: string[];
   imageHintAvailable: boolean;
