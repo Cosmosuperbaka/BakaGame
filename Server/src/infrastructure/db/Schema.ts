@@ -534,7 +534,7 @@ export const ceeTournamentStat = mysqlTable(
   (table) => [index("cee_tournament_stat_tournament_idx").on(table.tournamentId)]
 );
 
-/** 「立即捡钱」里一个人在一个赛事的钱包：领过几次、押了什么。余额由它和赛果推导，不另存。 */
+/** 「立刻捡钱」里一个人在一个赛事的钱包：领过几次、押了什么。余额由它和赛果推导，不另存。 */
 export const ceeTournamentWallet = mysqlTable(
   "cee_tournament_wallet",
   {

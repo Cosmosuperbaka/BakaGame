@@ -132,7 +132,7 @@ describe("赛事与对局的订阅", () => {
   });
 });
 
-describe("数据与立即捡钱", () => {
+describe("数据与立刻捡钱", () => {
   it("点开才要，离开就不要了", async () => {
     openTournament();
     await settle();

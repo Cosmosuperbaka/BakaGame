@@ -16,7 +16,7 @@ import { tournamentPageScene } from "@/stories/CEETournamentPageScene";
 import CEETournamentPage from "./CEETournamentPage";
 
 const meta = {
-  title: "页面/CEE 锦标赛/立即捡钱",
+  title: "页面/CEE 锦标赛/立刻捡钱",
   component: CEETournamentPage,
   tags: ["page"],
   parameters: { layout: "fullscreen" },
@@ -82,14 +82,14 @@ export const 有些不能押: Story = betting("playoffs", "betting", {
     return { ...own, bets: [], limits: Object.fromEntries(limits) };
   },
 });
-export const 硬币竞猜: Story = betting("major", "pickemOpen");
+export const 赛事通行证: Story = betting("major", "pickemOpen");
 const untouched = (own: CEETournamentWalletView) => ({ ...own, coin: null, picks: [] });
-export const 硬币竞猜还没挑: Story = betting("major", "pickemOpen", { wallet: untouched });
-export const 硬币竞猜没登录: Story = betting("major", "pickemOpen", { wallet: () => null });
-export const 硬币竞猜已截止: Story = betting("major", "pickem");
+export const 赛事通行证还没挑: Story = betting("major", "pickemOpen", { wallet: untouched });
+export const 赛事通行证没登录: Story = betting("major", "pickemOpen", { wallet: () => null });
+export const 赛事通行证已截止: Story = betting("major", "pickem");
 /** 第一个阶段过了，升到银币，轮到挑下一个阶段。 */
 export const 硬币升级: Story = betting("major", "pickemPassed");
-export const 硬币竞猜都打完了: Story = betting("major", "pickemFinished");
+export const 赛事通行证都打完了: Story = betting("major", "pickemFinished");
 /** 阶段再多一个，三级都能升，手里已经是最高的。 */
 export const 硬币最高级: Story = betting("major", "pickemFinished", {
   tournament: (view) => ({
@@ -128,7 +128,7 @@ export const 硬币最高级: Story = betting("major", "pickemFinished", {
 });
 /** 首轮对上的两方放进了同一格，还没保存。 */
 const clashing = betting("major", "pickemOpen", { wallet: untouched });
-export const 硬币竞猜对上了: Story = {
+export const 赛事通行证对上了: Story = {
   ...clashing,
   beforeEach: () => {
     clashing.beforeEach();

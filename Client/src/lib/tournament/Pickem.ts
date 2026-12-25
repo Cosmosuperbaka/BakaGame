@@ -16,7 +16,7 @@ import {
 } from "@bakagame/shared/values";
 import { isLast, matchesIn } from "./Predictions";
 
-// ==================== 硬币竞猜 ====================
+// ==================== 赛事通行证 ====================
 // 每个阶段挑谁出线，猜对够多就算过；过的阶段越多，硬币越高级。
 
 export type PickemSpec = Extract<CEETournamentPredictionSpec, { kind: "pickem" }>;

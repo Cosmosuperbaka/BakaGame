@@ -74,7 +74,7 @@ describe("已有结果", () => {
   });
 });
 
-describe("硬币竞猜的人数", () => {
+describe("赛事通行证的人数", () => {
   it("人少时写几个人，十个人起写百分比", () => {
     expect(pickShareText(2, 9)).toBe("2 人选了");
     expect(pickShareText(7, 10)).toBe("70% 的人选了");
@@ -173,7 +173,7 @@ it("同一场的归一组，最先截止的在前，说不准什么时候截止�
   ]);
 });
 
-describe("硬币竞猜", () => {
+describe("赛事通行证", () => {
   const trays = pickTrays({ cut: 3, perfect: 1, winless: 1 });
 
   it("出线的名额里要先扣掉全胜的；没有的格子不列", () => {
@@ -209,7 +209,7 @@ describe("硬币竞猜", () => {
   });
 });
 
-describe("硬币竞猜怎样才算对", () => {
+describe("赛事通行证怎样才算对", () => {
   const swiss = { kind: "swiss", wins: 3, losses: 2 } as CEETournamentStageView["format"];
   const slot = (entrantId: string) => ({ entrantId, source: null });
   const node = (round: number, ids: string[], up = 1) =>

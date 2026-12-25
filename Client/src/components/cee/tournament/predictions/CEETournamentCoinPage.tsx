@@ -114,7 +114,7 @@ function guide(predictions: readonly PickemPrediction[]): string {
   return any("settled") ? "都打完了。" : "放进来的阶段都作废了。";
 }
 
-/** 硬币竞猜：上面是手里的硬币，下面一次看一个阶段，像 Major 的竞猜那样挑。 */
+/** 赛事通行证：上面是手里的硬币，下面一次看一个阶段，像 Major 的竞猜那样挑。 */
 export function CEETournamentCoinPage({
   tiers,
   predictions,

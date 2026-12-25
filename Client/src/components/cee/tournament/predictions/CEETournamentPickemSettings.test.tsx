@@ -15,7 +15,7 @@ import {
   type TournamentMoment,
 } from "@/stories/fixtures/CEETournament";
 
-/** 打开管理页的硬币竞猜设置；`panel` 为 null 表示这个赛事还没开硬币竞猜。 */
+/** 打开管理页的赛事通行证设置；`panel` 为 null 表示这个赛事还没开赛事通行证。 */
 async function settings(
   moment: TournamentMoment,
   panel: PanelMoment | null,
@@ -26,10 +26,10 @@ async function settings(
   const { predictions } = panelScene(panel ?? "betting");
   const data = held(panel ? predictions : { ...predictions, coin: null, predictions: [] });
   act(() => useCEETournamentStore.setState({ predictions: data }));
-  await userEvent.click(screen.getByRole("tab", { name: /硬币竞猜/ }));
+  await userEvent.click(screen.getByRole("tab", { name: /赛事通行证/ }));
   return { view, data };
 }
-const power = () => screen.getByRole("switch", { name: /开硬币竞猜/ });
+const power = () => screen.getByRole("switch", { name: /开赛事通行证/ });
 const toggle = (stage: string) => screen.getByRole("switch", { name: new RegExp(`^${stage}`) });
 const fields = (stage: string) => within(screen.getByRole("group", { name: stage }));
 const more = (stage: string, label: string) =>
@@ -42,7 +42,7 @@ const tiers = () =>
   screen
     .getAllByRole("spinbutton", { name: /^升到/ })
     .map((input) => (input as HTMLInputElement).value);
-const save = () => screen.getByRole("button", { name: "保存硬币竞猜" });
+const save = () => screen.getByRole("button", { name: "保存赛事通行证" });
 const saved = () =>
   sent("cee.tournament.pickem") as Array<{ revision: number; pickem: CEETournamentPickem | null }>;
 /** 还没开打的赛事：阶段都能改。 */
@@ -54,7 +54,7 @@ const only = (count: number, tiers: number[]) => (data: CEETournamentPredictions
   predictions: data.predictions.filter(({ spec }) => spec.kind === "pickem").slice(0, count),
 });
 
-describe("开硬币竞猜", () => {
+describe("开赛事通行证", () => {
   it("打开开关就照赛制排好，保存的就是看到的；存完说一声", async () => {
     const { view, data } = await settings("signup", null);
     const showToast = vi.fn();
@@ -77,7 +77,7 @@ describe("开硬币竞猜", () => {
       ])
     );
     expect(payload!.pickem!.tiers.map(String)).toEqual(tiers());
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith("硬币竞猜已保存", "success"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith("赛事通行证已保存", "success"));
   });
 
   it("去掉一个阶段，没动过的升级线跟着重排；一个都不剩就存不了", async () => {
@@ -104,7 +104,7 @@ describe("开硬币竞猜", () => {
     expect(marked()).toBe(before);
   });
 
-  it("还没有赛制：先看押积分那一页；翻过来说明先去排赛制，点了就到", async () => {
+  it("还没有赛制：先看 Bakabet 那一页；翻过来说明先去排赛制，点了就到", async () => {
     const view = await manage("signup", "predictions", (own) => ({
       ...own,
       stages: [],
@@ -117,9 +117,9 @@ describe("开硬币竞猜", () => {
       })
     );
     expect(view.stages).toEqual([]);
-    expect(screen.getByRole("tab", { name: /押积分/ })).toHaveAttribute("aria-selected", "true");
-    await userEvent.click(screen.getByRole("tab", { name: /硬币竞猜/ }));
-    expect(screen.queryByRole("switch", { name: /开硬币竞猜/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: /Bakabet/ })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(screen.getByRole("tab", { name: /赛事通行证/ }));
+    expect(screen.queryByRole("switch", { name: /开赛事通行证/ })).toBeNull();
     await userEvent.click(screen.getByRole("link", { name: "去看赛制" }));
     expect(screen.getByRole("tab", { name: /赛制/ })).toHaveAttribute("aria-selected", "true");
   });
@@ -191,7 +191,7 @@ describe("已经开着的", () => {
 
   it("阶段全被去掉了：页签上说要重新放，设置里说至少放一个", async () => {
     await settings("major", "pickemOpen", unbegun, only(0, [1, 2]));
-    expect(screen.getByRole("tab", { name: /硬币竞猜/ })).toHaveTextContent("要重新放阶段");
+    expect(screen.getByRole("tab", { name: /赛事通行证/ })).toHaveTextContent("要重新放阶段");
     expect(screen.getByText("至少放一个阶段")).toBeInTheDocument();
   });
 

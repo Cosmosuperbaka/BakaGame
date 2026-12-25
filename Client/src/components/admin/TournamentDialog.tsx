@@ -266,7 +266,7 @@ function RemoveTournament({
         onOpenChange={setAsking}
         title="删除这个赛事？"
         description={`「${title}」的${
-          chronicle ? "对阵与名次" : "对局记录、选手数据和立即捡钱"
+          chronicle ? "对阵与名次" : "对局记录、选手数据和立刻捡钱"
         }都会一起删掉，找不回来。${
           phase === "running" ? "赛事还在进行中，大家开着的页面会马上失效。" : ""
         }`}

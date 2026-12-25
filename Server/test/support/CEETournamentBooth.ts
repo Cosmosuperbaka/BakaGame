@@ -141,7 +141,7 @@ export class Booth {
   openCode(...specs: CEETournamentBetSpec[]) {
     return codeOf(() => this.open(...specs));
   }
-  /** 换上硬币竞猜的设置，返回各阶段那一项的编号，次序同 stages。 */
+  /** 换上赛事通行证的设置，返回各阶段那一项的编号，次序同 stages。 */
   pickem(stages: CEETournamentPickemStage[], tiers: number[] = [stages.length]): string[] {
     this.setPickem({ tiers, stages });
     return this.record.predictions.slice(-stages.length).map(({ id }) => id);

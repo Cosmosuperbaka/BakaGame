@@ -63,7 +63,7 @@ export const CEE_TOURNAMENT_LIMITS = {
   purseBoard: 50,
 } as const;
 
-/** 「立即捡钱」的数额，单位是枚。只在一个赛事里有用，不能充值也不能兑换。 */
+/** 「立刻捡钱」的数额，单位是枚。只在一个赛事里有用，不能充值也不能兑换。 */
 export const CEE_TOURNAMENT_PURSE = {
   /** 每人进场就有。 */
   start: 1_000,
@@ -75,7 +75,7 @@ export const CEE_TOURNAMENT_PURSE = {
   /** 硬币每升一级发多少，依次是升到银币、金币、钻石币。 */
   upgrades: [200, 400, 800],
 } as const;
-/** 硬币竞猜的四种硬币，从低到高。参加就有铜币。 */
+/** 赛事通行证的四种硬币，从低到高。参加就有铜币。 */
 export const CEE_TOURNAMENT_COINS = ["bronze", "silver", "gold", "diamond"] as const;
 export type CEETournamentCoin = (typeof CEE_TOURNAMENT_COINS)[number];
 /**

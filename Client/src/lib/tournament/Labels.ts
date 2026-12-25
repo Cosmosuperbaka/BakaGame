@@ -46,7 +46,7 @@ export const TOURNAMENT_TAB_TEXT: Record<TournamentTab, string> = {
   bracket: "对阵图",
   watch: "观战",
   stats: "数据",
-  predictions: "立即捡钱",
+  predictions: "立刻捡钱",
   standings: "成绩排名",
   manage: "管理",
 };

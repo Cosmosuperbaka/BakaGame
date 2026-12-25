@@ -17,13 +17,13 @@ import { applyRules } from "./Rules";
 import { METRIC_TEXT, metricUnit } from "./Stats";
 import { formatMatchTime, formatPlanned, formatTournamentWait } from "./Time";
 
-// ==================== 「立即捡钱」的说法 ====================
-// 管理页开预测与玩家押注看到的是同一套标题与选项。硬币竞猜另有自己的说法，见 Pickem。
+// ==================== 「立刻捡钱」的说法 ====================
+// 管理页开预测与玩家押注看到的是同一套标题与选项。赛事通行证另有自己的说法，见 Pickem。
 
 type Spec = CEETournamentBetSpec;
 type SpecOf<K extends Spec["kind"]> = Extract<Spec, { kind: K }>;
 export type PredictionKind = Spec["kind"];
-/** 押积分的一项。 */
+/** Bakabet 的一项。 */
 export type BetPrediction = CEETournamentPredictionView & { spec: Spec };
 export const isBetPrediction = (
   prediction: CEETournamentPredictionView

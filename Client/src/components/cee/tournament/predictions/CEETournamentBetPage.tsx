@@ -67,7 +67,7 @@ function Shelf({
   );
 }
 
-/** 押积分：上面是钱包，左边挑一项押，右边是财富榜。 */
+/** Bakabet：上面是钱包，左边挑一项押，右边是财富榜。 */
 export function CEETournamentBetPage({
   data: { board, gamblers, killLine },
   predictions,

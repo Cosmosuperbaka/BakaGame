@@ -129,7 +129,7 @@ const Plain = ({ coin }: { coin: Coin }) => (
   </>
 );
 
-/** 硬币竞猜的一枚硬币。`large` 用在单独看的地方；`locked` 是还没拿到的。 */
+/** 赛事通行证的一枚硬币。`large` 用在单独看的地方；`locked` 是还没拿到的。 */
 export function CEETournamentCoin({
   coin,
   large = false,

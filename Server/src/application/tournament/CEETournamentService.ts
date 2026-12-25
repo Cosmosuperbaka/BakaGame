@@ -477,7 +477,7 @@ export class CEETournamentService {
       return {};
     },
 
-    // ---------- 立即捡钱 ----------
+    // ---------- 立刻捡钱 ----------
     "cee.tournament.pickem": (watch, { tournamentId, revision, pickem }) =>
       this.manage(watch, tournamentId, (record) =>
         changeCEETournamentPickem(record, revision, pickem, this.now(), createId)

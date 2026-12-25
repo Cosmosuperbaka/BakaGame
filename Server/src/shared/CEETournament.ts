@@ -53,7 +53,7 @@ export const CEE_TOURNAMENT_STATE_EVENT = "cee.tournament.state";
 /** 与赛事页同开同关，先于它推送。 */
 export const CEE_TOURNAMENT_SELF_EVENT = "cee.tournament.self";
 export const CEE_TOURNAMENT_MATCH_EVENT = "cee.tournament.match";
-/** 「数据」与「立即捡钱」只推给正开着那一页的人；钱包只推给本人。关掉那一页时推 null。 */
+/** 「数据」与「立刻捡钱」只推给正开着那一页的人；钱包只推给本人。关掉那一页时推 null。 */
 export const CEE_TOURNAMENT_STATS_EVENT = "cee.tournament.stats";
 export const CEE_TOURNAMENT_PREDICTIONS_EVENT = "cee.tournament.predictions";
 export const CEE_TOURNAMENT_WALLET_EVENT = "cee.tournament.wallet";
@@ -105,7 +105,7 @@ export const CEETournamentPayloadSchemas = {
   /** 读取并订阅一个赛事；同一条连接同时只看一个。 */
   "cee.tournament.open": t.Object(tournament, strict),
   "cee.tournament.close": empty,
-  /** 打开正看着的赛事里的「数据」或「立即捡钱」；null 为关上。关掉或换赛事时自动关上。 */
+  /** 打开正看着的赛事里的「数据」或「立刻捡钱」；null 为关上。关掉或换赛事时自动关上。 */
   "cee.tournament.panel": t.Object(
     { panel: nullable(t.Union([t.Literal("stats"), t.Literal("predictions")])) },
     strict

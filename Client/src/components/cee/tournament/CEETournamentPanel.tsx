@@ -10,7 +10,7 @@ import {
 import { useCEETournamentScope } from "./CEETournamentScope";
 import { CEETournamentEmpty } from "./CEETournamentShell";
 
-/** 「数据」与「立即捡钱」只在开着时才推来：还没到先占位，要不到给重试；手上有上一份的先看着，上面说明没能更新。 */
+/** 「数据」与「立刻捡钱」只在开着时才推来：还没到先占位，要不到给重试；手上有上一份的先看着，上面说明没能更新。 */
 export function CEETournamentPanel<K extends Panel>({
   panel,
   children,

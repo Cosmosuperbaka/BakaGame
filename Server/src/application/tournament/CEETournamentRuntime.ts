@@ -95,7 +95,7 @@ export interface CEETournamentRuntime {
   readonly matches: Map<string, CEETournamentMatchRuntime>;
   /** 打完的各场数据，键是对局编号；第一次有赛果时定下来，之后改判也不变。 */
   readonly stats: Map<string, CEETournamentMatchStats>;
-  /** 「立即捡钱」里各人的钱包，键是账号编号。 */
+  /** 「立刻捡钱」里各人的钱包，键是账号编号。 */
   readonly wallets: Map<string, CEETournamentWallet>;
   /** 记录刚改过：名单、规则与赛果会影响别的对局，下次推送要全部推一遍。 */
   stale: boolean;

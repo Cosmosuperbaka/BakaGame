@@ -203,7 +203,7 @@ describe("赛事数据", () => {
   });
 });
 
-describe("立即捡钱", () => {
+describe("立刻捡钱", () => {
   test("只有管理赛事的人能开、能公布；选项、彩池大家都看得到，余额只给本人", async () => {
     const cup = await quick();
     const [id] = await post(cup, custom("会不会加时"));
@@ -391,7 +391,7 @@ describe("立即捡钱", () => {
     expect(back.wallet).toMatchObject({ balance: 1_000, bets: [] });
   });
 
-  test("硬币竞猜按阶段开，选好的能再改，参加了就有铜币", async () => {
+  test("赛事通行证按阶段开，选好的能再改，参加了就有铜币", async () => {
     const cup = await quick({ teams: 4 });
     await cup.owner.send("cee.tournament.pickem", {
       tournamentId: cup.id,

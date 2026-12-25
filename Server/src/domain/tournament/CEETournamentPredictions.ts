@@ -66,7 +66,7 @@ function relatedMatches(record: CEETournamentRecord, spec: Spec): CEETournamentM
       return [];
     case "pickem":
     case "champion": {
-      // 硬币竞猜要等各方都定下来才能挑，那时上游已经打完，只看这个阶段自己。
+      // 赛事通行证要等各方都定下来才能挑，那时上游已经打完，只看这个阶段自己。
       const stageIds =
         spec.kind === "pickem"
           ? new Set([spec.stageId])
@@ -307,7 +307,7 @@ function currentOptions(record: CEETournamentRecord, spec: Spec): string[] {
       return ["over", "under"];
   }
 }
-/** 候选定下来没有：硬币竞猜要各方都到齐，头名至少要有两方可选。 */
+/** 候选定下来没有：赛事通行证要各方都到齐，头名至少要有两方可选。 */
 function isReady(record: CEETournamentRecord, spec: Spec, options: readonly string[]): boolean {
   if (spec.kind === "pickem")
     return options.length === stageStateOf(record, spec.stageId)!.seats.length;
@@ -451,7 +451,7 @@ export function syncCEETournamentPredictions(
   return same ? after : { ...after, predictions };
 }
 
-/** 主办方要动的一项。硬币竞猜的各阶段只跟着整份设置走，不能单独截止或删掉。 */
+/** 主办方要动的一项。赛事通行证的各阶段只跟着整份设置走，不能单独截止或删掉。 */
 function requirePrediction(
   record: CEETournamentRecord,
   predictionId: string
@@ -459,7 +459,7 @@ function requirePrediction(
   const prediction = record.predictions.find((entry) => entry.id === predictionId);
   if (!prediction) throw new AppError("PREDICTION_NOT_FOUND", "这一项预测已经删掉了");
   if (prediction.spec.kind === "pickem")
-    throw new AppError("INVALID_PREDICTION", "硬币竞猜要在它自己的设置里改");
+    throw new AppError("INVALID_PREDICTION", "赛事通行证要在它自己的设置里改");
   return prediction;
 }
 const patchPrediction = (
@@ -516,7 +516,7 @@ export interface CEETournamentPredictionOutcome {
   /** void：作废，押的全部退回，原因写在 note。 */
   readonly status: Extract<CEETournamentPredictionStatus, "settled" | "void">;
   readonly winners: readonly string[];
-  /** 硬币竞猜里全胜与全败的各方。 */
+  /** 赛事通行证里全胜与全败的各方。 */
   readonly perfect: readonly string[];
   readonly winless: readonly string[];
   readonly note: string | null;

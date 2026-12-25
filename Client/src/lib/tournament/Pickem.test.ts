@@ -123,7 +123,7 @@ describe("先看哪个阶段", () => {
     expect(first()).toBeUndefined();
   });
 
-  it("照赛制图的次序排；阶段已经删掉的排最后，押积分的不算", () => {
+  it("照赛制图的次序排；阶段已经删掉的排最后，Bakabet 的不算", () => {
     const { predictions } = panelScene("pickemOpen").predictions;
     const [m, f] = predictions as [PickemPrediction, PickemPrediction];
     const gone = { ...m, id: "gone", cancelled: { place: "旧阶段", names: [] } };

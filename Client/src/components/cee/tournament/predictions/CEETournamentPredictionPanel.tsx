@@ -27,7 +27,7 @@ import { CEETournamentPredictionSuggest } from "./CEETournamentPredictionSuggest
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentEmpty } from "../CEETournamentShell";
 
-/** 押积分的：等着公布结果的最急，其次是推荐开的，再管已经开了的。 */
+/** Bakabet：等着公布结果的最急，其次是推荐开的，再管已经开了的。 */
 function Bets({ predictions }: { predictions: readonly BetPrediction[] }) {
   const { view, entrants } = useCEETournamentScope();
   const [adding, setAdding] = useState<{ open: boolean; origin: OriginPoint | null }>({
@@ -112,7 +112,7 @@ function Panel({ data }: { data: CEETournamentPredictionsView }) {
   );
 }
 
-/** 预测：硬币竞猜整份设置，押积分的一项一项开。数据只在开着这一页时才推来。 */
+/** 预测：赛事通行证整份设置，Bakabet 一项一项开。数据只在开着这一页时才推来。 */
 export function CEETournamentPredictionPanel() {
   return (
     <div className="pt-4">

@@ -173,7 +173,7 @@ export class CEETournamentPublisher {
     push(watch.connection, CEE_TOURNAMENT_SELF_EVENT, null);
   }
 
-  // ---------- 数据与立即捡钱 ----------
+  // ---------- 数据与立刻捡钱 ----------
 
   /** 推给刚打开这一页的人。 */
   panel(runtime: CEETournamentRuntime, watch: CEETournamentWatch): void {

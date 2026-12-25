@@ -194,7 +194,7 @@ function TierFields({
   );
 }
 
-/** 硬币竞猜的设置：开不开、放哪几个阶段、各要猜对几个、过几个阶段升级。 */
+/** 赛事通行证的设置：开不开、放哪几个阶段、各要猜对几个、过几个阶段升级。 */
 export function CEETournamentPickemSettings({ data }: { data: CEETournamentPredictionsView }) {
   const { view } = useCEETournamentScope();
   const saved = useMemo(() => pickemOf(data), [data]);
@@ -244,7 +244,7 @@ export function CEETournamentPickemSettings({ data }: { data: CEETournamentPredi
       pickem: value,
     });
     if (done)
-      useCEEStore.getState().showToast(value ? "硬币竞猜已保存" : "硬币竞猜关掉了", "success");
+      useCEEStore.getState().showToast(value ? "赛事通行证已保存" : "赛事通行证关掉了", "success");
   };
   if (!saved && !value && !fresh.length)
     return (
@@ -257,26 +257,26 @@ export function CEETournamentPickemSettings({ data }: { data: CEETournamentPredi
         }
       >
         {stages.length
-          ? "各阶段都已经开打，这次来不及开硬币竞猜了。"
-          : "硬币竞猜要猜每个阶段谁出线。先把赛制排好，这里就能开。"}
+          ? "各阶段都已经开打，这次来不及开赛事通行证了。"
+          : "赛事通行证要猜每个阶段谁出线。先把赛制排好，这里就能开。"}
       </CEETournamentEmpty>
     );
   return (
     <div>
       <CEETournamentDraftBar
         draft={draft}
-        subject="硬币竞猜"
+        subject="赛事通行证"
         problems={problem ? 1 : 0}
         onSave={() => void save()}
       >
         <p className="cee-toolbar-note px-2 text-sm text-muted-foreground">
-          {problem ?? "和 CS2 Major 的竞猜一样：不押积分，猜过的阶段越多，硬币越高级。"}
+          {problem ?? "不押积分，猜过的阶段越多，硬币越高级。"}
         </p>
       </CEETournamentDraftBar>
       <div className="divide-y">
-        <CEETournamentFieldSection title="硬币竞猜" hint="开了之后，「立即捡钱」里会多出一页。">
+        <CEETournamentFieldSection title="赛事通行证" hint="开了之后，「立刻捡钱」里会多出一页。">
           <SettingSwitchRow
-            label="开硬币竞猜"
+            label="开赛事通行证"
             description={locked ? "有阶段已经开打，不能再关掉" : undefined}
             checked={!!value}
             disabled={locked}

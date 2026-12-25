@@ -1,4 +1,4 @@
-// ==================== 硬币竞猜 ====================
+// ==================== 赛事通行证 ====================
 // 与 CS2 Major 的竞猜同一个玩法：每个阶段挑谁出线，猜对够多就算过；过的阶段越多，硬币越高级。
 // 不下注，也没有倍率；硬币等级由各阶段的结果推出来，不落库。
 import { isDeepStrictEqual } from "node:util";
@@ -44,7 +44,7 @@ function requireUntouched(
   pickem: CEETournamentPickem | null
 ): void {
   if (begun.length === 0) return;
-  if (!pickem) throw invalid("有阶段已经开打，不能再关掉硬币竞猜");
+  if (!pickem) throw invalid("有阶段已经开打，不能再关掉赛事通行证");
   if (!isDeepStrictEqual(pickem.tiers, record.coin?.tiers))
     throw invalid("有阶段已经开打，升级的要求不能再改");
   for (const { spec } of begun) {
@@ -95,7 +95,7 @@ export function changeCEETournamentPickem(
   });
 }
 
-/** 眼下的升级线；没开硬币竞猜为 null。作废的阶段不算在内，赛制改动撤掉的、赛事结束时没打完的都一样。 */
+/** 眼下的升级线；没开赛事通行证为 null。作废的阶段不算在内，赛制改动撤掉的、赛事结束时没打完的都一样。 */
 export const readCEETournamentCoinTiers = (
   { coin }: Pick<CEETournamentRecord, "coin">,
   states: readonly CEETournamentPredictionState[]

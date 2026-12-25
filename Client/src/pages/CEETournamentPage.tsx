@@ -189,7 +189,7 @@ function BackHome({ tournamentId, denied }: { tournamentId: string; denied: bool
   return <Navigate to={tournamentPath(tournamentId)} replace />;
 }
 
-/** 一个赛事：主页、对阵图、观战、数据、立即捡钱与成绩排名，能管理的人另有管理页。 */
+/** 一个赛事：主页、对阵图、观战、数据、立刻捡钱与成绩排名，能管理的人另有管理页。 */
 export default function CEETournamentPage() {
   const { tournamentId = "", tab = "home" } = useParams();
   const navigate = useNavigate();

@@ -53,7 +53,7 @@ function Parts() {
   const info = useCEETournamentDraft(view.id, "info", view.info, view.revision);
   const savedTeams = useMemo(() => teamDrafts(view.teams), [view.teams]);
   const teams = useCEETournamentDraft(view.id, "people", savedTeams, view.revision);
-  // 硬币竞猜的数据只在开着那一块时才有，草稿归它自己管，这里只看有没有没保存的。
+  // 赛事通行证的数据只在开着那一块时才有，草稿归它自己管，这里只看有没有没保存的。
   const pickem = useCEETournamentDraftStore(
     ({ drafts }) => drafts[ceeTournamentDraftKey(view.id, "pickem")]?.dirty ?? false
   );

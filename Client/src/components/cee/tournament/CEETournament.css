@@ -903,7 +903,7 @@
   }
 }
 
-/* ---------- 立即捡钱 ---------- */
+/* ---------- 立刻捡钱 ---------- */
 .cee-wallet {
   position: relative;
   display: flex;
@@ -944,20 +944,33 @@
   background-color: color-mix(in oklab, var(--primary) 35%, var(--card));
 }
 
-/* 两种玩法并排，选中的铺淡底、描主色边。 */
+/* 两种玩法并排，选中的铺淡底、描主色边；窄到放不下名字时各占一行。 */
 .cee-ways {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+  --way-gap: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--way-gap);
 }
 
 .cee-way {
+  flex: 1 1 calc(50% - var(--way-gap) / 2);
   justify-content: flex-start;
-  gap: 0.75rem;
+  gap: var(--way-gap);
+  min-inline-size: max-content;
   margin-block-end: 0;
-  padding: 0.75rem;
+  padding: 0.625rem 0.5rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+}
+
+@media (width >= 40rem) {
+  .cee-ways {
+    --way-gap: 0.75rem;
+  }
+
+  .cee-way {
+    padding: 0.75rem;
+  }
 }
 
 .cee-way[data-state="active"],
@@ -965,7 +978,7 @@
   border-color: color-mix(in oklab, var(--primary) 45%, transparent);
 }
 
-/* 硬币竞猜的一个阶段：名字下面写着能不能挑、过没过。 */
+/* 赛事通行证的一个阶段：名字下面写着能不能挑、过没过。 */
 .cee-pick-stage {
   flex-direction: column;
   align-items: flex-start;

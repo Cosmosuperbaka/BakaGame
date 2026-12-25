@@ -135,7 +135,7 @@ describe("开预测", () => {
     const [champion] = booth.open({ kind: "champion", stageId: "b" });
     const [pickem] = booth.pickem([{ stageId: "b", cut: 1, perfect: 0, winless: 0, pass: 1 }]);
     expect([...booth.read(champion!).options].sort()).toEqual(TEAMS);
-    // 硬币竞猜要等各方都坐进来才能挑。
+    // 赛事通行证要等各方都坐进来才能挑。
     expect(booth.read(pickem!).status).toBe("waiting");
     expect(countOpenCEETournamentPredictions(booth.record, NOW)).toBe(1);
     booth.place("m1", nodeContest("a-u1-0"));

@@ -23,7 +23,7 @@ export interface CEETournamentAppend {
 export interface CEETournamentLedgers {
   /** 打完的各场数据。 */
   readonly stats: readonly CEETournamentMatchStats[];
-  /** 「立即捡钱」里各人的钱包，键是账号编号。 */
+  /** 「立刻捡钱」里各人的钱包，键是账号编号。 */
   readonly wallets: ReadonlyMap<string, CEETournamentWallet>;
 }
 /** 一次事务要写的全部内容：最新的整份记录（没变为 null），以及期间新发生与改过的。 */

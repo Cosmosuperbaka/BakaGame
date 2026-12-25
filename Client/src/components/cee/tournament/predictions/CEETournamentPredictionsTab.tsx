@@ -66,7 +66,7 @@ function Predictions({ data }: { data: CEETournamentPredictionsView }) {
   );
 }
 
-/** 立即捡钱：硬币竞猜挑谁出线，猜过的阶段越多硬币越高级；押积分猜赛果，猜中了按倍率拿回。 */
+/** 立刻捡钱：赛事通行证挑谁出线，猜过的阶段越多硬币越高级；Bakabet 猜赛果，猜中了按倍率拿回。 */
 export function CEETournamentPredictionsTab() {
   return (
     <CEETournamentPanel panel="predictions">

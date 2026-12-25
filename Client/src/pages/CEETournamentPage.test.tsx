@@ -180,7 +180,7 @@ describe("数据", () => {
   });
 });
 
-describe("立即捡钱", () => {
+describe("立刻捡钱", () => {
   const market = (name: string) => screen.getByRole("group", { name });
 
   it("没登录也看得到行情，点了选项先请人登录", async () => {
@@ -374,7 +374,7 @@ describe("立即捡钱", () => {
   });
 });
 
-describe("硬币竞猜", () => {
+describe("赛事通行证", () => {
   const coin = () => within(screen.getByRole("region", { name: "我的硬币" }));
   const stage = (name: RegExp) => screen.getByRole("tab", { name });
   const push = (moment: PanelMoment) => {
@@ -382,12 +382,12 @@ describe("硬币竞猜", () => {
     act(() => useCEETournamentStore.setState({ predictions, wallet }));
   };
 
-  it("和押积分分两页，看的是哪一页写进地址；没开硬币竞猜就只有押积分", async () => {
+  it("和 Bakabet 分两页，看的是哪一页写进地址；没开赛事通行证就只有 Bakabet", async () => {
     open("major", "pickemOpen", "predictions");
     const ways = within(screen.getByRole("tablist", { name: "玩哪一种" }));
-    expect(ways.getByRole("tab", { name: /硬币竞猜/ })).toHaveAttribute("aria-selected", "true");
+    expect(ways.getByRole("tab", { name: /赛事通行证/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("region", { name: "我的钱包" })).toBeNull();
-    await userEvent.click(ways.getByRole("tab", { name: /押积分/ }));
+    await userEvent.click(ways.getByRole("tab", { name: /Bakabet/ }));
     expect(address()).toContain("play=bet");
     expect(screen.getByRole("region", { name: "我的钱包" })).toBeInTheDocument();
     push("betting");
@@ -430,7 +430,7 @@ describe("硬币竞猜", () => {
         useCEETournamentStore.setState({ predictions: { ...predictions, predictions: rows } })
       );
     show(predictions.predictions.map((entry) => ({ ...entry, status: "void" as const })));
-    expect(screen.getByRole("tab", { name: /硬币竞猜/ })).toHaveTextContent("都作废了");
+    expect(screen.getByRole("tab", { name: /赛事通行证/ })).toHaveTextContent("都作废了");
     expect(screen.getByText("放进来的阶段都作废了。")).toBeInTheDocument();
     expect(screen.queryByText("都打完了。")).toBeNull();
     show([]);
@@ -472,11 +472,11 @@ describe("硬币竞猜", () => {
     await pick(second!);
 
     await userEvent.click(screen.getByRole("tab", { name: "数据" }));
-    expect(screen.getByRole("tab", { name: /立即捡钱/ })).toHaveTextContent("还没保存");
+    expect(screen.getByRole("tab", { name: /立刻捡钱/ })).toHaveTextContent("还没保存");
     // 切走之后服务端就不再推这一页，回来时重新给一份。
     act(() => useCEETournamentStore.setState({ predictions: null }));
     act(() => useCEETournamentStore.setState({ predictions: scene.predictions }));
-    await userEvent.click(screen.getByRole("tab", { name: /立即捡钱/ }));
+    await userEvent.click(screen.getByRole("tab", { name: /立刻捡钱/ }));
     await userEvent.click(save());
     expect(sent()).toEqual([
       [

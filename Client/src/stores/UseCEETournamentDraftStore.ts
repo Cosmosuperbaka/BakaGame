@@ -4,13 +4,13 @@ import { useAccountStore } from "./UseAccountStore";
 // ==================== 赛事页没保存的草稿 ====================
 // 只在内存里：离开赛事页再回来接着改，刷新或关掉就没了，所以关页面之前要拦一下。
 
-/** 管理页上整表保存的几张表，与挑好还没保存的硬币竞猜。 */
+/** 管理页上整表保存的几张表，与挑好还没保存的赛事通行证。 */
 export const CEE_TOURNAMENT_DRAFT_TEXT = {
   format: "赛制",
   rules: "规则",
   people: "队伍",
   info: "赛事信息",
-  pickem: "硬币竞猜的设置",
+  pickem: "赛事通行证的设置",
   pick: "竞猜的选择",
 } as const;
 export type CEETournamentDraftPart = keyof typeof CEE_TOURNAMENT_DRAFT_TEXT;
@@ -56,7 +56,7 @@ export const ceeTournamentOwnDraft = (
 
 export const ceeTournamentDraftKey = (tournamentId: string, part: SheetPart) =>
   `${tournamentId}/${part}`;
-/** 硬币竞猜一个阶段一份选择，各存各的。 */
+/** 赛事通行证一个阶段一份选择，各存各的。 */
 export const ceeTournamentPickKey = (tournamentId: string, predictionId = "") =>
   `${tournamentId}/${"pick" satisfies CEETournamentDraftPart}/${predictionId}`;
 

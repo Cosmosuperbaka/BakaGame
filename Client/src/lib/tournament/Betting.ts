@@ -7,7 +7,7 @@ import type {
 import { CEE_TOURNAMENT_PURSE as PURSE, ceeTournamentPayout } from "@bakagame/shared/values";
 import type { BetPrediction } from "./Predictions";
 
-// ==================== 「立即捡钱」：参加的人这边 ====================
+// ==================== 「立刻捡钱」：参加的人这边 ====================
 
 type Prediction = BetPrediction;
 type Wallet = CEETournamentWalletView;
@@ -132,7 +132,7 @@ export const shelfOf = ({ status }: Pick<Prediction, "status">): BetShelf => {
 export const betIds = (wallet: Wallet | null): ReadonlySet<string> =>
   new Set(wallet?.bets.map(({ predictionId }) => predictionId));
 
-// ---------- 硬币竞猜 ----------
+// ---------- 赛事通行证 ----------
 
 export type PickTray = keyof CEETournamentPicks;
 export const NO_PICKS: CEETournamentPicks = { perfect: [], advance: [], winless: [] };

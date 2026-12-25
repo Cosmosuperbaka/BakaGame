@@ -133,23 +133,23 @@ const nothing = () => ({
 });
 export const 预测还没开过: Story = manage("major", "predictions", { query: BETS, more: nothing });
 
-export const 硬币竞猜还没开: Story = manage("signup", "predictions", { more: nothing });
-export const 硬币竞猜排好了: Story = {
-  ...硬币竞猜还没开,
+export const 赛事通行证还没开: Story = manage("signup", "predictions", { more: nothing });
+export const 赛事通行证排好了: Story = {
+  ...赛事通行证还没开,
   play: async () => {
     const page = within(document.body);
-    await userEvent.click(await page.findByRole("switch", { name: /开硬币竞猜/ }));
+    await userEvent.click(await page.findByRole("switch", { name: /开赛事通行证/ }));
   },
 };
 /** 赛制还没开打：每一项都能改，改了名额提醒已经挑好的要重来。 */
-export const 硬币竞猜开着: Story = manage("major", "predictions", {
+export const 赛事通行证开着: Story = manage("major", "predictions", {
   alter: ({ view, self }) => ({ self, view: { ...view, matches: [] } }),
   more: () => ({ predictions: panelScene("pickemOpen").predictions }),
 });
-export const 硬币竞猜已开打: Story = manage("major", "predictions", {
+export const 赛事通行证已开打: Story = manage("major", "predictions", {
   more: () => ({ predictions: panelScene("pickem").predictions }),
 });
-export const 硬币竞猜没有赛制: Story = manage("signup", "predictions", {
+export const 赛事通行证没有赛制: Story = manage("signup", "predictions", {
   query: "?play=coin",
   alter: ({ view, self }) => ({ self, view: { ...view, stages: [], matches: [] } }),
   more: nothing,

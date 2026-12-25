@@ -46,7 +46,7 @@ export interface CEETournamentStore extends Followed {
   archive: Record<CEETournamentArchiveKind, CEETournamentArchive>;
   /** 正开着的赛事页。 */
   tournament: StateWatchView<CEETournamentView>;
-  /** 「数据」或「立即捡钱」没要到的原因。 */
+  /** 「数据」或「立刻捡钱」没要到的原因。 */
   panelError: ProtocolError | null;
   /** 正开着的对局：观战页签、对局页与直播画面共用，同一条连接同时只进一场。 */
   match: StateWatchView<CEETournamentMatchView>;
@@ -169,7 +169,7 @@ function follow(message: ServerMessage): void {
     return;
   }
   baselines.set(key, { raw: state ?? null, revision });
-  // 「数据」与「立即捡钱」收起时服务端推来空的：手上的留着，填到一半的都还在，回来也不必从骨架开始。
+  // 「数据」与「立刻捡钱」收起时服务端推来空的：手上的留着，填到一半的都还在，回来也不必从骨架开始。
   if (!state && key !== "self") return;
   // 事件与视图的对应由上面的表保证。
   useCEETournamentStore.setState({ [key]: state ?? null } as Partial<Followed>);

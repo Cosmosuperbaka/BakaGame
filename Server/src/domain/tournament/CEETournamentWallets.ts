@@ -74,7 +74,7 @@ export const isCEETournamentPredictionJoined = (
 // ---------- 彩池 ----------
 
 export interface CEETournamentPool {
-  /** 押在这个选项上的总额，含底池；硬币竞猜不下注，恒为 0。 */
+  /** 押在这个选项上的总额，含底池；赛事通行证不下注，恒为 0。 */
   amount: number;
   backers: number;
 }
@@ -87,7 +87,7 @@ export interface CEETournamentMarketEntry extends CEETournamentPredictionState {
 export interface CEETournamentMarket {
   /** 全部预测此刻的状态与彩池，次序同记录。 */
   readonly entries: ReadonlyMap<string, CEETournamentMarketEntry>;
-  /** 硬币竞猜眼下的升级线；没开为 null。 */
+  /** 赛事通行证眼下的升级线；没开为 null。 */
   readonly tiers: readonly number[] | null;
 }
 
@@ -148,7 +148,7 @@ export interface CEETournamentPurse {
   readonly staked: number;
   readonly bets: ReadonlyArray<Bet & { readonly payout: number | null }>;
   readonly picks: ReadonlyArray<CEETournamentWallet["picks"][number] & CEETournamentPickScore>;
-  /** 手里的硬币；没参加硬币竞猜为 null。 */
+  /** 手里的硬币；没参加赛事通行证为 null。 */
   readonly coin: CEETournamentCoin | null;
   /** 有结果的下注里押中了几注；退回的不算。 */
   readonly won: number;
@@ -333,7 +333,7 @@ export function betCEETournament(
   return { ...wallet, bets: replaceEntry(market, wallet.bets, predictionId, bet) };
 }
 
-/** 保存硬币竞猜里一个阶段的选择；一个都没挑就等于不参加。 */
+/** 保存赛事通行证里一个阶段的选择；一个都没挑就等于不参加。 */
 export function pickCEETournament(
   market: CEETournamentMarket,
   wallet: CEETournamentWallet,

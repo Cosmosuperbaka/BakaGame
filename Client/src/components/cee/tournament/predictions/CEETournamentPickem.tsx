@@ -178,7 +178,7 @@ function statusText(
   }
 }
 
-/** 硬币竞猜的一个阶段：从候选里挑出谁全胜、谁出线、谁全败，猜对够多就算过。 */
+/** 赛事通行证的一个阶段：从候选里挑出谁全胜、谁出线、谁全败，猜对够多就算过。 */
 export function CEETournamentPickem({
   prediction,
   late,
