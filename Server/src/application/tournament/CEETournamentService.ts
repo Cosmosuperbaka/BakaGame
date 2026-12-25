@@ -508,7 +508,10 @@ export class CEETournamentService {
       ),
     "cee.tournament.claim": (watch, { tournamentId }) =>
       this.gamble(watch, tournamentId, (wallet, _market, record) => {
-        if (ceeTournamentPhaseOf(record, this.now()) === "finished")
+        const phase = ceeTournamentPhaseOf(record, this.now());
+        if (phase === "upcoming")
+          throw new AppError("TOURNAMENT_NOT_STARTED", "开赛之后才有钱可捡");
+        if (phase === "finished")
           throw new AppError("TOURNAMENT_FINISHED", "赛事已经结束，没有钱可捡了");
         return claimCEETournament(wallet, this.now());
       }),

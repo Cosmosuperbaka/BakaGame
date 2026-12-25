@@ -135,7 +135,7 @@ export const CEETournamentPredictionPayloadSchemas = {
   ),
   /** 保存出线竞猜；截止前随便改，没挑满也能先存。 */
   "cee.tournament.pick": t.Object({ ...prediction, picks: CEETournamentPicksSchema }, strict),
-  /** 每天捡一次钱。 */
+  /** 赛事进行中，每天捡一次钱。 */
   "cee.tournament.claim": t.Object({ tournamentId: id }, strict),
 } as const;
 
@@ -196,7 +196,7 @@ export interface CEETournamentWalletView {
   balance: number;
   /** 押出去还没有结果的。 */
   staked: number;
-  /** 今天还能捡一次钱。 */
+  /** 今天还能捡一次钱；开赛之前、结束之后都捡不了。 */
   claimable: boolean;
   /** 财富榜上第几名、写的是什么名字；还没参加为 null。 */
   rank: number | null;

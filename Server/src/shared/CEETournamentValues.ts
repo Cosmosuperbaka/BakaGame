@@ -67,7 +67,7 @@ export const CEE_TOURNAMENT_LIMITS = {
 export const CEE_TOURNAMENT_PURSE = {
   /** 每人进场就有。 */
   start: 1_000,
-  /** 每天能捡一次。 */
+  /** 开赛之后每天能捡一次。 */
   daily: 100,
   minStake: 10,
   /** 每个选项预先放进去的底池：没几个人押时倍率也不会太离谱。 */

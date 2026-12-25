@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
 
 const RULES = [
-  `每人一开始有 ${PURSE.start} 积分，每天还能来捡 ${PURSE.daily}。`,
+  `每人一开始有 ${PURSE.start} 积分，开赛之后每天还能来捡 ${PURSE.daily}。`,
   "押中了，拿回押的积分 × 截止时的倍率；截止前倍率会变。押的人越少倍率越高，最低 1 倍，不会亏。",
   "一项只能押一个选项，押了不能改，可以加注。",
   "第一场会影响结果的对局开出第一题时截止，提前或推迟开打都跟着走。",

@@ -72,7 +72,7 @@ export function ceeTournamentWalletView(
     balance,
     staked,
     claimable:
-      canClaimCEETournament(wallet, now) && ceeTournamentPhaseOf(record, now) !== "finished",
+      canClaimCEETournament(wallet, now) && ceeTournamentPhaseOf(record, now) === "running",
     rank: own?.rank ?? null,
     name: own?.name ?? null,
     bets: [...bets],

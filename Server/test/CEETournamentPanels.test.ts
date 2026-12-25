@@ -19,6 +19,7 @@ import {
   type ArenaCup,
   type ArenaCupOptions,
 } from "./support/CEETournamentArena";
+import { HOUR, TOURNAMENT_NOW } from "./support/CEETournamentRecords";
 
 let arena: CEETournamentArena;
 afterEach(() => {
@@ -432,10 +433,15 @@ describe("立即捡钱", () => {
     expect(fan.predictions!.predictions.map(({ id }) => id)).toEqual([soon!]);
   });
 
-  test("每天捡一次钱；赛事结束就没得捡了", async () => {
-    const cup = await quick();
+  test("开赛之后每天捡一次钱；开赛之前、赛事结束都没得捡", async () => {
+    const cup = await quick({ info: { startAt: TOURNAMENT_NOW + HOUR } });
     const fan = await watch(arena.client("观众"), cup, "predictions");
     const target = { tournamentId: cup.id };
+    expect(fan.wallet).toMatchObject({ balance: 1_000, claimable: false });
+    expect(await fan.code("cee.tournament.claim", target)).toBe("TOURNAMENT_NOT_STARTED");
+    await arena.advance(HOUR);
+    await arena.housekeep();
+    expect(fan.wallet!.claimable).toBe(true);
     await fan.send("cee.tournament.claim", target);
     expect(fan.wallet).toMatchObject({ balance: 1_100, claimable: false });
     expect(await fan.code("cee.tournament.claim", target)).toBe("ALREADY_CLAIMED");

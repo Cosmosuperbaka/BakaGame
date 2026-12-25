@@ -129,7 +129,11 @@ export function CEETournamentWallet({
               捡今天的 {PURSE.daily}
             </Button>
           ) : (
-            <p className="text-sm text-muted-foreground">今天捡过了，明天再来</p>
+            <p className="text-sm text-muted-foreground">
+              {view.phase === "upcoming"
+                ? `开赛之后，每天能来捡 ${PURSE.daily}`
+                : "今天捡过了，明天再来"}
+            </p>
           )}
         </div>
       )}
