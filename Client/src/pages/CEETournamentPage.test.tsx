@@ -392,6 +392,7 @@ describe("赛事通行证", () => {
     expect(screen.getByRole("region", { name: "我的钱包" })).toBeInTheDocument();
     push("betting");
     expect(screen.queryByRole("tablist", { name: "玩哪一种" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Bakabet" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "我的钱包" })).toBeInTheDocument();
   });
 

@@ -16,6 +16,14 @@ export interface PlayPage {
   content: ReactNode;
 }
 
+/** 赛事通行证没开时没有切换，Bakabet 的名字单独写在页面开头。 */
+export const CEETournamentBetTitle = () => (
+  <h2 className="mb-4 flex items-center gap-2 font-serif text-xl font-semibold">
+    <HandCoins aria-hidden="true" className="size-6 text-primary" />
+    {PLAY_TEXT.bet}
+  </h2>
+);
+
 /** 两种玩法分两页，玩家看的与主办方管的是同一个切法；看的是哪一页写进地址。 */
 export function CEETournamentPlays({
   label,

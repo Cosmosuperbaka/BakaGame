@@ -11,7 +11,7 @@ import { CEETournamentPanel } from "../CEETournamentPanel";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentBetPage } from "./CEETournamentBetPage";
 import { CEETournamentCoinPage } from "./CEETournamentCoinPage";
-import { CEETournamentPlays } from "./CEETournamentPlays";
+import { CEETournamentBetTitle, CEETournamentPlays } from "./CEETournamentPlays";
 import { useCEETournamentLateClosings } from "./UseCEETournamentLateClosings";
 import "../CEETournament.css";
 
@@ -42,7 +42,13 @@ function Predictions({ data }: { data: CEETournamentPredictionsView }) {
     <CEETournamentBetPage data={data} predictions={bets} late={late} wallet={wallet} />
   );
   // 开着，但阶段都从赛制里去掉了、又没人参加过：重新放进来之前没有东西可看。
-  if (!coin || !picks.length) return betting;
+  if (!coin || !picks.length)
+    return (
+      <>
+        <CEETournamentBetTitle />
+        {betting}
+      </>
+    );
   return (
     <CEETournamentPlays
       label="玩哪一种"
