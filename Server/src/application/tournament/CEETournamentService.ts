@@ -32,6 +32,7 @@ import {
   voidCEETournamentRound,
 } from "../../domain/tournament/CEETournamentDraws";
 import { requireCEETournamentGuess } from "../../domain/tournament/CEETournamentPlayFlow";
+import { changeCEETournamentPickem } from "../../domain/tournament/CEETournamentPickem";
 import {
   answerCEETournamentPrediction,
   closeCEETournamentPrediction,
@@ -477,6 +478,10 @@ export class CEETournamentService {
     },
 
     // ---------- 立即捡钱 ----------
+    "cee.tournament.pickem": (watch, { tournamentId, revision, pickem }) =>
+      this.manage(watch, tournamentId, (record) =>
+        changeCEETournamentPickem(record, revision, pickem, this.now(), createId)
+      ),
     "cee.tournament.predictionCreate": (watch, { tournamentId, specs }) =>
       this.manage(watch, tournamentId, (record) =>
         createCEETournamentPredictions(record, specs, this.now(), createId)
@@ -497,7 +502,7 @@ export class CEETournamentService {
     },
     "cee.tournament.bet": (watch, { tournamentId, ...bet }) =>
       this.gamble(watch, tournamentId, (wallet, market, record) => {
-        const state = market.get(bet.predictionId);
+        const state = market.entries.get(bet.predictionId);
         const gambler = ceeTournamentGamblerOf(record, ceeTournamentVisitorOf(watch));
         const allowed = state ? limitCEETournamentPrediction(record, state, gambler) : null;
         return betCEETournament(market, wallet, bet, allowed);

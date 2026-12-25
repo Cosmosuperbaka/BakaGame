@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 import type { CEETournamentMemberView } from "@bakagame/shared";
 import type { TournamentManagePart } from "@/lib/tournament/Labels";
 import { tournamentPageScene } from "@/stories/CEETournamentPageScene";
@@ -118,16 +119,40 @@ export const 预测: Story = manage("league", "predictions", {
     };
   },
 });
+const BETS = "?play=bet";
 export const 预测淘汰赛: Story = manage("playoffs", "predictions", {
+  query: BETS,
   more: () => ({ predictions: panelScene("playoffs").predictions }),
 });
 export const 预测已结束: Story = manage("finished", "predictions", {
+  query: BETS,
   more: () => ({ predictions: panelScene("finished").predictions }),
 });
-export const 预测还没开过: Story = manage("major", "predictions", {
-  more: () => ({
-    predictions: { ...panelScene("betting").predictions, predictions: [], board: [], gamblers: 0 },
-  }),
+const nothing = () => ({
+  predictions: { ...panelScene("betting").predictions, predictions: [], board: [], gamblers: 0 },
+});
+export const 预测还没开过: Story = manage("major", "predictions", { query: BETS, more: nothing });
+
+export const 硬币竞猜还没开: Story = manage("signup", "predictions", { more: nothing });
+export const 硬币竞猜排好了: Story = {
+  ...硬币竞猜还没开,
+  play: async () => {
+    const page = within(document.body);
+    await userEvent.click(await page.findByRole("switch", { name: /开硬币竞猜/ }));
+  },
+};
+/** 赛制还没开打：每一项都能改，改了名额提醒已经挑好的要重来。 */
+export const 硬币竞猜开着: Story = manage("major", "predictions", {
+  alter: ({ view, self }) => ({ self, view: { ...view, matches: [] } }),
+  more: () => ({ predictions: panelScene("pickemOpen").predictions }),
+});
+export const 硬币竞猜已开打: Story = manage("major", "predictions", {
+  more: () => ({ predictions: panelScene("pickem").predictions }),
+});
+export const 硬币竞猜没有赛制: Story = manage("signup", "predictions", {
+  query: "?play=coin",
+  alter: ({ view, self }) => ({ self, view: { ...view, stages: [], matches: [] } }),
+  more: nothing,
 });
 export const 预测打不开: Story = manage("playoffs", "predictions", {
   more: () => ({ panelError: { code: "UNKNOWN", message: "打开失败，请稍后重试" } }),

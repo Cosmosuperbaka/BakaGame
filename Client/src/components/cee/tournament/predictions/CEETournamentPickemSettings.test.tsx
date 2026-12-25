@@ -1,0 +1,171 @@
+import { manage, sent } from "@/test/TournamentManageKit";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { CEETournamentPickem, CEETournamentView } from "@bakagame/shared";
+import { useCEEStore } from "@/stores/UseCEEStore";
+import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
+import {
+  panelScene,
+  type PanelMoment,
+  type TournamentMoment,
+} from "@/stories/fixtures/CEETournament";
+
+/** 打开管理页的硬币竞猜设置；`panel` 为 null 表示这个赛事还没开硬币竞猜。 */
+async function settings(
+  moment: TournamentMoment,
+  panel: PanelMoment | null,
+  alter?: (view: CEETournamentView) => CEETournamentView
+) {
+  const view = await manage(moment, "predictions", alter);
+  const { predictions } = panelScene(panel ?? "betting");
+  const data = panel ? predictions : { ...predictions, coin: null, predictions: [] };
+  act(() => useCEETournamentStore.setState({ predictions: data }));
+  await userEvent.click(screen.getByRole("tab", { name: /硬币竞猜/ }));
+  return { view, data };
+}
+const power = () => screen.getByRole("switch", { name: /开硬币竞猜/ });
+const toggle = (stage: string) => screen.getByRole("switch", { name: new RegExp(`^${stage}`) });
+const fields = (stage: string) => within(screen.getByRole("group", { name: stage }));
+const more = (stage: string, label: string) =>
+  userEvent.click(fields(stage).getByRole("button", { name: `增加${label}` }));
+const fewer = (stage: string, label: string) =>
+  userEvent.click(fields(stage).getByRole("button", { name: `减少${label}` }));
+const amount = (stage: string, label: string) =>
+  fields(stage).getByRole("spinbutton", { name: label });
+const tiers = () =>
+  screen
+    .getAllByRole("spinbutton", { name: /^升到/ })
+    .map((input) => (input as HTMLInputElement).value);
+const save = () => screen.getByRole("button", { name: "保存硬币竞猜" });
+const saved = () =>
+  sent("cee.tournament.pickem") as Array<{ revision: number; pickem: CEETournamentPickem | null }>;
+/** 还没开打的赛事：阶段都能改。 */
+const unbegun = (view: CEETournamentView) => ({ ...view, matches: [] });
+
+describe("开硬币竞猜", () => {
+  it("打开开关就照赛制排好，保存的就是看到的；存完说一声", async () => {
+    const { view, data } = await settings("signup", null);
+    const showToast = vi.fn();
+    useCEEStore.setState({ showToast });
+    expect(screen.queryByRole("group")).toBeNull();
+    await userEvent.click(power());
+    // 小组赛四进二，淘汰赛八方猜四强。
+    expect(amount("小组赛 A", "出线几方")).toHaveValue("2");
+    expect(amount("淘汰赛", "出线几方")).toHaveValue("4");
+    expect(fields("淘汰赛").queryByRole("spinbutton", { name: "其中全胜" })).toBeNull();
+    await more("淘汰赛", "猜对几个算过");
+    await userEvent.click(save());
+    const [payload] = saved();
+    expect(payload).toMatchObject({ tournamentId: view.id, revision: data.revision });
+    const stage = (name: string) => view.stages.find((entry) => entry.name === name)!.id;
+    expect(payload!.pickem!.stages).toEqual(
+      expect.arrayContaining([
+        { stageId: stage("小组赛 A"), cut: 2, perfect: 0, winless: 0, pass: 1 },
+        { stageId: stage("淘汰赛"), cut: 4, perfect: 0, winless: 0, pass: 3 },
+      ])
+    );
+    expect(payload!.pickem!.tiers.map(String)).toEqual(tiers());
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith("硬币竞猜已保存", "success"));
+  });
+
+  it("去掉一个阶段，没动过的升级线跟着重排；一个都不剩就存不了", async () => {
+    await settings("major", null, unbegun);
+    await userEvent.click(power());
+    expect(tiers()).toEqual(["1", "2"]);
+    await userEvent.click(toggle("八强"));
+    expect(tiers()).toEqual(["1"]);
+    await userEvent.click(toggle("瑞士轮"));
+    expect(screen.getByText("至少放一个阶段")).toBeInTheDocument();
+    expect(save()).toBeDisabled();
+  });
+
+  it("没保存时玩法与页签旁边都有记号，放弃修改就没了", async () => {
+    await settings("signup", null);
+    const marked = () => screen.queryAllByText("有修改还没保存").length;
+    const before = marked();
+    await userEvent.click(power());
+    expect(marked()).toBeGreaterThan(before);
+    await userEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    const confirm = within(await screen.findByRole("dialog", { name: "放弃这些修改？" }));
+    await userEvent.click(confirm.getByRole("button", { name: "放弃修改" }));
+    await waitFor(() => expect(power()).not.toBeChecked());
+    expect(marked()).toBe(before);
+  });
+
+  it("还没有赛制：先看押积分那一页；翻过来说明先去排赛制，点了就到", async () => {
+    const view = await manage("signup", "predictions", (own) => ({
+      ...own,
+      stages: [],
+      matches: [],
+    }));
+    const { predictions } = panelScene("betting");
+    act(() =>
+      useCEETournamentStore.setState({
+        predictions: { ...predictions, coin: null, predictions: [] },
+      })
+    );
+    expect(view.stages).toEqual([]);
+    expect(screen.getByRole("tab", { name: /押积分/ })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(screen.getByRole("tab", { name: /硬币竞猜/ }));
+    expect(screen.queryByRole("switch", { name: /开硬币竞猜/ })).toBeNull();
+    await userEvent.click(screen.getByRole("link", { name: "去看赛制" }));
+    expect(screen.getByRole("tab", { name: /赛制/ })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("已经开着的", () => {
+  it("改了名额：提醒挑好的人要重新挑，和实际出线的不一样也说一声；全胜压到填得下", async () => {
+    const { data } = await settings("major", "pickemOpen", unbegun);
+    const backers = data.predictions.find(
+      ({ spec }) => spec.kind === "pickem" && spec.stageId === "m"
+    )!.backers;
+    expect(backers).toBeGreaterThan(0);
+    expect(screen.queryByText(/要重新挑/)).toBeNull();
+    await more("瑞士轮", "猜对几个算过");
+    // 只改及格线，挑好的都还作数。
+    expect(screen.queryByText(/要重新挑/)).toBeNull();
+    await fewer("瑞士轮", "出线几方");
+    expect(screen.getByText(`名额变了，已经挑好的 ${backers} 人要重新挑。`)).toBeInTheDocument();
+    expect(
+      screen.getByText("这个阶段实际出线 8 方，这样设的话按前 7 名算猜对。")
+    ).toBeInTheDocument();
+    for (let cut = 7; cut > 1; cut--) await fewer("瑞士轮", "出线几方");
+    expect(amount("瑞士轮", "其中全胜")).toHaveValue("1");
+    expect(fields("瑞士轮").getByRole("button", { name: "减少出线几方" })).toBeDisabled();
+  });
+
+  it("去掉有人挑过的阶段、整个关掉，都先说清楚挑好的会清掉", async () => {
+    const { data } = await settings("major", "pickemOpen", unbegun);
+    await userEvent.click(toggle("瑞士轮"));
+    expect(screen.getByText(/^去掉之后，\d+ 人挑好的会清掉。$/)).toBeInTheDocument();
+    await userEvent.click(power());
+    expect(screen.getByText("关掉之后，大家挑好的都会清掉。")).toBeInTheDocument();
+    await userEvent.click(save());
+    expect(saved()).toEqual([expect.objectContaining({ revision: data.revision, pickem: null })]);
+  });
+
+  it("有阶段开打之后不能关、升级线不能动；没开打的阶段还能改", async () => {
+    await settings("major", "pickem");
+    expect(power()).toBeDisabled();
+    expect(toggle("瑞士轮")).toBeDisabled();
+    expect(amount("瑞士轮", "出线几方")).toBeDisabled();
+    for (const input of screen.getAllByRole("spinbutton", { name: /^升到/ }))
+      expect(input).toBeDisabled();
+    expect(toggle("八强")).toBeEnabled();
+    await more("八强", "猜对几个算过");
+    await userEvent.click(save());
+    expect(saved()[0]!.pickem!.stages.at(-1)).toMatchObject({ cut: 4, pass: 3 });
+  });
+
+  it("升级线一级比一级高：碰到上一级或下一级就停", async () => {
+    await settings("major", "pickemOpen", unbegun);
+    const step = (coin: string, verb: string) =>
+      screen.getByRole("button", { name: new RegExp(`^${verb}升到${coin}`) });
+    // 两个阶段两级：银币一个、金币两个，谁也动不了。
+    expect(tiers()).toEqual(["1", "2"]);
+    expect(step("银币", "增加")).toBeDisabled();
+    expect(step("金币", "减少")).toBeDisabled();
+    expect(step("金币", "增加")).toBeDisabled();
+  });
+});

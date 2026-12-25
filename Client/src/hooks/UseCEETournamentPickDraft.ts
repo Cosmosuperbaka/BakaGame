@@ -8,7 +8,7 @@ import {
 } from "@/stores/UseCEETournamentDraftStore";
 
 /**
- * 挑好还没保存的出线竞猜：与管理页的草稿放在一处，切页签、离开赛事页再回来都还在。
+ * 挑好还没保存的竞猜选择：与管理页的草稿放在一处，切页签、离开赛事页再回来都还在。
  * 存好了或改回了原样就放下；中途离开名单的参赛方不再算挑着。
  */
 export function useCEETournamentPickDraft(

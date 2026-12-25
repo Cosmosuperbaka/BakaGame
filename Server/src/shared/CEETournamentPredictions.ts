@@ -8,7 +8,11 @@ import {
   tournamentStrict as strict,
 } from "./CEETournamentRules";
 import { CEE_TOURNAMENT_METRICS } from "./CEETournamentStats";
-import { CEE_TOURNAMENT_LIMITS as LIMITS, CEE_TOURNAMENT_PURSE } from "./CEETournamentValues";
+import {
+  CEE_TOURNAMENT_LIMITS as LIMITS,
+  CEE_TOURNAMENT_PURSE,
+  type CEETournamentCoin,
+} from "./CEETournamentValues";
 
 const integer = (minimum: number, maximum: number) => t.Integer({ minimum, maximum });
 const text = (maxLength: number) => t.String({ minLength: 1, maxLength });
@@ -27,21 +31,34 @@ const statTop = {
   memberIds: t.Array(id, { minItems: 2, maxItems: LIMITS.predictionOptions, uniqueItems: true }),
 };
 
-export const CEETournamentPredictionSpecSchema = t.Union([
-  /**
-   * 出线竞猜：从一个阶段的各方里挑出最后排进前 cut 名的，瑞士轮还能另外挑全胜与全败的。
-   * 免费参加，挑对一个得一份奖励；挑出线的个数是 cut 减去 perfect。
-   */
-  t.Object(
-    {
-      kind: t.Literal("pickem"),
-      stageId,
-      cut: integer(1, LIMITS.entrants),
-      perfect: integer(0, LIMITS.entrants),
-      winless: integer(0, LIMITS.entrants),
-    },
-    strict
-  ),
+/**
+ * 硬币竞猜里的一个阶段：挑出最后排进前 cut 名的，瑞士轮还能另外挑全胜与全败的。
+ * 挑出线的个数是 cut 减去 perfect；一共猜对 pass 个，这个阶段就算过。
+ */
+const pickemStage = {
+  stageId,
+  cut: integer(1, LIMITS.entrants),
+  perfect: integer(0, LIMITS.entrants),
+  winless: integer(0, LIMITS.entrants),
+  pass: integer(1, LIMITS.entrants),
+};
+/** 主办方对硬币竞猜的整份设置。 */
+export const CEETournamentPickemSchema = t.Object(
+  {
+    /** 猜过几个阶段升到银币、金币、钻石币，逐级增加；阶段少的可以只设前几级。 */
+    tiers: t.Array(integer(1, LIMITS.stages), {
+      minItems: 1,
+      maxItems: CEE_TOURNAMENT_PURSE.upgrades.length,
+    }),
+    stages: t.Array(t.Object(pickemStage, strict), { minItems: 1, maxItems: LIMITS.stages }),
+  },
+  strict
+);
+export type CEETournamentPickem = Static<typeof CEETournamentPickemSchema>;
+export type CEETournamentPickemStage = CEETournamentPickem["stages"][number];
+
+/** 押积分的各种预测：按彩池算倍率。 */
+const CEETournamentBetSpecSchema = t.Union([
   /** 一个阶段的头名；选最后一个阶段就是猜冠军。 */
   t.Object({ kind: t.Literal("champion"), stageId }, strict),
   t.Object({ kind: t.Literal("winner"), matchId: id }, strict),
@@ -77,6 +94,11 @@ export const CEETournamentPredictionSpecSchema = t.Union([
     strict
   ),
 ]);
+export type CEETournamentBetSpec = Static<typeof CEETournamentBetSpecSchema>;
+export const CEETournamentPredictionSpecSchema = t.Union([
+  t.Object({ kind: t.Literal("pickem"), ...pickemStage }, strict),
+  CEETournamentBetSpecSchema,
+]);
 export type CEETournamentPredictionSpec = Static<typeof CEETournamentPredictionSpecSchema>;
 
 /**
@@ -97,11 +119,20 @@ export type CEETournamentPicks = Static<typeof CEETournamentPicksSchema>;
 
 const prediction = { tournamentId: id, predictionId: id };
 export const CEETournamentPredictionPayloadSchemas = {
+  /** 换上硬币竞猜的整份设置；null 是关掉。 */
+  "cee.tournament.pickem": t.Object(
+    {
+      tournamentId: id,
+      revision: integer(0, Number.MAX_SAFE_INTEGER),
+      pickem: nullable(CEETournamentPickemSchema),
+    },
+    strict
+  ),
   /** 一次可以开好几项，要么全部开出来要么都不开。 */
   "cee.tournament.predictionCreate": t.Object(
     {
       tournamentId: id,
-      specs: t.Array(CEETournamentPredictionSpecSchema, {
+      specs: t.Array(CEETournamentBetSpecSchema, {
         minItems: 1,
         maxItems: LIMITS.predictionsPerCommand,
       }),
@@ -133,7 +164,7 @@ export const CEETournamentPredictionPayloadSchemas = {
     { ...prediction, option, stake: integer(CEE_TOURNAMENT_PURSE.minStake, LIMITS.stake) },
     strict
   ),
-  /** 保存出线竞猜；截止前随便改，没挑满也能先存。 */
+  /** 保存硬币竞猜里一个阶段的选择；截止前随便改，没挑满也能先存。 */
   "cee.tournament.pick": t.Object({ ...prediction, picks: CEETournamentPicksSchema }, strict),
   /** 赛事进行中，每天捡一次钱。 */
   "cee.tournament.claim": t.Object({ tournamentId: id }, strict),
@@ -155,14 +186,14 @@ export interface CEETournamentPredictionView {
   closesAt: number | null;
   /**
    * 能选的各项。pool 是押在这一项上的总额，含底池，用全部之和除以它就是此刻的倍率；
-   * 出线竞猜列的是候选的各方，pool 恒为 0，backers 是几个人挑了它出线或全胜。
+   * 硬币竞猜列的是候选的各方，pool 恒为 0，backers 是几个人挑了它出线或全胜。
    */
   options: Array<{ id: string; pool: number; backers: number }>;
   /** 几个人参加了。 */
   backers: number;
-  /** 押对的选项；出线竞猜是出线的各方。还没有结果为空。 */
+  /** 押对的选项；硬币竞猜是出线的各方。还没有结果为空。 */
   winners: string[];
-  /** 出线竞猜里全胜与全败的各方。 */
+  /** 硬币竞猜里全胜与全败的各方。 */
   perfect: string[];
   winless: string[];
   /** 作废的原因、这一场改判过，或主办方公布结果时写的说明。 */
@@ -177,16 +208,24 @@ export interface CEETournamentPurseRank {
   rank: number;
   /** 余额加上还没有结果的下注。 */
   worth: number;
-  /** 有结果的里面猜中了几项。 */
+  /** 有结果的下注里猜中了几项。 */
   won: number;
   settled: number;
+  /** 手里的硬币；没参加硬币竞猜为 null。 */
+  coin: CEETournamentCoin | null;
 }
 /** 「立即捡钱」页：大家看到的都一样。 */
 export interface CEETournamentPredictionsView {
   tournamentId: string;
+  /** 照着赛事第几号修订算的；这一页比赛事页晚到一点，改硬币竞猜时要带上这一号。 */
+  revision: number;
+  /** 硬币竞猜的升级线，照主办方填的给；没开为 null。各阶段在 predictions 里。 */
+  coin: { tiers: number[] } | null;
   predictions: CEETournamentPredictionView[];
   /** 财富榜的前若干名。 */
   board: CEETournamentPurseRank[];
+  /** 斩杀线：每天只捡钱、一注不押会有多少。身家比它少的就是被斩杀了。 */
+  killLine: number;
   /** 一共几个人参加。 */
   gamblers: number;
 }
@@ -203,8 +242,15 @@ export interface CEETournamentWalletView {
   name: string | null;
   /** payout 是派回多少：没中为 0，退回等于本金，还没有结果为 null。 */
   bets: Array<{ predictionId: string; option: string; stake: number; payout: number | null }>;
-  /** reward 是得了多少奖励，还没有结果为 null。 */
-  picks: Array<{ predictionId: string; picks: CEETournamentPicks; reward: number | null }>;
+  /** 手里的硬币；没参加硬币竞猜为 null。 */
+  coin: CEETournamentCoin | null;
+  /** right 是猜对了几个，还没有结果为 null；猜得够多，这个阶段就算过。 */
+  picks: Array<{
+    predictionId: string;
+    picks: CEETournamentPicks;
+    right: number | null;
+    passed: boolean;
+  }>;
   /** 有限制的预测只能选列出的这些，空的就是不能参加；没有限制的不列。 */
   limits: Record<string, string[]>;
 }

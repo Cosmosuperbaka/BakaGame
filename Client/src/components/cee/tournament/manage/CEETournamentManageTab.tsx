@@ -22,6 +22,10 @@ import { CEETournamentPredictionPanel } from "../predictions/CEETournamentPredic
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentRulesPanel } from "./CEETournamentRulesPanel";
 import { CEETournamentStageEditor } from "../stages/CEETournamentStageEditor";
+import {
+  ceeTournamentDraftKey,
+  useCEETournamentDraftStore,
+} from "@/stores/UseCEETournamentDraftStore";
 
 /** 往届赛事是抄来的记录，只有赛事信息能改。 */
 function ChronicleInfo() {
@@ -49,12 +53,17 @@ function Parts() {
   const info = useCEETournamentDraft(view.id, "info", view.info, view.revision);
   const savedTeams = useMemo(() => teamDrafts(view.teams), [view.teams]);
   const teams = useCEETournamentDraft(view.id, "people", savedTeams, view.revision);
+  // 硬币竞猜的数据只在开着那一块时才有，草稿归它自己管，这里只看有没有没保存的。
+  const pickem = useCEETournamentDraftStore(
+    ({ drafts }) => drafts[ceeTournamentDraftKey(view.id, "pickem")]?.dirty ?? false
+  );
   const [scroller, scrollerRef] = useScrollFade<HTMLDivElement>("x");
   useActiveTabIntoView(scroller, active);
   const unsaved: Partial<Record<TournamentManagePart, boolean>> = {
     format: stages.dirty,
     rules: rules.dirty,
     people: teams.dirty,
+    predictions: pickem,
     info: info.dirty,
   };
   return (

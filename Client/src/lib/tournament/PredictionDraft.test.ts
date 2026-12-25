@@ -48,45 +48,6 @@ describe("能选的对象", () => {
   });
 });
 
-describe("猜几方出线", () => {
-  const { seats, id } = view.stages.find(({ format }) => format.kind === "league")!;
-  const taking = (ranks: number[]) => {
-    const [first, ...rest] = view.stages.filter((stage) => stage.id !== id);
-    const own = view.stages.find((stage) => stage.id === id)!;
-    const entries = [{ kind: "ranks" as const, stageId: id, ranks }];
-    // 挑一个还没开打的阶段：把对局都去掉。
-    return {
-      entrants: context.entrants,
-      view: {
-        ...view,
-        matches: [],
-        stages: [
-          { ...own, status: "waiting" as const },
-          { ...first!, entries },
-          ...rest.map((stage) => ({ ...stage, entries: [] })),
-        ],
-      },
-    };
-  };
-  const pickem = { ...draft, kind: "pickem" as const, stageId: id };
-
-  it("默认是这个阶段连出去的名额，没有连出去才是 1；自己填过就用填的", () => {
-    const at = (ranks: number[], cut: number | null = null) => {
-      const { advancing, cut: chosen } = predictionChoices({ ...pickem, cut }, taking(ranks));
-      return [advancing, chosen];
-    };
-    expect(seats.length).toBeGreaterThan(3);
-    expect(at([1, 2])).toEqual([2, 2]);
-    expect(at([])).toEqual([null, 1]);
-    expect(at([1, 2], 3)).toEqual([2, 3]);
-    const next = taking([1, 2]);
-    expect(predictionSpec(pickem, predictionChoices(pickem, next), NOW).spec).toMatchObject({
-      kind: "pickem",
-      cut: 2,
-    });
-  });
-});
-
 describe("填好没有", () => {
   it("线最多两位小数", () => {
     expect(["7.5", " 12 ", "0.25", "", "7.555", "-1", "多"].map(parseLine)).toEqual([
@@ -111,13 +72,10 @@ describe("填好没有", () => {
   });
 });
 
-it("一共押了多少不算预先垫的底；出线竞猜不押积分", () => {
-  const winner = { kind: "winner" as const, matchId: "" };
+it("一共押了多少不算预先垫的底", () => {
   const option = (pool: number) => ({ id: String(pool), pool, backers: 0 });
-  expect(predictionStakes({ spec: winner, options: [option(100), option(100)] })).toBe(0);
-  expect(predictionStakes({ spec: winner, options: [option(400), option(110)] })).toBe(310);
-  const pickem = { kind: "pickem" as const, stageId: "p", cut: 2, perfect: 0, winless: 0 };
-  expect(predictionStakes({ spec: pickem, options: [option(0), option(0)] })).toBe(0);
+  expect(predictionStakes({ options: [option(100), option(100)] })).toBe(0);
+  expect(predictionStakes({ options: [option(400), option(110)] })).toBe(310);
 });
 
 it("自己出的题截止之后等着公布，别的自己会结算", () => {

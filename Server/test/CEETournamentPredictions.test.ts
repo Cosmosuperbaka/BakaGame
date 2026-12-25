@@ -1,71 +1,37 @@
 import { describe, expect, test } from "bun:test";
 import {
-  arrangeCEETournamentMatches,
   awardCEETournamentMatch,
-  finishCEETournamentMatch,
-  freezeCEETournamentMatch,
-  rearrangeCEETournamentMatch,
   removeCEETournamentMatch,
 } from "../src/domain/tournament/CEETournamentArrangement";
-import {
-  changeCEETournamentStages,
-  lockCEETournament,
-} from "../src/domain/tournament/CEETournamentDirectory";
+import { changeCEETournamentStages } from "../src/domain/tournament/CEETournamentDirectory";
 import {
   answerCEETournamentPrediction,
   closeCEETournamentPrediction,
   countOpenCEETournamentPredictions,
   countUnansweredCEETournamentPredictions,
-  createCEETournamentPredictions,
   limitCEETournamentPrediction,
-  readCEETournamentPrediction,
   removeCEETournamentPrediction,
-  syncCEETournamentPredictions,
 } from "../src/domain/tournament/CEETournamentPredictions";
-import {
-  ceeTournamentScheduleOf,
-  type CEETournamentRecord,
-} from "../src/domain/tournament/CEETournamentRecord";
-import {
-  betCEETournament,
-  blankCEETournamentWallet,
-  claimCEETournament,
-  openCEETournamentMarket,
-  isCEETournamentPredictionJoined,
-  pickCEETournament,
-  rankCEETournamentPurses,
-  readCEETournamentPurse,
-  type CEETournamentWallet,
-} from "../src/domain/tournament/CEETournamentWallets";
+import { rankCEETournamentPurses } from "../src/domain/tournament/CEETournamentWallets";
 import {
   blankCEETournamentStats,
+  type CEETournamentBetSpec,
   type CEETournamentGameScore,
   type CEETournamentMatchDraft,
   type CEETournamentMatchStats,
-  type CEETournamentPicks,
-  type CEETournamentPredictionSpec,
-  type CEETournamentStage,
   type CEETournamentStatLine,
 } from "../src/shared/CEETournament";
+import { Booth, TEAMS, game } from "./support/CEETournamentBooth";
 import {
-  ANY_CREW,
   HOUR,
   TOURNAMENT_NOW as NOW,
   matchDraft,
   nodeContest,
-  sequence,
   tournamentWithTeams,
-  withStages,
 } from "./support/CEETournamentRecords";
 import { ranksOf, seedsOf, stageOf } from "./support/CEETournamentSimulator";
 import { codeOf } from "./support/CodeOf";
 
-const TEAMS = ["team1", "team2", "team3", "team4"];
-const NOTHING: CEETournamentPicks = { advance: [], perfect: [], winless: [] };
-const game = (first: number, second: number, extra: CEETournamentGameScore["extra"] = null) => ({
-  scores: [first, second],
-  extra,
-});
 /** 没写的数据都是 0。 */
 const statsOf = (
   matchId: string,
@@ -84,114 +50,6 @@ const statsOf = (
   })),
   games: [],
 });
-
-/** 一个赛事和它的预测台：每次改动都像运行时那样顺带处理预测，再按此刻的记录读结果。 */
-class Booth {
-  now = NOW;
-  readonly stats = new Map<string, CEETournamentMatchStats>();
-  readonly wallets = new Map<string, CEETournamentWallet>();
-  private readonly createId = sequence("p");
-  constructor(public record: CEETournamentRecord) {}
-
-  change(change: (record: CEETournamentRecord) => CEETournamentRecord): void {
-    this.record = syncCEETournamentPredictions(this.record, change(this.record), this.now, (id) =>
-      isCEETournamentPredictionJoined(this.wallets, id)
-    );
-  }
-  /** 换上赛制；已经锁定的先解锁再换。 */
-  stages(...stages: CEETournamentStage[]): void {
-    this.change((record) =>
-      withStages(lockCEETournament(record, record.revision, false, this.now), ...stages)
-    );
-  }
-  place(
-    id: string,
-    contest: CEETournamentMatchDraft["contest"],
-    changes: Partial<CEETournamentMatchDraft> = {}
-  ): void {
-    const match = matchDraft(contest, changes);
-    this.change((record) =>
-      arrangeCEETournamentMatches(record, [{ match, crew: ANY_CREW }], this.now, () => id)
-    );
-  }
-  begin(id: string): void {
-    this.change((record) => freezeCEETournamentMatch(record, id));
-  }
-  /** 打完已经开打的一场：`ranking` 从第一名排起，写在一起的并列。 */
-  finish(id: string, ranking: Array<string | string[]>, games = [game(30, 20)], wins?: number[]) {
-    const { entrantIds } = this.record.matches.find((match) => match.id === id)!;
-    const batches = ranking.map((entry) => [entry].flat());
-    this.change((record) =>
-      finishCEETournamentMatch(record, id, {
-        ranking: batches,
-        wins: wins ?? entrantIds.map((entrantId) => (batches[0]!.includes(entrantId) ? 1 : 0)),
-        games,
-        endedAt: this.now,
-      })
-    );
-  }
-  rearrange(
-    id: string,
-    contest: CEETournamentMatchDraft["contest"],
-    changes: Partial<CEETournamentMatchDraft> = {}
-  ): void {
-    this.change((record) =>
-      rearrangeCEETournamentMatch(record, id, matchDraft(contest, changes), this.now)
-    );
-  }
-  award(id: string, ranking: string[]): void {
-    const { result } = this.record.matches.find((match) => match.id === id)!;
-    const award = {
-      ranking: ranking.map((entrantId) => [entrantId]),
-      note: "对手缺席",
-      by: ["主办方"],
-    };
-    this.change((record) => awardCEETournamentMatch(record, id, award, result, this.now));
-  }
-
-  open(...specs: CEETournamentPredictionSpec[]): string[] {
-    const known = this.record.predictions.length;
-    this.change((record) => createCEETournamentPredictions(record, specs, this.now, this.createId));
-    return this.record.predictions.slice(known).map(({ id }) => id);
-  }
-  openCode(...specs: CEETournamentPredictionSpec[]) {
-    return codeOf(() => this.open(...specs));
-  }
-  read(id: string) {
-    const prediction = this.record.predictions.find((entry) => entry.id === id)!;
-    return readCEETournamentPrediction(this.record, this.stats, prediction, this.now);
-  }
-  /** 状态，后面跟着押对的选项。 */
-  outcome(id: string) {
-    const { status, outcome } = this.read(id);
-    return [status, ...(outcome?.winners ?? [])];
-  }
-
-  market() {
-    return openCEETournamentMarket(this.record, this.stats, this.wallets, this.now);
-  }
-  private wallet(name: string): CEETournamentWallet {
-    return this.wallets.get(name) ?? blankCEETournamentWallet(name);
-  }
-  bet(name: string, predictionId: string, option: string, stake: number, allowed?: string[]) {
-    const bet = { predictionId, option, stake };
-    const wallet = betCEETournament(this.market(), this.wallet(name), bet, allowed ?? null);
-    this.wallets.set(name, wallet);
-  }
-  betCode(...bet: Parameters<Booth["bet"]>) {
-    return codeOf(() => this.bet(...bet));
-  }
-  pick(name: string, predictionId: string, picks: Partial<CEETournamentPicks>) {
-    const all = { ...NOTHING, ...picks };
-    this.wallets.set(name, pickCEETournament(this.market(), this.wallet(name), predictionId, all));
-  }
-  claim(name: string) {
-    this.wallets.set(name, claimCEETournament(this.wallet(name), this.now));
-  }
-  balance(name: string): number {
-    return readCEETournamentPurse(this.market(), this.wallet(name)).balance;
-  }
-}
 
 /** 四队单败，每队两人，决赛三局两胜；首轮两场 m1（1 对 4）、m2（2 对 3）已经排好。 */
 function bracket(): Booth {
@@ -217,7 +75,7 @@ const exhibition = (booth: Booth, changes: Partial<CEETournamentMatchDraft> = {}
     },
     changes
   );
-const custom = (changes = {}): CEETournamentPredictionSpec => ({
+const custom = (changes = {}): CEETournamentBetSpec => ({
   kind: "custom",
   title: "决赛会不会打满三局",
   options: ["会", "不会"],
@@ -238,7 +96,7 @@ describe("开预测", () => {
   test("与打法、名单对不上的开不了", () => {
     const booth = bracket();
     exhibition(booth);
-    const rejected: CEETournamentPredictionSpec[] = [
+    const rejected: CEETournamentBetSpec[] = [
       { kind: "winner", matchId: "missing" },
       { kind: "score", matchId: "show", margin: 5 },
       { kind: "place", matchId: "m1", entrantId: "team1", top: 1 },
@@ -246,8 +104,6 @@ describe("开预测", () => {
       { kind: "place", matchId: "show", entrantId: "team1", top: 1 },
       { kind: "statLine", matchId: "m1", metric: "hits", memberId: "team2-1", line: 3.5 },
       { kind: "totalLine", metric: "hits", memberId: "host", line: 3.5 },
-      { kind: "pickem", stageId: "a", cut: 2, perfect: 1, winless: 0 },
-      { kind: "pickem", stageId: "a", cut: 4, perfect: 0, winless: 0 },
       { kind: "champion", stageId: "z" },
       custom({ closeAt: NOW }),
       custom({ options: ["会", " 会 "] }),
@@ -256,7 +112,6 @@ describe("开预测", () => {
       expect([spec, booth.openCode(spec)]).toEqual([spec, "INVALID_PREDICTION"]);
     booth.open(
       { kind: "place", matchId: "show", entrantId: "side1", top: 2 },
-      { kind: "pickem", stageId: "a", cut: 2, perfect: 0, winless: 0 },
       { kind: "statTop", matchId: "m1", metric: "rating", memberIds: ["team1-1", "team4-2"] }
     );
   });
@@ -269,9 +124,6 @@ describe("开预测", () => {
     booth.finish("m1", ["team1", "team4"]);
     const [id] = booth.open({ kind: "champion", stageId: "a" });
     expect([...booth.read(id!).options].sort()).toEqual(["team1", "team2", "team3"]);
-    expect(booth.openCode({ kind: "pickem", stageId: "a", cut: 2, perfect: 0, winless: 0 })).toBe(
-      "INVALID_PREDICTION"
-    );
   });
 
   test("下游阶段还空着时，猜头名的候选从上游里找", () => {
@@ -280,12 +132,10 @@ describe("开预测", () => {
       stageOf("a", "single", [seedsOf(TEAMS)], { size: 2, bestOf: 1, finalBestOf: 1 }),
       stageOf("b", "single", [ranksOf("a", 1, 2)], { size: 2, bestOf: 1, finalBestOf: 1 })
     );
-    const [champion, pickem] = booth.open(
-      { kind: "champion", stageId: "b" },
-      { kind: "pickem", stageId: "b", cut: 1, perfect: 0, winless: 0 }
-    );
+    const [champion] = booth.open({ kind: "champion", stageId: "b" });
+    const [pickem] = booth.pickem([{ stageId: "b", cut: 1, perfect: 0, winless: 0, pass: 1 }]);
     expect([...booth.read(champion!).options].sort()).toEqual(TEAMS);
-    // 出线竞猜要等各方都坐进来才能挑。
+    // 硬币竞猜要等各方都坐进来才能挑。
     expect(booth.read(pickem!).status).toBe("waiting");
     expect(countOpenCEETournamentPredictions(booth.record, NOW)).toBe(1);
     booth.place("m1", nodeContest("a-u1-0"));
@@ -460,32 +310,6 @@ describe("结果", () => {
     expect(booth.outcome(total!)).toEqual(["settled", "under"]);
   });
 
-  test("瑞士轮出线竞猜：出线的、全胜的、全败的各算各的", () => {
-    const booth = new Booth(tournamentWithTeams(4));
-    booth.stages(stageOf("s", "swiss", [seedsOf(TEAMS)], { wins: 2, losses: 2 }));
-    const [id] = booth.open({ kind: "pickem", stageId: "s", cut: 2, perfect: 1, winless: 1 });
-    booth.pick("神算", id!, { advance: ["team2"], perfect: ["team1"], winless: ["team4"] });
-    booth.pick("半桶水", id!, { advance: ["team1"], perfect: ["team2"], winless: ["team3"] });
-    expect(booth.market().get(id!)!.pools.get("team1")).toEqual({ amount: 0, backers: 2 });
-    for (let index = 0; ; index += 1) {
-      const node = ceeTournamentScheduleOf(booth.record).stages[0]!.run.nodes.find(
-        (entry) => entry.status === "ready"
-      );
-      if (!node) break;
-      booth.place(`m${index}`, nodeContest(node.id));
-      booth.begin(`m${index}`);
-      // 编号小的总是赢。
-      booth.finish(`m${index}`, node.slots.map((slot) => slot.entrantId!).sort());
-    }
-    expect(booth.read(id!)).toMatchObject({
-      status: "settled",
-      outcome: { winners: ["team1", "team2"], perfect: ["team1"], winless: ["team4"] },
-    });
-    // 出线每个 50，全胜、全败每个 100；猜全胜没中，但那一队出线了也不给出线的奖励。
-    expect(booth.balance("神算")).toBe(1_000 + 50 + 100 + 100);
-    expect(booth.balance("半桶水")).toBe(1_000 + 50);
-  });
-
   test("自定义的由主办方公布：可以改，可以撤回，没有胜者就是作废", () => {
     const booth = bracket();
     const [id, winner] = booth.open(custom(), { kind: "winner", matchId: "m1" });
@@ -587,10 +411,9 @@ describe("结果", () => {
       );
 
     test("按旧名单截止的作废退回，之后可以按新名单重新开", () => {
-      const pickem = { kind: "pickem", stageId: "b", cut: 1, perfect: 0, winless: 0 } as const;
       const booth = finals(nothing, (entry) => {
         back(entry);
-        const [id] = entry.open(pickem);
+        const [id] = entry.pickem([{ stageId: "b", cut: 1, perfect: 0, winless: 0, pass: 1 }]);
         entry.pick("乙", id!, { advance: ["team1"] });
       });
       const ids = booth.record.predictions.map(({ id }) => id);
@@ -771,24 +594,6 @@ describe("结果", () => {
     );
   });
 
-  test("赛制改了、出线竞猜对不上了，参加过的也作废留着；改回来能重新开", () => {
-    const booth = new Booth(tournamentWithTeams(4));
-    const swiss = stageOf("s", "swiss", [seedsOf(TEAMS)], { wins: 2, losses: 2 });
-    booth.stages(swiss);
-    const spec = { kind: "pickem", stageId: "s", cut: 2, perfect: 1, winless: 0 } as const;
-    const [id] = booth.open(spec);
-    booth.pick("我", id!, { perfect: ["team1"] });
-    booth.stages(stageOf("s", "single", [seedsOf(TEAMS)], { size: 2 }));
-    expect(booth.read(id!)).toMatchObject({
-      status: "void",
-      outcome: { note: "赛制改过，这一项对不上了" },
-    });
-    expect(booth.record.predictions[0]!.cancelled!.names).toHaveLength(4);
-    booth.stages(swiss);
-    expect(booth.read(id!).status).toBe("void");
-    booth.open(spec);
-  });
-
   test("押了夺冠的阶段被去掉：作废退回，写明押的已退回", () => {
     const booth = new Booth(tournamentWithTeams(4));
     const first = stageOf("a", "single", [seedsOf(["team1", "team2"])], { size: 2 });
@@ -874,9 +679,9 @@ test("选手只能押自己赢，自己上场的比分与数据不能押；主�
     { kind: "statLine", matchId: "m1", metric: "hits", memberId: "team4-1", line: 3.5 },
     { kind: "totalLine", metric: "hits", memberId: "team1-1", line: 3.5 },
     { kind: "champion", stageId: "a" },
-    { kind: "pickem", stageId: "a", cut: 2, perfect: 0, winless: 0 },
     custom()
   );
+  ids.push(...booth.pickem([{ stageId: "a", cut: 2, perfect: 0, winless: 0, pass: 1 }]));
   const limits = (memberId: string | null, manage = false) =>
     ids.map((id) =>
       limitCEETournamentPrediction(booth.record, booth.read(id), { memberId, manage })
@@ -886,7 +691,7 @@ test("选手只能押自己赢，自己上场的比分与数据不能押；主�
   // 队友的数据可以押，别的场次、别队的数据随便押。
   expect(limits("team1-2")).toEqual([["team1"], [], [], null, ["team1"], null, null]);
   expect(limits("team2-1")).toEqual([null, null, null, null, ["team2"], null, null]);
-  expect(limits("host", true)).toEqual([null, null, null, null, null, null, []]);
+  expect(limits("host", true)).toEqual([null, null, null, null, null, [], null]);
 });
 
 describe("钱包", () => {
@@ -908,7 +713,7 @@ describe("钱包", () => {
     const { booth, first, answer } = table();
     booth.bet("小赢", first, "0", 100);
     booth.bet("大户", first, "1", 300);
-    const entry = booth.market().get(first)!;
+    const entry = booth.market().entries.get(first)!;
     expect([...entry.pools.values()].map(({ amount }) => amount)).toEqual([200, 400, 100]);
     expect(entry.backers).toBe(2);
     expect(["小赢", "大户"].map((name) => booth.balance(name))).toEqual([900, 700]);
@@ -971,24 +776,6 @@ describe("钱包", () => {
     expect(other.balance("我")).toBe(1_000);
     other.bet("我", champion!, "team1", 200);
     expect(other.balance("我")).toBe(800);
-  });
-
-  test("出线竞猜可以只挑一部分、随时改；挑多了、重复了不收，清空就算没参加", () => {
-    const booth = new Booth(tournamentWithTeams(4));
-    booth.stages(stageOf("s", "swiss", [seedsOf(TEAMS)], { wins: 2, losses: 2 }));
-    const [id] = booth.open({ kind: "pickem", stageId: "s", cut: 2, perfect: 1, winless: 1 });
-    const code = (picks: Partial<CEETournamentPicks>) => codeOf(() => booth.pick("我", id!, picks));
-    expect(code({ advance: ["team1", "team2"] })).toBe("INVALID_PICKS");
-    expect(code({ advance: ["team1"], perfect: ["team1"] })).toBe("INVALID_PICKS");
-    expect(code({ winless: ["team9"] })).toBe("INVALID_PICKS");
-    expect(booth.betCode("我", id!, "team1", 10)).toBe("INVALID_BET");
-    booth.pick("我", id!, { perfect: ["team1"] });
-    booth.pick("我", id!, { advance: ["team2"] });
-    expect(booth.wallets.get("我")!.picks).toEqual([
-      { predictionId: id!, picks: { ...NOTHING, advance: ["team2"] } },
-    ]);
-    booth.pick("我", id!, {});
-    expect(booth.wallets.get("我")!.picks).toEqual([]);
   });
 
   test("每天只能捡一次钱，按北京时间换日", () => {

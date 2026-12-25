@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type {
-  CEETournamentPredictionView,
-  CEETournamentStageView,
-  CEETournamentWalletView,
-} from "@bakagame/shared";
+import type { CEETournamentStageView, CEETournamentWalletView } from "@bakagame/shared";
 import {
   betStanding,
   expectedOdds,
@@ -25,8 +21,9 @@ import {
   trayRule,
   withoutPick,
 } from "./Betting";
+import type { BetPrediction } from "./Predictions";
 
-const prediction = (patch: Partial<CEETournamentPredictionView>): CEETournamentPredictionView => ({
+const prediction = (patch: Partial<BetPrediction>): BetPrediction => ({
   id: "p1",
   spec: { kind: "winner", matchId: "m1" },
   createdAt: 0,
@@ -53,6 +50,7 @@ const wallet = (patch: Partial<CEETournamentWalletView> = {}): CEETournamentWall
   name: "晴子",
   bets: [],
   picks: [],
+  coin: null,
   limits: {},
   ...patch,
 });
@@ -76,7 +74,7 @@ describe("已有结果", () => {
   });
 });
 
-describe("出线竞猜的人数", () => {
+describe("硬币竞猜的人数", () => {
   it("人少时写几个人，十个人起写百分比", () => {
     expect(pickShareText(2, 9)).toBe("2 人选了");
     expect(pickShareText(7, 10)).toBe("70% 的人选了");
@@ -137,7 +135,7 @@ describe("能押哪几项", () => {
   });
 
   it("受限制时说清楚为什么", () => {
-    const reason = (spec: CEETournamentPredictionView["spec"], limit: string[]) =>
+    const reason = (spec: BetPrediction["spec"], limit: string[]) =>
       betStanding(prediction({ spec }), wallet({ limits: { p1: limit } })).reason;
     const winner = { kind: "winner", matchId: "m1" } as const;
     expect(reason(winner, ["a"])).toBe("这一场有你，只能押自己这一方");
@@ -175,7 +173,7 @@ it("同一场的归一组，最先截止的在前，说不准什么时候截止�
   ]);
 });
 
-describe("出线竞猜", () => {
+describe("硬币竞猜", () => {
   const trays = pickTrays({ cut: 3, perfect: 1, winless: 1 });
 
   it("出线的名额里要先扣掉全胜的；没有的格子不列", () => {
@@ -211,7 +209,7 @@ describe("出线竞猜", () => {
   });
 });
 
-describe("出线竞猜怎样才算对", () => {
+describe("硬币竞猜怎样才算对", () => {
   const swiss = { kind: "swiss", wins: 3, losses: 2 } as CEETournamentStageView["format"];
   const slot = (entrantId: string) => ({ entrantId, source: null });
   const node = (round: number, ids: string[], up = 1) =>

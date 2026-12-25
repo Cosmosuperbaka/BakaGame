@@ -9,7 +9,7 @@ import { panelScene, type PanelMoment } from "@/stories/fixtures/CEETournament";
 
 type Prediction = CEETournamentPredictionView;
 
-/** 打开管理页的「预测」，推来某个时刻已经开了的几项；`alter` 改这几项。 */
+/** 打开管理页的「预测」里押积分的那一页，推来某个时刻已经开了的几项；`alter` 改这几项。 */
 async function predictions(
   moment: PanelMoment,
   alter: (list: Prediction[]) => Prediction[] = (list) => list,
@@ -19,6 +19,7 @@ async function predictions(
   const { predictions: data } = panelScene(moment);
   const list = alter(data.predictions);
   act(() => useCEETournamentStore.setState({ predictions: { ...data, predictions: list } }));
+  await userEvent.click(screen.getByRole("tab", { name: /押积分/ }));
   return { view, list };
 }
 const custom = (list: readonly Prediction[]) => list.find(({ spec }) => spec.kind === "custom")!;

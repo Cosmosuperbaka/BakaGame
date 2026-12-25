@@ -263,6 +263,31 @@ describe("立即捡钱", () => {
     expect(within(current()[0]!).getByRole("img")).toHaveAccessibleName(`第 ${rank} 名`);
   });
 
+  it("斩杀线画在第一个比它少的人上面，没人比它少就在最后；钱包写明离它多远", () => {
+    const { scene } = open("finished", "finished", "predictions");
+    const { board, killLine } = scene.predictions!;
+    const above = board.filter(({ worth }) => worth >= killLine).length;
+    expect(above).toBeGreaterThan(0);
+    const rows = () =>
+      within(screen.getByRole("list", { name: "财富榜" })).getAllByRole("listitem");
+    const lineAt = () => rows().findIndex(({ textContent }) => textContent.startsWith("斩杀线"));
+    expect(lineAt()).toBe(above);
+    expect(rows()[lineAt()]).toHaveTextContent(String(killLine));
+    expect(rows()[lineAt() - 1]).not.toHaveTextContent("已被斩杀");
+    expect(rows()[lineAt() + 1]).toHaveTextContent("已被斩杀");
+    const mine = within(screen.getByRole("region", { name: "我的钱包" }));
+    const worth = scene.wallet!.balance + scene.wallet!.staked;
+    expect(mine.getByText(`已被斩杀，差 ${killLine - worth}`)).toBeInTheDocument();
+    act(() =>
+      useCEETournamentStore.setState({
+        predictions: { ...scene.predictions!, killLine: 1, board: board.slice(0, 3) },
+      })
+    );
+    expect(lineAt()).toBe(3);
+    expect(screen.queryByText(/已被斩杀/)).toBeNull();
+    expect(mine.getByText(`高出 ${worth - 1}`)).toBeInTheDocument();
+  });
+
   it("有结果的写明答案是什么；自己没押的写没参加，没登录的不写", () => {
     const { scene } = open("finished", "finished", "predictions");
     const joined = new Set(scene.wallet!.bets.map(({ predictionId }) => predictionId));
@@ -277,9 +302,7 @@ describe("立即捡钱", () => {
 
   it("能参加的、我参加的、已截止的分开看，看的是哪些写进地址", async () => {
     const { scene } = open("playoffs", "betting", "predictions");
-    const joined = new Set(
-      [...scene.wallet!.bets, ...scene.wallet!.picks].map(({ predictionId }) => predictionId)
-    );
+    const joined = new Set(scene.wallet!.bets.map(({ predictionId }) => predictionId));
     const which = within(screen.getByRole("radiogroup", { name: "看哪些预测" }));
     await userEvent.click(which.getByRole("radio", { name: `我参加的 ${joined.size}` }));
     expect(address()).toContain("show=mine");
@@ -304,82 +327,6 @@ describe("立即捡钱", () => {
     }));
     await userEvent.click(screen.getByRole("button", { name: /捡今天的/ }));
     expect(sent()).toEqual([["cee.tournament.claim", { tournamentId: view.id }]]);
-  });
-
-  it("出线竞猜：挑一个进正选着的格子，切去别的页签再回来没保存的还在", async () => {
-    const { view, scene } = open("major", "pickemOpen", "predictions", (own) => ({
-      ...own,
-      picks: [],
-    }));
-    const [prediction] = scene.predictions!.predictions;
-    const entrants = tournamentEntrants(view);
-    const [first, second] = prediction!.options.map(({ id }) => id);
-    const pick = (id: string) =>
-      userEvent.click(
-        screen.getByRole("button", { name: new RegExp(`^挑${entrants.get(id)!.name}，`) })
-      );
-    const save = () => screen.getByRole("button", { name: "保存选择" });
-    expect(save()).toBeDisabled();
-    await pick(first!);
-    await userEvent.click(screen.getAllByRole("button", { name: "往「全败出局」里挑" })[0]!);
-    await pick(second!);
-
-    await userEvent.click(screen.getByRole("tab", { name: "数据" }));
-    expect(screen.getByRole("tab", { name: /立即捡钱/ })).toHaveTextContent("还没保存");
-    // 切走之后服务端就不再推这一页，回来时重新给一份。
-    act(() => useCEETournamentStore.setState({ predictions: null }));
-    act(() => useCEETournamentStore.setState({ predictions: scene.predictions }));
-    await userEvent.click(screen.getByRole("tab", { name: /立即捡钱/ }));
-    await userEvent.click(save());
-    expect(sent()).toEqual([
-      [
-        "cee.tournament.pick",
-        {
-          tournamentId: view.id,
-          predictionId: prediction!.id,
-          picks: { perfect: [first], advance: [], winless: [second] },
-        },
-      ],
-    ]);
-  });
-
-  it("上面那句教怎么参加的只说还能动的：只有竞猜能改时不提加注，都截止了就不写", () => {
-    const { scene } = open("major", "pickemOpen", "predictions", undefined, {
-      query: "?show=mine",
-      predictions: (own) => ({
-        ...own,
-        predictions: own.predictions.filter(({ spec }) => spec.kind === "pickem"),
-      }),
-    });
-    expect(screen.getByText("点名字放进格子，挑好了记得保存。")).toBeInTheDocument();
-    const { predictions } = scene.predictions!;
-    act(() =>
-      useCEETournamentStore.setState({
-        predictions: {
-          ...scene.predictions!,
-          predictions: predictions.map((entry) => ({ ...entry, status: "closed" as const })),
-        },
-      })
-    );
-    expect(screen.queryByText(/挑好了记得保存|还能加注/)).toBeNull();
-  });
-
-  it("每一格下面写怎样才算对；首轮就碰上的放进同一格会提醒，仍能保存", async () => {
-    const { view } = open("major", "pickemOpen", "predictions", (own) => ({ ...own, picks: [] }));
-    const { wins, losses } = view.stages[0]!.format as { wins: number; losses: number };
-    expect(screen.getByText(`要 ${wins} 胜 0 负才算对`)).toBeInTheDocument();
-    expect(screen.getByText(`要 0 胜 ${losses} 负才算对`)).toBeInTheDocument();
-    expect(screen.getByText("晋级就算对，全胜也算")).toBeInTheDocument();
-    const entrants = tournamentEntrants(view);
-    const first = view.stages[0]!.nodes.find(({ round }) => round === 1)!;
-    const [left, right] = first.slots.map(({ entrantId }) => entrants.get(entrantId!)!.name);
-    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^挑${left}，`) }));
-    expect(screen.queryByText(/首轮就碰上/)).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^挑${right}，`) }));
-    expect(
-      screen.getByText(`「${left}」和「${right}」首轮就碰上，最多对 1 个`)
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "保存选择" })).toBeEnabled();
   });
 
   it("正看着的一项截止了先留在原处，写明刚刚截止", () => {
@@ -424,6 +371,124 @@ describe("立即捡钱", () => {
     expect(screen.getByText(new RegExp(place))).toBeInTheDocument();
     expect(screen.getByText(/对局取消了，押的已退回/)).toBeInTheDocument();
     expect(screen.queryByText(/已删除的对局/)).toBeNull();
+  });
+});
+
+describe("硬币竞猜", () => {
+  const coin = () => within(screen.getByRole("region", { name: "我的硬币" }));
+  const stage = (name: RegExp) => screen.getByRole("tab", { name });
+  const push = (moment: PanelMoment) => {
+    const { predictions, wallet } = panelScene(moment);
+    act(() => useCEETournamentStore.setState({ predictions, wallet }));
+  };
+
+  it("和押积分分两页，看的是哪一页写进地址；没开硬币竞猜就只有押积分", async () => {
+    open("major", "pickemOpen", "predictions");
+    const ways = within(screen.getByRole("tablist", { name: "玩哪一种" }));
+    expect(ways.getByRole("tab", { name: /硬币竞猜/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("region", { name: "我的钱包" })).toBeNull();
+    await userEvent.click(ways.getByRole("tab", { name: /押积分/ }));
+    expect(address()).toContain("play=bet");
+    expect(screen.getByRole("region", { name: "我的钱包" })).toBeInTheDocument();
+    push("betting");
+    expect(screen.queryByRole("tablist", { name: "玩哪一种" })).toBeNull();
+    expect(screen.getByRole("region", { name: "我的钱包" })).toBeInTheDocument();
+  });
+
+  it("手里是哪一枚、还差几个阶段；各阶段写着挑没挑、过没过，猜对几个", async () => {
+    open("major", "pickemPassed", "predictions");
+    expect(coin().getByText("再过 1 个阶段，升到金币")).toBeInTheDocument();
+    const steps = within(coin().getByRole("list", { name: "硬币怎么升级" }));
+    expect(
+      steps.getAllByRole("listitem").map(({ textContent }) => textContent.includes("已经拿到"))
+    ).toEqual([true, true, false]);
+    // 先看正能挑的那个阶段。
+    expect(stage(/八强/)).toHaveAttribute("aria-selected", "true");
+    expect(stage(/瑞士轮/)).toHaveTextContent("过了");
+    await userEvent.click(stage(/瑞士轮/));
+    expect(address()).toContain("pick=");
+    expect(screen.getByText("猜对 5 个，过了")).toBeInTheDocument();
+  });
+
+  it("没登录的先给他看要挑什么，点登录去登录", async () => {
+    open("major", "pickemOpen", "predictions", () => null);
+    const before = useCEEStore.getState().requestLoginAt;
+    await userEvent.click(coin().getByRole("button", { name: "登录参加" }));
+    expect(useCEEStore.getState().requestLoginAt).not.toBe(before);
+    expect(stage(/瑞士轮/)).toHaveTextContent("可以挑");
+  });
+
+  it("正看着的阶段打完了也不跳走，另一个能挑了写在它自己那一格", () => {
+    open("major", "pickemOpen", "predictions");
+    expect(stage(/瑞士轮/)).toHaveAttribute("aria-selected", "true");
+    push("pickemPassed");
+    expect(stage(/瑞士轮/)).toHaveAttribute("aria-selected", "true");
+    expect(stage(/八强/)).toHaveTextContent("挑好了");
+  });
+
+  it("挑一个进正选着的格子，切去别的页签再回来没保存的还在", async () => {
+    const { view, scene } = open("major", "pickemOpen", "predictions", (own) => ({
+      ...own,
+      picks: [],
+    }));
+    const [prediction] = scene.predictions!.predictions;
+    const entrants = tournamentEntrants(view);
+    const [first, second] = prediction!.options.map(({ id }) => id);
+    const pick = (id: string) =>
+      userEvent.click(
+        screen.getByRole("button", { name: new RegExp(`^挑${entrants.get(id)!.name}，`) })
+      );
+    const save = () => screen.getByRole("button", { name: "保存选择" });
+    expect(save()).toBeDisabled();
+    await pick(first!);
+    await userEvent.click(screen.getAllByRole("button", { name: "往「全败出局」里挑" })[0]!);
+    await pick(second!);
+
+    await userEvent.click(screen.getByRole("tab", { name: "数据" }));
+    expect(screen.getByRole("tab", { name: /立即捡钱/ })).toHaveTextContent("还没保存");
+    // 切走之后服务端就不再推这一页，回来时重新给一份。
+    act(() => useCEETournamentStore.setState({ predictions: null }));
+    act(() => useCEETournamentStore.setState({ predictions: scene.predictions }));
+    await userEvent.click(screen.getByRole("tab", { name: /立即捡钱/ }));
+    await userEvent.click(save());
+    expect(sent()).toEqual([
+      [
+        "cee.tournament.pick",
+        {
+          tournamentId: view.id,
+          predictionId: prediction!.id,
+          picks: { perfect: [first], advance: [], winless: [second] },
+        },
+      ],
+    ]);
+  });
+
+  it("上面那句只说眼下能做的：能挑时教怎么挑，不能挑了说在等什么", () => {
+    open("major", "pickemOpen", "predictions");
+    expect(screen.getByText(/挑好了记得保存/)).toBeInTheDocument();
+    push("pickem");
+    expect(screen.queryByText(/挑好了记得保存/)).toBeNull();
+    expect(screen.getByText("下一个阶段的人选定下来，就能接着挑。")).toBeInTheDocument();
+    push("pickemFinished");
+    expect(screen.getByText("都打完了。")).toBeInTheDocument();
+  });
+
+  it("每一格下面写怎样才算对；首轮就碰上的放进同一格会提醒，仍能保存", async () => {
+    const { view } = open("major", "pickemOpen", "predictions", (own) => ({ ...own, picks: [] }));
+    const { wins, losses } = view.stages[0]!.format as { wins: number; losses: number };
+    expect(screen.getByText(`要 ${wins} 胜 0 负才算对`)).toBeInTheDocument();
+    expect(screen.getByText(`要 0 胜 ${losses} 负才算对`)).toBeInTheDocument();
+    expect(screen.getByText("晋级就算对，全胜也算")).toBeInTheDocument();
+    const entrants = tournamentEntrants(view);
+    const first = view.stages[0]!.nodes.find(({ round }) => round === 1)!;
+    const [left, right] = first.slots.map(({ entrantId }) => entrants.get(entrantId!)!.name);
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^挑${left}，`) }));
+    expect(screen.queryByText(/首轮就碰上/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^挑${right}，`) }));
+    expect(
+      screen.getByText(`「${left}」和「${right}」首轮就碰上，最多对 1 个`)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存选择" })).toBeEnabled();
   });
 });
 

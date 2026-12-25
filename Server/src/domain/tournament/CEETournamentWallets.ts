@@ -8,9 +8,16 @@ import {
   CEETournamentPicksSchema,
   ceeTournamentPayout,
   tournamentStrict as strict,
+  type CEETournamentCoin,
   type CEETournamentPicks,
 } from "../../shared/CEETournament";
 import { beijingDay } from "../BeijingDay";
+import {
+  mintCEETournamentCoin,
+  readCEETournamentCoinTiers,
+  scoreCEETournamentPicks,
+  type CEETournamentPickScore,
+} from "./CEETournamentPickem";
 import {
   isCEETournamentBetKept,
   readCEETournamentPrediction,
@@ -18,7 +25,11 @@ import {
   type CEETournamentPredictionState,
   type CEETournamentStatsByMatch,
 } from "./CEETournamentPredictions";
-import type { CEETournamentRecord } from "./CEETournamentRecord";
+import {
+  ceeTournamentPhaseOf,
+  ceeTournamentScheduleOf,
+  type CEETournamentRecord,
+} from "./CEETournamentRecord";
 import { AppError } from "../Errors";
 
 const text = t.String({ minLength: 1 });
@@ -63,7 +74,7 @@ export const isCEETournamentPredictionJoined = (
 // ---------- 彩池 ----------
 
 export interface CEETournamentPool {
-  /** 押在这个选项上的总额，含底池；出线竞猜不下注，恒为 0。 */
+  /** 押在这个选项上的总额，含底池；硬币竞猜不下注，恒为 0。 */
   amount: number;
   backers: number;
 }
@@ -73,8 +84,12 @@ export interface CEETournamentMarketEntry extends CEETournamentPredictionState {
   /** 几个人参加了。 */
   backers: number;
 }
-/** 全部预测此刻的状态与彩池，次序同记录。 */
-export type CEETournamentMarket = ReadonlyMap<string, CEETournamentMarketEntry>;
+export interface CEETournamentMarket {
+  /** 全部预测此刻的状态与彩池，次序同记录。 */
+  readonly entries: ReadonlyMap<string, CEETournamentMarketEntry>;
+  /** 硬币竞猜眼下的升级线；没开为 null。 */
+  readonly tiers: readonly number[] | null;
+}
 
 export function openCEETournamentMarket(
   record: CEETournamentRecord,
@@ -82,7 +97,7 @@ export function openCEETournamentMarket(
   wallets: ReadonlyMap<string, CEETournamentWallet>,
   now: number
 ): CEETournamentMarket {
-  const market = new Map(
+  const entries = new Map(
     record.predictions.map((prediction): [string, CEETournamentMarketEntry] => {
       const state = readCEETournamentPrediction(record, stats, prediction, now);
       const amount = prediction.spec.kind === "pickem" ? 0 : PURSE.seed;
@@ -91,7 +106,7 @@ export function openCEETournamentMarket(
     })
   );
   const back = (predictionId: string, options: readonly string[], stake: number) => {
-    const entry = market.get(predictionId);
+    const entry = entries.get(predictionId);
     const pools = options.flatMap((option) => entry?.pools.get(option) ?? []);
     if (!entry || pools.length === 0) return;
     entry.backers += 1;
@@ -105,7 +120,7 @@ export function openCEETournamentMarket(
     for (const { predictionId, picks: chosen } of picks)
       back(predictionId, [...chosen.advance, ...chosen.perfect], 0);
   }
-  return market;
+  return { entries, tiers: readCEETournamentCoinTiers(record) };
 }
 
 /**
@@ -123,19 +138,6 @@ function payoutOf(
   const total = [...pools.values()].reduce((sum, { amount }) => sum + amount, 0);
   return ceeTournamentPayout(stake, { total, own: own.amount, winners });
 }
-/** 出线竞猜得了多少；还没有结果为 null。 */
-function rewardOf(
-  { outcome }: CEETournamentMarketEntry,
-  { advance, perfect, winless }: CEETournamentPicks
-): number | null {
-  if (!outcome) return null;
-  const right = (chosen: readonly string[], actual: readonly string[]) =>
-    chosen.filter((entrantId) => actual.includes(entrantId)).length;
-  return (
-    PURSE.advance * right(advance, outcome.winners) +
-    PURSE.streak * (right(perfect, outcome.perfect) + right(winless, outcome.winless))
-  );
-}
 
 // ---------- 余额 ----------
 
@@ -145,9 +147,9 @@ export interface CEETournamentPurse {
   /** 押出去还没有结果的。 */
   readonly staked: number;
   readonly bets: ReadonlyArray<Bet & { readonly payout: number | null }>;
-  readonly picks: ReadonlyArray<
-    CEETournamentWallet["picks"][number] & { readonly reward: number | null }
-  >;
+  readonly picks: ReadonlyArray<CEETournamentWallet["picks"][number] & CEETournamentPickScore>;
+  /** 手里的硬币；没参加硬币竞猜为 null。 */
+  readonly coin: CEETournamentCoin | null;
   /** 有结果的下注里押中了几注；退回的不算。 */
   readonly won: number;
   readonly settled: number;
@@ -155,30 +157,35 @@ export interface CEETournamentPurse {
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
 export function readCEETournamentPurse(
-  market: CEETournamentMarket,
+  { entries, tiers }: CEETournamentMarket,
   wallet: CEETournamentWallet
 ): CEETournamentPurse {
   // 预测删掉之后，押在上面的就当没有过。
   const bets = wallet.bets.flatMap((bet) => {
-    const entry = market.get(bet.predictionId);
+    const entry = entries.get(bet.predictionId);
     if (!entry) return [];
     const decided = entry.outcome?.status === "settled" && entry.pools.has(bet.option);
     return [{ bet: { ...bet, payout: payoutOf(entry, bet) }, decided }];
   });
   const picks = wallet.picks.flatMap((pick) => {
-    const entry = market.get(pick.predictionId);
-    return entry ? [{ ...pick, reward: rewardOf(entry, pick.picks) }] : [];
+    const entry = entries.get(pick.predictionId);
+    return entry ? [{ ...pick, ...scoreCEETournamentPicks(entry, pick.picks) }] : [];
   });
+  const minted =
+    tiers && picks.length > 0
+      ? mintCEETournamentCoin(tiers, picks.filter(({ passed }) => passed).length)
+      : null;
   const decided = bets.filter((entry) => entry.decided);
   return {
     balance:
       PURSE.start +
       PURSE.daily * wallet.claims +
       sum(bets.map(({ bet }) => (bet.payout ?? 0) - bet.stake)) +
-      sum(picks.map(({ reward }) => reward ?? 0)),
+      (minted?.reward ?? 0),
     staked: sum(bets.map(({ bet }) => (bet.payout === null ? bet.stake : 0))),
     bets: bets.map(({ bet }) => bet),
     picks,
+    coin: minted?.coin ?? null,
     won: decided.filter(({ bet }) => bet.payout! > 0).length,
     settled: decided.length,
   };
@@ -211,6 +218,38 @@ export function rankCEETournamentPurses(
       return [accountId, { ...row, rank }];
     })
   );
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+/** 开赛的时刻：约好的日子，或更早就开打、裁定了的那一场。还没开赛为 null。 */
+function openedAt(record: CEETournamentRecord, now: number): number | null {
+  if (ceeTournamentPhaseOf(record, now) === "upcoming") return null;
+  const begun = record.matches.flatMap(({ draft, frozen, result }) => [
+    ...(frozen ? [draft.startAt] : []),
+    ...(result ? [result.endedAt] : []),
+  ]);
+  return Math.min(record.info.startAt, ...begun, now);
+}
+/** 结束的时刻：名次全部决出的那一场，或约好的日子。 */
+function finishedAt(record: CEETournamentRecord): number {
+  const ends = record.matches.flatMap(({ draft, result }) =>
+    draft.contest.mode === "node" && result ? [result.endedAt] : []
+  );
+  return ceeTournamentScheduleOf(record).finished && ends.length > 0
+    ? Math.max(...ends)
+    : record.info.endAt;
+}
+/**
+ * 斩杀线：从开赛起天天捡钱、一注不押，到昨天为止攒下多少。今天的不算在内，
+ * 不然还没来得及捡的人一早就掉到线下。赛事结束后停在最后一天。
+ */
+export function readCEETournamentKillLine(record: CEETournamentRecord, now: number): number {
+  const opened = openedAt(record, now);
+  if (opened === null) return PURSE.start;
+  const until =
+    ceeTournamentPhaseOf(record, now) === "finished" ? Math.min(now, finishedAt(record)) : now;
+  const days = (Date.parse(beijingDay(until)) - Date.parse(beijingDay(opened))) / DAY;
+  return PURSE.start + PURSE.daily * Math.max(0, days);
 }
 
 // ---------- 下注、竞猜与捡钱 ----------
@@ -249,7 +288,7 @@ export function releaseCEETournamentBets(
 }
 
 function requireOpen(market: CEETournamentMarket, predictionId: string): CEETournamentMarketEntry {
-  const entry = market.get(predictionId);
+  const entry = market.entries.get(predictionId);
   if (!entry) throw new AppError("PREDICTION_NOT_FOUND", "这一项预测已经删掉了");
   if (entry.status === "waiting")
     throw new AppError("PREDICTION_CLOSED", "候选还没定下来，晚点再来");
@@ -264,7 +303,7 @@ const replaceEntry = <T extends { readonly predictionId: string }>(
   entry: T | null
 ): T[] => [
   ...entries.filter(
-    (known) => known.predictionId !== predictionId && market.has(known.predictionId)
+    (known) => known.predictionId !== predictionId && market.entries.has(known.predictionId)
   ),
   ...(entry ? [entry] : []),
 ];
@@ -295,7 +334,7 @@ export function betCEETournament(
   return { ...wallet, bets: replaceEntry(market, wallet.bets, predictionId, bet) };
 }
 
-/** 保存出线竞猜；一个都没挑就等于不参加。 */
+/** 保存硬币竞猜里一个阶段的选择；一个都没挑就等于不参加。 */
 export function pickCEETournament(
   market: CEETournamentMarket,
   wallet: CEETournamentWallet,

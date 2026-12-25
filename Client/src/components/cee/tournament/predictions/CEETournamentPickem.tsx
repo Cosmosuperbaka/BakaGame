@@ -1,12 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { LayoutGroup, motion } from "framer-motion";
 import { Check, Plus, TriangleAlert, X } from "lucide-react";
-import type {
-  CEETournamentPicks,
-  CEETournamentPredictionView,
-  CEETournamentWalletView,
-} from "@bakagame/shared";
-import { CEE_TOURNAMENT_PURSE as PURSE } from "@bakagame/shared/values";
+import type { CEETournamentPicks, CEETournamentWalletView } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
 import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { useCEETournamentPickDraft } from "@/hooks/UseCEETournamentPickDraft";
@@ -24,14 +19,13 @@ import {
   withoutPick,
   type PickTray,
 } from "@/lib/tournament/Betting";
+import { ownPickOf, pickCount, type OwnPick, type PickemPrediction } from "@/lib/tournament/Pickem";
 import { predictionOption } from "@/lib/tournament/Predictions";
 import { cn } from "@/lib/Utils";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentClosing } from "./CEETournamentClosing";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import "../CEETournament.css";
-
-type PickemSpec = Extract<CEETournamentPredictionView["spec"], { kind: "pickem" }>;
 
 /** 参赛方的一张小牌：在下面待选，点了飞进格子里；再点回来。 */
 function Tag({
@@ -162,17 +156,20 @@ function Tray({
   );
 }
 
-/** 截止前说改没改、存没存；有了结果说得了多少。 */
+/** 截止前说改没改、存没存；有了结果说猜对几个、过没过。 */
 function statusText(
-  { status, note }: CEETournamentPredictionView,
-  reward: number | null,
+  { status, note, spec }: PickemPrediction,
+  own: OwnPick | undefined,
   { dirty, saved, missing }: { dirty: boolean; saved: boolean; missing: number }
 ): string {
   switch (status) {
     case "settled":
-      return reward === null ? "这一项你没参加" : `得了 ${reward} 积分`;
+      if (!own) return "这个阶段你没参加";
+      return own.passed
+        ? `猜对 ${own.right} 个，过了`
+        : `猜对 ${own.right} 个，还差 ${spec.pass - (own.right ?? 0)} 个`;
     case "void":
-      return note ?? "这一项作废了";
+      return note ?? "这个阶段作废了";
     case "closed":
       return saved ? "已截止，打完就知道猜对几个" : "已截止";
     default:
@@ -181,24 +178,23 @@ function statusText(
   }
 }
 
-/** 出线竞猜：从候选里挑出谁全胜、谁出线、谁全败。免费参加，猜对一个得一份。 */
+/** 硬币竞猜的一个阶段：从候选里挑出谁全胜、谁出线、谁全败，猜对够多就算过。 */
 export function CEETournamentPickem({
   prediction,
-  spec,
   late,
   wallet,
 }: {
-  prediction: CEETournamentPredictionView;
-  spec: PickemSpec;
+  prediction: PickemPrediction;
   /** 看着它截止的。 */
   late: boolean;
   wallet: CEETournamentWalletView | null;
 }) {
   const { view, entrants } = useCEETournamentScope();
   const { run, isPending } = useCEETournamentAction();
+  const { spec } = prediction;
   const group = useId();
   const [chosen, setChosen] = useState<PickTray | null>(null);
-  const own = wallet?.picks.find(({ predictionId }) => predictionId === prediction.id);
+  const own = ownPickOf(wallet, prediction);
   const saved = own?.picks ?? NO_PICKS;
   const open = prediction.status === "open";
   const decided = prediction.status === "settled";
@@ -236,16 +232,31 @@ export function CEETournamentPickem({
     );
   return (
     <LayoutGroup id={group}>
-      <section aria-label={`${name}出线竞猜`} className="rounded-md border bg-card font-ui">
+      <section aria-label={`${name}竞猜`} className="rounded-md border bg-card font-ui">
         <header className="cee-market-head border-b px-4 py-3">
           <div className="min-w-0 flex-1 space-y-0.5">
-            <h3 className="font-serif text-lg font-semibold">{name} 出线竞猜</h3>
+            <h3 className="font-serif text-lg font-semibold">{name}</h3>
             <p className="text-sm text-muted-foreground tabular-nums">
-              免费参加，猜对一个出线得 {PURSE.advance} 积分
-              {spec.perfect || spec.winless ? `，全胜或全败得 ${PURSE.streak}` : ""}
+              挑 {pickCount(spec)} 个，猜对 {spec.pass} 个就算过
             </p>
           </div>
-          <CEETournamentClosing prediction={prediction} late={late} />
+          {decided && own ? (
+            <p
+              className={cn(
+                "flex shrink-0 items-center gap-1.5 font-serif text-lg font-semibold",
+                own.passed ? "text-success" : "text-muted-foreground"
+              )}
+            >
+              {own.passed ? (
+                <Check aria-hidden="true" className="size-5" />
+              ) : (
+                <X aria-hidden="true" className="size-5" />
+              )}
+              {own.passed ? "过了" : "没过"}
+            </p>
+          ) : (
+            <CEETournamentClosing prediction={prediction} late={late} />
+          )}
         </header>
         <div className="space-y-5 px-4 py-4">
           <div className="cee-trays" data-trays={trays.length}>
@@ -324,7 +335,7 @@ export function CEETournamentPickem({
         </div>
         <footer className="flex flex-wrap items-center gap-3 border-t px-4 py-3">
           <p aria-live="polite" className="min-w-0 flex-1 text-sm text-muted-foreground">
-            {statusText(prediction, own?.reward ?? null, { dirty, saved: !!own, missing })}
+            {statusText(prediction, own, { dirty, saved: !!own, missing })}
           </p>
           {open && dirty ? (
             <Button variant="ghost" size="sm" onClick={discard}>

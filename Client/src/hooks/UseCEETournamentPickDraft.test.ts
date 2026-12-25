@@ -72,6 +72,6 @@ it("离开赛事页时说一声竞猜还没保存", () => {
   const notice = renderHook(() => useCEETournamentDraftNotice(CUP));
   act(() => result.current.edit(PICKED));
   notice.unmount();
-  expect(showToast).toHaveBeenCalledWith(expect.stringContaining("出线竞猜还没保存"), "info");
+  expect(showToast).toHaveBeenCalledWith(expect.stringContaining("竞猜的选择还没保存"), "info");
   useCEEStore.setState({ showToast: original });
 });

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   unpackCEETournamentLines,
   type CEETournamentPackedLine,
-  type CEETournamentPredictionSpec,
+  type CEETournamentBetSpec,
   type CEETournamentStatsView,
 } from "../src/shared/CEETournament";
 import {
@@ -36,12 +36,12 @@ async function watch(client: ArenaClient, cup: ArenaCup, panel: "stats" | "predi
   return client;
 }
 /** 主办方开一批预测，返回它们的编号。 */
-async function post(cup: ArenaCup, ...specs: CEETournamentPredictionSpec[]): Promise<string[]> {
+async function post(cup: ArenaCup, ...specs: CEETournamentBetSpec[]): Promise<string[]> {
   await cup.owner.send("cee.tournament.predictionCreate", { tournamentId: cup.id, specs });
   await cup.owner.send("cee.tournament.panel", { panel: "predictions" });
   return cup.owner.predictions!.predictions.slice(-specs.length).map(({ id }) => id);
 }
-const custom = (title: string, closeAt = arena.now + 600_000): CEETournamentPredictionSpec => ({
+const custom = (title: string, closeAt = arena.now + 600_000): CEETournamentBetSpec => ({
   kind: "custom",
   title,
   options: ["会", "不会"],
@@ -391,23 +391,36 @@ describe("立即捡钱", () => {
     expect(back.wallet).toMatchObject({ balance: 1_000, bets: [] });
   });
 
-  test("出线竞猜按瑞士轮的阶段开，选好的能再改", async () => {
+  test("硬币竞猜按阶段开，选好的能再改，参加了就有铜币", async () => {
     const cup = await quick({ teams: 4 });
-    const [id] = await post(cup, { kind: "pickem", stageId: "a", cut: 2, perfect: 0, winless: 0 });
+    await cup.owner.send("cee.tournament.pickem", {
+      tournamentId: cup.id,
+      revision: cup.owner.tournament!.revision,
+      pickem: { tiers: [1], stages: [{ stageId: "a", cut: 2, perfect: 0, winless: 0, pass: 1 }] },
+    });
     const fan = await watch(arena.client("观众"), cup, "predictions");
+    const { id } = fan.predictions!.predictions[0]!;
+    expect(fan.predictions).toMatchObject({ coin: { tiers: [1] }, killLine: 1_000 });
+    expect(fan.wallet!.coin).toBeNull();
     const [first, second, third] = cup.entrantIds as [string, string, string];
     const pick = (advance: string[]) =>
       fan.code("cee.tournament.pick", {
         tournamentId: cup.id,
-        predictionId: id!,
+        predictionId: id,
         picks: { advance, perfect: [], winless: [] },
       });
     expect(await pick([first, second, third])).toBe("INVALID_PICKS");
     expect(await pick([first, second])).toBeNull();
     expect(await pick([third])).toBeNull();
     expect(fan.wallet!.picks).toEqual([
-      { predictionId: id!, picks: { advance: [third], perfect: [], winless: [] }, reward: null },
+      {
+        predictionId: id,
+        picks: { advance: [third], perfect: [], winless: [] },
+        right: null,
+        passed: false,
+      },
     ]);
+    expect(fan.wallet!.coin).toBe("bronze");
     expect(fan.predictions!.predictions[0]!.options.map(({ backers }) => backers)).toEqual([
       0, 0, 1, 0,
     ]);

@@ -1,5 +1,4 @@
 import { Fragment, useState, type ReactNode } from "react";
-import type { CEETournamentPredictionView } from "@bakagame/shared";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { Button } from "@/components/ui/Button";
 import { Collapsible } from "@/components/ui/Collapsible";
@@ -19,13 +18,14 @@ import {
   predictionOption,
   predictionPlace,
   predictionTitle,
+  type BetPrediction,
   type PredictionContext,
 } from "@/lib/tournament/Predictions";
 import { CEETournamentPredictionAnswer } from "./CEETournamentPredictionAnswer";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentSection } from "../CEETournamentShell";
 
-type Prediction = CEETournamentPredictionView;
+type Prediction = BetPrediction;
 type Action = "close" | "remove" | "answer";
 type Act = (
   action: Action,

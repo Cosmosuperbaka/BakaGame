@@ -1,11 +1,11 @@
 import { motion } from "framer-motion";
 import { ChevronRight } from "lucide-react";
-import type { CEETournamentPredictionView, CEETournamentWalletView } from "@bakagame/shared";
+import type { CEETournamentWalletView } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
 import { listContainer, listItem } from "@/lib/motion/Choreography";
 import { marketGroups, type MarketGroup } from "@/lib/tournament/Betting";
 import { matchEntrants } from "@/lib/tournament/Entrants";
-import { predictionPlace } from "@/lib/tournament/Predictions";
+import { predictionPlace, type BetPrediction } from "@/lib/tournament/Predictions";
 import { CEETournamentClosing } from "./CEETournamentClosing";
 import { CEETournamentMarket } from "./CEETournamentMarket";
 import { useCEETournamentScope } from "../CEETournamentScope";
@@ -57,7 +57,7 @@ export function CEETournamentMarkets({
   late,
   wallet,
 }: {
-  predictions: readonly CEETournamentPredictionView[];
+  predictions: readonly BetPrediction[];
   /** 看着它们截止的几项。 */
   late: ReadonlySet<string>;
   wallet: CEETournamentWalletView | null;

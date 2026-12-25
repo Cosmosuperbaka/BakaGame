@@ -210,7 +210,7 @@ export class CEETournamentPublisher {
     const now = this.ctx.now();
     const market = openCEETournamentMarket(record, stats, wallets, now);
     const ranked = rankCEETournamentPurses(market, wallets);
-    const view = ceeTournamentPredictionsView(record, market, ranked);
+    const view = ceeTournamentPredictionsView(record, market, ranked, now);
     const owns = new Map<string, CEETournamentWalletView>();
     for (const watch of watches) {
       const visitor = ceeTournamentVisitorOf(watch);

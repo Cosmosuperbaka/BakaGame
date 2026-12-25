@@ -1,4 +1,3 @@
-import { TriangleAlert } from "lucide-react";
 import type { CEETournamentMetric } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS, CEE_TOURNAMENT_METRICS } from "@bakagame/shared/values";
 import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
@@ -39,52 +38,14 @@ function MatchField({ choices: { matches, match }, onChange }: FieldProps) {
   );
 }
 
-function StageFields({ draft, choices: { stages, stage, cut, advancing }, onChange }: FieldProps) {
-  const seats = stage?.seats.length ?? 2;
-  const pickem = draft.kind === "pickem";
+function StageField({ choices: { stages, stage }, onChange }: FieldProps) {
   return (
-    <>
-      <SettingSelect
-        label="哪个阶段"
-        value={stage?.id ?? ""}
-        options={stages.map(({ id, name }) => ({ value: id, label: name }))}
-        // 换了阶段，出线的名额也跟着换。
-        onChange={(stageId) => onChange({ stageId, cut: null })}
-      />
-      {pickem ? (
-        <SettingStepper
-          label="出线几方"
-          value={cut}
-          minimum={1}
-          maximum={Math.max(1, seats - 1)}
-          onChange={(next) => onChange({ cut: next })}
-        />
-      ) : null}
-      {pickem && advancing !== null && advancing !== cut ? (
-        <p role="status" className="flex items-start gap-1.5 text-sm text-warning">
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          这个阶段实际出线 {advancing} 方，这样开的话按前 {cut} 名算猜对。
-        </p>
-      ) : null}
-      {pickem && stage?.format.kind === "swiss" ? (
-        <>
-          <SettingStepper
-            label="另外猜几个全胜"
-            value={draft.perfect}
-            minimum={0}
-            maximum={cut}
-            onChange={(perfect) => onChange({ perfect })}
-          />
-          <SettingStepper
-            label="另外猜几个全败"
-            value={draft.winless}
-            minimum={0}
-            maximum={Math.max(0, seats - cut)}
-            onChange={(winless) => onChange({ winless })}
-          />
-        </>
-      ) : null}
-    </>
+    <SettingSelect
+      label="哪个阶段"
+      value={stage?.id ?? ""}
+      options={stages.map(({ id, name }) => ({ value: id, label: name }))}
+      onChange={(stageId) => onChange({ stageId })}
+    />
   );
 }
 
@@ -244,8 +205,7 @@ export function CEETournamentPredictionFields(props: FieldProps) {
     case "custom":
       return <CustomFields {...props} />;
     case "champion":
-    case "pickem":
-      return choices.stages.length ? <StageFields {...props} /> : null;
+      return choices.stages.length ? <StageField {...props} /> : null;
     case "totalLine":
     case "totalTop":
       return <StatFields {...props} />;

@@ -7,6 +7,7 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Button } from "@/components/ui/Button";
 import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { coinToss } from "@/lib/motion/NamedMoves";
+import { cn } from "@/lib/Utils";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import "../CEETournament.css";
@@ -59,13 +60,15 @@ function useToss() {
   return { strip, balance, toss, start, stop: () => setToss(null) };
 }
 
-/** 我的钱包：手上还有多少、押着多少、排第几，每天能来捡一次。 */
+/** 我的钱包：手上还有多少、押着多少、排第几、离斩杀线多远，每天能来捡一次。 */
 export function CEETournamentWallet({
   wallet,
   gamblers,
+  killLine,
 }: {
   wallet: CEETournamentWalletView | null;
   gamblers: number;
+  killLine: number;
 }) {
   const { view } = useCEETournamentScope();
   const { run, isPending } = useCEETournamentAction();
@@ -80,12 +83,20 @@ export function CEETournamentWallet({
         <Button onClick={() => useCEEStore.getState().promptLogin()}>登录参加</Button>
       </section>
     );
-  const facts = [
+  const margin = wallet.balance + wallet.staked - killLine;
+  const killed = margin < 0;
+  const facts: Array<{ term: string; value: string; note?: string; killed?: boolean }> = [
     { term: "押着", value: String(wallet.staked) },
     {
       term: "财富榜",
       value: wallet.rank === null ? "还没上榜" : `第 ${wallet.rank} 名`,
       note: `共 ${gamblers} 人`,
+    },
+    {
+      term: "斩杀线",
+      value: String(killLine),
+      note: killed ? `已被斩杀，差 ${-margin}` : margin ? `高出 ${margin}` : "踩在线上",
+      killed,
     },
   ];
   return (
@@ -96,14 +107,19 @@ export function CEETournamentWallet({
           <AnimatedNumber value={wallet.balance} gain="above" />
         </span>
       </div>
-      <dl className="flex gap-6">
-        {facts.map(({ term, value, note }) => (
+      <dl className="flex flex-wrap gap-x-6 gap-y-3">
+        {facts.map(({ term, value, note, killed: dead }) => (
           <div key={term}>
             <dt className="text-sm text-muted-foreground">{term}</dt>
             <dd className="font-serif text-xl font-semibold tabular-nums">
               {value}
               {note ? (
-                <span className="pl-2 font-ui text-xs font-normal text-muted-foreground">
+                <span
+                  className={cn(
+                    "pl-2 font-ui text-xs font-normal",
+                    dead ? "text-destructive" : "text-muted-foreground"
+                  )}
+                >
                   {note}
                 </span>
               ) : null}

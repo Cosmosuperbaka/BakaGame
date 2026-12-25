@@ -154,6 +154,8 @@ export const CEETournamentRecordSchema = t.Object(
     draws: t.Array(DrawSchema),
     matches: t.Array(MatchSchema),
     predictions: t.Array(PredictionSchema),
+    /** 硬币竞猜的升级线，写法见契约；没有这一项就是没开。各阶段在 predictions 里。 */
+    coin: t.Optional(t.Object({ tiers: t.Array(count, { minItems: 1 }) }, strict)),
     /** 往届记录：赛程与名次照抄在这里，赛制图与对局一直是空的。别的赛事为 null。 */
     chronicle: nullable(CEETournamentChronicleSchema),
   },

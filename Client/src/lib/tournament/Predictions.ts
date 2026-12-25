@@ -1,4 +1,5 @@
 import type {
+  CEETournamentBetSpec,
   CEETournamentMargin,
   CEETournamentMatchEntry,
   CEETournamentMatchRules,
@@ -17,11 +18,16 @@ import { METRIC_TEXT, metricUnit } from "./Stats";
 import { formatMatchTime, formatPlanned, formatTournamentWait } from "./Time";
 
 // ==================== 「立即捡钱」的说法 ====================
-// 管理页开预测与玩家押注看到的是同一套标题与选项。
+// 管理页开预测与玩家押注看到的是同一套标题与选项。硬币竞猜另有自己的说法，见 Pickem。
 
-type Spec = CEETournamentPredictionSpec;
+type Spec = CEETournamentBetSpec;
 type SpecOf<K extends Spec["kind"]> = Extract<Spec, { kind: K }>;
 export type PredictionKind = Spec["kind"];
+/** 押积分的一项。 */
+export type BetPrediction = CEETournamentPredictionView & { spec: Spec };
+export const isBetPrediction = (
+  prediction: CEETournamentPredictionView
+): prediction is BetPrediction => prediction.spec.kind !== "pickem";
 export interface PredictionContext {
   view: Pick<CEETournamentView, "phase" | "stages" | "matches" | "players" | "rules">;
   entrants: TournamentEntrants;
@@ -51,7 +57,10 @@ function sideName(context: PredictionContext, matchId: string, entrantId: string
 }
 
 /** 后面没有阶段接走它的名次：这里的第一名就是冠军。 */
-const isLast = (stageId: string, stages: readonly Pick<CEETournamentStageView, "entries">[]) =>
+export const isLast = (
+  stageId: string,
+  stages: readonly Pick<CEETournamentStageView, "entries">[]
+) =>
   !stages.some(({ entries }) =>
     entries.some((entry) => entry.kind === "ranks" && entry.stageId === stageId)
   );
@@ -66,8 +75,6 @@ const metricIn = (metric: CEETournamentMetric) =>
 /** 猜的是什么，一句问话。 */
 export function predictionTitle(spec: Spec, context: PredictionContext): string {
   switch (spec.kind) {
-    case "pickem":
-      return `哪 ${spec.cut} 方会出线`;
     case "champion":
       return isLast(spec.stageId, context.view.stages) ? "谁会夺冠" : "谁会拿第一";
     case "winner": {
@@ -129,7 +136,11 @@ function lineText(option: string, line: number, unit: string): string {
 }
 
 /** 一个选项写成什么。 */
-export function predictionOption(spec: Spec, option: string, context: PredictionContext): string {
+export function predictionOption(
+  spec: CEETournamentPredictionSpec,
+  option: string,
+  context: PredictionContext
+): string {
   switch (spec.kind) {
     case "score":
       return scoreText(spec, option, context);
@@ -152,13 +163,6 @@ export function predictionOption(spec: Spec, option: string, context: Prediction
 /** 开之前补一句这一项怎么猜：有哪些人、线在哪。标题里已经说清楚的为空。 */
 export function predictionDetail(spec: Spec, context: PredictionContext): string {
   switch (spec.kind) {
-    case "pickem": {
-      const extra = [
-        ...(spec.perfect ? [`${spec.perfect} 个全胜`] : []),
-        ...(spec.winless ? [`${spec.winless} 个全败`] : []),
-      ];
-      return extra.length ? `另猜${extra.join("、")}；免费参加` : "免费参加";
-    }
     case "score": {
       const match = matchOf(context, spec.matchId);
       return match && match.bestOf > 1 ? "猜局分" : `猜分差，赢 ${spec.margin} 分以上算大胜`;
@@ -182,7 +186,8 @@ export function predictionDetail(spec: Spec, context: PredictionContext): string
 // ==================== 什么时候截止 ====================
 
 /** 只有主办方自己出的题到点就截止；其余的跟着对局走，预定的时刻只是预计。 */
-export const closesByClock = ({ kind }: Spec): boolean => kind === "custom";
+export const closesByClock = ({ kind }: Pick<CEETournamentPredictionSpec, "kind">): boolean =>
+  kind === "custom";
 
 /** 凭什么截止；`now` 是现在，用来认出过了预定的时间还没开打的。 */
 export function closingText(
@@ -221,7 +226,6 @@ export function predictionKey(spec: Spec): string {
   switch (kind) {
     case "custom":
       return `${kind} ${spec.title}`;
-    case "pickem":
     case "champion":
       return `${kind} ${spec.stageId}`;
     case "totalLine":
@@ -257,40 +261,11 @@ export function expectedQuestions({ scoring }: CEETournamentMatchRules, bestOf: 
   }
 }
 
-type Seated = Pick<CEETournamentStageView, "id" | "seats">;
-type Entered = Pick<CEETournamentStageView, "entries">;
-/** 后面的阶段接走了前几名；没接、或全都接走了分不出谁出线的为 null。 */
-export function advancingOf({ id, seats }: Seated, stages: readonly Entered[]): number | null {
-  const taken = new Set(
-    stages.flatMap(({ entries }) =>
-      entries.flatMap((entry) =>
-        entry.kind === "ranks" && entry.stageId === id ? entry.ranks : []
-      )
-    )
-  );
-  let cut = 0;
-  while (taken.has(cut + 1)) cut += 1;
-  return cut > 0 && cut < seats.length ? cut : null;
-}
 /** 赛事结束后只有约在后面的对局还能开预测。 */
 const isOver = ({ phase }: Pick<CEETournamentView, "phase">) => phase === "finished";
-/** 推荐时猜几方出线：有去处的照实际的来，决出最后名次的阶段只在人多时猜四强。 */
-const cutOf = (stage: CEETournamentStageView, stages: readonly CEETournamentStageView[]) =>
-  advancingOf(stage, stages) ?? (isLast(stage.id, stages) && stage.seats.length >= 8 ? 4 : null);
-/** 瑞士轮里一场没输、一场没赢的各有几方。 */
-function sweeps({ format, seats }: CEETournamentStageView, cut: number) {
-  if (format.kind !== "swiss") return { perfect: 0, winless: 0 };
-  const { size, up, down, wins, losses } = format;
-  const count = (share: number, times: number) =>
-    Math.floor(seats.length * (share / size) ** times);
-  return {
-    perfect: Math.min(count(up, wins), cut),
-    winless: Math.min(count(down, losses), seats.length - cut),
-  };
-}
 
 /** 这几个阶段的赛程里排了的对局。 */
-function matchesIn(
+export function matchesIn(
   { stages, matches }: Pick<CEETournamentView, "stages" | "matches">,
   stageIds: ReadonlySet<string>
 ) {
@@ -304,15 +279,11 @@ export function stagePredictions(stageId: string, { view }: PredictionContext): 
   const stage = view.stages.find(({ id }) => id === stageId);
   if (!stage || stage.format.kind === "split" || stage.status === "finished" || isOver(view))
     return [];
-  const cut = cutOf(stage, view.stages);
-  const specs: Spec[] = [];
-  if (cut !== null && !matchesIn(view, new Set([stageId])).some(({ begun }) => begun))
-    specs.push({ kind: "pickem", stageId, cut, ...sweeps(stage, cut) });
   // 前面几个阶段正在打的，也会左右谁能夺冠。
   const leading = matchesIn(view, ceeTournamentLineageOf(view.stages, [stageId]));
-  if (isLast(stageId, view.stages) && !leading.some(({ status }) => status === "live"))
-    specs.push({ kind: "champion", stageId });
-  return specs;
+  return isLast(stageId, view.stages) && !leading.some(({ status }) => status === "live")
+    ? [{ kind: "champion", stageId }]
+    : [];
 }
 
 /** 这一场各方上场的选手；表演赛是每一边点名的人。 */

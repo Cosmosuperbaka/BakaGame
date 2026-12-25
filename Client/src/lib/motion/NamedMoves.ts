@@ -448,6 +448,27 @@ export const coinToss = {
   },
 };
 
+/** 硬币升级：旧的一面转到侧边不见，新的一面接着转回正面。 */
+export const coinFlip = {
+  initial: { rotateY: -90 },
+  animate: { rotateY: 0, transition: { duration: duration.slow, ease: ease.out } },
+  exit: { rotateY: 90, transition: { duration: duration.base, ease: ease.inOut } },
+} as const;
+/** 硬币转正之后，一道光从左到右扫过去。 */
+export const coinShine = {
+  initial: { x: -80, skewX: -18 },
+  animate: {
+    x: 90,
+    skewX: -18,
+    transition: { duration: duration.slow * 2, delay: duration.base, ease: ease.inOut },
+  },
+} as const;
+/** 掉到斩杀线下面：一刀从左划到右。 */
+export const killSlash = {
+  initial: { scaleX: 0 },
+  animate: { scaleX: 1, transition: { duration: duration.base, ease: ease.out } },
+} as const;
+
 /** 日出图标自下升起，纵向位移本身就是「天亮」的语义（§2.2 允许的单元素位移）。 */
 export const sunrise = {
   initial: { y: 18, scale: 0.85 },

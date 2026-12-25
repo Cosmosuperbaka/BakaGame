@@ -515,7 +515,10 @@ async function betting(ids: readonly string[], from: Cup = cup): Promise<void> {
       const options = prediction.options.map((option) => option.id);
       if (prediction.spec.kind === "pickem") {
         const { cut, perfect, winless } = prediction.spec;
-        // 种子靠前的更受看好，但人人的名单都差一点。
+        // 强的更受看好，但人人的名单都差一点。
+        const names = new Map(from.view.members.map(({ id, label }) => [id, label]));
+        const strength = (option: string) => from.skills.get(names.get(option)!) ?? 0;
+        options.sort((left, right) => strength(right) - strength(left));
         const order = [...options.slice(index % 3), ...options.slice(0, index % 3)];
         await fan.attempt("cee.tournament.pick", {
           ...from.target,
@@ -756,7 +759,7 @@ const format = (name: string, other: Cup) => {
   formats[name] = { now: arena.now, view: keep(other.view), self: keep(other.owner.self) };
 };
 /** 十六人瑞士轮，三胜晋级三负淘汰，打到第四轮。 */
-async function major(): Promise<void> {
+async function major(): Promise<Cup> {
   const other = new Cup(organizer, cup.skills);
   await other.open("MAJ2R8KX", {
     title: "单人瑞士轮大赛",
@@ -782,11 +785,18 @@ async function major(): Promise<void> {
     ),
   ]);
   await other.lock();
-  await organizer.send("cee.tournament.predictionCreate", {
+  await organizer.send("cee.tournament.pickem", {
     ...other.target,
-    specs: [{ kind: "pickem", stageId: "m", cut: 8, perfect: 2, winless: 2 }],
+    revision: other.view.revision,
+    pickem: {
+      tiers: [1, 2],
+      stages: [
+        { stageId: "m", cut: 8, perfect: 2, winless: 2, pass: 5 },
+        { stageId: "f", cut: 4, perfect: 0, winless: 0, pass: 2 },
+      ],
+    },
   });
-  await betting(await latest(1), other);
+  await betting(await latest(2), other);
   await panel("pickemOpen", other);
   for (let round = 1; round <= 3; round += 1)
     for (const id of await other.arrange(other.ready("m"))) await other.play(id);
@@ -795,6 +805,25 @@ async function major(): Promise<void> {
   await other.play(ids4[1]!, midQuestion(1, 1, 3));
   format("major", other);
   await panel("pickem", other);
+  return other;
+}
+/** 接着把这一届打完：瑞士轮有了结果、八强正好能挑时取一张，决出冠军再取一张。 */
+async function crowned(other: Cup): Promise<void> {
+  await organizer.send("cee.tournament.open", other.target);
+  // 隔了好些天才回来接着打：打到一半的延一延，没开过的删掉重排。
+  for (const { id, begun, status } of other.view.matches) {
+    const target = { ...other.target, matchId: id };
+    if (!begun) await organizer.send("cee.tournament.matchRemove", target);
+    else if (status !== "done") {
+      await organizer.send("cee.tournament.matchExtend", { ...target, endAt: arena.now + DAY });
+      await other.play(id);
+    }
+  }
+  await other.run("m");
+  await betting(await latest(1), other);
+  await panel("pickemPassed", other);
+  await other.run("f");
+  await panel("pickemFinished", other);
 }
 /** 抽签分三组打循环赛，各组前二进决赛圈：抽到一半时取一张，抽完再取一张，打一轮再取一张。 */
 async function drawing(): Promise<void> {
@@ -1157,12 +1186,13 @@ async function lobby(): Promise<void> {
 await signup();
 await groups();
 await playoffs();
-await major();
+const swiss = await major();
 await drawing();
 await brawls();
 await replays();
 await places();
 await handmade();
+await crowned(swiss);
 files.cup = cupViews;
 files.formats = formats;
 files.matches = matches;

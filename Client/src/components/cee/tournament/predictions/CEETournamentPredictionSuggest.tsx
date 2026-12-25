@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CEETournamentPredictionSpec } from "@bakagame/shared";
+import type { CEETournamentBetSpec } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
 import { FormAlert } from "@/components/account/FormAlert";
 import { Button } from "@/components/ui/Button";
@@ -23,7 +23,7 @@ import {
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentScope } from "../CEETournamentScope";
 
-type Spec = CEETournamentPredictionSpec;
+type Spec = CEETournamentBetSpec;
 
 /** 一项建议：不要的取消勾选；有界线的当场就能改。 */
 function Suggestion({

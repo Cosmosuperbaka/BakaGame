@@ -1,21 +1,21 @@
 import type {
+  CEETournamentBetSpec,
   CEETournamentMatchEntry,
   CEETournamentMetric,
-  CEETournamentPredictionSpec,
   CEETournamentPredictionView,
   CEETournamentStageView,
 } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS, CEE_TOURNAMENT_PURSE } from "@bakagame/shared/values";
 import {
-  advancingOf,
   matchLineup,
+  type BetPrediction,
   type PredictionContext,
   type PredictionKind,
 } from "./Predictions";
 
 // ==================== 自己加一项预测 ====================
 
-type Spec = CEETournamentPredictionSpec;
+type Spec = CEETournamentBetSpec;
 
 /** 填表时各种类共用一份，换种类时填过的都还在；哪几项用得上由种类决定。 */
 export interface PredictionDraft {
@@ -28,10 +28,6 @@ export interface PredictionDraft {
   memberIds: string[] | null;
   metric: CEETournamentMetric;
   line: string;
-  /** 猜几方出线；没动过为 null，照这个阶段实际出线的来。 */
-  cut: number | null;
-  perfect: number;
-  winless: number;
   margin: number;
   top: number;
   title: string;
@@ -47,7 +43,6 @@ export const PREDICTION_KIND_TEXT: Record<PredictionKind, string> = {
   statLine: "一名选手这一场的数据",
   statTop: "这一场谁的数据最高",
   champion: "谁拿第一",
-  pickem: "哪几方出线（免费参加）",
   totalLine: "一名选手整个赛事的数据",
   totalTop: "整个赛事谁的数据最高",
   custom: "自己出题",
@@ -71,9 +66,6 @@ export const predictionDraft = (closeAt: number): PredictionDraft => ({
   memberIds: null,
   metric: "hits",
   line: "",
-  cut: null,
-  perfect: 0,
-  winless: 0,
   margin: 5,
   top: 1,
   title: "",
@@ -92,14 +84,9 @@ function openMatches(kind: PredictionKind, { view }: PredictionContext): CEETour
   });
 }
 function openStages(kind: PredictionKind, { view }: PredictionContext): CEETournamentStageView[] {
-  if (kind !== "champion" && kind !== "pickem") return [];
-  return view.stages.filter(({ format, status, nodes, seats }) => {
-    if (format.kind === "split" || status === "finished") return false;
-    if (kind === "champion") return true;
-    const ids = new Set(nodes.map(({ id }) => id));
-    const begun = view.matches.some((match) => match.begun && ids.has(match.nodeId ?? ""));
-    return !begun && seats.length > 1;
-  });
+  return kind === "champion"
+    ? view.stages.filter(({ format, status }) => format.kind !== "split" && status !== "finished")
+    : [];
 }
 
 export interface PredictionChoices {
@@ -107,9 +94,6 @@ export interface PredictionChoices {
   stages: CEETournamentStageView[];
   match: CEETournamentMatchEntry | undefined;
   stage: CEETournamentStageView | undefined;
-  /** 这个阶段实际出线几方；后面没有阶段接着的为 null。 */
-  advancing: number | null;
-  cut: number;
   entrantId: string | undefined;
   /** 能选的选手，与选中的那一位。 */
   memberIds: string[];
@@ -133,15 +117,11 @@ export function predictionChoices(
       : [];
   const pick = (ids: readonly string[], wanted: string | null) =>
     ids.find((id) => id === wanted) ?? ids[0];
-  const stage = stages.find(({ id }) => id === draft.stageId) ?? stages[0];
-  const advancing = stage ? advancingOf(stage, context.view.stages) : null;
   return {
     matches,
     stages,
     match,
-    stage,
-    advancing,
-    cut: draft.cut ?? advancing ?? 1,
+    stage: stages.find(({ id }) => id === draft.stageId) ?? stages[0],
     entrantId: pick(match?.entrantIds ?? [], draft.entrantId),
     memberIds,
     memberId: pick(memberIds, draft.memberId),
@@ -186,18 +166,6 @@ function customSpec({ title, options, closeAt }: PredictionDraft, now: number): 
   if (new Set(lines).size !== lines.length) return wrong("有两个选项写得一样");
   if (closeAt <= now) return wrong("截止时刻要晚于现在");
   return right({ kind: "custom", title: title.trim(), options: lines, closeAt });
-}
-function stageSpec(draft: PredictionDraft, { stage, cut }: PredictionChoices): Result {
-  if (!stage) return wrong("眼下没有能猜的阶段");
-  if (draft.kind === "champion") return right({ kind: "champion", stageId: stage.id });
-  const seats = stage.seats.length;
-  const swiss = stage.format.kind === "swiss";
-  const perfect = swiss ? draft.perfect : 0;
-  const winless = swiss ? draft.winless : 0;
-  if (cut >= seats) return wrong("出线的名额要比参赛的少");
-  if (perfect > cut || winless > seats - cut)
-    return wrong("全胜的不能多过出线的，全败的不能多过淘汰的");
-  return right({ kind: "pickem", stageId: stage.id, cut, perfect, winless });
 }
 /** 选手数据的四种：单场的带上对局，整个赛事的不带。 */
 function statSpec(draft: PredictionDraft, choices: PredictionChoices): Result {
@@ -254,8 +222,9 @@ export function predictionSpec(
     case "custom":
       return customSpec(draft, now);
     case "champion":
-    case "pickem":
-      return stageSpec(draft, choices);
+      return choices.stage
+        ? right({ kind: "champion", stageId: choices.stage.id })
+        : wrong("眼下没有能猜的阶段");
     case "totalLine":
     case "totalTop":
       return statSpec(draft, choices);
@@ -277,11 +246,6 @@ export function predictionGroup({
   if (status !== "closed") return "open";
   return spec.kind === "custom" ? "answer" : "closed";
 }
-/** 大家一共押进去多少，每个选项预先垫的底不算；出线竞猜不押积分，为 0。 */
-export const predictionStakes = ({
-  spec,
-  options,
-}: Pick<CEETournamentPredictionView, "spec" | "options">): number =>
-  spec.kind === "pickem"
-    ? 0
-    : options.reduce((sum, { pool }) => sum + pool - CEE_TOURNAMENT_PURSE.seed, 0);
+/** 大家一共押进去多少，每个选项预先垫的底不算。 */
+export const predictionStakes = ({ options }: Pick<BetPrediction, "options">): number =>
+  options.reduce((sum, { pool }) => sum + pool - CEE_TOURNAMENT_PURSE.seed, 0);

@@ -1,0 +1,138 @@
+/* 硬币：本色取自主题令牌，高光与暗部由它混出来，明暗两套主题各自成立。 */
+.cee-mint {
+  --mint: var(--coin-bronze);
+  --mint-light: color-mix(in oklab, var(--mint) 72%, white);
+  --mint-bright: color-mix(in oklab, var(--mint) 38%, white);
+  --mint-deep: color-mix(in oklab, var(--mint) 66%, black);
+
+  overflow: visible;
+}
+
+.cee-mint[data-coin="silver"] {
+  --mint: var(--coin-silver);
+}
+
+.cee-mint[data-coin="gold"] {
+  --mint: var(--coin-gold);
+}
+
+.cee-mint[data-coin="diamond"] {
+  --mint: var(--coin-diamond);
+}
+
+/* 还没拿到的：只剩压印的轮廓，褪成纸面上的灰。 */
+.cee-mint[data-locked] {
+  --mint: color-mix(in oklab, var(--muted-foreground) 45%, var(--card));
+
+  opacity: 0.5;
+}
+
+.cee-mint-bright {
+  stop-color: var(--mint-bright);
+}
+
+.cee-mint-light {
+  stop-color: var(--mint-light);
+}
+
+.cee-mint-base {
+  stop-color: var(--mint);
+}
+
+.cee-mint-deep {
+  stop-color: var(--mint-deep);
+}
+
+.cee-mint [data-face="bright"] {
+  fill: var(--mint-bright);
+}
+
+.cee-mint [data-face="light"] {
+  fill: var(--mint-light);
+}
+
+.cee-mint [data-face="base"] {
+  fill: var(--mint);
+}
+
+.cee-mint [data-face="deep"] {
+  fill: var(--mint-deep);
+}
+
+/* 币边的滚齿：细密的短划围成一圈。 */
+.cee-mint-reeds {
+  fill: none;
+  stroke: var(--mint-deep);
+  stroke-width: 3;
+  stroke-dasharray: 1.14 1.14;
+  opacity: 0.55;
+}
+
+/* 浮雕：图案右下方压一道暗影，左上方提一道亮边。 */
+.cee-mint-relief {
+  filter: drop-shadow(0.8px 1px 0 var(--mint-deep)) drop-shadow(-0.4px -0.5px 0 var(--mint-bright));
+}
+
+.cee-mint-glint {
+  fill: none;
+  stroke: var(--mint-bright);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.cee-mint-shine {
+  fill: var(--mint-bright);
+  opacity: 0.5;
+}
+
+.cee-mint[data-locked] .cee-mint-shine {
+  display: none;
+}
+
+.cee-mint-stage {
+  display: block;
+  flex: none;
+  inline-size: 6rem;
+  block-size: 6rem;
+  perspective: 24rem;
+}
+
+/* ---------- 四种硬币一字排开 ---------- */
+.cee-coin-steps {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.cee-coin-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* 前一枚到这一枚之间的线：到手了才填满。 */
+.cee-coin-link {
+  position: absolute;
+  inset-block-start: 1.25rem;
+  inset-inline: calc(-50% + 1.625rem) calc(50% + 1.625rem);
+  block-size: 2px;
+  overflow: hidden;
+  background-color: var(--border);
+  border-radius: 1px;
+}
+
+.cee-coin-link > span {
+  display: block;
+  block-size: 100%;
+  background-color: var(--primary);
+  transform-origin: left;
+}
+
+@media (width >= 40rem) {
+  .cee-mint-stage {
+    inline-size: 7.5rem;
+    block-size: 7.5rem;
+  }
+}

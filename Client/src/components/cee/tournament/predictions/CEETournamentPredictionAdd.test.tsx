@@ -190,37 +190,7 @@ describe("猜一个阶段", () => {
     const { view } = await adding("league", "champion");
     const last = view.stages.at(-1)!;
     await choose("哪个阶段", last.name);
-    expect(screen.queryByRole("spinbutton", { name: "出线几方" })).toBeNull();
     expect(await opened()).toEqual([{ kind: "champion", stageId: last.id }]);
-  });
-
-  it("哪几方出线：换了阶段，出线的名额回到那个阶段实际的", async () => {
-    const { view } = await adding("drawn", "pickem");
-    const [first, second] = view.stages.filter(({ format }) => format.kind === "league");
-    const cut = () => screen.getByRole("spinbutton", { name: "出线几方" });
-    expect(cut()).toHaveValue("2");
-    await more("出线几方");
-    expect(await opened()).toEqual([
-      { kind: "pickem", stageId: first!.id, cut: 3, perfect: 0, winless: 0 },
-    ]);
-    await choose("哪个阶段", second!.name);
-    expect(cut()).toHaveValue("2");
-    expect(await opened()).toEqual([
-      { kind: "pickem", stageId: second!.id, cut: 2, perfect: 0, winless: 0 },
-    ]);
-  });
-
-  it("瑞士轮的还能另猜几个全胜、几个全败，各不超过出线与淘汰的", async () => {
-    const { view } = await adding("signup", "pickem");
-    const swiss = view.stages.find(({ format }) => format.kind === "swiss")!;
-    expect(swiss.seats).toHaveLength(4);
-    await more("另外猜几个全胜");
-    expect(screen.getByRole("button", { name: "增加另外猜几个全胜" })).toBeDisabled();
-    await more("另外猜几个全败");
-    await more("另外猜几个全败");
-    expect(await opened()).toEqual([
-      { kind: "pickem", stageId: swiss.id, cut: 1, perfect: 1, winless: 2 },
-    ]);
   });
 
   it("没有能猜的阶段：不列空的下拉，说明原因", async () => {

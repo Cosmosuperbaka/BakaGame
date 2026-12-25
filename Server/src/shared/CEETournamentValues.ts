@@ -72,10 +72,19 @@ export const CEE_TOURNAMENT_PURSE = {
   minStake: 10,
   /** 每个选项预先放进去的底池：没几个人押时倍率也不会太离谱。 */
   seed: 100,
-  /** 出线竞猜挑对一个出线的、挑对一个全胜或全败的。 */
-  advance: 50,
-  streak: 100,
+  /** 硬币每升一级发多少，依次是升到银币、金币、钻石币。 */
+  upgrades: [200, 400, 800],
 } as const;
+/** 硬币竞猜的四种硬币，从低到高。参加就有铜币。 */
+export const CEE_TOURNAMENT_COINS = ["bronze", "silver", "gold", "diamond"] as const;
+export type CEETournamentCoin = (typeof CEE_TOURNAMENT_COINS)[number];
+/**
+ * 升到银币、金币、钻石币各要猜过几个阶段。有阶段作废之后，要求跟着降到剩下的个数，
+ * 不然谁都升不满。服务端结算与页面上的显示用同一条。
+ */
+export const ceeTournamentCoinTiers = (tiers: readonly number[], live: number): number[] =>
+  tiers.map((tier) => Math.max(1, Math.min(tier, live)));
+
 /**
  * 押对的一注派回多少：全部彩池由押对的几个选项平分，再按各人在那一项里的份额分；至少拿回本金。
  * 服务端结算与页面上的预估用同一条。

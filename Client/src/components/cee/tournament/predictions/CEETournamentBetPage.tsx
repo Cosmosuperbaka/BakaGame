@@ -1,0 +1,153 @@
+import { Coins } from "lucide-react";
+import type { CEETournamentPredictionsView, CEETournamentWalletView } from "@bakagame/shared";
+import { CEE_TOURNAMENT_PURSE as PURSE } from "@bakagame/shared/values";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
+import { betIds, shelfOf } from "@/lib/tournament/Betting";
+import type { BetPrediction } from "@/lib/tournament/Predictions";
+import { CEETournamentEmpty, CEETournamentSection } from "../CEETournamentShell";
+import { CEETournamentBetResults } from "./CEETournamentBetResults";
+import { CEETournamentHowTo } from "./CEETournamentHowTo";
+import { CEETournamentMarkets } from "./CEETournamentMarkets";
+import { CEETournamentPurseBoard } from "./CEETournamentPurseBoard";
+import { CEETournamentWallet } from "./CEETournamentWallet";
+
+const RULES = [
+  `每人一开始有 ${PURSE.start} 积分，开赛之后每天还能来捡 ${PURSE.daily}。`,
+  "押中了，拿回押的积分 × 截止时的倍率；截止前倍率会变。押的人越少倍率越高，最低 1 倍，不会亏。",
+  "一项只能押一个选项，押了不能改，可以加注。",
+  "第一场会影响结果的对局开出第一题时截止，提前或推迟开打都跟着走。",
+  "数据正好等于那条界线、对局取消、没打完就裁定，或主办方作废的，押的都退回。",
+  "打完以后改判的，猜谁赢、猜名次按新赛果重新算，比分和数据仍按打出来的。",
+  "猜谁的 Rating 这类平均数最高时，打的题不到最多那个人四分之一的不算。",
+  "参赛选手只能押自己赢，自己上场的比分和数据不能押。",
+  "斩杀线是每天都来捡、一注不押会有的积分。比它少就算被斩杀，只是个记号，照样能押。",
+  "积分只在这个赛事里有用，充不了，也提不出来。",
+];
+
+/** 看哪些：能参加的、自己参加的、截止了的。 */
+type Shown = "open" | "mine" | "done";
+const GUIDE_TEXT: Record<Shown, string> = {
+  open: "点一个选项押积分。押中了，拿回押的积分 × 截止时的倍率；截止前倍率会变。",
+  mine: "押过的还能加注，不能改押别的。",
+  done: "打完自动结算；主办方出的题，等主办方公布。",
+};
+const EMPTY_TEXT: Record<Shown, string> = {
+  open: "现在没有能参加的，等主办方开新的。",
+  mine: "你还没参加过，挑一项试试。",
+  done: "还没有截止的。",
+};
+
+/** 按对局归组；有了结果的收成一行一项。 */
+function Shelf({
+  predictions,
+  late,
+  wallet,
+  empty,
+}: {
+  predictions: readonly BetPrediction[];
+  late: ReadonlySet<string>;
+  wallet: CEETournamentWalletView | null;
+  empty: string;
+}) {
+  if (!predictions.length) return <CEETournamentEmpty icon={Coins}>{empty}</CEETournamentEmpty>;
+  const settled = predictions.filter((prediction) => shelfOf(prediction) === "settled");
+  const active = predictions.filter((prediction) => shelfOf(prediction) !== "settled");
+  return (
+    <div className="space-y-6">
+      {active.length ? (
+        <CEETournamentMarkets predictions={active} late={late} wallet={wallet} />
+      ) : null}
+      {settled.length ? (
+        <CEETournamentSection title="已有结果" hint={`${settled.length} 项`}>
+          <CEETournamentBetResults predictions={settled} wallet={wallet} />
+        </CEETournamentSection>
+      ) : null}
+    </div>
+  );
+}
+
+/** 押积分：上面是钱包，左边挑一项押，右边是财富榜。 */
+export function CEETournamentBetPage({
+  data: { board, gamblers, killLine },
+  predictions,
+  late,
+  wallet,
+}: {
+  data: Pick<CEETournamentPredictionsView, "board" | "gamblers" | "killLine">;
+  predictions: readonly BetPrediction[];
+  /** 看着它们截止的几项。 */
+  late: ReadonlySet<string>;
+  wallet: CEETournamentWalletView | null;
+}) {
+  const [params, setParams] = useTabSearchParams();
+  const joined = betIds(wallet);
+  // 和页签上的数字同一个口径：等人选定下来的还押不了，不算。
+  const joinable = predictions.filter(({ status }) => status === "open").length;
+  const shelves: Record<Shown, BetPrediction[]> = {
+    open: predictions.filter(
+      (prediction) => shelfOf(prediction) === "open" || late.has(prediction.id)
+    ),
+    mine: predictions.filter(({ id }) => joined.has(id)),
+    done: predictions.filter((prediction) => shelfOf(prediction) !== "open"),
+  };
+  const options: { value: Shown; label: string }[] = [
+    { value: "open", label: `可以参加 ${joinable}` },
+    ...(wallet ? [{ value: "mine" as const, label: `我参加的 ${shelves.mine.length}` }] : []),
+    { value: "done", label: `已截止 ${shelves.done.length}` },
+  ];
+  const fallback = shelves.open.length || !shelves.done.length ? "open" : "done";
+  const shown = options.find(({ value }) => value === params.get("show"))?.value ?? fallback;
+  // 都截止了、或一项都没有时，不用再教怎么参加。
+  const taught =
+    shown === "done"
+      ? shelves.done.length > 0
+      : shelves[shown].some(({ status }) => status === "open");
+  const show = (value: Shown) =>
+    setParams(
+      (current) => {
+        current.set("show", value);
+        return current;
+      },
+      { replace: true }
+    );
+  return (
+    <div className="space-y-6">
+      <CEETournamentWallet wallet={wallet} gamblers={gamblers} killLine={killLine} />
+      <div className="cee-betting">
+        <div className="min-w-0 space-y-4">
+          {predictions.length ? (
+            <>
+              <SegmentedControl
+                aria-label="看哪些预测"
+                value={shown}
+                options={options}
+                onValueChange={show}
+              />
+              {taught ? (
+                <CEETournamentHowTo rules={RULES}>{GUIDE_TEXT[shown]}</CEETournamentHowTo>
+              ) : null}
+              <Shelf
+                key={shown}
+                predictions={shelves[shown]}
+                late={late}
+                wallet={wallet}
+                empty={EMPTY_TEXT[shown]}
+              />
+            </>
+          ) : (
+            <CEETournamentEmpty icon={Coins}>
+              主办方还没开过预测。开了之后，这里能猜谁赢、比分多少、谁的数据最好。
+            </CEETournamentEmpty>
+          )}
+        </div>
+        <CEETournamentPurseBoard
+          board={board}
+          gamblers={gamblers}
+          killLine={killLine}
+          wallet={wallet}
+        />
+      </div>
+    </div>
+  );
+}

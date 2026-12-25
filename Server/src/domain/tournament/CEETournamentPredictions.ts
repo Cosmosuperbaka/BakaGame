@@ -10,6 +10,7 @@ import {
   isCEETournamentAverageMetric,
   totalCEETournamentStats,
   type CEETournamentBestOf,
+  type CEETournamentBetSpec,
   type CEETournamentMargin,
   type CEETournamentMatchResult,
   type CEETournamentMatchStats,
@@ -65,7 +66,7 @@ function relatedMatches(record: CEETournamentRecord, spec: Spec): CEETournamentM
       return [];
     case "pickem":
     case "champion": {
-      // 出线竞猜要等各方都定下来才能挑，那时上游已经打完，只看这个阶段自己。
+      // 硬币竞猜要等各方都定下来才能挑，那时上游已经打完，只看这个阶段自己。
       const stageIds =
         spec.kind === "pickem"
           ? new Set([spec.stageId])
@@ -105,14 +106,14 @@ function isAbandoned(record: CEETournamentRecord, spec: Spec, now: number): bool
 // ---------- 能不能开 ----------
 
 function pickemProblem(
-  { cut, perfect, winless }: SpecOf<"pickem">,
+  { cut, perfect, winless, pass }: SpecOf<"pickem">,
   { stage, seats }: CEETournamentStageState
 ): string | null {
   if (cut >= seats.length) return "出线的名额要比参赛的少";
   if (stage.format.kind !== "swiss" && perfect + winless > 0) return "只有瑞士轮能猜全胜与全败";
-  return perfect > cut || winless > seats.length - cut
-    ? "全胜的不能多过出线的，全败的不能多过淘汰的"
-    : null;
+  if (perfect > cut || winless > seats.length - cut)
+    return "全胜的不能多过出线的，全败的不能多过淘汰的";
+  return pass > cut + winless ? "要猜对的个数不能多过能挑的" : null;
 }
 function matchProblem(
   record: CEETournamentRecord,
@@ -171,7 +172,7 @@ function timingProblem(record: CEETournamentRecord, spec: Spec, now: number): st
   const busy = related.some(isPlaying) ? "有相关的对局正在打，等它打完再开" : null;
   switch (spec.kind) {
     case "pickem":
-      return related.some(isBegun) ? "这个阶段已经开打，不能再开出线竞猜" : null;
+      return related.some(isBegun) ? "这个阶段已经开打，不能再开竞猜" : null;
     case "champion":
       return firstOf(stageStateOf(record, spec.stageId)!) ? "这个阶段的头名已经决出" : busy;
     case "totalLine":
@@ -182,8 +183,15 @@ function timingProblem(record: CEETournamentRecord, spec: Spec, now: number): st
   }
 }
 
+/** 现在开这一项有什么问题；开得了为 null。 */
+export const ceeTournamentPredictionProblem = (
+  record: CEETournamentRecord,
+  spec: Spec,
+  now: number
+): string | null => basisProblem(record, spec) ?? timingProblem(record, spec, now);
+
 const roundLine = (line: number) => Math.round(line * 100) / 100;
-function cleanSpec(spec: Spec): Spec {
+function cleanSpec(spec: CEETournamentBetSpec): CEETournamentBetSpec {
   if ("line" in spec) return { ...spec, line: roundLine(spec.line) };
   if (spec.kind !== "custom") return spec;
   const options = spec.options.map((option) =>
@@ -198,14 +206,30 @@ function cleanSpec(spec: Spec): Spec {
   };
 }
 
+/** 刚开出来的一项。 */
+export const newCEETournamentPrediction = (
+  id: string,
+  spec: Spec,
+  createdAt: number
+): CEETournamentPredictionRecord => ({
+  id,
+  spec,
+  createdAt,
+  closed: null,
+  answer: null,
+  cancelled: null,
+});
+export function requireCEETournamentPredictionRoom(count: number): void {
+  if (count > LIMITS.predictions)
+    throw new AppError("TOURNAMENT_FULL", `一个赛事最多开 ${LIMITS.predictions} 项预测`);
+}
 export function createCEETournamentPredictions(
   record: CEETournamentRecord,
-  specs: readonly Spec[],
+  specs: readonly CEETournamentBetSpec[],
   now: number,
   createId: () => string
 ): CEETournamentRecord {
-  if (record.predictions.length + specs.length > LIMITS.predictions)
-    throw new AppError("TOURNAMENT_FULL", `一个赛事最多开 ${LIMITS.predictions} 项预测`);
+  requireCEETournamentPredictionRoom(record.predictions.length + specs.length);
   // 逐项加入再查下一项：同一批里重复的会在这里被拦下。
   return specs.reduce((current, input) => {
     const spec = cleanSpec(input);
@@ -213,16 +237,9 @@ export function createCEETournamentPredictions(
       current.predictions.some((entry) => !entry.cancelled && isDeepStrictEqual(entry.spec, spec))
     )
       throw new AppError("PREDICTION_EXISTS", "已经开过一样的预测了");
-    const problem = basisProblem(current, spec) ?? timingProblem(current, spec, now);
+    const problem = ceeTournamentPredictionProblem(current, spec, now);
     if (problem) throw new AppError("INVALID_PREDICTION", problem);
-    const prediction = {
-      id: createId(),
-      spec,
-      createdAt: now,
-      closed: null,
-      answer: null,
-      cancelled: null,
-    };
+    const prediction = newCEETournamentPrediction(createId(), spec, now);
     return { ...current, predictions: [...current.predictions, prediction] };
   }, record);
 }
@@ -290,7 +307,7 @@ function currentOptions(record: CEETournamentRecord, spec: Spec): string[] {
       return ["over", "under"];
   }
 }
-/** 候选定下来没有：出线竞猜要各方都到齐，头名至少要有两方可选。 */
+/** 候选定下来没有：硬币竞猜要各方都到齐，头名至少要有两方可选。 */
 function isReady(record: CEETournamentRecord, spec: Spec, options: readonly string[]): boolean {
   if (spec.kind === "pickem")
     return options.length === stageStateOf(record, spec.stageId)!.seats.length;
@@ -434,12 +451,15 @@ export function syncCEETournamentPredictions(
   return same ? after : { ...after, predictions };
 }
 
+/** 主办方要动的一项。硬币竞猜的各阶段只跟着整份设置走，不能单独截止或删掉。 */
 function requirePrediction(
   record: CEETournamentRecord,
   predictionId: string
 ): CEETournamentPredictionRecord {
   const prediction = record.predictions.find((entry) => entry.id === predictionId);
   if (!prediction) throw new AppError("PREDICTION_NOT_FOUND", "这一项预测已经删掉了");
+  if (prediction.spec.kind === "pickem")
+    throw new AppError("INVALID_PREDICTION", "硬币竞猜要在它自己的设置里改");
   return prediction;
 }
 const patchPrediction = (
@@ -496,7 +516,7 @@ export interface CEETournamentPredictionOutcome {
   /** void：作废，押的全部退回，原因写在 note。 */
   readonly status: Extract<CEETournamentPredictionStatus, "settled" | "void">;
   readonly winners: readonly string[];
-  /** 出线竞猜里全胜与全败的各方。 */
+  /** 硬币竞猜里全胜与全败的各方。 */
   readonly perfect: readonly string[];
   readonly winless: readonly string[];
   readonly note: string | null;

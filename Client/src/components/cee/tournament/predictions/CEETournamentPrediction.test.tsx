@@ -1,27 +1,22 @@
-import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/Tooltip";
-import { tournamentEntrants } from "@/lib/tournament/Entrants";
-import {
-  predictionDraft,
-  predictionChoices,
-  type PredictionDraft,
-} from "@/lib/tournament/PredictionDraft";
+import { isBetPrediction } from "@/lib/tournament/Predictions";
 import { CEETournamentStoryScope } from "@/stories/CEETournamentStoryScope";
-import { panelScene, tournamentScene } from "@/stories/fixtures/CEETournament";
+import { panelScene, tournamentScene, type PanelMoment } from "@/stories/fixtures/CEETournament";
 import { CEETournamentBetResults } from "./CEETournamentBetResults";
 import { CEETournamentMarket } from "./CEETournamentMarket";
 import { CEETournamentPredictionAnswer } from "./CEETournamentPredictionAnswer";
-import { CEETournamentPredictionFields } from "./CEETournamentPredictionFields";
 import { CEETournamentPredictionList } from "./CEETournamentPredictionList";
 
+const betsIn = (moment: PanelMoment) => {
+  const { predictions, wallet } = panelScene(moment);
+  return { predictions: predictions.predictions.filter(isBetPrediction), wallet };
+};
+
 it("公布结果：选中的写进按钮，改主意选「都不算」就换成退回", async () => {
-  const custom = panelScene("betting").predictions.predictions.find(
-    ({ spec }) => spec.kind === "custom"
-  )!;
+  const custom = betsIn("betting").predictions.find(({ spec }) => spec.kind === "custom")!;
   render(
     <CEETournamentStoryScope scene={tournamentScene("playoffs", "manager")}>
       <CEETournamentPredictionAnswer open origin={null} prediction={custom} onClose={() => {}} />
@@ -43,11 +38,11 @@ it("公布结果：选中的写进按钮，改主意选「都不算」就换成�
 });
 
 it("同一场的几项写着同一句说明时，只在这一组开头写一次", () => {
-  const { predictions, wallet } = panelScene("finished");
+  const { predictions, wallet } = betsIn("finished");
   const note = "这一场改判了";
-  const spec = predictions!.predictions.map(({ spec }) => spec).find((entry) => "matchId" in entry);
+  const spec = predictions.map(({ spec }) => spec).find((entry) => "matchId" in entry);
   const matchId = spec && "matchId" in spec ? spec.matchId : "";
-  const rows = predictions!.predictions
+  const rows = predictions
     .filter((entry) => "matchId" in entry.spec && entry.spec.matchId === matchId)
     .map((entry) => ({ ...entry, note }));
   expect(rows.length).toBeGreaterThan(1);
@@ -60,8 +55,8 @@ it("同一场的几项写着同一句说明时，只在这一组开头写一次"
 });
 
 it("押过的一项同时写着押了多少和几个人押", () => {
-  const { predictions, wallet } = panelScene("betting");
-  const winner = predictions!.predictions.find(
+  const { predictions, wallet } = betsIn("betting");
+  const winner = predictions.find(
     ({ id, spec }) =>
       spec.kind === "winner" && wallet!.bets.some(({ predictionId }) => predictionId === id)
   )!;
@@ -78,7 +73,7 @@ it("押过的一项同时写着押了多少和几个人押", () => {
 });
 
 it("管理列表里还没人押的不写押了多少", () => {
-  const { predictions } = panelScene("betting").predictions!;
+  const { predictions } = betsIn("betting");
   const winner = predictions.find(
     ({ spec, status }) => spec.kind === "winner" && status === "open"
   )!;
@@ -98,7 +93,7 @@ it("管理列表里还没人押的不写押了多少", () => {
 });
 
 it("等着公布结果的排在推荐前面，其余在推荐后面", () => {
-  const { predictions } = panelScene("betting").predictions!;
+  const { predictions } = betsIn("betting");
   const custom = predictions.find(({ spec }) => spec.kind === "custom")!;
   const shown = [custom, { ...custom, id: "answer", status: "closed" as const }];
   const { container } = render(
@@ -112,41 +107,4 @@ it("等着公布结果的排在推荐前面，其余在推荐后面", () => {
   expect(text.indexOf("等你公布结果")).toBeGreaterThanOrEqual(0);
   expect(text.indexOf("等你公布结果")).toBeLessThan(text.indexOf("推荐的几项"));
   expect(text.indexOf("推荐的几项")).toBeLessThan(text.indexOf("正开着"));
-});
-
-it("出线竞猜改了名额，提醒这个阶段实际出线几方", () => {
-  const scene = tournamentScene("drawn", "manager");
-  const context = { view: scene.view, entrants: tournamentEntrants(scene.view) };
-  const onChange = vi.fn();
-  function Fields({ cut }: Pick<PredictionDraft, "cut">) {
-    const [draft] = useState<PredictionDraft>(() => ({
-      ...predictionDraft(Date.now()),
-      kind: "pickem",
-      cut,
-    }));
-    return (
-      <CEETournamentPredictionFields
-        draft={draft}
-        choices={predictionChoices(draft, context)}
-        onChange={onChange}
-      />
-    );
-  }
-  const show = (cut: number | null) =>
-    render(
-      <MemoryRouter>
-        <TooltipProvider>
-          <CEETournamentStoryScope scene={scene}>
-            <Fields cut={cut} />
-          </CEETournamentStoryScope>
-        </TooltipProvider>
-      </MemoryRouter>
-    );
-  const { unmount } = show(null);
-  expect(screen.queryByRole("status")).toBeNull();
-  unmount();
-  show(3);
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "这个阶段实际出线 2 方，这样开的话按前 3 名算猜对。"
-  );
 });

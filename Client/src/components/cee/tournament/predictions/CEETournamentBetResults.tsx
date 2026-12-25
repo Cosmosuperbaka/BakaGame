@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { Check, Undo2, X } from "lucide-react";
-import type { CEETournamentPredictionView, CEETournamentWalletView } from "@bakagame/shared";
+import type { CEETournamentWalletView } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
 import { groupPredictions, sharedNote } from "@/lib/tournament/Betting";
 import {
@@ -8,6 +8,7 @@ import {
   predictionOption,
   predictionPlace,
   predictionTitle,
+  type BetPrediction,
 } from "@/lib/tournament/Predictions";
 import { useCEETournamentScope } from "../CEETournamentScope";
 
@@ -40,7 +41,7 @@ function Result({
   common,
   wallet,
 }: {
-  prediction: CEETournamentPredictionView;
+  prediction: BetPrediction;
   /** 这一组开头已经写过的说明。 */
   common: string | null;
   wallet: CEETournamentWalletView | null;
@@ -83,7 +84,7 @@ export function CEETournamentBetResults({
   predictions,
   wallet,
 }: {
-  predictions: readonly CEETournamentPredictionView[];
+  predictions: readonly BetPrediction[];
   wallet: CEETournamentWalletView | null;
 }) {
   const [all, setAll] = useState(false);

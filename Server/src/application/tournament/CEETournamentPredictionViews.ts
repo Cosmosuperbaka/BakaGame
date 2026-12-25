@@ -13,6 +13,7 @@ import {
 import {
   blankCEETournamentWallet,
   canClaimCEETournament,
+  readCEETournamentKillLine,
   readCEETournamentPurse,
   type CEETournamentMarket,
   type CEETournamentRankedPurse,
@@ -21,12 +22,15 @@ import { ceeTournamentGamblerOf, type CEETournamentVisitor } from "./CEETourname
 import type { CEETournamentRuntime } from "./CEETournamentRuntime";
 
 export const ceeTournamentPredictionsView = (
-  { id }: CEETournamentRecord,
+  record: CEETournamentRecord,
   market: CEETournamentMarket,
-  ranked: ReadonlyMap<string, CEETournamentRankedPurse>
+  ranked: ReadonlyMap<string, CEETournamentRankedPurse>,
+  now: number
 ): CEETournamentPredictionsView => ({
-  tournamentId: id,
-  predictions: [...market.values()].map(
+  tournamentId: record.id,
+  revision: record.revision,
+  coin: record.coin ?? null,
+  predictions: [...market.entries.values()].map(
     ({ prediction, status, closesAt, pools, backers, outcome }) => ({
       id: prediction.id,
       spec: prediction.spec,
@@ -51,7 +55,15 @@ export const ceeTournamentPredictionsView = (
   ),
   board: [...ranked.values()]
     .slice(0, CEE_TOURNAMENT_LIMITS.purseBoard)
-    .map(({ name, rank, worth, purse: { won, settled } }) => ({ name, rank, worth, won, settled })),
+    .map(({ name, rank, worth, purse: { won, settled, coin } }) => ({
+      name,
+      rank,
+      worth,
+      won,
+      settled,
+      coin,
+    })),
+  killLine: readCEETournamentKillLine(record, now),
   gamblers: ranked.size,
 });
 
@@ -65,7 +77,8 @@ export function ceeTournamentWalletView(
   const own = ranked.get(visitor.accountId);
   // 还没参加过的人手里也有起手的钱，只是没上榜。
   const wallet = wallets.get(visitor.accountId) ?? blankCEETournamentWallet("");
-  const { balance, staked, bets, picks } = own?.purse ?? readCEETournamentPurse(market, wallet);
+  const { balance, staked, bets, coin, picks } =
+    own?.purse ?? readCEETournamentPurse(market, wallet);
   const gambler = ceeTournamentGamblerOf(record, visitor);
   return {
     tournamentId: record.id,
@@ -76,9 +89,10 @@ export function ceeTournamentWalletView(
     rank: own?.rank ?? null,
     name: own?.name ?? null,
     bets: [...bets],
+    coin,
     picks: [...picks],
     limits: Object.fromEntries(
-      [...market].flatMap(([id, state]) => {
+      [...market.entries].flatMap(([id, state]) => {
         const allowed = limitCEETournamentPrediction(record, state, gambler);
         return allowed === null ? [] : [[id, allowed]];
       })

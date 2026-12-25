@@ -1,5 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { CEETournamentPredictionView, CEETournamentWalletView } from "@bakagame/shared";
+import type {
+  CEETournamentPredictionsView,
+  CEETournamentPredictionView,
+  CEETournamentView,
+  CEETournamentWalletView,
+} from "@bakagame/shared";
 import {
   ceeTournamentOwnDraft,
   ceeTournamentPickKey,
@@ -26,30 +31,42 @@ const betting = (
     query = "",
     wallet = (own) => own,
     change = (prediction) => prediction,
+    data = (own) => own,
+    tournament = (view) => view,
   }: {
     query?: string;
+    data?: (own: CEETournamentPredictionsView) => CEETournamentPredictionsView;
+    tournament?: (view: CEETournamentView) => CEETournamentView;
     /** 逐项改出故事数据里没有的局面。 */
     change?: (prediction: CEETournamentPredictionView) => CEETournamentPredictionView;
     wallet?: (own: CEETournamentWalletView) => CEETournamentWalletView | null;
   } = {}
 ) => {
   const scene = panelScene(panel);
-  const predictions = scene.predictions.predictions.map(change);
-  const open = predictions.filter(({ status }) => status === "open").length;
+  const panelData = data({
+    ...scene.predictions,
+    predictions: scene.predictions.predictions.map(change),
+  });
+  const open = panelData.predictions.filter(({ status }) => status === "open").length;
   return tournamentPageScene(moment, {
     tab: "predictions",
     query,
     // 两份数据不是同一刻导出的，页签上的数目照这一页的写。
-    alter: ({ view, self }) => ({ view: { ...view, predictions: open }, self }),
-    more: () => ({
-      predictions: { ...scene.predictions, predictions },
-      wallet: wallet(scene.wallet!),
-    }),
+    alter: ({ view, self }) => ({ view: { ...tournament(view), predictions: open }, self }),
+    more: () => ({ predictions: panelData, wallet: wallet(scene.wallet!) }),
   });
 };
 
 export const 可以参加: Story = betting("playoffs", "betting", {
   wallet: (own) => ({ ...own, claimable: true, bets: own.bets.slice(0, 4) }),
+});
+/** 每日保底开赛之后才能领，先写明。 */
+export const 还没开赛: Story = betting("signup", "betting", {
+  data: (own) => ({
+    ...own,
+    predictions: own.predictions.filter(({ spec }) => spec.kind === "custom"),
+  }),
+  wallet: (own) => ({ ...own, claimable: false, bets: [] }),
 });
 export const 我参加的: Story = betting("playoffs", "betting", { query: "?show=mine" });
 export const 等结果: Story = betting("playoffs", "playoffs", { query: "?show=done" });
@@ -65,14 +82,53 @@ export const 有些不能押: Story = betting("playoffs", "betting", {
     return { ...own, bets: [], limits: Object.fromEntries(limits) };
   },
 });
-export const 出线竞猜: Story = betting("major", "pickemOpen");
-export const 出线竞猜还没挑: Story = betting("major", "pickemOpen", {
-  wallet: (own) => ({ ...own, picks: [] }),
+export const 硬币竞猜: Story = betting("major", "pickemOpen");
+const untouched = (own: CEETournamentWalletView) => ({ ...own, coin: null, picks: [] });
+export const 硬币竞猜还没挑: Story = betting("major", "pickemOpen", { wallet: untouched });
+export const 硬币竞猜没登录: Story = betting("major", "pickemOpen", { wallet: () => null });
+export const 硬币竞猜已截止: Story = betting("major", "pickem");
+/** 第一个阶段过了，升到银币，轮到挑下一个阶段。 */
+export const 硬币升级: Story = betting("major", "pickemPassed");
+export const 硬币竞猜都打完了: Story = betting("major", "pickemFinished");
+/** 阶段再多一个，三级都能升，手里已经是最高的。 */
+export const 硬币最高级: Story = betting("major", "pickemFinished", {
+  tournament: (view) => ({
+    ...view,
+    stages: [...view.stages, { ...view.stages.at(-1)!, id: "last", name: "总决赛" }],
+  }),
+  data: (own) => {
+    const last = own.predictions.at(-1)!;
+    return {
+      ...own,
+      coin: { tiers: [1, 2, 3] },
+      predictions: [
+        ...own.predictions,
+        {
+          ...last,
+          id: "last",
+          spec: { kind: "pickem", stageId: "last", cut: 1, perfect: 0, winless: 0, pass: 1 },
+          winners: last.winners.slice(0, 1),
+        },
+      ],
+    };
+  },
+  wallet: (own) => ({
+    ...own,
+    coin: "diamond",
+    picks: [
+      ...own.picks,
+      {
+        predictionId: "last",
+        picks: { perfect: [], advance: own.picks.at(-1)!.picks.advance.slice(0, 1), winless: [] },
+        right: 1,
+        passed: true,
+      },
+    ],
+  }),
 });
-export const 出线竞猜已截止: Story = betting("major", "pickem");
 /** 首轮对上的两方放进了同一格，还没保存。 */
-const clashing = betting("major", "pickemOpen", { wallet: (own) => ({ ...own, picks: [] }) });
-export const 出线竞猜对上了: Story = {
+const clashing = betting("major", "pickemOpen", { wallet: untouched });
+export const 硬币竞猜对上了: Story = {
   ...clashing,
   beforeEach: () => {
     clashing.beforeEach();

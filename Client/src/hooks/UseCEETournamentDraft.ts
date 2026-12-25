@@ -32,7 +32,7 @@ export interface CEETournamentDraft<T> {
 /** 推送带来新的一号以后，草稿算是照着哪一份改的。 */
 function basisOf(draft: CEETournamentDraftBasis, saved: string, latest: number) {
   const { base, revision, stored, refused } = draft;
-  // 四张表共用一个修订号：这张表的内容没变，就只是别的表动过，跟上就行。存好以后又接着改的、
+  // 几张表共用一个修订号：这张表的内容没变，就只是别的表动过，跟上就行。存好以后又接着改的、
   // 被拒后看过说明的，往后也算照着新的这一份。其余的停在原来那一号，交上去由服务端拦下。
   return latest !== revision && (saved === base || stored !== null || refused)
     ? { base: saved, revision: latest, stored: null, refused: false }

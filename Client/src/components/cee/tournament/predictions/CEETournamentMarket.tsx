@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Lock } from "lucide-react";
-import type { CEETournamentPredictionView, CEETournamentWalletView } from "@bakagame/shared";
+import type { CEETournamentWalletView } from "@bakagame/shared";
 import { CollapsibleRegion } from "@/components/ui/Collapsible";
 import { optionTappable } from "@/lib/motion/Feedback";
 import { dropIn, readoutSwap } from "@/lib/motion/NamedMoves";
@@ -17,6 +17,7 @@ import {
   predictionDetail,
   predictionOption,
   predictionTitle,
+  type BetPrediction,
   type PredictionContext,
 } from "@/lib/tournament/Predictions";
 import { cn } from "@/lib/Utils";
@@ -128,7 +129,7 @@ export function CEETournamentMarket({
   closing,
   late,
 }: {
-  prediction: CEETournamentPredictionView;
+  prediction: BetPrediction;
   wallet: CEETournamentWalletView | null;
   /** 同一组里截止时刻不一样时，各写各的。 */
   closing: boolean;

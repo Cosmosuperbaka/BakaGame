@@ -1,14 +1,17 @@
 import { useId, useState } from "react";
 import { motion } from "framer-motion";
 import { Check } from "lucide-react";
-import type { CEETournamentPredictionView } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
 import { SettingTextArea } from "@/components/common/room/settings/TextFields";
 import { Dialog, DialogContent } from "@/components/ui/Dialog";
 import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
 import { optionTappable } from "@/lib/motion/Feedback";
 import type { OriginPoint } from "@/lib/motion/Origin";
-import { predictionOption, predictionTitle } from "@/lib/tournament/Predictions";
+import {
+  predictionOption,
+  predictionTitle,
+  type BetPrediction,
+} from "@/lib/tournament/Predictions";
 import { cn } from "@/lib/Utils";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentScope } from "../CEETournamentScope";
@@ -66,7 +69,7 @@ function AnswerForm({
   prediction: { id, spec, options, winners, status, note: known },
   onClose,
 }: {
-  prediction: CEETournamentPredictionView;
+  prediction: BetPrediction;
   onClose: () => void;
 }) {
   const { view, entrants } = useCEETournamentScope();
@@ -157,7 +160,7 @@ export function CEETournamentPredictionAnswer({
 }: {
   open: boolean;
   origin: OriginPoint | null;
-  prediction: CEETournamentPredictionView | null;
+  prediction: BetPrediction | null;
   onClose: () => void;
 }) {
   return (

@@ -75,7 +75,8 @@ export type MatchMoment =
   | "clock"
   | "picking"
   | "pickMotion";
-export type PanelMoment = "betting" | "playoffs" | "finished" | "pickemOpen" | "pickem";
+export type PanelMoment =
+  "betting" | "playoffs" | "finished" | "pickemOpen" | "pickem" | "pickemPassed" | "pickemFinished";
 
 interface Moment<T> {
   now: number;

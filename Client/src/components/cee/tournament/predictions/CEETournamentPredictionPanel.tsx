@@ -6,15 +6,29 @@ import { Button } from "@/components/ui/Button";
 import { originOfEvent } from "@/hooks/UseOriginTracker";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import { tournamentManagePath } from "@/lib/tournament/Labels";
-import { predictionKey, suggestedPredictions } from "@/lib/tournament/Predictions";
+import {
+  isBetPrediction,
+  predictionKey,
+  suggestedPredictions,
+  type BetPrediction,
+} from "@/lib/tournament/Predictions";
+import { isStageBegun, pickableStages } from "@/lib/tournament/Pickem";
+import { predictionGroup } from "@/lib/tournament/PredictionDraft";
+import {
+  ceeTournamentDraftKey,
+  useCEETournamentDraftStore,
+} from "@/stores/UseCEETournamentDraftStore";
 import { CEETournamentPanel } from "../CEETournamentPanel";
+import { CEETournamentPickemSettings } from "./CEETournamentPickemSettings";
+import { CEETournamentPlays } from "./CEETournamentPlays";
 import { CEETournamentPredictionAdd } from "./CEETournamentPredictionAdd";
 import { CEETournamentPredictionList } from "./CEETournamentPredictionList";
 import { CEETournamentPredictionSuggest } from "./CEETournamentPredictionSuggest";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentEmpty } from "../CEETournamentShell";
 
-function Panel({ data: { predictions } }: { data: CEETournamentPredictionsView }) {
+/** 押积分的：等着公布结果的最急，其次是推荐开的，再管已经开了的。 */
+function Bets({ predictions }: { predictions: readonly BetPrediction[] }) {
   const { view, entrants } = useCEETournamentScope();
   const [adding, setAdding] = useState<{ open: boolean; origin: OriginPoint | null }>({
     open: false,
@@ -28,7 +42,7 @@ function Panel({ data: { predictions } }: { data: CEETournamentPredictionsView }
     <div className="space-y-6">
       <div className="flex items-center gap-4">
         <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-          大家在「立即捡钱」里用积分猜，积分只在这个赛事里有用。
+          大家拿积分押，按截止时的倍率派回；积分只在这个赛事里有用。
         </p>
         <Button
           variant="outline"
@@ -64,7 +78,40 @@ function Panel({ data: { predictions } }: { data: CEETournamentPredictionsView }
   );
 }
 
-/** 预测：等着公布结果的最急，其次是推荐开的，再管已经开了的。数据只在开着这一页时才推来。 */
+function Panel({ data }: { data: CEETournamentPredictionsView }) {
+  const { view } = useCEETournamentScope();
+  const unsaved = useCEETournamentDraftStore(
+    ({ drafts }) => drafts[ceeTournamentDraftKey(view.id, "pickem")]?.dirty ?? false
+  );
+  const { coin, predictions } = data;
+  const bets = predictions.filter(isBetPrediction);
+  const count = (wanted: string) =>
+    bets.filter((prediction) => predictionGroup(prediction) === wanted).length;
+  const stages = predictions.filter(
+    ({ spec, cancelled }) => spec.kind === "pickem" && !cancelled
+  ).length;
+  const waiting = count("answer");
+  const openable = pickableStages(view).some(({ id }) => !isStageBegun(view, id));
+  return (
+    <CEETournamentPlays
+      label="管哪一种"
+      first={waiting || (!coin && !openable) ? "bet" : "coin"}
+      pages={{
+        coin: {
+          note: coin ? `猜 ${stages} 个阶段` : "还没开",
+          unsaved,
+          content: <CEETournamentPickemSettings data={data} />,
+        },
+        bet: {
+          note: waiting ? `${waiting} 项等你公布结果` : `正开着 ${count("open")} 项`,
+          content: <Bets predictions={bets} />,
+        },
+      }}
+    />
+  );
+}
+
+/** 预测：硬币竞猜整份设置，押积分的一项一项开。数据只在开着这一页时才推来。 */
 export function CEETournamentPredictionPanel() {
   return (
     <div className="pt-4">

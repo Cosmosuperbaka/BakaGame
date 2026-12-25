@@ -5,10 +5,11 @@ import type {
   CEETournamentWalletView,
 } from "@bakagame/shared";
 import { CEE_TOURNAMENT_PURSE as PURSE, ceeTournamentPayout } from "@bakagame/shared/values";
+import type { BetPrediction } from "./Predictions";
 
 // ==================== 「立即捡钱」：参加的人这边 ====================
 
-type Prediction = CEETournamentPredictionView;
+type Prediction = BetPrediction;
 type Wallet = CEETournamentWalletView;
 export type Bet = Wallet["bets"][number];
 
@@ -128,10 +129,10 @@ export const shelfOf = ({ status }: Pick<Prediction, "status">): BetShelf => {
   if (status === "waiting" || status === "open") return "open";
   return status === "closed" ? "closed" : "settled";
 };
-export const joinedIds = (wallet: Wallet | null): ReadonlySet<string> =>
-  new Set([...(wallet?.bets ?? []), ...(wallet?.picks ?? [])].map((entry) => entry.predictionId));
+export const betIds = (wallet: Wallet | null): ReadonlySet<string> =>
+  new Set(wallet?.bets.map(({ predictionId }) => predictionId));
 
-// ---------- 出线竞猜 ----------
+// ---------- 硬币竞猜 ----------
 
 export type PickTray = keyof CEETournamentPicks;
 export const NO_PICKS: CEETournamentPicks = { perfect: [], advance: [], winless: [] };
@@ -220,7 +221,11 @@ export function pickClashes(
 
 /** 猜对了没有：全胜与全败要正好是，出线的只要出线就算。 */
 export const pickHit = (
-  { winners, perfect, winless }: Pick<Prediction, "winners" | "perfect" | "winless">,
+  {
+    winners,
+    perfect,
+    winless,
+  }: Pick<CEETournamentPredictionView, "winners" | "perfect" | "winless">,
   tray: PickTray,
   id: string
 ): boolean => ({ advance: winners, perfect, winless })[tray].includes(id);

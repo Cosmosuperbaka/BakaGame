@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { CEETournamentPredictionSpec } from "@bakagame/shared";
+import type { CEETournamentBetSpec } from "@bakagame/shared";
 import { CEE_TOURNAMENT_SCORING } from "@bakagame/shared/values";
 import {
   panelScene,
   tournamentScene,
+  type PanelMoment,
   type TournamentMoment,
 } from "@/stories/fixtures/CEETournament";
 import { tournamentEntrants } from "./Entrants";
@@ -11,6 +12,7 @@ import {
   closingText,
   closingWait,
   expectedQuestions,
+  isBetPrediction,
   matchPredictions,
   predictionDetail,
   predictionKey,
@@ -28,11 +30,13 @@ const contextOf = (moment: TournamentMoment): PredictionContext => {
   return { view, entrants: tournamentEntrants(view) };
 };
 const playoffs = contextOf("playoffs");
-const kinds = (specs: readonly CEETournamentPredictionSpec[]) => specs.map(({ kind }) => kind);
+const kinds = (specs: readonly CEETournamentBetSpec[]) => specs.map(({ kind }) => kind);
+const betsIn = (moment: PanelMoment) =>
+  panelScene(moment).predictions.predictions.filter(isBetPrediction);
 
 describe("预测的说法", () => {
   it("已经开着的每一项，标题与每个选项都说得出名字", () => {
-    for (const { spec, options } of panelScene("betting").predictions.predictions) {
+    for (const { spec, options } of betsIn("betting")) {
       const words = [
         predictionTitle(spec, playoffs),
         predictionPlace(spec, playoffs),
@@ -72,22 +76,6 @@ describe("预测的说法", () => {
 });
 
 describe("推荐开哪几项", () => {
-  it("还没开打的阶段猜出线，瑞士轮另猜全胜与全败", () => {
-    const { view, ...rest } = contextOf("major");
-    const stage = view.stages.find(({ format }) => format.kind === "swiss")!;
-    const fresh = {
-      ...rest,
-      view: {
-        ...view,
-        matches: [],
-        stages: view.stages.map((entry) => ({ ...entry, status: "waiting" as const })),
-      },
-    };
-    const [pickem] = stagePredictions(stage.id, fresh);
-    expect(pickem).toMatchObject({ kind: "pickem", perfect: 2, winless: 2 });
-    expect(kinds(stagePredictions(stage.id, { view, ...rest }))).not.toContain("pickem");
-  });
-
   it("打完的阶段没有可猜的", () => {
     expect(stagePredictions("a", playoffs)).toEqual([]);
   });
@@ -189,11 +177,8 @@ it("推荐按组列出，已经开过的不再推荐", () => {
 describe("什么时候截止", () => {
   const AT = new Date(2026, 11, 24, 12, 31).getTime();
   const winner = { kind: "winner", matchId: "m" } as const;
-  const text = (
-    spec: CEETournamentPredictionSpec,
-    closesAt: number | null,
-    now = AT - 60 * 60_000
-  ) => closingText({ spec, closesAt }, now);
+  const text = (spec: CEETournamentBetSpec, closesAt: number | null, now = AT - 60 * 60_000) =>
+    closingText({ spec, closesAt }, now);
 
   it("跟着对局走的说开打就截止，预定的时刻只是预计", () => {
     expect(text(winner, AT)).toBe("开打就截止，预定 12:31");
@@ -209,7 +194,7 @@ describe("什么时候截止", () => {
 
   it("还有多久：跟着对局走的只说大概，过了预定的时间随时会开打；一小时内写得醒目", () => {
     const HOUR = 3_600_000;
-    const wait = (spec: CEETournamentPredictionSpec, closesAt: number | null, now: number) =>
+    const wait = (spec: CEETournamentBetSpec, closesAt: number | null, now: number) =>
       closingWait({ spec, closesAt }, now);
     expect(wait(winner, AT, AT - 26 * HOUR)).toEqual({ text: "约 1 天 2 小时后截止", soon: false });
     expect(wait(winner, AT, AT - HOUR / 4)).toEqual({ text: "约 15 分钟后截止", soon: true });
