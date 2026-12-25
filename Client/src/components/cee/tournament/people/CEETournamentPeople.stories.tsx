@@ -1,0 +1,77 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
+import { CEETournamentStoryScope } from "@/stories/CEETournamentStoryScope";
+import { tournamentScene } from "@/stories/fixtures/CEETournament";
+import { CEETournamentInviteDialog } from "./CEETournamentInviteDialog";
+import { CEETournamentMemberDialog } from "./CEETournamentMemberDialog";
+import { CEETournamentRosterImport } from "./CEETournamentRosterImport";
+
+const noop = () => {};
+type Scene = ReturnType<typeof tournamentScene>;
+
+const meta = {
+  title: "锦标赛/人员",
+  parameters: { layout: "fullscreen" },
+} satisfies Meta;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const paste =
+  (text: string): NonNullable<Story["play"]> =>
+  async () => {
+    const field = await within(document.body).findByRole("textbox", { name: "名单" });
+    await userEvent.click(field);
+    await userEvent.paste(text);
+  };
+const importing = (text?: string): Story => ({
+  render: () => (
+    <CEETournamentStoryScope scene={tournamentScene("signup", "manager")}>
+      <CEETournamentRosterImport open origin={null} onClose={noop} />
+    </CEETournamentStoryScope>
+  ),
+  ...(text && { play: paste(text) }),
+});
+export const 加人: Story = importing();
+export const 加人预览: Story = importing(
+  "10001 冬青 青空文库\n10002 阿满 青空文库\n10003，Baka Cirno，夜行列车\n10004 三月"
+);
+export const 加人有错行: Story = importing(
+  "10001 冬青 青空文库\n冬青 10001\n10002\n10001 三月\n10005 橘子 蓝色列车\n10006 柚子 蓝色列车"
+);
+
+const editing = (pick: (scene: Scene) => string): Story => ({
+  render: () => {
+    const scene = tournamentScene("playoffs", "manager");
+    return (
+      <CEETournamentStoryScope scene={scene}>
+        <CEETournamentMemberDialog open memberId={pick(scene)} origin={null} onClose={noop} />
+      </CEETournamentStoryScope>
+    );
+  },
+});
+export const 改等待登录的人: Story = editing(
+  ({ view }) => view.members.find(({ awaiting }) => awaiting)!.id
+);
+export const 改上过场的人: Story = editing(
+  ({ view }) => view.members.find(({ seated }) => seated)!.id
+);
+export const 管理员改自己: Story = {
+  render: () => {
+    const { view, self } = tournamentScene("playoffs", "manager");
+    const own = view.members.find(({ staff }) => staff.includes("admin"))!;
+    const scene = { view, self: { ...self, own: false, duties: own.staff, member: own } };
+    return (
+      <CEETournamentStoryScope scene={scene}>
+        <CEETournamentMemberDialog open memberId={own.id} origin={null} onClose={noop} />
+      </CEETournamentStoryScope>
+    );
+  },
+};
+
+export const 生成邀请码: Story = {
+  render: () => (
+    <CEETournamentStoryScope scene={tournamentScene("signup", "manager")}>
+      <CEETournamentInviteDialog open origin={null} onClose={noop} />
+    </CEETournamentStoryScope>
+  ),
+};

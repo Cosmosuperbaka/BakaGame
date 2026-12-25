@@ -1,0 +1,65 @@
+import { CornerDownRight, Plus } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { exitTexts, freeSeatsText, stageSteps, type StageCard } from "@/lib/tournament/StageCards";
+import { StageChartCard } from "../bracket/CEETournamentStageChart";
+import { CEETournamentLinkButton } from "./CEETournamentLinkButton";
+
+/** 窄屏上的赛制图：横着的图一屏只露得出一张卡，改成按先后竖着排，每张卡下面写打完去哪。 */
+export function CEETournamentStageList({
+  cards,
+  selected,
+  locked,
+  full,
+  onSelect,
+  onAdd,
+}: {
+  cards: readonly StageCard[];
+  selected: string;
+  locked: ReadonlySet<string>;
+  /** 阶段加满了。 */
+  full: boolean;
+  onSelect: (stageId: string) => void;
+  onAdd: (after?: string) => void;
+}) {
+  return (
+    <div className="space-y-6 pb-4 pt-5">
+      <ol aria-label="正在编辑的赛制图" className="space-y-6">
+        {stageSteps(cards).map((step) => (
+          <li key={step[0]!.id} className="space-y-3">
+            {step.map((card) => (
+              <div key={card.id} data-stage={card.id} className="cee-stage space-y-1.5">
+                <div className="relative mr-3">
+                  <StageChartCard
+                    card={card}
+                    fluid
+                    selected={card.id === selected}
+                    locked={locked.has(card.id)}
+                    free={freeSeatsText(card)}
+                    onSelect={() => onSelect(card.id)}
+                  />
+                  <CEETournamentLinkButton name={card.name} onClick={() => onAdd(card.id)} />
+                </div>
+                {exitTexts(card, cards).map((text) => (
+                  <p
+                    key={text}
+                    className="flex items-start gap-1.5 pl-3 text-xs leading-relaxed text-muted-foreground"
+                  >
+                    <CornerDownRight aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                    {text}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </li>
+        ))}
+      </ol>
+      <Button variant="outline" disabled={full} onClick={() => onAdd()}>
+        <Plus aria-hidden="true" />
+        新阶段
+      </Button>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        点卡片改这个阶段，点右边的加号往后接一个。要从别的阶段接人，在它的「参赛方」里加来源。
+      </p>
+    </div>
+  );
+}
