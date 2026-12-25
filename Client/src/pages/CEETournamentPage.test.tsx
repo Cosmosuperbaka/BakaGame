@@ -15,6 +15,7 @@ import type {
   CEETournamentStatsView,
   CEETournamentWalletView,
 } from "@bakagame/shared";
+import { unpackCEETournamentLines } from "@bakagame/shared/values";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import {
@@ -140,6 +141,20 @@ describe("数据", () => {
     const dialog = await screen.findByRole("dialog", { name: new RegExp(first!) });
     const played = rows.find(({ name }) => name === first)!.matches;
     expect(within(dialog).getAllByRole("listitem").length).toBeGreaterThanOrEqual(played);
+  });
+
+  it("只打了其中几局的，逐场里写的是他自己打的题数", async () => {
+    const { view, scene } = tournament("finished");
+    const [match] = scene.stats!.matches;
+    const [own] = unpackCEETournamentLines(match!.lines);
+    // 整场比他打的多出几题：另外几局他没上。
+    open("finished", "finished", "stats", undefined, {
+      stats: (all) => ({ ...all, matches: [{ ...match!, questions: match!.questions + 9 }] }),
+    });
+    const { name } = tournamentEntrants(view).get(own!.memberId)!;
+    await userEvent.click(screen.getAllByRole("button", { name: `${name}的详细数据` })[0]!);
+    const dialog = await screen.findByRole("dialog", { name: new RegExp(name) });
+    expect(within(dialog).getByText(`${own!.questions} 题猜中 ${own!.hits}`)).toBeInTheDocument();
   });
 
   it("排序写进地址，刷新与分享都还是这一项；默认的 Rating 不写", async () => {

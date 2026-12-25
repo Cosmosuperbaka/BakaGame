@@ -35,14 +35,12 @@ import "../CEETournament.css";
 
 /** 先列这么多行，再多要点一下。 */
 const SHOWN = 30;
-/** 摆不下全部各项时留着前几项，手机上还要再少。 */
-const MEDIUM = 5;
 
 function Row({
   ranked: { row, rank },
   metrics,
   sort,
-  visibility,
+  nthOf,
   own,
   star,
   onOpen,
@@ -50,14 +48,15 @@ function Row({
   ranked: Ranked;
   metrics: readonly CEETournamentMetric[];
   sort: CEETournamentMetric;
-  visibility: (metric: CEETournamentMetric) => string | undefined;
+  nthOf: (metric: CEETournamentMetric) => number | undefined;
   own: boolean;
   star: CEETournamentStarTitle | undefined;
   onOpen?: (row: StatRow, event: MouseEvent) => void;
 }) {
   const name = (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span className="truncate font-serif text-base font-semibold">{row.name}</span>
+    // 窄处放不下时小牌换到下一行，先让名字写全。
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+      <span className="max-w-full truncate font-serif text-base font-semibold">{row.name}</span>
       {star ? <CEETournamentStarMark title={star} /> : null}
     </span>
   );
@@ -105,10 +104,10 @@ function Row({
       {metrics.map((metric) => (
         <td
           key={metric}
+          data-nth={nthOf(metric)}
           className={cn(
             "px-2 text-right",
-            metric === sort ? "text-base font-semibold" : "text-muted-foreground",
-            visibility(metric)
+            metric === sort ? "text-base font-semibold" : "text-muted-foreground"
           )}
         >
           <CEETournamentMetricValue metric={metric} value={metricOf(row, metric)} />
@@ -120,7 +119,7 @@ function Row({
 
 /**
  * 数据榜：平均与次数各一张，按哪一项排就在哪一张。点表头按那一项从高到低排，行跟着换位置，
- * 表上方写着这一项是什么。手机只留 Rating 与正在看的一项，用下拉换；再宽一些多几项常看的。
+ * 表上方写着这一项是什么。窄处只留 Rating 与正在看的一项，用下拉换；宽一些依次多放几项。
  */
 export function CEETournamentStatTable({
   rows,
@@ -154,12 +153,13 @@ export function CEETournamentStatTable({
   const floor = rankFloor(rows, sort);
   const shown = all ? ranked : ranked.slice(0, SHOWN);
   const beside = sort === "rating" ? metrics.find((metric) => metric !== "rating") : sort;
-  const visibility = (metric: CEETournamentMetric) => {
+  /** 地方不够时第几个放出来；Rating 与正在看的一项总在。 */
+  const nthOf = (metric: CEETournamentMetric) => {
     if (metric === "rating" || metric === beside) return undefined;
-    return metrics.indexOf(metric) < MEDIUM ? "max-sm:hidden" : "cee-stat-extra";
+    return metrics.filter((each) => each !== "rating" && each !== beside).indexOf(metric) + 3;
   };
   return (
-    <div className="space-y-3 font-ui">
+    <div className="cee-stat-board space-y-3 font-ui">
       <div className="cee-stat-picker flex items-center gap-3">
         <span className="text-sm text-muted-foreground">排名看</span>
         <Select value={sort} onValueChange={(value) => onSort(value as CEETournamentMetric)}>
@@ -228,10 +228,8 @@ export function CEETournamentStatTable({
                       key={metric}
                       scope="col"
                       aria-sort={metric === sort ? "descending" : undefined}
-                      className={cn(
-                        "cee-stat-cell px-2 pb-2 text-right font-normal",
-                        visibility(metric)
-                      )}
+                      data-nth={nthOf(metric)}
+                      className="cee-stat-cell px-2 pb-2 text-right font-normal"
                     >
                       <Hint label={METRIC_HINT[metric]}>
                         <button
@@ -272,7 +270,7 @@ export function CEETournamentStatTable({
                       ranked={entry}
                       metrics={metrics}
                       sort={sort}
-                      visibility={visibility}
+                      nthOf={nthOf}
                       own={own.has(entry.row.id)}
                       star={stars?.get(entry.row.id)}
                       onOpen={onOpen}

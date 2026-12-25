@@ -688,8 +688,60 @@
 }
 
 /* 名次、名字占固定的宽，其余平分给各项。 */
-.cee-stat-name {
-  inline-size: 11rem;
+/* 数据榜按自己有多宽来放列：先给名字留够，放不下的各项收起来，用表上方的下拉换着看。 */
+.cee-stat-board {
+  container-type: inline-size;
+}
+
+.cee-stat-cell {
+  inline-size: 4.25rem;
+}
+
+/* 下拉里已经列着两张榜的全部各项，切换两张榜的按钮等下拉收起来再出现。 */
+.cee-stat-table [data-nth],
+.cee-stat-boards {
+  display: none;
+}
+
+@container (width >= 31rem) {
+  .cee-stat-table [data-nth="3"] {
+    display: table-cell;
+  }
+}
+
+@container (width >= 35.25rem) {
+  .cee-stat-table [data-nth="4"] {
+    display: table-cell;
+  }
+}
+
+@container (width >= 39.5rem) {
+  .cee-stat-table [data-nth="5"] {
+    display: table-cell;
+  }
+}
+
+/* 全都放得下：名字定宽，各项平分其余。 */
+@container (width >= 43.5rem) {
+  .cee-stat-table [data-nth] {
+    display: table-cell;
+  }
+
+  .cee-stat-name {
+    inline-size: 11rem;
+  }
+
+  .cee-stat-cell {
+    inline-size: auto;
+  }
+
+  .cee-stat-picker {
+    display: none;
+  }
+
+  .cee-stat-boards {
+    display: block;
+  }
 }
 
 .cee-stat-rank,
@@ -722,27 +774,6 @@
   text-underline-offset: 0.2em;
 }
 
-/* 摆不下全部各项时只留常看的几项，占固定的宽，其余归名字；别的项用表上方的下拉换。 */
-@media (width < 56rem) {
-  .cee-stat-name {
-    inline-size: auto;
-  }
-
-  .cee-stat-cell {
-    inline-size: 4.25rem;
-  }
-
-  .cee-stat-extra {
-    display: none;
-  }
-}
-
-@media (width >= 56rem) {
-  .cee-stat-picker {
-    display: none;
-  }
-}
-
 /* 手机上说明跟着第一样筛选放第一行，其余往下排；五列要挤进一屏，先把宽让给名字。 */
 @media (width < 40rem) {
   .cee-stat-filters {
@@ -757,11 +788,6 @@
 
   .cee-stat-filters > :not(:first-child, .cee-stat-help) {
     order: 1;
-  }
-
-  /* 手机上的下拉已经列着两张榜的全部各项。 */
-  .cee-stat-boards {
-    display: none;
   }
 
   .cee-stat-table :is(th, td) {
