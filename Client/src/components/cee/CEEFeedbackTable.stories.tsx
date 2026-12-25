@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import type { CEEGuess } from "@bakagame/shared";
+import type { CEECompetitionClues, CEEGuess } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
 import { STORY_PLAYERS } from "@/stories/fixtures/Common";
-import { ceeGuess } from "@/stories/fixtures/CEE";
+import { STORY_CLUES, ceeGuess, ceeWithClues } from "@/stories/fixtures/CEE";
+import { competitionColumns } from "./CEEComparison";
 import { CEEFeedbackTable } from "./CEEFeedbackTable";
 
 const [HOST, ME, PEACH] = STORY_PLAYERS;
@@ -159,6 +160,60 @@ export const CluesNarrow: Story = {
 };
 
 export const EdgeCases: Story = { name: "未知评分与隐藏标签", args: { guesses: EDGE_CASES } };
+
+const under = (clues: CEECompetitionClues) => ({
+  columns: competitionColumns(clues),
+  guesses: ROUND.map((guess) => ceeWithClues(guess, clues)),
+});
+const ALL_CLUES: CEECompetitionClues = { gender: true, year: true, rating: true, popularity: true };
+const NO_CLUES: CEECompetitionClues = {
+  gender: false,
+  year: false,
+  rating: false,
+  popularity: false,
+};
+
+/** 比赛线索只去掉没放行的格子，剩下的仍在原来的位置；没有标签列，角色列吃掉余下的宽度。 */
+export const AllClues: Story = { name: "比赛线索 · 四项全开", args: under(ALL_CLUES) };
+
+export const SomeClues: Story = { name: "比赛线索 · 只给部分", args: under(STORY_CLUES) };
+
+export const NoClues: Story = { name: "比赛线索 · 全部关闭", args: under(NO_CLUES) };
+
+export const CluesPending: Story = {
+  name: "比赛线索 · 尚无猜测",
+  args: { columns: competitionColumns(STORY_CLUES), guesses: [] },
+};
+
+export const NarrowClues: Story = {
+  name: "比赛线索 · 窄容器",
+  args: under(ALL_CLUES),
+  decorators: [
+    (Story) => (
+      <div className="w-[20rem]">
+        <Story />
+      </div>
+    ),
+  ],
+};
+
+/** 赛事里的两种特殊行：猜了已锁系列的不给线索；猜中了但答案没公布的只说有人猜中。 */
+export const Concealed: Story = {
+  name: "没有线索与暂不公开的猜测",
+  args: {
+    guesses: [
+      ROUND[0]!,
+      {
+        ...ROUND[1]!,
+        feedback: null,
+        mark: "系列已锁",
+        blank: "已锁的系列不给线索，这次照常算一次机会",
+      },
+      { ...ROUND[2]!, mark: "同系列" },
+      { ...ROUND[4]!, character: null, feedback: null, blank: "公布答案后显示" },
+    ],
+  },
+};
 
 /** 手机宽度：容器窄于 30rem 时收起头像、收窄角色列。 */
 export const Narrow: Story = {

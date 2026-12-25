@@ -1,6 +1,5 @@
 import { schemaUnion } from "./SchemaUnion";
 import { Type as t, type Static } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
 import type { ChatMessage, PlayerAccount, RoomVisibility, RoundRecordRef } from "./Model";
 import type { ClientEnvelope } from "./Protocol";
 import {
@@ -8,79 +7,16 @@ import {
   type CEERankedCommand,
   type CEERankedResponse,
 } from "./CEERanked";
-import { CEE_SETTING_BOUNDS, SUBJECT_YEAR_BOUNDS } from "./SettingBounds";
+import { CEESettingsSchema, type CEESettings } from "./CEESettings";
 
 // 默认值住在 CEEDefaults.ts：客户端经 `@bakagame/shared/values` 取值时不带上 TypeBox。
 export * from "./CEEDefaults";
+export * from "./CEESettings";
 
 const strict = { additionalProperties: false } as const;
 const integer = (minimum: number, maximum: number) => t.Integer({ minimum, maximum });
-const bounded = (bounds: { min: number; max: number }) => integer(bounds.min, bounds.max);
-
 /** 一条聊天最多这么多字；原版玩家的留言转成聊天时按它截断。 */
 export const CEE_CHAT_TEXT_LENGTH = 500;
-export const CEESettingsSchema = t.Object(
-  {
-    startYear: bounded(SUBJECT_YEAR_BOUNDS),
-    endYear: bounded(SUBJECT_YEAR_BOUNDS),
-    topNSubjects: bounded(CEE_SETTING_BOUNDS.topNSubjects),
-    useSubjectPerYear: t.Boolean(),
-    metaTags: t.Array(t.String({ maxLength: 40 }), { maxItems: 3 }),
-    useIndex: t.Boolean(),
-    indexId: t.Union([integer(1, 2147483647), t.Null()]),
-    addedSubjects: t.Array(integer(1, 2147483647), { maxItems: 500 }),
-    mainCharacterOnly: t.Boolean(),
-    characterNum: bounded(CEE_SETTING_BOUNDS.characterNum),
-    maxAttempts: integer(1, 100),
-    timeLimit: integer(0, 120),
-    subjectSearch: t.Boolean(),
-    subjectTagNum: integer(0, 10),
-    characterTagNum: integer(0, 10),
-    useHints: t.Array(integer(0, 100), { maxItems: 3 }),
-    useImageHint: integer(0, 100),
-    globalPick: t.Boolean(),
-    tagBan: t.Boolean(),
-    syncMode: t.Boolean(),
-    nonstopMode: t.Boolean(),
-    /** 出题方式：`random` 开始即随机抽题；`manual` 开始后进入选出题人阶段，由房主指定出题人。 */
-    answerMode: t.Union([t.Literal("random"), t.Literal("manual")]),
-    /**
-     * 反作弊房开关。它晚于设置格式加入，而 schema 是 strict：写成必填会让旧客户端发来的
-     * 设置整包被判非法，所以只能 optional。缺省即关闭，不开关的房间与以往完全一致。
-     */
-    bakaAntiCheat: t.Optional(t.Boolean()),
-    /** 是否允许 Agent（MCP）加入；缺省 false，旧客户端不传即为关闭。 */
-    allowAgents: t.Optional(t.Boolean()),
-    /**
-     * 旁观者（含中途加入、本局不参与的人）局中能否看到答案与全场猜测；缺省关闭。
-     * 旁观与中途加入都零门槛可得，与玩家是同一个人的小号一旦能看答案，猜题就失去意义；
-     * 揭晓后答案随结算公开，这个开关只管局中。晚于设置格式加入，所以只能 optional。
-     */
-    spectatorsSeeAnswers: t.Optional(t.Boolean()),
-  },
-  strict
-);
-export type CEESettings = Static<typeof CEESettingsSchema>;
-export type CEEAnswerMode = CEESettings["answerMode"];
-/**
- * 导入设置文件。出题方式与反作弊开关都晚于文件格式加入，旧文件缺这些项时分别按随机出题、
- * 关闭补齐；「显示常见标签」已固定开启，旧文件里的 `commonTags` 直接丢弃。
- * 依赖 schema 校验，客户端只能动态加载本函数，不经 `@bakagame/shared/values`。
- */
-export function parseCEESettings(value: unknown): CEESettings {
-  let filled = value;
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const { commonTags: _commonTags, ...rest } = value as Record<string, unknown>;
-    const normalized: Record<string, unknown> = { ...rest };
-    if (!("answerMode" in normalized)) normalized.answerMode = "random";
-    if (!("bakaAntiCheat" in normalized)) normalized.bakaAntiCheat = false;
-    if (!("allowAgents" in normalized)) normalized.allowAgents = false;
-    if (!("spectatorsSeeAnswers" in normalized)) normalized.spectatorsSeeAnswers = false;
-    filled = normalized;
-  }
-  if (!Value.Check(CEESettingsSchema, filled)) throw new Error("设置文件格式不正确");
-  return filled;
-}
 export type CEESource = "native" | "original";
 /**
  * 角色/作品图的取用尺寸，只有两档，`small` / `medium` / `common` 一律不取：
@@ -102,6 +38,11 @@ export interface CEECharacterSummary {
   name: string;
   nameCn: string;
   imageUrl?: string;
+}
+/** 检索到的一条角色。 */
+export interface CEECharacterMatch extends CEECharacterSummary {
+  /** 代表作品：只在结果里有几条看着一模一样时带上，用来分清是谁。 */
+  work?: string;
 }
 export interface CEEAppearance {
   id: number;

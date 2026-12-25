@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { Input } from "@/components/ui/Input";
+import { Textarea } from "@/components/ui/Textarea";
 import {
   ReadOnlyValue,
   SettingRow,
@@ -94,6 +95,46 @@ export function SettingTextField({
           {error}
         </p>
       ) : null}
+    </StackedField>
+  );
+}
+
+/** 多行文本设置（赛事公告、裁定原因）。只用在能编辑的地方，没有只读形态。 */
+export function SettingTextArea({
+  label,
+  value,
+  onChange,
+  placeholder,
+  maxLength,
+  rows,
+  description,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  maxLength: number;
+  rows?: number;
+  description?: string;
+}) {
+  const id = useId();
+  const descriptionId = useId();
+  return (
+    <StackedField
+      label={label}
+      description={description}
+      htmlFor={id}
+      descriptionId={description ? descriptionId : undefined}
+    >
+      <Textarea
+        id={id}
+        value={value}
+        rows={rows}
+        maxLength={maxLength}
+        placeholder={placeholder}
+        aria-describedby={description ? descriptionId : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
     </StackedField>
   );
 }

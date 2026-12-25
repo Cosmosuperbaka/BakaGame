@@ -1,7 +1,9 @@
+import { withholdClues } from "../domain/CEEPickRules";
 import type { GameRecordEvent } from "../domain/GameRecord";
 import type { StoredGameRecordRound } from "../infrastructure/db/GameRecordRepository";
 import { isSongUrn } from "../infrastructure/music/MusicUrn";
 import type {
+  CEECompetitionClues,
   CEECharacterView,
   CEEFeedback,
   CEEReplayEvent,
@@ -480,6 +482,18 @@ export interface CEEReplayCast {
   feedback: ((guess: CEECharacterView, answer: CEECharacterView) => CEEFeedback) | null;
 }
 
+/** 开着比赛线索的局只放行几项比较；没开的局与旧记录都是给全部。 */
+const competitionClues = (value: unknown): CEECompetitionClues | null => {
+  if (!value) return null;
+  const { gender, year, rating, popularity } = record(value);
+  return {
+    gender: gender === true,
+    year: year === true,
+    rating: rating === true,
+    popularity: popularity === true,
+  };
+};
+
 export function projectCEERound(round: StoredGameRecordRound, cast: CEEReplayCast): CEEReplayRound {
   const { frame, events } = readTimeline(round);
   const { summary } = round;
@@ -487,6 +501,14 @@ export function projectCEERound(round: StoredGameRecordRound, cast: CEEReplayCas
   const answer = record(summary.answer);
   const answerId = number(answer.id);
   const answerView = (answerId !== null && cast.character(answerId)) || null;
+  const mode = record(summary.mode);
+  const clues = competitionClues(mode.clues);
+  // 记录里存的是完整判定，当时没给看的几项放映时照样不给。
+  const compare = (guess: CEECharacterView | undefined) => {
+    if (!guess || !answerView || !cast.feedback) return null;
+    const feedback = cast.feedback(guess, answerView);
+    return clues ? withholdClues(feedback, clues) : feedback;
+  };
   const projected = events.flatMap((event): CEEReplayEvent[] => {
     const { at } = event;
     if (event.type === "surrender" || event.type === "timeout")
@@ -507,13 +529,13 @@ export function projectCEERound(round: StoredGameRecordRound, cast: CEEReplayCas
         at,
         playerId: seats.resolve(event.playerId, event.name),
         correct: event.correct,
-        partial: event.partial === true,
+        partial: event.partial === true && !clues,
         syncRound: number(event.syncRound),
         characterName: text(event.character),
         character: view
           ? { id: view.id, name: view.name, nameCn: view.nameCn, imageUrl: view.imageUrl }
           : null,
-        feedback: view && answerView && cast.feedback ? cast.feedback(view, answerView) : null,
+        feedback: compare(view),
       },
     ];
   });
@@ -521,7 +543,6 @@ export function projectCEERound(round: StoredGameRecordRound, cast: CEEReplayCas
   const ranks = new Map(
     objects(summary.winners).map((winner) => [seats.resolve("", winner.name), number(winner.rank)])
   );
-  const mode = record(summary.mode);
   const scores = scoresOf(round);
   return {
     game: "cee",
@@ -530,6 +551,7 @@ export function projectCEERound(round: StoredGameRecordRound, cast: CEEReplayCas
       syncMode: mode.sync === true,
       nonstopMode: mode.nonstop === true,
       maxAttempts: number(summary.maxAttempts),
+      clues,
     },
     setterId: text(summary.setter) ? seats.resolve(summary.setterId, summary.setter) : null,
     seats: seats.entries().map(({ id, name }) => {

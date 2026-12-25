@@ -85,7 +85,11 @@ export function ceeImageHintAvailability(
   const inGame = room.phase === "guessing" && Boolean(unit) && player.status === "playing";
   return {
     available: Boolean(
-      round && inGame && round.settings.useImageHint > 0 && remaining <= round.settings.useImageHint
+      round &&
+      !round.settings.competitionClues &&
+      inGame &&
+      round.settings.useImageHint > 0 &&
+      remaining <= round.settings.useImageHint
     ),
     level: remaining,
   };
@@ -252,9 +256,16 @@ function createCEEGuess(action: CEEGuessAction): CEEGuess {
   };
 }
 /** 猜测标记字符：猜中、命中共同作品、未命中。 */
+const CORRECT_MARK = "✔";
+const PARTIAL_MARK = "💡";
+const WRONG_MARK = "❌";
 function guessMark(guess: CEEGuess): string {
-  return guess.correct ? "✔" : guess.partial ? "💡" : "❌";
+  if (guess.correct) return CORRECT_MARK;
+  return guess.partial ? PARTIAL_MARK : WRONG_MARK;
 }
+/** 比赛线索不给共同作品：对全房公开的猜测进度里，命中共同作品也按未命中显示。 */
+export const withholdPartialMarks = (marks: string): string =>
+  marks.replaceAll(PARTIAL_MARK, WRONG_MARK);
 /** 标签 BP：本次命中的标签登记给本单位；同步模式先挂起，轮末统一并入全局所有者。 */
 function registerMatchedTags(round: CEERound, unit: CEEUnit, feedback: CEEFeedback): void {
   const owners = round.settings.syncMode ? round.pendingTagOwners : round.tagOwners;

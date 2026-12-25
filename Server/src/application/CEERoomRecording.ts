@@ -85,6 +85,7 @@ export class CEERoomRecording {
           sync: round.settings.syncMode,
           nonstop: round.settings.nonstopMode,
           answer: round.settings.answerMode,
+          clues: round.settings.competitionClues ?? null,
         },
         maxAttempts: round.settings.maxAttempts,
         // 反馈不存，回放时拿角色编号与这几项设置由题库现算。

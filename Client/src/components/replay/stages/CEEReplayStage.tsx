@@ -2,6 +2,7 @@ import { useId, useMemo } from "react";
 import { Search, Trophy } from "lucide-react";
 import type { CEEReplayRound } from "@bakagame/shared";
 import { CEEAnswerCard } from "@/components/cee/CEEAnswerCard";
+import { competitionColumns } from "@/components/cee/CEEComparison";
 import { CEEDataSourceContext } from "@/components/cee/CEEDataSource";
 import { CEEPlayerList } from "@/components/cee/CEEPlayerList";
 import { CEEScoreTable } from "@/components/cee/CEEScoreTable";
@@ -77,6 +78,7 @@ function CEEGuessing({
             board={board}
             open={revealed}
             maxAttempts={round.rules.maxAttempts}
+            columns={competitionColumns(round.rules.clues)}
             syncMode={round.rules.syncMode}
             markId={markId}
           />
@@ -106,7 +108,12 @@ function CEEResult({ round, frame }: { round: CEEReplayRound; frame: CEEReplayFr
         }))}
         solvers={solvers}
       />
-      <CEEPicks picks={frame.picks} showRound={round.rules.syncMode} emptyText="这一局没有人出手" />
+      <CEEPicks
+        picks={frame.picks}
+        columns={competitionColumns(round.rules.clues)}
+        showRound={round.rules.syncMode}
+        emptyText="这一局没有人出手"
+      />
     </div>
   );
 }

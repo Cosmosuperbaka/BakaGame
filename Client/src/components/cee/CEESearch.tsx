@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BookOpen, Clapperboard, Disc3, Gamepad2, Tv, type LucideIcon } from "lucide-react";
-import type { CEECharacterSummary, CEESubjectSummary } from "@bakagame/shared";
+import type { CEECharacterMatch, CEECharacterSummary, CEESubjectSummary } from "@bakagame/shared";
 import { SearchCombobox } from "@/components/common/SearchCombobox";
 import { SearchOptionContent, type SearchStatus } from "@/components/common/search/SearchPanel";
 import { Button } from "@/components/ui/Button";
@@ -39,18 +39,17 @@ function SubjectMedia({ subject }: { subject: CEESubjectSummary }) {
   );
 }
 
-function CharacterOption({
-  character,
-  banned,
-}: {
-  character: CEECharacterSummary;
-  banned: boolean;
-}) {
+/** 副名下面的出处只在几行名字一模一样时才有，由服务端决定带不带。 */
+function CharacterOption({ character, banned }: { character: CEECharacterMatch; banned: boolean }) {
   return (
     <SearchOptionContent
       media={<CEECharacterImage character={character} className="size-9" />}
       title={character.name}
-      subtitle={secondName(character)}
+      subtitle={
+        [secondName(character), character.work && `出自《${character.work}》`]
+          .filter(Boolean)
+          .join(" · ") || undefined
+      }
       trailing={banned ? "已被选择" : undefined}
     />
   );
@@ -77,7 +76,7 @@ interface Cast {
 }
 
 type Option =
-  | { kind: "character"; character: CEECharacterSummary }
+  | { kind: "character"; character: CEECharacterMatch }
   | { kind: "subject"; subject: CEESubjectSummary };
 
 const optionKey = (option: Option) =>
@@ -92,7 +91,7 @@ const MODE_TEXT: Record<CEESearchMode, { button: string; busy: string }> = {
 function buildOptions(view: {
   cast: Cast | null;
   mode: CEESearchMode;
-  characters: CEECharacterSummary[];
+  characters: CEECharacterMatch[];
   subjects: CEESubjectSummary[];
 }): Option[] {
   const { cast, mode, characters, subjects } = view;
@@ -167,6 +166,7 @@ function ModeButton({
  * 当前范围的按钮是实心的；切换后用同一串关键词立即重查，回车也立即查当前范围。
  * 搜作品后点作品进入它的角色列表，顶上一行可返回作品结果；改关键词或换范围即离开角色列表。
  * 点角色即提交；`onSelect` 返回 `false` 表示没成功，结果保留可以换一个，否则清空输入与结果，面板随之退场。
+ * `lead`、`below`、`inputRef` 原样交给搜索框，见 `SearchCombobox`。
  * `trailing` 是与搜索同属一次提交的动作（「放弃本局」），排在搜索按钮之后、同一组里一起换行。
  */
 export function CEESearch({
@@ -174,6 +174,9 @@ export function CEESearch({
   defaultMode = "character",
   disabled = false,
   bannedIds = [],
+  lead,
+  below,
+  inputRef,
   trailing,
   onSelect,
   agentControlPrefix,
@@ -183,6 +186,9 @@ export function CEESearch({
   defaultMode?: CEESearchMode;
   disabled?: boolean;
   bannedIds?: number[];
+  lead?: ReactNode;
+  below?: boolean;
+  inputRef?: RefObject<HTMLInputElement | null>;
   trailing?: ReactNode;
   onSelect: (character: CEECharacterSummary) => Promise<boolean | void> | boolean | void;
   /** Agent 操作追踪：输入框、模式按钮与结果行的控件 id 前缀。 */
@@ -299,6 +305,9 @@ export function CEESearch({
         placeholder={mode === "subject" ? "作品名或编号，再从作品里选角色" : "角色名、别名或编号"}
         maxLength={KEYWORD_MAX}
         disabled={disabled}
+        lead={lead}
+        below={below}
+        inputRef={inputRef}
         onSubmit={submit}
         busy={!cast && search.loading && options.length > 0}
         options={options}

@@ -1,7 +1,7 @@
 // ==================== CEE 设置默认值（纯值） ====================
 // 浏览器首屏包不能携带 TypeBox：这里只放不依赖 schema 的值。按 schema 校验的设置文件解析
-// `parseCEESettings` 留在 CEE.ts，客户端只在真正导入文件时动态加载，不复制一份手写校验。
-import type { CEESettings } from "./CEE";
+// `parseCEESettings` 留在 CEESettings.ts，客户端只在真正导入文件时动态加载，不复制一份手写校验。
+import type { CEESettings } from "./CEESettings";
 
 export const createDefaultCEESettings = (year = new Date().getFullYear()): CEESettings => ({
   startYear: year - 5,

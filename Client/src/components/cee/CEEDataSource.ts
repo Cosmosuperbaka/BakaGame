@@ -1,21 +1,28 @@
 import { createContext, useContext } from "react";
-import type { CEECharacterSummary, CEEImageSize, CEESubjectSummary } from "@bakagame/shared";
+import type {
+  CEECharacterMatch,
+  CEECharacterSummary,
+  CEEImageSize,
+  CEESubjectSummary,
+} from "@bakagame/shared";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEERankedStore } from "@/stores/UseCEERankedStore";
 
 /**
- * 搜索与取图在「多人房」和「排位」下的两种来源。组件只认这个接口：
+ * 搜索与取图在多人房与排位下各有来源。组件只认这个接口：
  * 命令发到哪、要不要房间凭据，都由外层挂的 Provider 决定。
  *
  * 成员写成函数属性而不是方法：调用点会把它们从对象上摘下来当回调传，
  * 方法签名带的隐式 `this` 会让 `unbound-method` 判成丢上下文的用法。
  */
 export interface CEEDataSource {
-  searchCharacters: (keyword: string) => Promise<CEECharacterSummary[]>;
+  searchCharacters: (keyword: string) => Promise<CEECharacterMatch[]>;
   searchSubjects: (keyword: string) => Promise<CEESubjectSummary[]>;
   loadSubjectCharacters: (subjectId: number) => Promise<CEECharacterSummary[]>;
+  /** 按编号查作品名；排位没有可编辑的题目范围，用不到，返回空。 */
+  lookupSubjects: (subjectIds: number[]) => Promise<CEESubjectSummary[]>;
   characterImage: (characterId: number, size: CEEImageSize) => Promise<string | undefined>;
-  /** 排位没有作品封面命令时返回 undefined，组件显示类型图标。 */
+  /** 排位没有作品封面命令，返回 undefined，组件显示类型图标。 */
   subjectImage: (subjectId: number) => Promise<string | undefined>;
   /**
    * `LazyImage` 缓存键的前缀：解析结果与失败都按 `cacheKey` 全局记账，
@@ -28,6 +35,12 @@ const roomSearchCharacters = (keyword: string) => useCEEStore.getState().searchC
 const roomSearchSubjects = (keyword: string) => useCEEStore.getState().searchSubjects(keyword);
 const roomLoadSubjectCharacters = (subjectId: number) =>
   useCEEStore.getState().loadSubjectCharacters(subjectId);
+const roomLookupSubjects = async (subjectIds: number[]) => {
+  const { results } = await useCEEStore
+    .getState()
+    .sendCommand("cee.subject.lookup", { subjectIds });
+  return results;
+};
 const roomCharacterImage = async (characterId: number, size: CEEImageSize) => {
   const { imageUrl } = await useCEEStore
     .getState()
@@ -44,6 +57,7 @@ const roomCEEDataSource: CEEDataSource = {
   searchCharacters: roomSearchCharacters,
   searchSubjects: roomSearchSubjects,
   loadSubjectCharacters: roomLoadSubjectCharacters,
+  lookupSubjects: roomLookupSubjects,
   characterImage: roomCharacterImage,
   subjectImage: roomSubjectImage,
   cacheKeyPrefix: "cee",
@@ -62,6 +76,7 @@ export const rankedCEEDataSource: CEEDataSource = {
   searchSubjects: (keyword) => useCEERankedStore.getState().searchSubjects(keyword),
   loadSubjectCharacters: (subjectId) =>
     useCEERankedStore.getState().loadSubjectCharacters(subjectId),
+  lookupSubjects: async () => [],
   characterImage: (characterId, size) =>
     useCEERankedStore.getState().characterImage(characterId, size),
   // 服务端没有排位的作品封面命令：直接给 undefined，作品行显示类型图标而不是空跑一次请求。

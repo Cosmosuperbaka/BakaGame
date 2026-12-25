@@ -1,8 +1,8 @@
-import type { CEEGuess } from "../shared/CEE";
+import type { CEECompetitionClues, CEEFeedback, CEEFeedbackValue, CEEGuess } from "../shared/CEE";
 
 /**
- * 全局 BP 与隐藏标签遮蔽的单一规则来源：增强房的提交校验、增强房与原版房的私有视图都调这里，
- * 规则演进时只改一处，两种房对同一份猜测给出同一口径。
+ * 全局 BP、隐藏标签遮蔽与比赛线索裁剪的单一规则来源：增强房的提交校验、增强房与原版房的私有视图
+ * 都调这里，规则演进时只改一处，两种房对同一份猜测给出同一口径。
  */
 
 /** 判定所需的房间设置与视角：谁在看、全局 BP 是否开启、同步轮口径。 */
@@ -75,3 +75,34 @@ export function maskGuessTags(guess: CEEGuess, isHidden: (tagText: string) => bo
     },
   };
 }
+
+/** 没放行的比较项与「查不到资料」同一写法：客户端照常读作未知，不必另认一种残缺的形状。 */
+export const WITHHELD_FEEDBACK: CEEFeedbackValue = { value: "?", comparison: "?" };
+
+/** 只留房主放行的比较项，作品数、最早登场、共同作品与标签一律不给。 */
+export function withholdClues(
+  { gender, latestAppearance, rating, popularity }: CEEFeedback,
+  clues: CEECompetitionClues
+): CEEFeedback {
+  return {
+    gender: clues.gender ? gender : WITHHELD_FEEDBACK,
+    latestAppearance: clues.year ? latestAppearance : WITHHELD_FEEDBACK,
+    rating: clues.rating ? rating : WITHHELD_FEEDBACK,
+    popularity: clues.popularity ? popularity : WITHHELD_FEEDBACK,
+    earliestAppearance: WITHHELD_FEEDBACK,
+    appearancesCount: WITHHELD_FEEDBACK,
+    sharedAppearances: [],
+    tags: [],
+    extraTags: [],
+  };
+}
+
+/**
+ * 按比赛线索裁剪一条猜测，「命中共同作品」的标记也随之抹掉。
+ * 只裁下发的副本，判定、计分与对局记录仍用完整反馈。
+ */
+export const withholdGuessClues = (guess: CEEGuess, clues: CEECompetitionClues): CEEGuess => ({
+  ...guess,
+  partial: false,
+  feedback: withholdClues(guess.feedback, clues),
+});

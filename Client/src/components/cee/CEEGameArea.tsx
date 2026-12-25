@@ -24,6 +24,7 @@ import { readoutSwap, receiptCard, receiptMarkFollow } from "@/lib/motion/NamedM
 import { CEESearch } from "./CEESearch";
 import { CEEAnswerCard } from "./CEEAnswerCard";
 import { CEECharacterImage } from "./CEECharacterImage";
+import { competitionColumns } from "./CEEComparison";
 import { CEEFeedbackTable } from "./CEEFeedbackTable";
 import { CEEScoreTable } from "./CEEScoreTable";
 import { CEESettlementActions } from "./CEESettlementActions";
@@ -523,6 +524,7 @@ function CEEGuessing({
       ) : null}
       <CEEFeedbackTable
         guesses={privateState.guesses}
+        columns={competitionColumns(snapshot.settings.competitionClues)}
         showRound={snapshot.settings.syncMode}
         emptyText={slot === "sealed" ? "揭晓后，这里会显示全场的猜测" : undefined}
       />
@@ -687,7 +689,11 @@ function CEESettlement({
         </p>
       )}
       <CEESettlementActions snapshot={snapshot} privateState={privateState} />
-      <CEEFeedbackTable guesses={summary.guesses} showRound={snapshot.settings.syncMode} />
+      <CEEFeedbackTable
+        guesses={summary.guesses}
+        columns={competitionColumns(snapshot.settings.competitionClues)}
+        showRound={snapshot.settings.syncMode}
+      />
     </div>
   );
 }

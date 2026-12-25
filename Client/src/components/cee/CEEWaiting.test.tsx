@@ -40,6 +40,23 @@ describe("restoreCEESettings", () => {
     });
   });
 
+  it("比赛线索沿用当前房间值：记忆里的不带进新房，本房已开的不被清掉", async () => {
+    const sendCommand = vi.fn().mockResolvedValue({});
+    const remembered = { gender: true, year: false, rating: true, popularity: false };
+    const current = { gender: false, year: true, rating: false, popularity: true };
+    const settings = createDefaultCEESettings(2020);
+    useCEEStore.setState({ sendCommand, snapshot: { settings } as never });
+    await restoreCEESettings({ settings: { ...settings, competitionClues: remembered } });
+    // 严格比较：没开的房间连这个键都不能有，更新期间的旧服务端会把带着它的整份设置退回。
+    expect(sendCommand.mock.lastCall).toStrictEqual(["cee.room.settings", { settings }]);
+
+    useCEEStore.setState({ snapshot: { settings: { competitionClues: current } } as never });
+    await restoreCEESettings({ settings: { ...settings, competitionClues: remembered } });
+    expect(sendCommand).toHaveBeenLastCalledWith("cee.room.settings", {
+      settings: { ...settings, competitionClues: current },
+    });
+  });
+
   it("使用目录时先同步目录再保存设置", async () => {
     const sendCommand = vi.fn().mockResolvedValue({});
     useCEEStore.setState({ sendCommand });
@@ -253,6 +270,27 @@ describe("等待页的房间设置草稿", () => {
     expect(JSON.parse(window.localStorage.getItem("bakagame:room-settings:cee")!)).toMatchObject({
       settings: { spectatorsSeeAnswers: true, allowAgents: false },
     });
+  });
+
+  it("没有记忆时以当前设置起一份，但只属于这间房的比赛线索不写进去", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(ceeWsClient, "send").mockResolvedValue({});
+    const snapshot = room("房名", "me");
+    snapshot.settings = {
+      ...snapshot.settings,
+      competitionClues: { gender: true, year: true, rating: true, popularity: true },
+    };
+    useCEEStore.setState({ snapshot });
+    render(<CEEWaiting snapshot={snapshot} privateState={me} />);
+    await user.click(screen.getByText("房间设置", { exact: true }));
+    await user.click(screen.getByRole("switch", { name: "旁观者可见答案" }));
+    const memory = () => window.localStorage.getItem("bakagame:room-settings:cee");
+    await waitFor(() =>
+      expect(JSON.parse(memory() ?? "null")).toMatchObject({
+        settings: { spectatorsSeeAnswers: true },
+      })
+    );
+    expect(memory()).not.toContain("competitionClues");
   });
 
   it("非房主只读：不出开关，按快照显示取值；旧房间缺这个字段按关闭显示", async () => {

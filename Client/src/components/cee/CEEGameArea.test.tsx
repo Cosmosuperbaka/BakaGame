@@ -13,6 +13,7 @@ import { ceeWsClient } from "@/lib/CEEWs";
 import { CEEGameArea } from "./CEEGameArea";
 import { CEEGameSettings } from "./CEEGameSettings";
 import { CEEPlayerList } from "./CEEPlayerList";
+import { ceeClueGuessingRoom, ceeClueSettledRoom } from "@/stories/fixtures/CEE";
 
 const room = (changes: Partial<CEERoomSnapshot> = {}): CEERoomSnapshot => ({
   roomId: "1234",
@@ -490,6 +491,25 @@ describe("CEE 操作区", () => {
         expect.stringMatching(new RegExp(`^${name}`))
       )
     );
+  });
+
+  it("开着比赛线索：局中没有提示区，反馈表只列放行的比较项", () => {
+    render(<CEEGameArea {...ceeClueGuessingRoom()} />);
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(3);
+    expect(within(table).getByRole("columnheader", { name: "最晚登场" })).toBeInTheDocument();
+    expect(within(table).queryByRole("columnheader", { name: "标签" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "查看图片提示" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^提示 1/)).not.toBeInTheDocument();
+  });
+
+  it("开着比赛线索：结算照常给答案与得分表，只裁猜测", () => {
+    render(<CEEGameArea {...ceeClueSettledRoom()} />);
+    const scores = screen.getByRole("table", { name: "本局得分" });
+    expect(scores).toHaveTextContent("猜中共同作品");
+    const feedback = within(screen.getByRole("region", { name: "猜测反馈" }));
+    expect(feedback.queryByRole("columnheader", { name: "标签" })).not.toBeInTheDocument();
+    expect(feedback.queryByText("作品命中")).not.toBeInTheDocument();
   });
 
   it("原版准备题目期间没有不支持的取消按钮", () => {
