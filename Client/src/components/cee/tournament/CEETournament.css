@@ -1,0 +1,1436 @@
+/* 锦标赛各页专用的样式：随赛事页按需加载，不进渲染阻塞的主样式表，所以不写成 Tailwind 工具类。
+   只放主样式表里没有的几样；颜色、圆角、字体照旧取语义令牌。 */
+
+/* ---------- 正文停在上一份内容时点不动：过一会儿还没接上就变淡，一闪而过的断线不晃眼 ---------- */
+.cee-page-body {
+  transition: opacity var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.cee-page-body[inert]:not(:has(.cee-board)) {
+  opacity: 0.6;
+  transition-delay: 1s;
+}
+
+/* ---------- 聚光：指着某一方，同一张图里他的场次与走过的连线一起亮起来 ---------- */
+.cee-spotlight [data-entrant] {
+  transition: background-color var(--motion-duration-quick) var(--motion-ease-out);
+}
+
+.cee-spotlight [data-lit] {
+  background-color: color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+
+.cee-spotlight path[data-lit] {
+  color: var(--foreground);
+}
+
+/* ---------- 图上的连线：底下一条是还没走的路，上面一条是已经走过的 ---------- */
+.cee-link {
+  color: var(--border);
+}
+
+.cee-link-passed {
+  color: color-mix(in oklab, var(--foreground) 45%, transparent);
+  transition: color var(--motion-duration-quick) var(--motion-ease-out);
+}
+
+/* 占满一行里余下的宽：写得下就写字，写不下字折到下一行去、被裁掉，只剩图标。 */
+.cee-mark-fit {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem 0.25rem;
+  min-inline-size: 0.875rem;
+  block-size: 1lh;
+  overflow: hidden;
+}
+
+/* 手机上两列刚好放满一屏，两头的淡出收短，不压着前一列的名字。 */
+.cee-chart-narrow {
+  --scroll-fade-size: 0.375rem;
+}
+
+/* 连线上的名次紧一点，不碰线拐弯的地方。 */
+.cee-chart-narrow .cee-link-ranks {
+  word-spacing: -0.12em;
+}
+
+/* ---------- 一轮一列的赛程 ---------- */
+.cee-round {
+  inline-size: 12.5rem;
+}
+
+/* 按天排开的手机上横滑，下一列露出三分之一以上；够排两列起换行铺开。 */
+.cee-rounds-wrapped {
+  display: flex;
+  gap: 1rem;
+  inline-size: max-content;
+}
+
+.cee-rounds-wrapped > .cee-round {
+  inline-size: 11.5rem;
+}
+
+@media (width >= 40rem) {
+  .cee-rounds-wrapped {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+    gap: 1.5rem 1rem;
+    inline-size: auto;
+  }
+
+  .cee-rounds-wrapped > .cee-round {
+    inline-size: auto;
+  }
+}
+
+/* 前后轮有承接的，各列居中对着看；手机上一次只看得到一列，居中只会在顶上空出一大截。 */
+@media (width >= 40rem) {
+  .cee-round-linked {
+    justify-content: center;
+  }
+}
+
+/* ---------- 页框 ---------- */
+.cee-frame {
+  max-inline-size: 96rem;
+}
+
+/* 整页都包在页签的根节点里：它给过冲留的外推在这里会让页首的底线错位。 */
+.cee-page {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+/* 底线画在整条页首上，页签自己不再画。 */
+.cee-tabs {
+  border-block-end-width: 0;
+}
+
+/* ---------- 一串名字换行时整个换下去，不从中间断开 ---------- */
+.cee-names {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* ---------- 大字写的名字：按这一格的宽先缩字号，缩到底还放不下才折行 ---------- */
+.cee-name {
+  container-type: inline-size;
+}
+
+.cee-name-text {
+  font-size: clamp(0.7em, calc((100cqi - 1px) / var(--cee-name-width)), 1em);
+}
+
+/* ---------- 赢家比分旁的小三角 ---------- */
+.cee-win-mark {
+  block-size: 0.5rem;
+}
+
+/* 摆在比分格的右缘。 */
+.cee-win-corner {
+  position: absolute;
+  inset-block-start: calc(50% - 0.25rem);
+  inset-inline-end: 0.1875rem;
+}
+
+/* 名字在右边时朝右指。 */
+.cee-win-flipped {
+  rotate: 180deg;
+}
+
+/* ---------- 只有一场在打时的比分：全局字号档位里没有这么大的 ---------- */
+.cee-score {
+  font-size: 3.75rem;
+}
+
+@media (width >= 40rem) {
+  .cee-score {
+    font-size: 4.5rem;
+  }
+}
+
+/* ---------- 大厅：赛事两张一行；卡片的下半截贴着卡片底，往届一行四列 ---------- */
+.cee-entries {
+  grid-template-columns: repeat(auto-fill, minmax(min(28rem, 100%), 1fr));
+}
+
+.cee-entry-foot {
+  margin-block-start: auto;
+  padding-block-start: 0.875rem;
+}
+
+/* 有对局在打的赛事占满一行：左边是赛事，右边是正在打的那一场。 */
+.cee-entries > [data-live] {
+  grid-column: 1 / -1;
+}
+
+@media (width >= 64rem) {
+  [data-live] > .cee-entry {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .cee-entry-live {
+    border-block-start-width: 0;
+    border-inline-start-width: 1px;
+  }
+}
+
+/* 官方赛事打完的每一届一张展示卡，最近的一届占满一行。 */
+.cee-showcase {
+  grid-template-columns: repeat(auto-fill, minmax(min(28rem, 100%), 1fr));
+}
+
+.cee-showcase > [data-lead] {
+  grid-column: 1 / -1;
+}
+
+.cee-lead {
+  gap: 1.5rem 3rem;
+}
+
+@media (width >= 40rem) {
+  .cee-lead {
+    padding-block-start: 1.75rem;
+  }
+}
+
+@media (width >= 64rem) {
+  .cee-lead {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  /* 展示卡上的领奖台更高，前三名隔得更开。 */
+  .cee-lead [data-rank="1"] > .cee-step {
+    block-size: 8rem;
+  }
+
+  .cee-lead [data-rank="2"] > .cee-step {
+    block-size: 5.5rem;
+  }
+
+  .cee-lead [data-rank="3"] > .cee-step {
+    block-size: 4.25rem;
+  }
+}
+
+/* 一个赛事里有几条赛程的，各条的前几名并排。 */
+.cee-boards {
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 1.5rem 2.5rem;
+}
+
+/* 标题的链接铺满整张卡，卡片里的名单仍读得出是列表。 */
+.cee-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.cee-card-link:focus-visible {
+  outline: none;
+}
+
+.cee-card-link:focus-visible::after {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.cee-past {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (width >= 40rem) {
+  .cee-past {
+    grid-template-columns: 3rem minmax(0, 3fr) minmax(0, 2fr) auto;
+  }
+
+  .cee-past[data-spanned] {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+  }
+}
+
+/* ---------- 正在打的：一场占满一行，两场各半 ---------- */
+.cee-lives {
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+}
+
+.cee-brawl > * {
+  flex: 1 1 6rem;
+}
+
+/* ---------- 几场对局排成一行，窄了自动换行 ---------- */
+.cee-matches {
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+}
+
+/* ---------- 页首的时间：窄屏另起一行，排在最后 ---------- */
+@media (width < 40rem) {
+  .cee-when {
+    order: 1;
+    inline-size: 100%;
+    font-size: var(--text-xs);
+  }
+}
+
+/* ---------- 主页：左边读，右边办事与查资料 ---------- */
+.cee-home {
+  row-gap: 2.25rem;
+}
+
+/* 本人那一行左缘的主色竖条，画在文字起线的外面。 */
+.cee-own-mark {
+  inset-inline-start: -0.75rem;
+}
+
+@media (width >= 64rem) {
+  .cee-home[data-split] {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    align-items: start;
+    gap: 1.5rem 3rem;
+  }
+
+  .cee-home-main {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* ---------- 领奖台：左二、中一、右三；几座并排时按台底对齐 ---------- */
+.cee-podium {
+  margin-block-start: auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-inline-size: 46rem;
+}
+
+.cee-podium > [data-rank="1"] {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.cee-podium > [data-rank="2"] {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.cee-podium > [data-rank="3"] {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.cee-riser {
+  transform-origin: bottom;
+  border-block-end-width: 0;
+  /* 摆在页面上和摆在卡片上是同一种颜色，不透出底下的；冠军那一级深一倍。 */
+  background-color: color-mix(in oklab, var(--primary) 5%, var(--background));
+}
+
+[data-rank="1"] > .cee-step > .cee-riser {
+  border-color: color-mix(in oklab, var(--primary) 40%, var(--background));
+  background-color: color-mix(in oklab, var(--primary) 10%, var(--background));
+}
+
+[data-rank="1"] > .cee-step {
+  block-size: 6.5rem;
+}
+
+[data-rank="2"] > .cee-step {
+  block-size: 5rem;
+}
+
+[data-rank="3"] > .cee-step {
+  block-size: 4rem;
+}
+
+/* ---------- 排名里的胜负、局分与止步哪一轮 ---------- */
+.cee-standing-cell {
+  inline-size: 5rem;
+}
+
+.cee-standing-reach {
+  inline-size: 8rem;
+}
+
+@media (width >= 40rem) {
+  .cee-standing-cell {
+    inline-size: 5.5rem;
+  }
+}
+
+/* ---------- 一项一行的说明 ---------- */
+.cee-fact {
+  grid-template-columns: 4rem minmax(0, 1fr);
+}
+
+/* 两边的名字从上往下排，比分停在正中。 */
+.cee-detail-middle {
+  align-self: center;
+}
+
+/* 窄屏上把宽度让给两边的名字。 */
+@media (width >= 40rem) {
+  .cee-detail-score {
+    font-size: var(--text-5xl);
+  }
+}
+
+/* ---------- 挂在卡片下缘的一条：上边接着卡片 ---------- */
+.cee-hanging {
+  border-block-start-width: 0;
+  border-end-start-radius: var(--radius-md);
+  border-end-end-radius: var(--radius-md);
+}
+
+/* ---------- 分组阶段：几组就几列，窄了自动换行 ---------- */
+.cee-groups {
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+}
+
+/* ---------- 循环赛：左边积分榜，右边逐轮的对局。对局再多也只在自己那一栏里横滑，不把榜撑出屏幕 ---------- */
+.cee-league {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (width >= 64rem) {
+  .cee-league {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+/* ---------- 管理页：吸顶的工具条不能被页签根节点裁掉 ---------- */
+.cee-manage {
+  margin-inline: 0;
+  padding-inline: 0;
+  overflow: visible;
+}
+
+/* 吸顶后要盖住底下滚过去的内容。它是页面底色的一截，连纸纹一起铺，平时看不出边。 */
+.cee-toolbar {
+  background: var(--background) var(--paper-grain) 0 0 / 160px 160px;
+}
+
+/* ---------- 赛制图编辑器：左边画布，右边改选中的阶段 ---------- */
+.cee-canvas {
+  padding-block: 1.25rem;
+}
+
+/* 滚到正在改的卡片时留出两边：右缘的圆点与边缘的淡出都不压着它。 */
+.cee-stage {
+  scroll-margin: 1.25rem 3rem;
+}
+
+.cee-formats {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* 接线的圆点骑在卡片右缘正中；拖出来的线与它同层。 */
+.cee-port,
+.cee-pull {
+  z-index: var(--z-index-base);
+}
+
+.cee-port {
+  inset-block-start: calc(50% - 0.75rem);
+  inset-inline-end: -0.75rem;
+}
+
+/* 接不上的理由写在卡片正下方，不占位置。 */
+.cee-notes {
+  inline-size: min(22rem, calc(100vw - 1.5rem));
+  max-block-size: min(26rem, var(--radix-popover-content-available-height));
+}
+
+.cee-refusal {
+  inset-block-start: 100%;
+}
+
+/* 常见赛制的缩略图：窄屏在左边占定宽，宽屏在上面占定高。 */
+.cee-template {
+  inline-size: 8rem;
+}
+
+@media (width >= 40rem) {
+  .cee-template {
+    inline-size: auto;
+    min-block-size: 4rem;
+  }
+}
+
+/* 一段规则：标题在左、字段在右；字段不必跟着页面一直变宽。滚过来时让出吸顶的工具条。 */
+.cee-rule {
+  scroll-margin-block-start: 3.25rem;
+}
+
+@media (width >= 48rem) {
+  .cee-rule {
+    grid-template-columns: 11rem minmax(0, 34rem);
+    column-gap: 2rem;
+  }
+}
+
+@media (width >= 64rem) {
+  .cee-editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 22rem;
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .cee-panel {
+    position: sticky;
+    inset-block-start: 3.25rem;
+    max-block-size: calc(100dvh - 3.25rem);
+    overflow-y: auto;
+    padding: 1.25rem 0.25rem 1.5rem 1.5rem;
+  }
+}
+
+/* ---------- 管理页：人员、对局、预测 ---------- */
+/* 名单一人一行：名字、身份、队伍、修改；窄屏身份与队伍并在名字下面。 */
+.cee-member {
+  display: grid;
+  grid-template:
+    "name name edit" auto
+    "roles team edit" auto / auto minmax(0, 1fr) auto;
+  column-gap: 1rem;
+  align-items: center;
+}
+
+.cee-member-head {
+  display: none;
+  color: var(--muted-foreground);
+}
+
+.cee-member-name {
+  grid-area: name;
+}
+
+.cee-member-team {
+  grid-area: team;
+}
+
+.cee-member-roles {
+  grid-area: roles;
+}
+
+.cee-member-edit {
+  grid-area: edit;
+  justify-self: end;
+}
+
+.cee-codes {
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+}
+
+@media (width >= 48rem) {
+  .cee-filters {
+    max-inline-size: 28rem;
+  }
+
+  .cee-member {
+    display: grid;
+    grid-template: "name roles team edit" auto / minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr) 4rem;
+  }
+
+  .cee-roster[data-teams="false"] .cee-member {
+    grid-template: "name roles edit" auto / minmax(0, 1fr) minmax(0, 1fr) 4rem;
+
+    .cee-member-team {
+      display: none;
+    }
+  }
+
+  .cee-team {
+    grid-template-columns: 16rem minmax(0, 1fr);
+  }
+}
+
+/* 对局列表：一轮一张小卡，宽屏排成几列；行里两边的名字以比分为轴对齐。 */
+.cee-program {
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+  align-items: start;
+}
+
+.cee-versus {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+/* 勾选框旁边的空处也算点在它上面。 */
+.cee-program-check {
+  align-self: stretch;
+}
+
+.cee-chosen {
+  inset-block-end: 1rem;
+}
+
+/* 从清单跳过来补名额：滚到眼前时让出吸顶的工具条，连「参赛方」的标题一起露出来。 */
+.cee-seeds {
+  scroll-margin-block-start: 9rem;
+}
+
+/* 主页的公告先露出十二行，展开看全文。 */
+.cee-notice {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+}
+
+/* 复选框自己画：浏览器的暗色底偏蓝灰，和主题的暖色不搭。 */
+.cee-check {
+  display: grid;
+  place-content: center;
+  appearance: none;
+  background-color: var(--background);
+  border: 1px solid color-mix(in oklab, var(--foreground) 45%, transparent);
+  /* 圆角再大就成了单选钮。 */
+  border-radius: min(var(--radius-sm), 0.25rem);
+  transition: background-color var(--motion-duration-quick) var(--motion-ease-out);
+}
+
+.cee-check:checked {
+  background-color: var(--primary);
+  border-color: var(--primary);
+}
+
+.cee-check:checked::before {
+  inline-size: 0.3125rem;
+  block-size: 0.5625rem;
+  margin-block-start: -0.125rem;
+  border: solid var(--primary-foreground);
+  border-width: 0 0.125rem 0.125rem 0;
+  rotate: 45deg;
+  content: "";
+}
+
+/* 窄屏放不下一行：界线另起一行，和题目对齐。 */
+@media (width < 40rem) {
+  .cee-suggestion-line {
+    inline-size: 100%;
+    padding-inline-start: 1.75rem;
+  }
+}
+
+/* 宽屏上推荐的几项排成两列：题目与右边的输入框离得近，对得上。 */
+@media (width >= 64rem) {
+  .cee-suggestions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 3rem;
+  }
+}
+
+/* 弹窗里的长名单只占一截，自己滚动。 */
+.cee-short-list {
+  max-block-size: 12rem;
+}
+
+@media (width < 40rem) {
+  /* 两排页签都收窄：赛事页的露出下一个的头，管理页的六个放得进一行。 */
+  .cee-tab,
+  .cee-manage-tab {
+    padding-inline: 0.5rem;
+  }
+
+  /* 工具条上的说明另起一行，保存留在第一行。 */
+  .cee-toolbar-note {
+    order: 1;
+    inline-size: 100%;
+  }
+
+  /* 页脚的按钮上下排，还差什么写在按钮上面。 */
+  .cee-footer-hint {
+    order: 1;
+  }
+}
+
+/* 示例有好几行时，颜色和填好的太像，会以为已经有内容了。 */
+.cee-sample::placeholder {
+  opacity: 0.7;
+}
+
+/* 窄屏时给哪里推荐另起一行，开设按钮留在标题那一行。 */
+.cee-suggest {
+  order: 1;
+}
+@media (width >= 40rem) {
+  /* 弹窗页脚里靠左的一件，其余按钮靠右。 */
+  .cee-footer-start {
+    margin-inline-end: auto;
+  }
+
+  .cee-suggest {
+    order: 0;
+    inline-size: 22rem;
+  }
+}
+
+/* ---------- 数据页 ---------- */
+/* 各项领跑：像报纸的分栏，每栏左边一道细线。 */
+.cee-leaders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem 0;
+}
+
+.cee-leader {
+  padding-inline: 0.875rem;
+  border-inline-start: 1px solid var(--border);
+}
+
+/* 名次、名字占固定的宽，其余平分给各项。 */
+.cee-stat-name {
+  inline-size: 11rem;
+}
+
+.cee-stat-rank,
+.cee-stat-count {
+  inline-size: 3.5rem;
+}
+
+/* 箭头画在字的左边，不占宽：换一项排时表头不挪。 */
+.cee-stat-arrow {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: calc(100% + 0.125rem);
+  margin-block: auto;
+}
+
+.cee-stat-help {
+  margin-inline-start: auto;
+}
+
+.cee-row-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.cee-row-button:hover,
+.cee-leader-button:hover {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+/* 摆不下全部各项时只留常看的几项，占固定的宽，其余归名字；别的项用表上方的下拉换。 */
+@media (width < 72rem) {
+  .cee-stat-name {
+    inline-size: auto;
+  }
+
+  .cee-stat-cell {
+    inline-size: 4.25rem;
+  }
+
+  .cee-stat-extra {
+    display: none;
+  }
+}
+
+@media (width >= 72rem) {
+  .cee-stat-picker {
+    display: none;
+  }
+}
+
+/* 刚摆得下全部各项时，平分到的宽装不下百分数和 Rating 的箭头，这几列多让一点。 */
+@media (width >= 72rem) and (width < 80rem) {
+  .cee-stat-wide {
+    inline-size: 4.5rem;
+  }
+}
+
+/* 手机上说明跟着第一样筛选放第一行，其余往下排；五列要挤进一屏，先把宽让给名字。 */
+@media (width < 40rem) {
+  .cee-stat-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: start;
+  }
+
+  .cee-stat-filters > * {
+    max-inline-size: 100%;
+  }
+
+  .cee-stat-filters > :not(:first-child, .cee-stat-help) {
+    order: 1;
+  }
+
+  .cee-stat-table :is(th, td) {
+    padding-inline: 0.25rem;
+  }
+
+  .cee-stat-rank {
+    inline-size: 2.125rem;
+  }
+
+  .cee-stat-count {
+    inline-size: 2.25rem;
+  }
+
+  .cee-stat-cell {
+    inline-size: 3.75rem;
+  }
+}
+
+@media (width >= 40rem) {
+  .cee-leaders {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (width >= 64rem) {
+  .cee-leaders {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* 本场数据：一对一两边各一张，放得下时并排。对局页、弹窗里都有，按自己有多宽来排。 */
+.cee-match-stats {
+  container-type: inline-size;
+}
+
+.cee-lines {
+  display: grid;
+  gap: 1.25rem 1.5rem;
+}
+
+.cee-line-cell {
+  inline-size: 3rem;
+}
+
+.cee-line-push {
+  inline-size: 3.75rem;
+}
+
+@container (width >= 26rem) {
+  .cee-line-cell {
+    inline-size: 4rem;
+  }
+
+  .cee-line-push {
+    inline-size: 4.5rem;
+  }
+}
+
+@container (width >= 52rem) {
+  .cee-lines:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 横条画到平均的两倍，正中的细线是平均 1.00。 */
+.cee-bar {
+  position: relative;
+  display: block;
+  block-size: 0.5rem;
+  background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+.cee-bar::after {
+  content: "";
+  position: absolute;
+  inset-block: -0.1875rem;
+  inset-inline-start: 50%;
+  inline-size: 1px;
+  background-color: var(--foreground);
+}
+
+.cee-bar-fill {
+  display: block;
+  block-size: 100%;
+  border-start-end-radius: 0.25rem;
+  border-end-end-radius: 0.25rem;
+  background-color: color-mix(in oklab, var(--primary) 70%, transparent);
+  transform-origin: left;
+}
+
+.cee-part {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr) 2.5rem;
+  gap: 0.75rem;
+}
+
+/* 手机上对手与场次要紧，横条让位，数字还在。 */
+.cee-played {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2.5rem auto;
+  gap: 0.75rem;
+}
+
+.cee-played > .cee-bar {
+  display: none;
+}
+
+.cee-rating-parts {
+  display: grid;
+  gap: 0.75rem 1.5rem;
+}
+
+@media (width >= 40rem) {
+  .cee-played {
+    grid-template-columns: minmax(0, 1fr) 6rem 2.5rem auto;
+  }
+
+  .cee-played > .cee-bar {
+    display: block;
+  }
+
+  .cee-rating-parts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .cee-bests {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
+}
+
+@media (width >= 64rem) {
+  .cee-bests {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------- 立即捡钱 ---------- */
+.cee-wallet {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem 2.5rem;
+}
+
+.cee-wallet-claim {
+  margin-inline-start: auto;
+}
+
+/* 窄屏时捡钱的按钮与余额并排，其余两项另起一行。 */
+@media (width < 40rem) {
+  .cee-wallet {
+    column-gap: 1rem;
+  }
+
+  .cee-wallet > dl {
+    order: 1;
+    inline-size: 100%;
+  }
+}
+
+.cee-coins {
+  position: absolute;
+  z-index: var(--z-index-panel);
+  pointer-events: none;
+}
+
+.cee-coin {
+  position: absolute;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  margin: -0.4375rem;
+  border: 2px solid var(--primary);
+  border-radius: 50%;
+  background-color: color-mix(in oklab, var(--primary) 35%, var(--card));
+}
+
+.cee-betting {
+  display: grid;
+  gap: 2rem;
+}
+
+/* 一组预测的抬头：左边猜的是哪里，右边什么时候截止；窄屏上截止另起一行。 */
+.cee-market-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 1rem;
+}
+
+.cee-closing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+}
+
+.cee-market-head > .cee-closing {
+  inline-size: 100%;
+}
+
+/* 选项：两选一并排，四选一排成两行或一行，其余按宽度排。 */
+.cee-bets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(7.5rem, 100%), 1fr));
+  gap: 0.5rem;
+}
+
+.cee-bets:is([data-count="2"], [data-count="4"]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cee-bet {
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0.5rem 0.75rem;
+  overflow: hidden;
+  transition: border-color var(--motion-duration-quick) var(--motion-ease-out);
+}
+
+/* 上面一行是选项名，下面一行左边几倍、右边几人押；押了的那格，名字右边再写押了多少。 */
+.cee-bet-cells {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.cee-bet-cells:not([data-held]) > .cee-bet-name {
+  grid-column: 1 / -1;
+}
+
+.cee-bet-cells > :is(.cee-bet-stake, .cee-bet-backers) {
+  justify-self: end;
+}
+
+.cee-bet-name {
+  font-size: var(--text-sm);
+}
+
+/* 格子窄时名字独占一行写全，押了多少换到倍率后面，顶掉几人押。 */
+@container (width < 11rem) {
+  .cee-bet-cells > .cee-bet-name {
+    grid-column: 1 / -1;
+  }
+
+  .cee-bet-stake {
+    grid-area: 2 / 2;
+  }
+
+  .cee-bet-check,
+  .cee-bet-cells[data-held] > .cee-bet-backers {
+    display: none;
+  }
+}
+
+@container (width < 7.5rem) {
+  .cee-bet-spare {
+    display: none;
+  }
+}
+
+/* 底边一条是押在它上面的占了池子的几成。 */
+.cee-bet-share {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: 0.1875rem;
+  background-color: color-mix(in oklab, var(--primary) 60%, transparent);
+  transform-origin: left;
+}
+
+.cee-stake {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem 0.75rem;
+  padding-block: 0.25rem;
+}
+
+.cee-stake-input {
+  inline-size: 6rem;
+}
+
+.cee-stake-hint {
+  flex: 1;
+  min-inline-size: 9rem;
+}
+
+/* 出线竞猜：参赛方的小牌与空格子一样大，牌飞进去严丝合缝。 */
+.cee-trays {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.cee-tags {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(7.5rem, 100%), 1fr));
+  gap: 0.5rem;
+}
+
+.cee-tag {
+  block-size: 3rem;
+}
+
+@media (width >= 40rem) {
+  .cee-bets:not([data-count="2"], [data-count="4"]) {
+    grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  }
+
+  .cee-bet {
+    padding-inline: 0.75rem;
+  }
+
+  .cee-bet-name {
+    font-size: var(--text-base);
+  }
+
+  .cee-market-head > .cee-closing {
+    flex-direction: column;
+    gap: 0.125rem;
+    align-items: flex-end;
+    inline-size: auto;
+  }
+}
+
+@media (width >= 64rem) {
+  .cee-betting {
+    grid-template-columns: minmax(0, 1fr) 17rem;
+    gap: 2.5rem;
+  }
+}
+
+@media (width >= 80rem) {
+  .cee-bets[data-count="4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* 全胜、全败各占一窄栏，出线的在中间铺开。 */
+  .cee-trays[data-trays="3"] {
+    grid-template-columns: 1fr 2.5fr 1fr;
+  }
+}
+
+/* ---------- 抽签台 ---------- */
+/* 先看台上，再看各组抽到了谁，签池排在最后；宽屏上台子单独一列。 */
+.cee-draw {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.cee-draw-table {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 1rem 1.25rem;
+}
+
+/* 抽着的时候台子留在视野里，看得到签和它要落进去的那一格；屏幕太矮时让给格子。 */
+@media (height >= 40rem) {
+  .cee-draw-table[data-live="true"] {
+    position: sticky;
+    inset-block-start: 0.5rem;
+    z-index: 1;
+  }
+}
+
+.cee-draw-foot {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  justify-items: center;
+}
+
+.cee-draw-caption {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: center;
+}
+
+/* 一叠签：底下的每张往右下错开一点，抽到只剩几张时看得出来。 */
+.cee-pile {
+  --slip-edge: color-mix(in oklab, var(--primary) 45%, var(--border));
+  --slip-1: 0.25rem 0.25rem 0 -1px var(--background), 0.25rem 0.25rem 0 0 var(--slip-edge);
+  --slip-2: 0.5rem 0.5rem 0 -1px var(--background), 0.5rem 0.5rem 0 0 var(--slip-edge);
+  --slip-3: 0.75rem 0.75rem 0 -1px var(--background), 0.75rem 0.75rem 0 0 var(--slip-edge);
+
+  position: relative;
+  inline-size: 14rem;
+  max-inline-size: calc(100% - 0.75rem);
+  block-size: 7.5rem;
+  margin: 0 0.75rem 0.75rem 0;
+  border-radius: var(--radius-md);
+}
+
+.cee-pile[data-rest="1"] {
+  box-shadow: var(--slip-1);
+}
+
+.cee-pile[data-rest="2"] {
+  box-shadow: var(--slip-1), var(--slip-2);
+}
+
+.cee-pile[data-rest="3"] {
+  box-shadow: var(--slip-1), var(--slip-2), var(--slip-3);
+}
+
+.cee-slip {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.cee-slip-next {
+  transform: rotateY(180deg);
+}
+
+/* 收走的那张从上面抽走，不从新提起来的那张背后钻出去。 */
+.cee-slip-open {
+  z-index: 1;
+}
+
+/* 正反两面叠在一起，转到哪面看哪面；里面再描一圈细线，像印好的签纸。 */
+.cee-slip-face,
+.cee-slip-back {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 1rem;
+  border: 1px solid var(--slip-edge);
+  border-radius: var(--radius-md);
+  outline: 1px solid color-mix(in oklab, var(--primary) 25%, transparent);
+  outline-offset: -0.375rem;
+  background-color: var(--background);
+  backface-visibility: hidden;
+}
+
+/* 背面和牌背一样印着菱格，只印在细线以内。 */
+.cee-slip-back {
+  --slip-ink: color-mix(in oklab, var(--primary) 22%, transparent);
+
+  padding: 0.375rem;
+  background:
+    repeating-linear-gradient(45deg, var(--slip-ink) 0 1px, transparent 1px 0.625rem) content-box,
+    repeating-linear-gradient(-45deg, var(--slip-ink) 0 1px, transparent 1px 0.625rem) content-box,
+    var(--background);
+  transform: rotateY(180deg);
+}
+
+.cee-slip-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--text-2xl);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.cee-slip-name[data-long] {
+  font-size: var(--text-xl);
+}
+
+.cee-slip-stamp {
+  position: absolute;
+  inset-inline-end: 0.75rem;
+  inset-block-end: 0.75rem;
+  max-inline-size: 60%;
+  overflow: hidden;
+  padding: 0 0.375rem;
+  border: 2px solid var(--primary);
+  border-radius: var(--radius-md);
+  color: var(--primary);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cee-slip-seal {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border: 2px solid var(--primary);
+  border-radius: var(--radius-md);
+  background-color: var(--background);
+  color: var(--primary);
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+}
+
+/* 无人值守时离下一签还有多久。 */
+.cee-draw-fuse {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: 0.1875rem;
+}
+
+.cee-draw-fuse-fill {
+  display: block;
+  block-size: 100%;
+  background-color: color-mix(in oklab, var(--primary) 60%, transparent);
+  transform-origin: left;
+}
+
+.cee-pot {
+  display: grid;
+  gap: 0.25rem;
+}
+
+/* 一档几方就排几列，各档上下对齐；放不下或不分档时按宽度铺。 */
+.cee-pot-entries {
+  display: grid;
+  gap: 0.375rem;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(5.5rem, (100% - (var(--cee-pot, 99) - 1) * 0.375rem) / var(--cee-pot, 99)), 1fr)
+  );
+}
+
+.cee-pot-entry {
+  transition: opacity var(--motion-duration-base) var(--motion-ease-out);
+}
+
+/* 抽走了的留在原处变淡，还剩谁一眼看得出。 */
+.cee-pot-entry[data-drawn="true"] {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+
+.cee-draw-cols {
+  display: grid;
+  grid-template-columns: repeat(var(--cee-cols), minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.cee-draw-group {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 抽签位时台下只有一组：几个号排成一片格子，占满台子旁边的高度。 */
+.cee-draw-places {
+  flex: 1;
+  grid-auto-rows: 1fr;
+  gap: 0.375rem;
+
+  .cee-draw-slot {
+    block-size: auto;
+    min-block-size: 2.25rem;
+    border: 1px solid var(--border);
+  }
+}
+
+/* 名字从台上飞下来时压在沿途的卡片之上；落稳了就回到格子里，滚动时从吸住的台子底下过。 */
+.cee-draw-name {
+  position: relative;
+}
+
+.cee-draw-slot[data-mark="fresh"] .cee-draw-name {
+  animation: cee-draw-flight 1s step-end;
+}
+
+@keyframes cee-draw-flight {
+  from {
+    z-index: var(--z-index-panel);
+  }
+}
+
+.cee-draw-index {
+  min-inline-size: 0.875rem;
+}
+
+.cee-draw-slot {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  block-size: 1.75rem;
+  padding-inline: 0.375rem;
+  border: 1px dashed transparent;
+  border-radius: var(--radius-md);
+  transition:
+    border-color var(--motion-duration-base) var(--motion-ease-out),
+    background-color var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.cee-draw-slot[data-mark="next"] {
+  border-style: dashed;
+  border-color: color-mix(in oklab, var(--primary) 60%, transparent);
+  background-color: color-mix(in oklab, var(--primary) 6%, transparent);
+}
+
+/* 刚落位的一直亮到下一签落下来。 */
+.cee-draw-slot[data-mark="fresh"] {
+  background-color: color-mix(in oklab, var(--primary) 16%, transparent);
+}
+
+@media (width >= 48rem) {
+  .cee-draw {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  /* 两栏底边对齐；右边太长时台子只留一屏高，跟着往下走。 */
+  .cee-draw-table {
+    position: sticky;
+    inset-block-start: 0.75rem;
+    max-block-size: 32rem;
+  }
+
+  /* 倒数换成抽签时签牌不挪地方，揭晓的按钮也一直在同一处。 */
+  .cee-draw-foot {
+    min-block-size: 7.5rem;
+  }
+
+  .cee-draw-slot {
+    block-size: 2rem;
+  }
+
+  .cee-draw-places .cee-draw-index {
+    font-size: var(--text-base);
+  }
+
+  .cee-draw-places .cee-draw-name {
+    font-size: var(--text-xl);
+  }
+
+  .cee-pile {
+    inline-size: 20rem;
+    block-size: 10rem;
+  }
+
+  .cee-slip-name {
+    font-size: var(--text-4xl);
+  }
+
+  .cee-slip-name[data-long] {
+    font-size: var(--text-2xl);
+  }
+
+  .cee-slip-stamp {
+    font-size: var(--text-base);
+  }
+
+  .cee-slip-seal {
+    inline-size: 3.5rem;
+    block-size: 3.5rem;
+    font-size: var(--text-3xl);
+  }
+
+  .cee-pot {
+    grid-template-columns: 3.25rem minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .cee-draw-cols {
+    grid-template-columns: repeat(var(--cee-cols-md), minmax(0, 1fr));
+  }
+}
+
+@media (width >= 64rem) {
+  .cee-draw-cols {
+    grid-template-columns: repeat(var(--cee-cols-lg), minmax(0, 1fr));
+  }
+}

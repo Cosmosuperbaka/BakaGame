@@ -1,0 +1,115 @@
+import type {
+  CEETournamentListEntry,
+  CEETournamentMatchEntry,
+  CEETournamentMatchView,
+  CEETournamentNode,
+  CEETournamentPlaying,
+  CEETournamentStageView,
+  CEETournamentView,
+} from "@bakagame/shared";
+import { nodeTitle } from "./Labels";
+
+/** 赛程里的一场叫什么：主办方起过名字的照他的，还没排对局的按轮次叫。 */
+export const matchTitle = (
+  node: CEETournamentNode,
+  stage: Pick<CEETournamentStageView, "format" | "nodes">,
+  match: Pick<CEETournamentMatchEntry, "title"> | undefined
+): string => match?.title ?? nodeTitle(node, stage);
+
+/** 有几个真正比赛的阶段，只分组的不算。 */
+const contested = (stages: readonly Pick<CEETournamentStageView, "format">[]) =>
+  stages.filter(({ format }) => format.kind !== "split").length;
+
+/**
+ * 只写一行标题的地方：不止一个阶段在比赛时带上阶段名，不然两个小组的「第 1 轮第 1 场」分不清。
+ * 标题里本来就写着阶段的不再重复。
+ */
+export const fullMatchTitle = (title: string, stageName: string | null, stages: number): string =>
+  stageName && stages > 1 && !title.includes(stageName) ? `${stageName} · ${title}` : title;
+
+/** 表演赛不在赛程里，单列一行时要说明；名字里常常已经写着，不再重复。 */
+const exhibitionTitle = (title: string): string =>
+  title.includes("表演赛") ? title : `表演赛 · ${title}`;
+
+/** 对局页与回放的标题，和主页、选场条的叫法一样；表演赛在旁边另有说明，这里只写主办方起的名字。 */
+export const matchViewTitle = ({
+  title,
+  stageName,
+  stages,
+  exhibition,
+}: Pick<CEETournamentMatchView, "title" | "stageName" | "stages" | "exhibition">): string =>
+  exhibition ? title : fullMatchTitle(title, stageName, stages);
+
+/** 大厅卡片上正在打的那一场，和赛事页里的叫法一样。 */
+export const playingTitle = (
+  { title, stageName }: Pick<CEETournamentPlaying, "title" | "stageName">,
+  outline: CEETournamentListEntry["outline"]
+): string =>
+  stageName === null
+    ? exhibitionTitle(title)
+    : fullMatchTitle(title, stageName, outline.filter(({ kind }) => kind !== "split").length);
+
+export interface MatchPlace {
+  title: string;
+  /** 旁边没写在哪个阶段时用这个。 */
+  full: string;
+  /** 在哪个阶段。 */
+  place: string;
+  /** 还没安排对局时没有。 */
+  match: CEETournamentMatchEntry | undefined;
+  /** 所在的阶段；没挂在哪个阶段旁边的表演赛没有。 */
+  stage: CEETournamentStageView | undefined;
+  /** 表演赛没有场次。 */
+  node: CEETournamentNode | undefined;
+}
+
+/**
+ * 哪一场已经照这一场的赛果开打了：淘汰赛的席位一开始就写明从哪一场来，顺着找得到，轮空的接着往下找。
+ * 有它在，这一场不能再改判。瑞士轮、抽签与混战看不出谁接着谁，由服务端拒绝时说明。
+ */
+export function begunAfter(
+  { stages, matches }: Pick<CEETournamentView, "stages" | "matches">,
+  nodeId: string
+): { matchId: string; title: string } | null {
+  const stage = stages.find(({ nodes }) => nodes.some(({ id }) => id === nodeId));
+  if (!stage) return null;
+  const queue = [nodeId];
+  for (const from of queue)
+    for (const node of stage.nodes) {
+      if (!node.slots.some(({ source }) => source && "node" in source && source.node === from))
+        continue;
+      if (node.status === "bye") queue.push(node.id);
+      const match = matches.find(({ id }) => id === node.matchId);
+      if (match?.begun) return { matchId: match.id, title: match.title };
+    }
+  return null;
+}
+
+/** 按场次或对局编号找到这一场：叫什么、在哪个阶段。已经删掉的为 null。 */
+export function locateMatch(
+  { stages, matches }: Pick<CEETournamentView, "stages" | "matches">,
+  { nodeId, matchId }: { nodeId: string | null; matchId: string | null }
+): MatchPlace | null {
+  const match = matches.find(({ id }) => id === matchId);
+  const wanted = nodeId ?? match?.nodeId ?? null;
+  for (const stage of stages) {
+    const node = stage.nodes.find(({ id }) => id === wanted);
+    if (node) {
+      // 点开时还没安排、弹窗开着时排好了的，也找得到。
+      const arranged = match ?? matches.find((entry) => entry.nodeId === node.id);
+      const title = matchTitle(node, stage, arranged);
+      const full = fullMatchTitle(title, stage.name, contested(stages));
+      return { title, full, place: stage.name, match: arranged, stage, node };
+    }
+  }
+  if (!match) return null;
+  const stage = stages.find(({ id }) => id === match.exhibition?.stageId);
+  return {
+    title: match.title,
+    full: exhibitionTitle(match.title),
+    place: stage ? `${stage.name} · 表演赛` : "表演赛",
+    match,
+    stage,
+    node: undefined,
+  };
+}

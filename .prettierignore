@@ -46,3 +46,5 @@ Server/.env*
 
 # E2E 夹具：由测试按原样读取，不走格式化
 Client/e2e/fixtures/*.html
+# 锦标赛的故事数据由 Server/scripts/ExportTournamentStories.ts 导出，保持紧凑输出
+Client/src/stories/fixtures/tournament/

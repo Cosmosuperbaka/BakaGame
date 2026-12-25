@@ -1,0 +1,633 @@
+/* 对局现场（观战、对局页、直播画面）专用的样式，随这几页按需加载；与 CEETournament.css 同一套写法。 */
+
+/* ---------- 比分板：比分永远是最大的字，三档尺寸只差几个数 ---------- */
+.cee-board {
+  --cee-points: clamp(3.75rem, 15vw, 6rem);
+  --cee-name: clamp(1.125rem, 4.6vw, 1.875rem);
+  --cee-gap: 1.5rem;
+}
+
+.cee-board[data-size="compact"] {
+  --cee-points: clamp(2.75rem, 11vw, 3.75rem);
+  --cee-name: clamp(1rem, 4.2vw, 1.375rem);
+  --cee-gap: 0.75rem;
+}
+
+.cee-board[data-size="screen"] {
+  --cee-points: 7rem;
+  --cee-name: 2.5rem;
+  --cee-gap: 1rem;
+}
+
+.cee-points {
+  font-size: var(--cee-points);
+  line-height: 1;
+}
+
+/* 加分的「+3」跟着大比分放大。 */
+.cee-points [data-glyph^="+"] {
+  font-size: 1.25rem;
+}
+
+.cee-points-mark {
+  font-size: 0.55em;
+}
+
+.cee-board-name {
+  font-size: var(--cee-name);
+  line-height: 1.25;
+}
+
+.cee-marks {
+  display: flex;
+  min-height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+
+/* 断线：比分与说明照样看得清，只淡化按不动的操作；停住的计时一起变淡，和「正在走」分得开。 */
+:is(.cee-desk, .cee-option) {
+  transition: opacity var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.cee-page-body[inert] :is(.cee-desk, .cee-option) {
+  opacity: 0.6;
+  transition-delay: 1s;
+}
+
+.cee-clock {
+  transition: opacity var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.cee-board[data-lost] :is(.cee-side, .cee-clock) {
+  opacity: 0.5;
+}
+
+/* 窄屏两边的队名各占一半，比分在下面占满一行；放得下时比分站到中间。 */
+.cee-duel {
+  display: grid;
+  grid-template: "left right" auto "score score" auto / minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: var(--cee-gap) 1rem;
+}
+
+.cee-duel > :nth-child(1) {
+  grid-area: left;
+}
+
+.cee-duel > :nth-child(2) {
+  grid-area: score;
+}
+
+.cee-duel > :nth-child(3) {
+  grid-area: right;
+}
+
+@media (width >= 40rem) {
+  .cee-duel {
+    /* 打完后各局的小分排成一长行，最多占四成：再长就折行，不把两边的队名挤成一字一行。 */
+    grid-template: "left score right" auto / minmax(0, 1fr) fit-content(40%) minmax(0, 1fr);
+    column-gap: 2.5rem;
+  }
+}
+
+/*
+ * 窄屏上还没开打，或下面有作答、裁决要做时，比分板也只排一行：名字在两边，中间是比分或「对」；
+ * 队员与次数的格子收起来，让搜索框和操作台留在第一屏。
+ */
+@media (width < 40rem) {
+  .cee-duel[data-bare],
+  .cee-board[data-size="compact"] .cee-duel:not([data-final]) {
+    grid-template: "left score right" auto / minmax(0, 1fr) auto minmax(0, 1fr);
+    column-gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+
+  .cee-board[data-size="compact"] .cee-points {
+    gap: 0.5rem;
+  }
+
+  /* 多局制中间一栏宽，两枚标记并排放不下：一枚占一行。 */
+  .cee-board[data-size="compact"] .cee-marks {
+    min-height: calc(var(--cee-marks) * 1.75rem);
+    flex-direction: column;
+  }
+
+  .cee-board[data-size="compact"] .cee-duel:not([data-bare], [data-final]) .cee-members,
+  .cee-board[data-size="compact"] .cee-progress [role="img"] > :not(:last-child) {
+    display: none;
+  }
+
+  .cee-board[data-size="compact"] .cee-progress {
+    grid-template: "left label right" auto / minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .cee-board[data-size="compact"] .cee-progress > p {
+    padding: 0 0.5rem;
+  }
+
+  /* 「作答中」与读秒排得进一行，快到时间时这一条不会忽然变高。 */
+  .cee-board[data-size="compact"] .cee-progress .cee-side {
+    column-gap: 0.375rem;
+    padding-inline: 0.375rem;
+  }
+}
+
+/* ---------- 一题的结果：一方的话不从中间折开；窄屏一方一行，在等什么写在最后一行 ---------- */
+.cee-told > span > span {
+  display: inline-block;
+}
+
+@media (width < 40rem) {
+  .cee-strip [role="status"]:has(.cee-told) {
+    align-items: flex-start;
+    text-align: start;
+  }
+
+  .cee-strip [role="status"]:has(.cee-told) > svg {
+    block-size: 1lh;
+  }
+
+  /* 题号旁边放不下一方的整句时，各方挪到题号下面。 */
+  .cee-told {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .cee-told > span > span,
+  .cee-told + span {
+    display: block;
+  }
+}
+
+/* ---------- 本题进度：左右各一半，题号在中间 ---------- */
+.cee-progress {
+  display: grid;
+  grid-template: "label label" auto "left right" auto / minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.cee-progress > :nth-child(1) {
+  grid-area: left;
+}
+
+.cee-progress > :nth-child(2) {
+  grid-area: label;
+}
+
+.cee-progress > :nth-child(3) {
+  grid-area: right;
+}
+
+@media (width >= 40rem) {
+  .cee-progress {
+    grid-template: "left label right" auto / minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+  }
+}
+
+/* 猜中的那一半亮起来，直到下一题。 */
+.cee-side {
+  transition:
+    background-color var(--motion-duration-base) var(--motion-ease-out),
+    opacity var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.cee-side[data-status="solved"] {
+  background-color: color-mix(in oklab, var(--success) 12%, transparent);
+}
+
+/* 每次作答的限时：一条从满到空的细线，到头就算用掉一次。 */
+.cee-fuse {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: 2px;
+  background-color: color-mix(in oklab, var(--foreground) 45%, transparent);
+}
+
+.cee-fuse[data-own] {
+  background-color: var(--primary);
+}
+
+/* ---------- 混战榜 ---------- */
+.cee-ranks {
+  --cee-rank-score: 1.875rem;
+  --cee-rank-name: 1rem;
+}
+
+.cee-board[data-size="screen"] .cee-ranks {
+  --cee-rank-score: 3rem;
+  --cee-rank-name: 1.5rem;
+}
+
+/*
+ * 方数多到一屏放不下：每方只剩一行，行高按方数分，十六方也放得下。名字与比分一样醒目，
+ * 第几次、还剩几秒退成小字，猜中靠整行铺底。
+ */
+.cee-board .cee-ranks[data-crowded] {
+  --cee-rank-row: clamp(1.7rem, calc(28.8rem / var(--cee-rank-count)), 2.75rem);
+  --cee-rank-name: min(1.5rem, calc(var(--cee-rank-row) * 0.72));
+  --cee-rank-score: calc(var(--cee-rank-name) * 1.15);
+}
+
+/* 一方一行：名字独占一行才放得下整个队名，本题进度、限时与谁不在场排在下一行；比分占整行的高。 */
+.cee-rank {
+  display: grid;
+  grid-template: "rank name score" auto "rank side score" auto / 1.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  min-block-size: 3.5rem;
+}
+
+.cee-rank > :nth-last-child(4) {
+  grid-area: rank;
+}
+
+.cee-rank > :nth-last-child(3) {
+  grid-area: name;
+}
+
+.cee-rank > :nth-last-child(2) {
+  grid-area: side;
+}
+
+.cee-rank > :nth-last-child(1) {
+  grid-area: score;
+}
+
+.cee-board[data-size="screen"] .cee-rank {
+  min-block-size: 5.25rem;
+}
+
+.cee-board .cee-ranks[data-crowded] .cee-rank {
+  grid-template: "rank name side score" auto / 1.75rem minmax(0, 1fr) auto 2.5rem;
+  column-gap: 0.75rem;
+  min-block-size: var(--cee-rank-row);
+  padding-block: 0;
+}
+
+.cee-board .cee-ranks[data-crowded] .cee-side {
+  flex-wrap: nowrap;
+  font-size: calc(var(--cee-rank-name) * 0.75);
+  font-variant-numeric: tabular-nums;
+}
+
+.cee-board .cee-ranks[data-crowded] .cee-side:not([data-status="solved"]) {
+  color: var(--muted-foreground);
+}
+
+.cee-board .cee-ranks[data-crowded] .cee-rank:has([data-status="solved"]) {
+  background-color: color-mix(in oklab, var(--success) 12%, transparent);
+}
+
+/* 两位数变一位数时，前面那几个字不挪位置。 */
+.cee-rank-seconds {
+  min-inline-size: 2.75em;
+  text-align: end;
+}
+
+.cee-rank-absent {
+  inline-size: calc(var(--cee-rank-name) * 0.85);
+  block-size: calc(var(--cee-rank-name) * 0.85);
+}
+
+/* 榜上的限时细线画在整行的底边，几方谁快到时一眼看得出；猜中只靠字色，不给半格铺底。 */
+.cee-rank .cee-side {
+  position: static;
+  background: none;
+}
+
+.cee-rank .cee-fuse {
+  inset-block: auto 0;
+}
+
+.cee-rank-score {
+  font-size: var(--cee-rank-score);
+  line-height: 1;
+}
+
+.cee-rank-name {
+  font-size: var(--cee-rank-name);
+  line-height: 1.3;
+}
+
+/* 名次线：线上线下去向不同。 */
+.cee-cut {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.cee-cut::before,
+.cee-cut::after {
+  content: "";
+  flex: 1;
+  border-block-start: 1px dashed color-mix(in oklab, var(--foreground) 35%, transparent);
+}
+
+/* 混战的榜在左、作答在右：两边都要一直看得见。 */
+.cee-brawl-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem 1.5rem;
+}
+
+@media (width >= 64rem) {
+  .cee-brawl-stage {
+    grid-template-columns: minmax(0, 26rem) minmax(0, 1fr);
+  }
+}
+
+/* 一对一：两边的作答并排，窄屏一次看一边。 */
+@media (width >= 64rem) {
+  .cee-guesses {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
+}
+
+/* ---------- 直播画面：根字号随画面走，投到多大都是同一张图；比平常大一档，缩小了看也认得出 ---------- */
+html:has(.cee-screen) {
+  font-size: min(1.25vw, 2.2222vh);
+}
+
+/* 最小的一档字号平时写死像素，这里也要跟着画面放大。 */
+.cee-screen {
+  --text-2xs: 0.7rem;
+}
+
+/* 直播画面常被缩成小窗看：题号、剩余时间与次数都放大到缩成 640 宽仍读得清。 */
+.cee-board[data-size="screen"] :is(.cee-caption, .cee-strip, .cee-side) {
+  font-size: 1.4rem;
+}
+
+.cee-board[data-size="screen"] .cee-clock {
+  font-size: 1.75rem;
+}
+
+.cee-board[data-size="screen"] .cee-progress > p {
+  font-size: 2rem;
+}
+
+/* 队员、打到第几局、各局小分与名次线，平时都是小字。 */
+.cee-board[data-size="screen"] :is(.cee-members, .cee-series, .cee-rank-note, .cee-cut) {
+  font-size: 1.25rem;
+}
+
+.cee-board[data-size="screen"] :is(.cee-side, .cee-series) span {
+  font-size: inherit;
+}
+
+.cee-board[data-size="screen"] .cee-pip {
+  inline-size: 1em;
+  block-size: 1em;
+}
+
+/*
+ * 作答表整张放大一半：缩成小窗也认得出谁猜了什么。表格照自己的字号决定怎么排，
+ * 放大后一行放不下，就换成上下两行。
+ */
+.cee-screen-guesses {
+  --spacing: 0.375rem;
+  --text-base: 1.5rem;
+  --text-sm: 1.3125rem;
+  --text-xs: 1.125rem;
+  --text-2xs: 1.05rem;
+}
+
+/* 开打之前写这一场怎么打：四段各占一栏，一屏放得下；混战的榜在旁边，排成两栏。 */
+.cee-screen-rules > div {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.cee-screen-brawl .cee-screen-rules {
+  margin-block: auto;
+}
+
+.cee-screen-brawl .cee-screen-rules > div {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cee-screen-rules :is(h4, ul) {
+  font-size: 1.25rem;
+}
+
+.cee-board[data-size="screen"] :is(.cee-caption, .cee-strip, .cee-side) svg {
+  inline-size: 1em;
+  block-size: 1em;
+}
+
+.cee-board[data-size="screen"] .cee-side [role="img"] > span > span {
+  inline-size: 0.5em;
+  block-size: 0.8em;
+}
+
+/* 还没有作答可看：题号与各方的时间、次数占满下半屏。 */
+.cee-standby {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  font-size: 1.75rem;
+}
+
+.cee-standby-number {
+  font-size: 4rem;
+  line-height: 1;
+}
+
+.cee-standby-sides {
+  --cee-standby-time: 6rem;
+  align-self: stretch;
+  display: grid;
+  gap: 1.25rem 2rem;
+}
+
+.cee-standby-sides[data-many] {
+  --cee-standby-time: 2.75rem;
+  font-size: 1.4rem;
+}
+
+.cee-standby-side {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.cee-standby-time {
+  gap: 0.25em;
+  font-size: var(--cee-standby-time);
+  line-height: 1.1;
+}
+
+.cee-standby-icon svg {
+  inline-size: 0.6em;
+  block-size: 0.6em;
+}
+
+/* 看不到时间的只有几个字，不用和秒数一样大。 */
+.cee-standby-status {
+  font-size: 0.55em;
+}
+
+.cee-standby-unit {
+  font-size: 0.45em;
+}
+
+/* 混战：榜占三分之一，作答占其余；人多时榜再宽一点，名字才放得大。 */
+.cee-screen-brawl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+.cee-screen-brawl:has(.cee-ranks[data-crowded]) {
+  grid-template-columns: 27rem minmax(0, 1fr);
+}
+
+/* 操作只在动鼠标或键盘走到时出来，停下就收起，不占画面。 */
+.cee-screen-controls {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+  z-index: var(--z-index-panel);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--card);
+  transition: opacity var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.cee-screen-controls[data-idle]:not(:focus-within) {
+  opacity: 0;
+}
+
+.cee-screen:has(.cee-screen-controls[data-idle]:not(:focus-within)) {
+  cursor: none;
+}
+
+/* ---------- X 光：光带自上而下扫过去，扫到哪里答案显到哪里 ---------- */
+.cee-xray-beam {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: 100%;
+  pointer-events: none;
+  background-image: linear-gradient(
+    to top,
+    color-mix(in oklab, var(--primary) 55%, transparent),
+    color-mix(in oklab, var(--primary) 14%, transparent) 14%,
+    transparent 45%
+  );
+  border-block-end: 2px solid var(--primary);
+}
+
+/* ---------- 选场条：两头淡出得宽一点，切口落在两列字中间也看得出后面还有 ---------- */
+.cee-options {
+  --cee-option: 13rem;
+
+  /* 选中的那一场停在正中：窄屏的淡出只占它两边余下的那点地方。 */
+  --scroll-fade-size: min(4.5rem, (100% - var(--cee-option)) / 2);
+}
+
+.cee-option {
+  inline-size: var(--cee-option);
+}
+
+/* 每组的名字竖着写在这一组前面，不占比分的地方。 */
+.cee-option-group {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.1em;
+  padding-inline: 0.25rem;
+}
+
+/* ---------- 合议：窄屏两个表态按钮平分一行 ---------- */
+@media (width < 40rem) {
+  .cee-vote > button {
+    flex: 1;
+  }
+}
+
+/* ---------- 选手作答：宽屏右边一栏放本方锁住的系列，窄屏排在最后 ---------- */
+.cee-play {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem 1.75rem;
+}
+
+@media (width >= 64rem) {
+  .cee-play {
+    grid-template-columns: minmax(0, 1fr) 15rem;
+  }
+}
+
+/* 搜索框旁边常驻的时间与次数：宽屏和输入框同一行同高，窄屏叠在输入框上面占满一行。 */
+.cee-turn {
+  block-size: 2.5rem;
+}
+
+@media (width < 40rem) {
+  .cee-turn {
+    flex-basis: 100%;
+    justify-content: center;
+    block-size: 2rem;
+  }
+}
+
+.cee-turn[data-urgent] {
+  border-color: var(--destructive);
+  background-color: color-mix(in oklab, var(--destructive) 10%, transparent);
+}
+
+/* 两位数变一位数时，后面的字不跳；比两位数宽出的半个字就是与两边文字的间隙。 */
+.cee-turn-seconds {
+  min-inline-size: 2.5ch;
+}
+
+/* ---------- 裁判记录：窄屏时刻与是谁裁的同一行，下面写裁了什么；放得下时排成三列 ---------- */
+.cee-rulings > li {
+  display: grid;
+  grid-template: "time signers" auto "ruling ruling" auto / auto minmax(0, 1fr);
+  gap: 0.125rem 1rem;
+  padding-block: 0.5rem;
+}
+
+.cee-rulings > li:first-child {
+  padding-top: 0;
+}
+
+.cee-rulings > li:last-child {
+  padding-bottom: 0;
+}
+
+.cee-rulings > li > :nth-child(1) {
+  grid-area: time;
+}
+
+.cee-rulings > li > :nth-child(2) {
+  grid-area: ruling;
+}
+
+.cee-rulings > li > :nth-child(3) {
+  grid-area: signers;
+}
+
+@media (width >= 40rem) {
+  .cee-rulings > li {
+    grid-template: "time ruling signers" auto / 6.5rem minmax(0, 1fr) auto;
+  }
+}
