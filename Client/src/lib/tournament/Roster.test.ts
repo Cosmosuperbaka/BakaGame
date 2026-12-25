@@ -51,6 +51,17 @@ describe("读粘贴进来的名单", () => {
     ]);
   });
 
+  it("空格与逗号混着用也分得清；名字里的顿号不当分隔", () => {
+    expect(
+      parse("10001 雾切, 青空文库\n10002 A、B\n10003，阿、绫，青空文库\n10004,,青空文库")
+    ).toMatchObject([
+      { qqNumber: "10001", label: "雾切", teamId: "t1", problem: null },
+      { qqNumber: "10002", label: "A、B", teamName: null, problem: null },
+      { qqNumber: "10003", label: "阿、绫", teamId: "t1", problem: null },
+      { qqNumber: "10004", label: "", problem: "QQ 号后面要写参赛名" },
+    ]);
+  });
+
   it("表头与空行跳过，行号仍按原文", () => {
     expect(parse("QQ号\t参赛名\t队伍\n\n10001\t雾切\t")).toMatchObject([
       { line: 3, qqNumber: "10001", label: "雾切", teamName: null },

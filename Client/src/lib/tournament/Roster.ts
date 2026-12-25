@@ -35,19 +35,23 @@ export interface RosterLine {
   problem: string | null;
 }
 
+const split = (text: string, mark: RegExp) => text.split(mark).map((cell) => cell.trim());
 /**
- * 拆成「QQ 号、参赛名、队伍」三格。表格里复制出来的按制表符分，手写的按逗号或顿号分。
- * 只用空格隔开的，末尾若是现有队伍的名字就认作队伍，其余都算名字：名字里有空格很常见，
- * 猜成一支还没有的队伍，这个人就加不进来。
+ * 拆成「QQ 号、参赛名、队伍」三格。表格里复制出来的按制表符分；手写的先取开头的 QQ 号，后面有逗号的
+ * 按逗号分，QQ 号后面用的是顿号的按顿号分。只用空格隔开的，末尾若是现有队伍的名字就认作队伍，
+ * 其余都算名字：名字里有空格很常见，猜成一支还没有的队伍，这个人就加不进来。
  */
 function cells(text: string, teams: readonly CEETournamentTeam[]): string[] {
-  for (const separator of [/\t/, /[,，、]/])
-    if (separator.test(text)) return text.split(separator).map((cell) => cell.trim());
-  const [qqNumber = "", ...rest] = text.split(/\s+/);
-  for (let from = 1; from < rest.length; from++)
-    if (teamNamed(teams, rest.slice(from).join(" ")))
-      return [qqNumber, rest.slice(0, from).join(" "), rest.slice(from).join(" ")];
-  return [qqNumber, rest.join(" ")];
+  if (text.includes("\t")) return split(text, /\t/);
+  const [, qqNumber = "", mark = "", rest = ""] =
+    /^([^\s,，、]*)\s*([,，、]?)\s*(.*)$/.exec(text) ?? [];
+  if (/[,，]/.test(rest)) return [qqNumber, ...split(rest, /[,，]/)];
+  if (mark === "、") return [qqNumber, ...split(rest, /、/)];
+  const words = rest.split(/\s+/);
+  for (let from = 1; from < words.length; from++)
+    if (teamNamed(teams, words.slice(from).join(" ")))
+      return [qqNumber, words.slice(0, from).join(" "), words.slice(from).join(" ")];
+  return [qqNumber, words.join(" ")];
 }
 
 /** 表头那一行：第一格不是号码，写着 QQ。 */
