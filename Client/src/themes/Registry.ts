@@ -30,7 +30,7 @@ export const THEMES = [
 export type ThemeId = (typeof THEMES)[number]["id"];
 
 /** 默认主题：没有偏好、偏好失效或脚本被禁用时都落到它，它的样式表同时兜底无 `data-theme` 的情形。 */
-export const DEFAULT_THEME_ID: ThemeId = "v1";
+export const DEFAULT_THEME_ID: ThemeId = "v2";
 
 export const THEME_IDS: readonly ThemeId[] = THEMES.map((theme) => theme.id);
 
