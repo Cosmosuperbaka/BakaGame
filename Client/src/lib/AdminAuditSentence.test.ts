@@ -53,6 +53,48 @@ describe("每种操作说成一句话", () => {
     ["antiCheat.setStatus", "rev-1", { to: "cleared" }, "把一条反作弊记录标为已放行"],
     ["antiCheat.setStatus", "rev-1", { to: "open" }, "把一条反作弊记录退回待复核"],
     [
+      "tournament.create",
+      "t1",
+      { title: "冬日杯", official: true, owner: "小布丁" },
+      "新建了官方赛事「冬日杯」",
+    ],
+    [
+      "tournament.create",
+      "t1",
+      { title: "冬日杯", official: false, owner: "甲" },
+      "新建了赛事「冬日杯」，交给 甲 主办",
+    ],
+    [
+      "tournament.update",
+      "t1",
+      { title: "冬日杯", changes: ["official"], official: true, owner: "甲" },
+      "把赛事「冬日杯」标为官方",
+    ],
+    [
+      "tournament.update",
+      "t1",
+      { title: "冬日杯", changes: ["official"], official: false, owner: "甲" },
+      "取消了赛事「冬日杯」的官方标记",
+    ],
+    [
+      "tournament.update",
+      "t1",
+      { title: "冬日杯", changes: ["owner"], official: false, owner: "甲" },
+      "把赛事「冬日杯」转给 甲",
+    ],
+    [
+      "tournament.update",
+      "t1",
+      { title: "冬日杯", changes: ["notice", "startAt", "endAt", "owner"], owner: "甲" },
+      "修改了赛事「冬日杯」的公告、时间、创建者",
+    ],
+    [
+      "tournament.remove",
+      "t1",
+      { title: "冬日杯", phase: "running", players: 17, owner: "甲" },
+      "删除了赛事「冬日杯」，当时正在进行，有 17 名选手",
+    ],
+    [
       "statusEvent.create",
       "incident",
       { title: "曲库连不上", components: [], startedAt: AT, plannedEndAt: null },
@@ -108,6 +150,9 @@ describe("缺了哪一段就不说哪一段", () => {
     ["feedback.reply", "fb-1", "回复了一条反馈"],
     ["feedback.setStatus", "fb-1", "改了一条反馈的状态"],
     ["antiCheat.setStatus", "rev-1", "改了一条反作弊记录的状态"],
+    ["tournament.create", "t1", "新建了一个赛事"],
+    ["tournament.update", "t1", "修改了一个赛事"],
+    ["tournament.remove", "t1", "删除了一个赛事"],
     ["statusEvent.create", "incident", "发布了一条公告"],
     ["statusEvent.update", "12", "修改了一条公告"],
     ["statusEvent.delete", "12", "删除了一条公告"],
@@ -187,9 +232,9 @@ describe("操作人与认不出的操作", () => {
   });
 
   it("筛选选项一种操作一项，叫法不重复、不含英文", () => {
-    expect(AUDIT_ACTION_OPTIONS).toHaveLength(15);
+    expect(AUDIT_ACTION_OPTIONS).toHaveLength(18);
     const labels = AUDIT_ACTION_OPTIONS.map(({ label }) => label);
-    expect(new Set(labels).size).toBe(15);
+    expect(new Set(labels).size).toBe(18);
     expect(labels.join("")).not.toMatch(/[a-z]/i);
   });
 });

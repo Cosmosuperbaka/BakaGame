@@ -42,6 +42,7 @@ const PANELS: Record<AdminTab, { name: string; request: ReturnType<typeof vi.fn>
   overview: { name: "概览", request: admin.stats.overview },
   rooms: { name: "房间", request: admin.rooms.list },
   games: { name: "对局", request: admin.games.list },
+  tournaments: { name: "赛事", request: admin.tournaments.list },
   users: { name: "用户", request: admin.users.list },
   feedback: { name: "反馈", request: admin.feedback.list },
   anticheat: { name: "反作弊", request: admin.antiCheat.list },

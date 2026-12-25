@@ -9,6 +9,7 @@ import {
   ShieldAlert,
   Swords,
   ToggleRight,
+  Trophy,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -29,6 +30,7 @@ const NAV: Array<{
     items: [
       { value: "rooms", label: "房间", icon: DoorOpen },
       { value: "games", label: "对局", icon: Swords },
+      { value: "tournaments", label: "赛事", icon: Trophy },
       { value: "users", label: "用户", icon: Users },
     ],
   },

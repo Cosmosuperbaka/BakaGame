@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
+import { useState, type ReactNode } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import { ShieldCheck, ShieldOff, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { BackToHomeButton } from "@/components/common/BackToHomeButton";
@@ -17,7 +17,9 @@ import { OverviewPanel } from "@/components/admin/OverviewPanel";
 import { RoomsPanel } from "@/components/admin/RoomsPanel";
 import { RuntimeSettingsPanel } from "@/components/admin/RuntimeSettingsPanel";
 import { StatusEventsPanel } from "@/components/admin/StatusEventsPanel";
+import { TournamentsPanel } from "@/components/admin/TournamentsPanel";
 import { UsersPanel } from "@/components/admin/UsersPanel";
+import { useAddressMemory } from "@/hooks/UseAddressMemory";
 import { useAdminIdlePrefetch } from "@/hooks/UseAdminIdlePrefetch";
 import { useMinWidth } from "@/hooks/UseMinWidth";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
@@ -30,6 +32,7 @@ const PANELS: Record<AdminTab, ReactNode> = {
   overview: <OverviewPanel />,
   rooms: <RoomsPanel />,
   games: <GamesPanel />,
+  tournaments: <TournamentsPanel />,
   users: <UsersPanel />,
   feedback: <FeedbackPanel />,
   anticheat: <AntiCheatPanel />,
@@ -124,13 +127,10 @@ function AdminGate() {
 
 /** 切标签。每个标签记着自己离开时的地址，切回去筛选还在；从别的页跳过来时以跳的为准。 */
 function useTabSwitch(tab: AdminTab) {
-  const [params, setParams] = useSearchParams();
-  const addresses = useRef(new Map<string, URLSearchParams>());
-  useEffect(() => {
-    if (params.get("tab") === tab) addresses.current.set(tab, params);
-  }, [tab, params]);
+  const navigate = useNavigate();
+  const lastAddress = useAddressMemory(tab);
   return (next: string) =>
-    setParams(addresses.current.get(next) ?? (next === "overview" ? {} : { tab: next }), {
+    void navigate(lastAddress(next) ?? (next === "overview" ? "/admin" : `/admin?tab=${next}`), {
       replace: true,
       // 路由默认把跳转放进过渡更新，机器忙的时候会一片片慢慢渲染；点标签是直接操作，要当场就换。
       flushSync: true,

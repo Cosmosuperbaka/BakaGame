@@ -32,6 +32,8 @@ export const adminKeys = {
   antiCheatHistory: "antiCheat/history",
   games: "games/list",
   game: "games/detail",
+  tournaments: "tournaments/list",
+  tournament: "tournaments/detail",
   statusEvents: "statusEvents",
   settings: "settings",
   bangumiMirror: "bangumiMirror",
@@ -92,6 +94,15 @@ export const adminQueries = {
   ),
   // 打完的对局不会再变。
   game: byId(adminKeys.game, (id) => api.admin.games.get({ id }), Infinity),
+  tournaments: byInput(adminKeys.tournaments, (input: AdminInput["tournaments"]["list"]) =>
+    api.admin.tournaments.list(input)
+  ),
+  // 保存时要带上读到的版本，每次打开都先核对一遍有没有更新的。
+  tournament: byId(
+    adminKeys.tournament,
+    (tournamentId) => api.admin.tournaments.get({ tournamentId }),
+    0
+  ),
   statusEvents: byInput(adminKeys.statusEvents, (input: AdminInput["statusEvents"]["list"]) =>
     api.admin.statusEvents.list(input)
   ),
@@ -109,6 +120,7 @@ const FIRST_SCREEN = {
   overview: () => adminQueries.overview(),
   rooms: () => adminQueries.rooms(),
   games: () => adminQueries.games(firstPage),
+  tournaments: () => adminQueries.tournaments(firstPage),
   users: () => adminQueries.users(firstPage),
   feedback: () => adminQueries.feedbackList({ ...firstPage, status: QUEUE_STATUS }),
   anticheat: () => adminQueries.antiCheatList({ ...firstPage, status: QUEUE_STATUS }),
