@@ -76,6 +76,27 @@ describe("赛事回放", () => {
     );
   });
 
+  test("在赛事主页里看回放也能取角色图；没打开赛事的取不到", async () => {
+    const { cup, target } = await finished();
+    const picture = { characterId: 201, size: "grid" } as const;
+    const passerby = arena.client();
+    expect(await passerby.code("cee.tournament.characterImage", picture)).toBe(
+      "TOURNAMENT_NOT_OPEN"
+    );
+    const reader = arena.client();
+    await reader.send("cee.tournament.open", { tournamentId: cup.id });
+    // 日志里不留图片地址，要另取。
+    const { question: played } = await question(reader, target)(2);
+    expect(played.answer).toEqual(expect.not.objectContaining({ imageUrl: expect.anything() }));
+    expect(await reader.send("cee.tournament.characterImage", picture)).toEqual({
+      imageUrl: "https://images.invalid/201.jpg",
+    });
+    // 从链接直接进到这一场的观众没有打开赛事主页。
+    const viewer = arena.client();
+    await viewer.enter(cup, target.matchId);
+    expect(await viewer.send("cee.tournament.characterImage", picture)).toHaveProperty("imageUrl");
+  });
+
   test("只给赛制放行的线索；答案约定由导播公开的，打完之后回放里照样看得到", async () => {
     const rules = (base: CEETournamentMatchRules): CEETournamentMatchRules => ({
       ...withFlow({ spectate: "settled", reveal: "director" })(withScoring(QUICK)(base)),

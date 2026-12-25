@@ -74,7 +74,7 @@ export function useCEEDataSource(): CEEDataSource {
 
 const tournamentQueries = createCEEQueries("cee.tournament");
 
-/** 赛事页用的数据源。检索只在轮到自己作答、或主办方定题目范围时放行，取图对进了这场对局的人都放行。 */
+/** 赛事页用的数据源。检索只在轮到自己作答、或主办方定题目范围时放行，取图对打开了赛事或对局的人都放行。 */
 export const tournamentCEEDataSource: CEEDataSource = {
   searchCharacters: tournamentQueries.searchCharacters,
   searchSubjects: tournamentQueries.searchSubjects,

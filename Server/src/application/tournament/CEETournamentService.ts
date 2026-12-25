@@ -583,9 +583,10 @@ export class CEETournamentService {
       if (!this.isOrganizing(watch)) throw new AppError("FORBIDDEN", "只有赛事管理员可以同步目录");
       return runCEEDataCommand(this.data, "cee.directory.import", payload);
     },
-    // 观众看作答记录与答案也要取图。
+    // 观众看作答记录与答案也要取图；在赛事主页里看回放的人没有进到哪一场。
     "cee.tournament.characterImage": async (watch, payload) => {
-      this.seatOf(watch);
+      if (watch.match === null && watch.tournamentId === null)
+        throw new AppError("TOURNAMENT_NOT_OPEN", "请先打开赛事");
       return runCEEDataCommand(this.data, "cee.character.image", payload);
     },
   };
