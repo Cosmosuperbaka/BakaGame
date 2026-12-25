@@ -1,6 +1,7 @@
+import { CirclePlus, Layers } from "lucide-react";
 import { useNavigate } from "react-router";
 import type { RuleException } from "@/lib/tournament/RuleExceptions";
-import { variantText } from "@/lib/tournament/Rules";
+import { CEETournamentRuleNote, CEETournamentRuleVariant } from "../CEETournamentRuleMarks";
 import { useCEETournamentScope } from "../CEETournamentScope";
 
 const LINK = "cursor-pointer text-left underline-offset-4 hover:underline";
@@ -48,12 +49,12 @@ export function CEETournamentRuleExceptions({
               ))}
             </p>
             <ul className="space-y-1 text-xs leading-relaxed text-muted-foreground">
-              {bestOf ? <li>改打 {bestOf}</li> : null}
+              {bestOf ? <CEETournamentRuleNote icon={Layers} text={`改打 ${bestOf}`} /> : null}
               {variants.map((variant) => (
-                <li key={variant.section}>{variantText(variant)}</li>
+                <CEETournamentRuleVariant key={variant.section} variant={variant} />
               ))}
               {notes.map((note) => (
-                <li key={note}>{note}</li>
+                <CEETournamentRuleNote key={note} icon={CirclePlus} text={note} />
               ))}
             </ul>
           </li>

@@ -36,19 +36,19 @@ export const TOURNAMENT_CLUE_TEXT: Record<CEETournamentClue, string> = {
   franchise: "同系列",
 };
 
-/** 怎么算赢，一整句。 */
-export function winText(win: CEETournamentWin): string {
+/** 怎么算赢：最要紧的那个数单独拿出来，前后各半句。 */
+export function winParts(win: CEETournamentWin): [before: string, value: number, after: string] {
   switch (win.mode) {
     case "matchPoint":
-      return win.clinch
-        ? `先到 ${win.target} 分拿到赛点，再猜中一题获胜`
-        : `先到 ${win.target} 分获胜`;
+      return ["先到", win.target, win.clinch ? "分拿到赛点，再猜中一题获胜" : "分获胜"];
     case "clock":
-      return `答题时间满 ${win.minutes} 分钟，分高者胜`;
+      return ["答题时间满", win.minutes, "分钟，分高者胜"];
     case "questions":
-      return `打满 ${win.count} 题，分高者胜`;
+      return ["打满", win.count, "题，分高者胜"];
   }
 }
+/** 怎么算赢，一整句。 */
+export const winText = (win: CEETournamentWin): string => winParts(win).join(" ");
 /** 怎么算赢的短写，挂在比分旁边。 */
 export function winLabel(win: CEETournamentWin): string {
   switch (win.mode) {
@@ -140,14 +140,52 @@ export function cluesText(clues: readonly CEETournamentClue[]): string[] {
   return given.length ? given.map((clue) => TOURNAMENT_CLUE_TEXT[clue]) : ["不给线索"];
 }
 
-interface RuleLine {
+/** 这一句说的是哪件事，配哪枚图标由界面定。 */
+export type RuleTopic =
+  | "points"
+  | "goal"
+  | "tie"
+  | "bans"
+  | "picker"
+  | "scope"
+  | "cast"
+  | "extra"
+  | "attempts"
+  | "timer"
+  | "sync"
+  | "clues"
+  | "watch"
+  | "reveal"
+  | "start"
+  | "pause";
+/** 一句话就是一个数的：数写大，下面注明是什么。 */
+export interface RuleFigure {
+  value: number;
+  unit: string;
+  label: string;
+}
+export interface RuleLine {
+  topic: RuleTopic;
   text: string;
+  figure?: RuleFigure;
   /** 没有特别之处的一句：平时不写，和上一级不一样时才说。 */
   quiet?: boolean;
 }
-const line = (text: string): RuleLine => ({ text });
-const either = (on: boolean, text: string, otherwise: string): RuleLine =>
-  on ? { text } : { text: otherwise, quiet: true };
+const line =
+  (topic: RuleTopic) =>
+  (text: string): RuleLine => ({ topic, text });
+const figure = (topic: RuleTopic, label: string, value: number, unit: string): RuleLine => ({
+  topic,
+  text: `${label} ${value} ${unit}`,
+  figure: { value, unit, label },
+});
+const quiet = (topic: RuleTopic, text: string): RuleLine => ({ topic, text, quiet: true });
+const either = (topic: RuleTopic, on: boolean, text: string, otherwise: string): RuleLine =>
+  on ? { topic, text } : quiet(topic, otherwise);
+/** 从哪里出题：年份与部数、出哪些角色、另外追加的，次序同 `scopeSummary`。 */
+const SCOPE_TOPICS = ["scope", "cast", "extra"] as const;
+const scopeLines = (settings: CEETournamentMatchRules["settings"]): RuleLine[] =>
+  scopeSummary(settings).flatMap((text, index) => (text ? [line(SCOPE_TOPICS[index]!)(text)] : []));
 
 /** 一段规则的每一项各一句，次序按选手最关心的来。 */
 function ruleLines(
@@ -159,46 +197,48 @@ function ruleLines(
     case "scoring": {
       const { exactPoints, franchisePoints, win, overtime, bans } = rules.scoring;
       return [
-        line(`猜中 ${exactPoints} 分`),
-        either(franchisePoints > 0, `猜到同系列 ${franchisePoints} 分`, "猜到同系列不给分"),
-        line(winText(win)),
-        ...tieTexts(overtime, contest).map(line),
-        line(bansText(bans, contest)),
+        figure("points", "猜中", exactPoints, "分"),
+        franchisePoints > 0
+          ? figure("points", "猜到同系列", franchisePoints, "分")
+          : quiet("points", "猜到同系列不给分"),
+        line("goal")(winText(win)),
+        ...tieTexts(overtime, contest).map(line("tie")),
+        line("bans")(bansText(bans, contest)),
       ];
     }
     case "settings": {
       const { answerMode, maxAttempts, timeLimit, syncMode } = rules.settings;
       return [
         // 裁判出题时想出谁就出谁，抽题范围不起作用。
-        ...(answerMode === "manual"
-          ? [line("裁判出题")]
-          : scopeSummary(rules.settings).filter(Boolean).map(line)),
-        line(`每题 ${maxAttempts} 次机会`),
-        line(timeLimit ? `每次 ${timeLimit} 秒` : "不限时"),
-        either(syncMode, "同步作答", "不同步作答"),
+        ...(answerMode === "manual" ? [line("picker")("裁判出题")] : scopeLines(rules.settings)),
+        figure("attempts", "每题最多猜", maxAttempts, "次"),
+        timeLimit ? figure("timer", "每次限时", timeLimit, "秒") : line("timer")("不限时"),
+        either("sync", syncMode, "同步作答", "不同步作答"),
       ];
     }
     case "clues":
-      return cluesText(rules.clues).map(line);
+      return cluesText(rules.clues).map(line("clues"));
     case "flow": {
       const { spectate, reveal, autoStart, pauseOnDisconnect } = rules.flow;
       // 裁判出题的场次总要裁判先选好角色，开着自动开题也不会自己开始。
       const auto = autoStart && rules.settings.answerMode === "random";
       return [
-        line(spectate === "live" ? "观众实时看到作答" : "观众在本题结束后看到作答"),
-        line(reveal === "settled" ? "本题结束公布答案" : "答案由导播开 X 光公布"),
-        either(auto, "人齐自动开题", "由裁判逐题开题"),
-        either(pauseOnDisconnect, "选手掉线时暂停", "选手掉线不暂停"),
+        line("watch")(spectate === "live" ? "观众实时看到作答" : "观众在本题结束后看到作答"),
+        line("reveal")(reveal === "settled" ? "本题结束公布答案" : "答案由导播开 X 光公布"),
+        either("start", auto, "人齐自动开题", "由裁判逐题开题"),
+        either("pause", pauseOnDisconnect, "选手掉线时暂停", "选手掉线不暂停"),
       ];
     }
   }
 }
-export const ruleFacts = (
+/** 要写出来的几句；没有特别之处的不在内。 */
+export const spokenRules = (
   section: RuleSection,
   rules: CEETournamentMatchRules,
   contest: RuleContest
-): string[] =>
-  ruleLines(section, rules, contest).flatMap(({ text, quiet }) => (quiet ? [] : [text]));
+): RuleLine[] => ruleLines(section, rules, contest).filter((entry) => !entry.quiet);
+export const ruleFacts = (...args: Parameters<typeof spokenRules>): string[] =>
+  spokenRules(...args).map(({ text }) => text);
 
 /** 逐级覆盖后的整份规则。 */
 export const applyRules = (

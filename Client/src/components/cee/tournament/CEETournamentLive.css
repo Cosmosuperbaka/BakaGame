@@ -401,21 +401,26 @@ html:has(.cee-screen) {
   --text-2xs: 1.05rem;
 }
 
-/* 开打之前写这一场怎么打：四段各占一栏，一屏放得下；混战的榜在旁边，排成两栏。 */
-.cee-screen-rules > div {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+/* 开打之前写这一场怎么打：整块放大，一屏放得下。线索多，给它最宽的一栏；混战的榜占去一边，线索另起一行。 */
+.cee-screen-rules {
+  zoom: 1.25;
+}
+
+.cee-screen-rules .cee-rule-sections {
+  grid-template-columns: 1.15fr 0.9fr 1.6fr 1fr;
 }
 
 .cee-screen-brawl .cee-screen-rules {
   margin-block: auto;
 }
 
-.cee-screen-brawl .cee-screen-rules > div {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.cee-screen-brawl .cee-screen-rules .cee-rule-sections {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.cee-screen-rules :is(h4, ul) {
-  font-size: 1.25rem;
+.cee-screen-brawl .cee-screen-rules [data-section="clues"] {
+  grid-column: 1 / -1;
+  order: 1;
 }
 
 .cee-board[data-size="screen"] :is(.cee-caption, .cee-strip, .cee-side) svg {

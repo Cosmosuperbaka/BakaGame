@@ -187,6 +187,7 @@ describe("人员", () => {
     const view = await manage("signup", "people");
     await userEvent.click(screen.getByRole("button", { name: "加人" }));
     const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.click(dialog.getByRole("radio", { name: "批量粘贴" }));
     const submit = () => dialog.getByRole("button", { name: /^加入/ });
     expect(dialog.getByText("先填至少一个人")).toBeInTheDocument();
     expect(submit()).toBeDisabled();

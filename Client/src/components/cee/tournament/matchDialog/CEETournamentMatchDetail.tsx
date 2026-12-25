@@ -19,19 +19,14 @@ import {
 } from "@/lib/tournament/Labels";
 import { begunAfter, locateMatch } from "@/lib/tournament/Locate";
 import { awardText, matchup, nodeMatchup, type Matchup } from "@/lib/tournament/Matchup";
-import {
-  applyRules,
-  matchRuleVariants,
-  splitWinRule,
-  variantText,
-  winText,
-} from "@/lib/tournament/Rules";
+import { applyRules, matchRuleVariants, splitWinRule, winText } from "@/lib/tournament/Rules";
 import { tournamentTimeZone } from "@/lib/tournament/Time";
 import { cn } from "@/lib/Utils";
 import { CEETournamentFact as Fact } from "../CEETournamentFact";
 import { CEETournamentDialogTitle } from "../CEETournamentDialogTitle";
 import { CEETournamentLiveDot } from "../CEETournamentMatchCard";
 import { CEETournamentReplayButton } from "../replay/CEETournamentReplayButton";
+import { CEETournamentRuleVariant } from "../CEETournamentRuleMarks";
 import { useCEETournamentScope, type TournamentMatchTarget } from "../CEETournamentScope";
 import { CEETournamentSpan } from "../CEETournamentSpan";
 import { CEETournamentFinishedStats } from "./CEETournamentFinishedStats";
@@ -71,7 +66,7 @@ function RuleFacts({ match, node, matchup: { bestOf }, rules }: Detail) {
         <Fact term="另有规定">
           <ul className="space-y-1">
             {special.rest.map((variant) => (
-              <li key={variant.section}>{variantText(variant)}</li>
+              <CEETournamentRuleVariant key={variant.section} variant={variant} />
             ))}
           </ul>
         </Fact>

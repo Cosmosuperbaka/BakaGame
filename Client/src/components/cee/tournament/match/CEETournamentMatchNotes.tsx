@@ -4,7 +4,8 @@ import type { CEETournamentMatchView } from "@bakagame/shared";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
-import { contestOf, RULE_SECTION_TEXT, RULE_SECTIONS, ruleFacts } from "@/lib/tournament/Rules";
+import { contestOf } from "@/lib/tournament/Rules";
+import { CEETournamentRuleBoard } from "../CEETournamentRuleBoard";
 import { CEETournamentMatchStats } from "../stats/CEETournamentMatchStats";
 import { CEETournamentReplayButton } from "../replay/CEETournamentReplayButton";
 import { CEETournamentRulingLog } from "./CEETournamentRulingLog";
@@ -41,31 +42,12 @@ function BansNote({ match }: { match: CEETournamentMatchView }) {
   );
 }
 
-/** 本场规则，分四段。 */
-export function CEETournamentMatchRules({
+/** 本场规则。 */
+export const CEETournamentMatchRules = ({
   match: { rules, entrants },
 }: {
   match: CEETournamentMatchView;
-}) {
-  const contest = contestOf(entrants.length);
-  return (
-    <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-      {RULE_SECTIONS.map((section) => (
-        <section key={section} className="min-w-0 space-y-1.5">
-          <h4 className="text-sm font-semibold">{RULE_SECTION_TEXT[section]}</h4>
-          <ul className="space-y-1 text-sm leading-relaxed text-muted-foreground">
-            {(section === "clues"
-              ? [`猜错后告诉选手：${ruleFacts(section, rules, contest).join("、")}`]
-              : ruleFacts(section, rules, contest)
-            ).map((fact) => (
-              <li key={fact}>{fact}</li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
-  );
-}
+}) => <CEETournamentRuleBoard rules={rules} contest={contestOf(entrants.length)} heading="h4" />;
 
 /**
  * 次要的信息收在比分板下面，点开才看：各人的数据、双方锁了哪些系列、本场按什么规则打、裁过什么。
@@ -151,7 +133,7 @@ export function CEETournamentMatchNotes({
         </div>
       </CollapsibleRegion>
       <CollapsibleRegion open={open === "rules"} id={`${id}-rules`}>
-        <div className="px-3 pt-2 pb-3">
+        <div className="px-3 pt-4 pb-3">
           <CEETournamentMatchRules match={match} />
         </div>
       </CollapsibleRegion>
