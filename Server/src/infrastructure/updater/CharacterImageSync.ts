@@ -89,13 +89,18 @@ export class CharacterImageSync {
     }
   }
 
+  /**
+   * 先筛到期的，再看有没有角色。写在同一层时 SQLite 先查角色关联，问过的作品越多越慢，
+   * 全都问过之后一次要扫半秒，期间在线对局的题库查询都得等着；`LIMIT -1` 让子查询不被并回外层。
+   */
   private selectDue(limit: number): number[] {
     return this.options.db
       .query<{ id: number }, [number, number]>(
-        "SELECT s.id FROM subjects s LEFT JOIN bangumi_image_sync i ON i.subject_id = s.id" +
-          " WHERE (i.next_at IS NULL OR i.next_at <= ?) AND EXISTS" +
-          " (SELECT 1 FROM character_subject_relations r WHERE r.subject_id = s.id)" +
-          " ORDER BY s.heat DESC LIMIT ?"
+        "SELECT id FROM (SELECT s.id FROM subjects s" +
+          " LEFT JOIN bangumi_image_sync i ON i.subject_id = s.id" +
+          " WHERE i.next_at IS NULL OR i.next_at <= ? ORDER BY s.heat DESC LIMIT -1) due" +
+          " WHERE EXISTS (SELECT 1 FROM character_subject_relations r WHERE r.subject_id = due.id)" +
+          " LIMIT ?"
       )
       .all(this.options.now(), limit)
       .map((row) => Number(row.id));
