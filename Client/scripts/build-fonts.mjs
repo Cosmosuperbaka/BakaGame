@@ -6,6 +6,7 @@ import { Worker } from "node:worker_threads";
 import { create } from "fontkit";
 import subtlex from "subtlex-ch-chr";
 
+import { downloadFont } from "./font-download.mjs";
 import {
   FAMILIES,
   FONT_LICENSES,
@@ -42,8 +43,6 @@ const inputScriptPaths = [
 ];
 const packageJsonPath = path.join(clientDir, "package.json");
 const FONT_TOOL_NAMES = ["fontkit", "subset-font", "subtlex-ch-chr"];
-const DOWNLOAD_HEADER_TIMEOUT_MS = 30_000;
-const DOWNLOAD_STALL_TIMEOUT_MS = 120_000;
 const MANIFEST_VERSION = 6;
 const SUBSET_WORKER_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -95,74 +94,6 @@ async function mapLimit(items, limit, mapper) {
   return results;
 }
 
-async function downloadWithStallTimeout(url, file, expected) {
-  const controller = new AbortController();
-  let timer;
-  const arm = (milliseconds) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => controller.abort(new Error("下载停滞")), milliseconds);
-  };
-
-  try {
-    arm(DOWNLOAD_HEADER_TIMEOUT_MS);
-    const response = await fetch(url, {
-      headers: { "User-Agent": "bakagame-font-builder" },
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    if (!response.body) return Buffer.from(await response.arrayBuffer());
-
-    const reader = response.body.getReader();
-    const chunks = [];
-    let total = 0;
-    let nextLog = 5 * 1024 * 1024;
-    try {
-      while (true) {
-        arm(DOWNLOAD_STALL_TIMEOUT_MS);
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(Buffer.from(value));
-        total += value.length;
-        if (total >= nextLog) {
-          console.log(
-            `    ${file} ${(total / 1024 / 1024).toFixed(1)}/${(expected.bytes / 1024 / 1024).toFixed(1)} MB`
-          );
-          nextLog += 5 * 1024 * 1024;
-        }
-      }
-    } catch (error) {
-      await reader.cancel().catch(() => {});
-      throw error;
-    }
-    return Buffer.concat(chunks, total);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function downloadFont(release, file, expected) {
-  const attempts = [];
-  for (const baseUrl of release.baseUrls) {
-    const url = new URL(file, baseUrl);
-    console.log(`  下载 ${file}（${(expected.bytes / 1024 / 1024).toFixed(1)} MB）`);
-    try {
-      const buffer = await downloadWithStallTimeout(url, file, expected);
-      if (buffer.length !== expected.bytes) {
-        throw new Error(`长度 ${buffer.length}B ≠ ${expected.bytes}B`);
-      }
-      const actual = sha256(buffer);
-      if (actual !== expected.sha256) throw new Error(`SHA-256 不符（实际 ${actual}）`);
-      return buffer;
-    } catch (error) {
-      attempts.push(`${url}：${error.message}`);
-      console.warn(`  该源失败，继续尝试下一个：${error.message}`);
-    }
-  }
-  fail(
-    `下载字体失败：${file}\n${attempts.map((attempt) => `  - ${attempt}`).join("\n")}\n可检查网络后重试，或把官方文件放到 ${path.join(sourceCacheDir, sourceFile(release, file))}`
-  );
-}
-
 /**
  * 上游字体只放进可清理的本地缓存，不进 Git。每次命中都重新核对长度与 SHA-256，
  * 缓存被截断或替换时会重新下载；GitHub 不可达且缓存为空时直接失败，不静默使用未知字体。
@@ -180,7 +111,7 @@ async function loadSourceFonts() {
       return [file, cached];
     }
 
-    const buffer = await downloadFont(release, file, weight);
+    const buffer = await downloadFont(release, file, weight, target);
     const temporary = `${target}.tmp-${process.pid}`;
     await writeFile(temporary, buffer);
     await rename(temporary, target);
