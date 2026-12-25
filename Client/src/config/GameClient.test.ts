@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GAME_IDS, GAME_ROUTES } from "@bakagame/shared/values";
 import { PAGE_META } from "@/data/PageMeta";
+import { shellKey } from "../../esa/shell-key.mjs";
 import { GAME_CLIENT } from "./GameClient";
 
 /** 子路由的声明顺序：索引路由记作 "/"，其余记路径本身。 */
@@ -25,10 +26,33 @@ describe("玩法客户端登记表", () => {
     }
   });
 
-  it("子路由的路径与声明顺序保持原样：猜歌单人在房间前，猜角色排位在房间后", () => {
+  it("子路由的路径与声明顺序保持原样：猜歌单人在房间前，猜角色排位与锦标赛在房间后", () => {
     expect(routePathsOf("faker")).toEqual(["/", "room/:roomId"]);
     expect(routePathsOf("song")).toEqual(["/", "solo", "room/:roomId"]);
-    expect(routePathsOf("cee")).toEqual(["/", "room/:roomId", "ranked"]);
+    expect(routePathsOf("cee")).toEqual([
+      "/",
+      "room/:roomId",
+      "ranked",
+      "tournament",
+      "tournament/:tournamentId/match/:matchId",
+      "tournament/:tournamentId/match/:matchId/screen",
+      "tournament/:tournamentId/:tab?/:part?",
+    ]);
+  });
+
+  it("边缘入口认得每一条子路由：直达、刷新与分享出去的链接不会回 404", () => {
+    const paths = GAME_IDS.flatMap((game) =>
+      GAME_CLIENT[game].routes.flatMap(({ path = "" }) => {
+        const full = `${GAME_ROUTES[game].base}/${path}`;
+        // 可选的一段，带上与省掉都要认得。
+        return [full, full.replace(/\/:\w+\?/g, "")].map((item) => item.replace(/:\w+\??/g, "x1"));
+      })
+    );
+    expect(paths).toContain("/cee/tournament/x1/match/x1/screen");
+    expect(shellKey("/cee/tournament/x1/manage/rules")).toBe("@runtime");
+    expect(paths.filter((path) => shellKey(path) === null)).toEqual([]);
+    expect(shellKey("/cee/tournament/x1/match/x1/other")).toBeNull();
+    expect(shellKey("/cee/tournaments")).toBeNull();
   });
 
   it("页面元信息里的玩法路径集合等于登记表的大厅路径集合", () => {

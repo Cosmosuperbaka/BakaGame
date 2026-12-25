@@ -51,6 +51,19 @@ export const GAME_CLIENT: { [G in GameId]: GameClientEntry } = {
       { index: true, lazy: lazyPage(() => import("@/pages/CEEPage")) },
       { path: "room/:roomId", lazy: lazyPage(() => import("@/pages/CEERoomPage")) },
       { path: "ranked", lazy: lazyPage(() => import("@/pages/CEERankedPage")) },
+      { path: "tournament", lazy: lazyPage(() => import("@/pages/CEETournamentLobbyPage")) },
+      {
+        path: "tournament/:tournamentId/match/:matchId",
+        lazy: lazyPage(() => import("@/pages/CEETournamentMatchPage")),
+      },
+      {
+        path: "tournament/:tournamentId/match/:matchId/screen",
+        lazy: lazyPage(() => import("@/pages/CEETournamentScreenPage")),
+      },
+      {
+        path: "tournament/:tournamentId/:tab?/:part?",
+        lazy: lazyPage(() => import("@/pages/CEETournamentPage")),
+      },
     ],
   },
 };

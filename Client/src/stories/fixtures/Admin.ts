@@ -8,6 +8,8 @@ import type {
   AdminOverview,
   AdminRoom,
   AdminRuntimeSetting,
+  AdminTournament,
+  AdminTournamentDetail,
   AdminUser,
   AdminUserDetail,
   PublicStatusEvent,
@@ -22,6 +24,7 @@ import { ADMIN_GAME_RECORDS } from "./AdminGameRecords";
 
 const at = (iso: string) => `${iso}+08:00`;
 const ms = (iso: string) => Date.parse(at(iso));
+const DAY = 86_400_000;
 
 const ADMIN_PROFILE: AccountProfile = {
   id: "u-admin",
@@ -423,6 +426,85 @@ const statusEventsFor = (input: unknown) => {
   );
 };
 
+// ---------- 赛事 ----------
+
+const TOURNAMENT_TITLES = [
+  "元旦猜角色大师赛",
+  "一个名字起得非常非常长、把所有冠名商都写进去了的年度总决赛暨线下见面会",
+  "社团新人杯",
+  "周末十六人大乱斗",
+  "单人瑞士轮第三季",
+  "番剧考古邀请赛",
+];
+
+/** 前两个正在打，第三个还没开始，其余都结束了；隔几个有一个不公开的，最早的几个是往届记录。 */
+export const ADMIN_TOURNAMENTS: AdminTournament[] = Array.from({ length: 24 }, (_, index) => {
+  const startAt = ms("2026-12-31T14:00:00") + (index === 2 ? 9 : index < 2 ? 0 : -index * 6) * DAY;
+  const phase = index < 2 ? "running" : index === 2 ? "upcoming" : "finished";
+  const chronicle =
+    index < 18 ? null : { precision: index === 18 ? ("day" as const) : ("year" as const) };
+  return {
+    id: `t${index + 1}`,
+    title:
+      index < TOURNAMENT_TITLES.length
+        ? TOURNAMENT_TITLES[index]!
+        : `${TOURNAMENT_TITLES[index % TOURNAMENT_TITLES.length]}（第 ${index} 届）`,
+    official: index % 5 === 0,
+    chronicle,
+    visibility: index % 7 === 4 ? "link" : index % 7 === 5 ? "members" : "public",
+    registration: index % 3 === 0 ? "open" : index % 3 === 1 ? "invite" : "closed",
+    phase,
+    players: chronicle ? null : 8 + ((index * 5) % 40),
+    champions: phase === "finished" ? [NAMES[(index * 3) % NAMES.length]!] : [],
+    owner: index === 9 ? null : ref(index % 5),
+    startAt: new Date(startAt).toISOString(),
+    endAt: new Date(startAt + 2 * DAY).toISOString(),
+    createdAt: new Date(startAt - 8 * DAY).toISOString(),
+  };
+});
+const tournamentDetailOf = (tournament: AdminTournament): AdminTournamentDetail => ({
+  ...tournament,
+  revision: 7,
+  matches: tournament.phase === "upcoming" || tournament.chronicle ? 0 : 14,
+  finishedMatches: tournament.chronicle
+    ? 0
+    : { upcoming: 0, running: 5, finished: 14 }[tournament.phase],
+  info: {
+    title: tournament.title,
+    notice: "每队两人，打完一局休息五分钟。\n奖品赛后一周内寄出。",
+    startAt: Date.parse(tournament.startAt),
+    endAt: Date.parse(tournament.endAt),
+    visibility: tournament.visibility,
+    registration: { mode: tournament.registration, until: null, approval: true },
+  },
+});
+const tournamentFor = (input: unknown) => {
+  const { tournamentId } = input as { tournamentId: string };
+  return tournamentDetailOf(
+    ADMIN_TOURNAMENTS.find(({ id }) => id === tournamentId) ?? ADMIN_TOURNAMENTS[0]!
+  );
+};
+const tournamentsFor = (input: unknown) => {
+  const {
+    query = "",
+    finished,
+    official,
+  } = (input ?? {}) as {
+    query?: string;
+    finished?: boolean;
+    official?: boolean;
+  };
+  return pageOf(
+    ADMIN_TOURNAMENTS.filter(
+      (tournament) =>
+        (tournament.id === query || tournament.title.includes(query)) &&
+        (finished === undefined || (tournament.phase === "finished") === finished) &&
+        (official === undefined || tournament.official === official)
+    ),
+    input
+  );
+};
+
 // ---------- 反馈 ----------
 
 /** 问题与建议各几条，按类型轮着取。 */
@@ -625,6 +707,13 @@ const AUDIT_SEEDS: AuditSeed[] = [
     { from: "monitoring", to: "resolved", title: ADMIN_STATUS_EVENTS[3].title },
   ],
   ["antiCheat.setStatus", "rev-1", { to: "cleared" }],
+  ["tournament.create", "t1", { title: TOURNAMENT_TITLES[0], official: true, owner: "一位主办方" }],
+  [
+    "tournament.update",
+    "t2",
+    { title: TOURNAMENT_TITLES[1], changes: ["notice", "startAt", "endAt"], official: false },
+  ],
+  ["tournament.remove", "t3", { title: "测试赛", phase: "upcoming", players: 0, owner: "Q" }],
   ["room.kick", "faker:1029", { playerId: "p-7", name: "路人甲", userId: "u-3" }],
   ["user.grantBadge", "u-8", { badge: "contributor", name: "Q" }],
   ["user.setRole", "u-6", { from: "user", to: "admin", name: "今天也要早睡" }],
@@ -728,6 +817,7 @@ const ADMIN_SETTINGS: AdminRuntimeSetting[] = [
   }),
   runtimeSetting("enableCeeMultiplayerEntry"),
   runtimeSetting("enableCeeRankedEntry"),
+  runtimeSetting("enableCeeTournamentEntry"),
   runtimeSetting("enableTestRooms", { defaultValue: "false", effectiveValue: "false" }),
 ];
 
@@ -830,6 +920,15 @@ const ADMIN_ROUTES: Record<string, StubReply> = {
     return pageOf(room ? ADMIN_GAMES.filter((item) => item.roomId === room) : ADMIN_GAMES, input);
   },
   "admin/games/get": gameRecordFor,
+  "admin/tournaments/list": tournamentsFor,
+  "admin/tournaments/get": tournamentFor,
+  "admin/tournaments/create": (input: unknown) => {
+    const { info, official } = input as Pick<AdminTournamentDetail, "info" | "official">;
+    const created = tournamentDetailOf({ ...ADMIN_TOURNAMENTS[2]!, title: info.title, official });
+    return { ...created, info, players: 0, createdAt: at("2027-01-01T12:00:00") };
+  },
+  "admin/tournaments/update": tournamentFor,
+  "admin/tournaments/remove": { ok: true },
   "admin/audit/list": auditFor,
   "admin/settings/list": { items: ADMIN_SETTINGS },
   "admin/settings/set": (input: unknown) => {
