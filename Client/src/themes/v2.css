@@ -68,10 +68,6 @@
   --info-foreground: oklch(0.99 0.004 88);
   --questioner: oklch(0.49 0.13 315);
   --questioner-foreground: oklch(0.99 0.004 88);
-  --coin-bronze: oklch(0.62 0.11 52);
-  --coin-silver: oklch(0.74 0.014 250);
-  --coin-gold: oklch(0.78 0.14 86);
-  --coin-diamond: oklch(0.8 0.085 215);
   /* 阅读层只分字重，中西文与标点的分工由生成的中文分片决定。 */
   --font-serif:
     "Noto Serif SC", "Source Serif 4 Variable", "LXGW WenKai", serif, "Apple Color Emoji",
@@ -158,10 +154,6 @@
   --info-foreground: oklch(0.215 0.005 70);
   --questioner: oklch(0.77 0.11 315);
   --questioner-foreground: oklch(0.215 0.005 70);
-  --coin-bronze: oklch(0.66 0.11 52);
-  --coin-silver: oklch(0.79 0.014 250);
-  --coin-gold: oklch(0.82 0.135 86);
-  --coin-diamond: oklch(0.86 0.075 215);
   /* 暗底上的影要更深才看得出，仍只有一层、很散。 */
   --shadow-2xs: 0 0 #0000;
   --shadow-xs: 0 0 #0000;

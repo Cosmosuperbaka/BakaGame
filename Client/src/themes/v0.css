@@ -60,10 +60,6 @@
   --info-foreground: oklch(0.985 0 0);
   --questioner: oklch(0.5 0.2 293);
   --questioner-foreground: oklch(0.985 0 0);
-  --coin-bronze: oklch(0.62 0.11 52);
-  --coin-silver: oklch(0.74 0.014 250);
-  --coin-gold: oklch(0.78 0.14 86);
-  --coin-diamond: oklch(0.8 0.085 215);
   /* 各层共用一副无衬线，中文分片让出拉丁字母与数字；数据层的西文另用等宽体。 */
   --font-sans:
     "Noto Sans SC", "Geist Variable", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
@@ -148,10 +144,6 @@
   --info-foreground: oklch(0.145 0 0);
   --questioner: oklch(0.75 0.13 295);
   --questioner-foreground: oklch(0.145 0 0);
-  --coin-bronze: oklch(0.66 0.11 52);
-  --coin-silver: oklch(0.79 0.014 250);
-  --coin-gold: oklch(0.82 0.135 86);
-  --coin-diamond: oklch(0.86 0.075 215);
   /* 暗底上纯黑 10% 看不见：同一组偏移，透明度抬到浮层仍能立起来。 */
   --shadow-2xs: 0 1px 0 0 rgb(0 0 0 / 0.25);
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.3);

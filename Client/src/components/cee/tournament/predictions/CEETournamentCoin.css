@@ -1,4 +1,18 @@
-/* 硬币：本色取自主题令牌，高光与暗部由它混出来，明暗两套主题各自成立。 */
+/* 硬币：四种金属的本色自成一套、只分明暗两档，不随主题换；高光与暗部由本色混出来。 */
+:root {
+  --coin-bronze: oklch(0.62 0.11 52);
+  --coin-silver: oklch(0.74 0.014 250);
+  --coin-gold: oklch(0.78 0.14 86);
+  --coin-diamond: oklch(0.8 0.085 215);
+}
+
+:root.dark {
+  --coin-bronze: oklch(0.66 0.11 52);
+  --coin-silver: oklch(0.79 0.014 250);
+  --coin-gold: oklch(0.82 0.135 86);
+  --coin-diamond: oklch(0.86 0.075 215);
+}
+
 .cee-mint {
   --mint: var(--coin-bronze);
   --mint-light: color-mix(in oklab, var(--mint) 72%, white);
