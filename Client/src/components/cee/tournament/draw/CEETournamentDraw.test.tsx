@@ -11,6 +11,7 @@ import {
   type TournamentRole,
 } from "@/stories/fixtures/CEETournament";
 import { presetCEETournament, watched } from "@/stories/StorePresets";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import { CEETournamentBracketTab } from "../bracket/CEETournamentBracketTab";
 import { CEETournamentScopeContext, useCEETournamentScopeValue } from "../CEETournamentScope";
 
@@ -201,11 +202,7 @@ it("还没安排抽签时签位只写编号，和约好以后的空位一样", (
 });
 
 it("窄屏上快开抽时先摆抽签台，赛制图让到后面；还早时照旧", () => {
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }));
+  stubMatchMedia(false);
   const { scene, rerender } = open("drawPlanned", "guest");
   const tableFirst = () =>
     screen

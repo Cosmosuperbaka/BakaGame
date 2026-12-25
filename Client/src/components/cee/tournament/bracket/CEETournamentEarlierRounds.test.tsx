@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { tournamentScene, type TournamentMoment } from "@/stories/fixtures/CEETournament";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import { CEETournamentScopeContext, useCEETournamentScopeValue } from "../CEETournamentScope";
 import { CEETournamentStageBoard } from "./CEETournamentStageBoard";
 
@@ -12,12 +13,7 @@ function Board({ moment, stageId }: { moment: TournamentMoment; stageId: string 
     </CEETournamentScopeContext.Provider>
   );
 }
-const phone = () =>
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }));
+const phone = () => stubMatchMedia(false);
 const cards = (region: HTMLElement) => within(region).getAllByRole("listitem").length;
 
 afterEach(() => vi.unstubAllGlobals());

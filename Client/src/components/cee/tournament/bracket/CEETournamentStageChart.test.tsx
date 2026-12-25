@@ -5,6 +5,7 @@ import { tournamentEntrants } from "@/lib/tournament/Entrants";
 import { stageCards } from "@/lib/tournament/StageCards";
 import { CEETournamentStoryScope } from "@/stories/CEETournamentStoryScope";
 import { tournamentScene } from "@/stories/fixtures/CEETournament";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import { CEETournamentStageChart } from "./CEETournamentStageChart";
 
 type Scene = ReturnType<typeof tournamentScene>;
@@ -23,11 +24,7 @@ afterEach(() => {
 });
 
 it("手机上的紧凑版：相邻两列加上留边，360 宽的正文放得下", () => {
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }));
+  stubMatchMedia(false);
   show(tournamentScene("playoffs"), true);
   const canvas = screen.getByRole("region", { name: "赛制图" }).firstElementChild as HTMLElement;
   // 360 去掉两边留白是 322 像素，根字号 19.2 像素。

@@ -1,90 +1,17 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { manage, send, sent, visited } from "@/test/TournamentManageKit";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  CEETournamentSelfView,
-  CEETournamentStageView,
-  CEETournamentView,
-} from "@bakagame/shared";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CEETournamentStageView, CEETournamentView } from "@bakagame/shared";
 import { CEE_TOURNAMENT_FORMATS } from "@bakagame/shared/values";
-import { TooltipProvider } from "@/components/ui/Tooltip";
-import {
-  TOURNAMENT_LOBBY_PATH,
-  tournamentManagePath,
-  type TournamentManagePart,
-} from "@/lib/tournament/Labels";
 import { draftOf } from "@/lib/tournament/StageDraft";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import {
   ceeTournamentDraftKey,
   useCEETournamentDraftStore,
 } from "@/stores/UseCEETournamentDraftStore";
-import { tournamentScene, type TournamentMoment } from "@/stories/fixtures/CEETournament";
-import { presetCEE, presetCEETournament, watched } from "@/stories/StorePresets";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import { deferred } from "@/test/Deferred";
-import CEETournamentPage from "./CEETournamentPage";
-
-const send = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/CEEWs", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/CEEWs")>()),
-  send,
-}));
-
-// 每条都是在整页上一步步点，机器忙的时候要好几秒。
-vi.setConfig({ testTimeout: 20_000 });
-// 管理页按需加载，先装好，不算进第一条用例的时间。
-beforeAll(() => import("@/components/cee/tournament/manage/CEETournamentManageTab"), 60_000);
-
-const original = useCEEStore.getState().showToast;
-const visited = new Set<string>();
-beforeEach(() => {
-  send.mockReset();
-  send.mockResolvedValue({});
-  visited.clear();
-  useCEETournamentDraftStore.setState({ drafts: {} });
-  useCEEStore.setState({ showToast: vi.fn() });
-  return () => useCEEStore.setState({ showToast: original });
-});
-
-/** 每改写一次地址都换一个 key，数得出写了几次。 */
-function Visits() {
-  visited.add(useLocation().key);
-  return null;
-}
-
-async function manage(
-  moment: TournamentMoment,
-  part: TournamentManagePart,
-  alter: (view: CEETournamentView) => CEETournamentView = (view) => view,
-  selfOf: (view: CEETournamentView, self: CEETournamentSelfView) => CEETournamentSelfView = (
-    _view,
-    self
-  ) => self
-) {
-  const { view: base, self: manager } = tournamentScene(moment, "manager");
-  const view = alter(base);
-  const self = selfOf(view, manager);
-  presetCEE({ connected: true });
-  presetCEETournament({ tournament: watched(view), self });
-  render(
-    <TooltipProvider>
-      <MemoryRouter initialEntries={[tournamentManagePath(view.id, part)]}>
-        <Visits />
-        <Routes>
-          <Route
-            path={`${TOURNAMENT_LOBBY_PATH}/:tournamentId/:tab?/:part?`}
-            element={<CEETournamentPage />}
-          />
-        </Routes>
-      </MemoryRouter>
-    </TooltipProvider>
-  );
-  await screen.findByRole("tablist", { name: "管理赛事" });
-  return view;
-}
-const sent = (type: string) =>
-  send.mock.calls.flatMap(([sentType, payload]) => (sentType === type ? [payload] : []));
 
 describe("赛制图", () => {
   it("改名字时地址只写一次；保存把整张图连同看到的版本发出去", async () => {
@@ -133,11 +60,7 @@ describe("赛制图", () => {
 
 describe("手机上的赛制图", () => {
   beforeEach(() => {
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
+    stubMatchMedia(false);
     return () => vi.unstubAllGlobals();
   });
   const steps = () => within(screen.getByRole("list", { name: "正在编辑的赛制图" }));
