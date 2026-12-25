@@ -1,6 +1,6 @@
 import { AppError } from "../../../domain/Errors";
 import type { EventLogger } from "../../EventLogger";
-import { raceWithTimeout } from "../RaceTimeout";
+import { raceWithTimeout } from "../../RaceTimeout";
 
 /** 匿名检索连续失败/空结果的上限：达到后短暂停止补充，避免持续打限流中的上游。 */
 const ANONYMOUS_FAILURE_THRESHOLD = 3;

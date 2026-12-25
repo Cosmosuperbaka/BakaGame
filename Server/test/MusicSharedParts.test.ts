@@ -8,7 +8,7 @@ import {
   readRemainingPlaylistPages,
   warnIfPlaylistTruncated,
 } from "../src/infrastructure/music/PlaylistPaging";
-import { raceWithTimeout } from "../src/infrastructure/music/RaceTimeout";
+import { raceWithTimeout } from "../src/infrastructure/RaceTimeout";
 import { createMusicQueue } from "../src/infrastructure/music/UpstreamQueueFactory";
 
 const never = () => new Promise<never>(() => {});

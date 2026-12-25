@@ -1,5 +1,5 @@
 /**
- * 给上游 Promise 加一个上界：到点后以 `onTimeout` 的结果结算（它抛错即拒绝）。
+ * 给一个 Promise 加一个上界：到点后以 `onTimeout` 的结果结算（它抛错即拒绝）。
  *
  * 超时后原 Promise 仍可能完成或拒绝，必须提前挂 `catch`，否则迟到的拒绝会变成
  * unhandledRejection（Bun 会直接终止进程）。计时器 unref，等待本身不拖住进程退出。

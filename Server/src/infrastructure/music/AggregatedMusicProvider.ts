@@ -3,7 +3,7 @@ import { describeError, type EventLogger } from "../EventLogger";
 import { parseSongUrn, withSongUrns, withUrn } from "./MusicUrn";
 import { resolvePlatformCookie } from "./MusicCookieResolver";
 import { canSubstituteRecording } from "./RecordingMatch";
-import { raceWithTimeout } from "./RaceTimeout";
+import { raceWithTimeout } from "../RaceTimeout";
 import {
   aggregateAndDeduplicateSongs,
   markSongPlayability,

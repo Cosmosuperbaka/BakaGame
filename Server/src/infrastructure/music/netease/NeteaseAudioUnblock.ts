@@ -1,6 +1,6 @@
 import { asArray, asRecord, readString } from "../../JsonReaders";
 import type { MusicCookieInput } from "../MusicProvider";
-import { raceWithTimeout } from "../RaceTimeout";
+import { raceWithTimeout } from "../../RaceTimeout";
 import type { NeteaseApiGateway } from "./NeteaseApiGateway";
 import { normalizeAudioUrl, responseBody } from "./NeteaseResponse";
 import type { NeteaseMusicProviderOptions } from "./NeteaseTypes";
