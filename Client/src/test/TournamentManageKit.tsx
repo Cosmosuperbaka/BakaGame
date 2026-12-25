@@ -76,7 +76,8 @@ export async function manage(
       </MemoryRouter>
     </TooltipProvider>
   );
-  await screen.findByRole("tablist", { name: "管理赛事" });
+  // 每个文件头一次渲染整页最慢，机器忙时超过默认的一秒。
+  await screen.findByRole("tablist", { name: "管理赛事" }, { timeout: 10_000 });
   return view;
 }
 

@@ -17,8 +17,12 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const dialog = () => within(screen.getByRole("dialog"));
 const press = (name: string | RegExp) => userEvent.click(dialog().getByRole("button", { name }));
-/** 弹窗里换步带动画，等下一步的标题出来。 */
-const step = (name: string | RegExp) => screen.findByRole("heading", { name });
+/** 弹窗里换步带动画：下一步的标题出来之后，前一步还要一会儿才退场，两步上可能有同名的按钮。 */
+async function step(name: string | RegExp) {
+  const title = await screen.findByRole("heading", { name });
+  await waitFor(() => expect(dialog().getAllByRole("heading", { level: 2 })).toHaveLength(1));
+  return title;
+}
 const setTime = (label: RegExp, at: number) =>
   fireEvent.change(dialog().getByLabelText(label), { target: { value: toLocalDateTimeInput(at) } });
 const pick = (label: string, option: string) =>
