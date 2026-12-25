@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Ban, ChevronRight } from "lucide-react";
-import type { AccountBadge, AdminUser, AdminUserDetail } from "@bakagame/shared";
+import type { AdminUser, AdminUserDetail, ManualBadgeKind } from "@bakagame/shared";
+import { BADGE_LABELS, MANUAL_BADGE_KINDS } from "@bakagame/shared/values";
 import { FormAlert } from "@/components/account/FormAlert";
 import { BadgeChip } from "@/components/common/BadgeList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -39,8 +40,6 @@ import { useAccountStore } from "@/stores/UseAccountStore";
 /** 打开详情前手上已有的那几样：弹窗一开就能认出是谁，其余自己取。 */
 export type UserRef = Pick<AdminUser, "id" | "name" | "qqNumber" | "image">;
 
-const CONTRIBUTOR: AccountBadge = { kind: "contributor", serial: null };
-
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="grid gap-2">
@@ -63,40 +62,57 @@ function BanBanner({ user }: { user: AdminUserDetail }) {
   );
 }
 
-/** 有什么徽章、戴着哪一枚；贡献者由人授予，没有时也留一行给「授予」。其余两种系统自动给，只展示。 */
-function Badges({ user, onAsk }: { user: AdminUserDetail; onAsk: () => void }) {
-  const contributor = user.badges.some((badge) => badge.kind === "contributor");
+/** 有什么徽章、戴着哪一枚。由人授予的几种没有时也各留一行给「授予」，系统自动给的只展示。 */
+function Badges({
+  user,
+  onAsk,
+}: {
+  user: AdminUserDetail;
+  onAsk: (kind: ManualBadgeKind) => void;
+}) {
+  const missing = MANUAL_BADGE_KINDS.filter(
+    (kind) => !user.badges.some((badge) => badge.kind === kind)
+  );
   return (
     <ul className="divide-y divide-border rounded-md border bg-card text-sm shadow-2xs">
-      {user.badges.map((badge) => (
-        <li key={badge.kind} className="flex min-h-11 items-center gap-3 px-3 py-1.5">
-          <BadgeChip badge={badge} />
-          <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-            {user.equippedBadge === badge.kind ? "正戴着" : null}
-          </span>
-          {badge.kind === "contributor" ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              aria-label="收回贡献者"
-              onClick={onAsk}
-            >
-              收回
-            </Button>
-          ) : null}
-        </li>
-      ))}
-      {contributor ? null : (
-        <li className="flex min-h-11 items-center gap-3 px-3 py-1.5">
-          <BadgeChip badge={CONTRIBUTOR} className="border-dashed" />
+      {user.badges.map((badge) => {
+        const manual = MANUAL_BADGE_KINDS.find((kind) => kind === badge.kind);
+        return (
+          <li key={badge.kind} className="flex min-h-11 items-center gap-3 px-3 py-1.5">
+            <BadgeChip badge={badge} />
+            <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+              {user.equippedBadge === badge.kind ? "正戴着" : null}
+            </span>
+            {manual ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                aria-label={`收回${BADGE_LABELS[manual]}`}
+                onClick={() => onAsk(manual)}
+              >
+                收回
+              </Button>
+            ) : null}
+          </li>
+        );
+      })}
+      {missing.map((kind) => (
+        <li key={kind} className="flex min-h-11 items-center gap-3 px-3 py-1.5">
+          <BadgeChip badge={{ kind, serial: null }} className="border-dashed" />
           <span className="min-w-0 flex-1 text-xs text-muted-foreground">还没有</span>
-          <Button type="button" variant="outline" size="sm" aria-label="授予贡献者" onClick={onAsk}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={`授予${BADGE_LABELS[kind]}`}
+            onClick={() => onAsk(kind)}
+          >
             授予
           </Button>
         </li>
-      )}
+      ))}
     </ul>
   );
 }
@@ -190,7 +206,7 @@ function UserDetailBody({
     <div className="grid gap-5">
       {user.banned ? <BanBanner user={user} /> : null}
       <Section title="徽章">
-        <Badges user={user} onAsk={() => ask("badge")} />
+        <Badges user={user} onAsk={ask} />
       </Section>
       <Section title="最近对局">
         <RecentGames games={user.recentGames} onOpen={setRecord} />

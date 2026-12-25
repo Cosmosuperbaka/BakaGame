@@ -1,10 +1,11 @@
-import type { AdminUser, AdminUserDetail } from "@bakagame/shared";
+import type { AdminUser, AdminUserDetail, ManualBadgeKind } from "@bakagame/shared";
+import { BADGE_LABELS } from "@bakagame/shared/values";
 import { formatMoment } from "@/lib/AdminFormat";
 import { adminWrites } from "@/lib/AdminWrites";
 import { serverNow } from "@/stores/UseServerClock";
 
 /** 用户详情里点了要先确认的写操作。 */
-export type UserActionKind = "revoke" | "role" | "badge";
+export type UserActionKind = "revoke" | "role" | ManualBadgeKind;
 
 export interface UserActionSpec {
   title: string;
@@ -60,6 +61,18 @@ export function userLimits(user: AdminUserDetail, self: boolean): UserLimits {
   return { revoke: true, role: true, ban: true, note: null };
 }
 
+/** 授予、收回各种徽章会带来什么变化。 */
+const BADGE_EFFECTS: Record<ManualBadgeKind, { grant: string; revoke: string }> = {
+  contributor: {
+    grant: "的个人资料上会多一枚「贡献者」，所有人都看得到。",
+    revoke: "的个人资料上不再有「贡献者」，正戴着的话也会摘下来。",
+  },
+  builder: {
+    grant: "可以自己创建锦标赛的赛事，个人资料上也会多一枚「共建者」。",
+    revoke: "不能再创建新的赛事，已经建好的照常进行；正戴着这枚徽章的话也会摘下来。",
+  },
+};
+
 /** 点下按钮的那一刻按当时的账号状态定下确认框的文案与动作，退场动画里不随刷新后的数据变样。 */
 export function userActionSpec(
   kind: UserActionKind,
@@ -89,19 +102,15 @@ export function userActionSpec(
       run: () => adminWrites.setUserRole({ userId: user.id, role: promote ? "admin" : "user" }),
     };
   }
-  const grant = !user.badges.some((badge) => badge.kind === "contributor");
+  const grant = !user.badges.some((badge) => badge.kind === kind);
+  const label = BADGE_LABELS[kind];
   return {
-    title: grant ? "授予贡献者徽章" : "收回贡献者徽章",
-    description: grant
-      ? `${who}的个人资料上会多一枚「贡献者」，所有人都看得到。`
-      : `${who}的个人资料上不再有「贡献者」，正戴着的话也会摘下来。`,
+    title: `${grant ? "授予" : "收回"}${label}徽章`,
+    description: `${who}${BADGE_EFFECTS[kind][grant ? "grant" : "revoke"]}`,
     confirmLabel: grant ? "授予" : "收回",
     destructive: !grant,
-    success: grant ? `已授予${who}贡献者徽章。` : `已收回${who}的贡献者徽章。`,
+    success: grant ? `已授予${who}${label}徽章。` : `已收回${who}的${label}徽章。`,
     run: () =>
-      (grant ? adminWrites.grantBadge : adminWrites.revokeBadge)({
-        userId: user.id,
-        badge: "contributor",
-      }),
+      (grant ? adminWrites.grantBadge : adminWrites.revokeBadge)({ userId: user.id, badge: kind }),
   };
 }

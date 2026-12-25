@@ -23,7 +23,7 @@ export {
   qqEmailOf,
 } from "./Account";
 export { PAGE_REATTACH_GRACE_MS, SITE_PAGE_ACTIONS, isAgentPagePath } from "./AgentPages";
-export { badgeDescriptionOf, badgeLabelOf } from "./Badges";
+export { BADGE_LABELS, MANUAL_BADGE_KINDS, badgeDescriptionOf, badgeLabelOf } from "./Badges";
 export { BANGUMI_MAINTENANCE_LABELS } from "./BangumiMirrorValues";
 export { ceeGuessResultLabel } from "./CEEGuessResult";
 export { createDefaultCEESettings } from "./CEEDefaults";

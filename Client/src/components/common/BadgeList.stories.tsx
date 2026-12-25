@@ -8,6 +8,7 @@ const meta = {
     badges: [
       { kind: "owner", serial: null },
       { kind: "contributor", serial: null },
+      { kind: "builder", serial: null },
       { kind: "pioneer", serial: 42 },
     ],
   },

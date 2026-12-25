@@ -72,6 +72,30 @@ describe("用户详情", () => {
     expect(await dialog.findByText("已收回「Alice」的贡献者徽章。")).toBeInTheDocument();
   });
 
+  it("共建者徽章同样能授予和收回，确认框写明它管的是办赛", async () => {
+    admin.users.grantBadge.mockResolvedValue({ ok: true });
+    admin.users.revokeBadge.mockResolvedValue({ ok: true });
+    const { events, dialog } = await openAlice();
+    await events.click(dialog.getByRole("button", { name: "授予共建者" }));
+    const grant = await screen.findByRole("dialog", { name: "授予共建者徽章" });
+    expect(grant).toHaveTextContent("「Alice」可以自己创建锦标赛的赛事");
+    detailIs({ badges: [{ kind: "builder", serial: null }] });
+    await events.click(within(grant).getByRole("button", { name: "授予" }));
+    expect(admin.users.grantBadge).toHaveBeenCalledExactlyOnceWith({
+      userId: "u-1",
+      badge: "builder",
+    });
+
+    await events.click(await dialog.findByRole("button", { name: "收回共建者" }));
+    const revoke = await screen.findByRole("dialog", { name: "收回共建者徽章" });
+    expect(revoke).toHaveTextContent("已经建好的照常进行");
+    await events.click(within(revoke).getByRole("button", { name: "收回" }));
+    expect(admin.users.revokeBadge).toHaveBeenCalledExactlyOnceWith({
+      userId: "u-1",
+      badge: "builder",
+    });
+  });
+
   it("最近对局先列五局，其余点一下再看；点开一局看笔录", async () => {
     const { song } = ADMIN_GAME_RECORDS;
     detailIs({
