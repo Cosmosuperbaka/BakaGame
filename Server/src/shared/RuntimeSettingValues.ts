@@ -41,6 +41,10 @@ export const RUNTIME_SETTING_COPY: Record<RuntimeSettingKey, { title: string; no
     title: "那个游戏排位赛",
     note: "关掉后首页入口变灰，但只关入口：已经在排位页面里、或直接打开排位网址的玩家不受影响。没有进行中的赛季时，入口本来就是灰的。",
   },
+  enableCeeTournamentEntry: {
+    title: "那个游戏锦标赛",
+    note: "关掉后首页入口变灰，但只关入口：正在办的赛事、分享出去的链接和进行中的对局都不受影响。没有配置数据库时，入口本来就是灰的。",
+  },
   enableTestRooms: {
     title: "测试房",
     note: "打开后可以用测试房号开房，能单人开局、用测试指令。正式环境请保持关闭。",

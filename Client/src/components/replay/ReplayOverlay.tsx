@@ -12,6 +12,7 @@ export function ReplayOverlay({
   title,
   onClose,
   trigger,
+  instant = false,
   children,
 }: {
   open: boolean;
@@ -20,6 +21,8 @@ export function ReplayOverlay({
   onClose: () => void;
   /** 打开它的那枚按钮，合上后焦点回到这里。 */
   trigger: RefObject<HTMLElement | null>;
+  /** 第一帧就盖严、不演入场：底下那一页写着结果，不能先露出来。 */
+  instant?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -42,7 +45,7 @@ export function ReplayOverlay({
             >
               <motion.div
                 variants={phaseSwap}
-                initial="initial"
+                initial={instant ? false : "initial"}
                 animate="animate"
                 exit="exit"
                 className="fixed inset-0 z-modal bg-background outline-none"

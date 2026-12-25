@@ -19,6 +19,7 @@ export const runtimeSettingKeySchema = z.enum([
   "enableSongMultiplayerEntry",
   "enableCeeMultiplayerEntry",
   "enableCeeRankedEntry",
+  "enableCeeTournamentEntry",
   "enableTestRooms",
 ]);
 
@@ -139,6 +140,14 @@ export const RUNTIME_SETTINGS: Record<RuntimeSettingKey, RuntimeSettingDescripto
     defaultValue: (defaults) => (defaults.enableCeeRankedEntry === false ? "false" : "true"),
     kind: "boolean",
   },
+  enableCeeTournamentEntry: {
+    key: "enableCeeTournamentEntry",
+    envVar: null,
+    ...RUNTIME_SETTING_COPY.enableCeeTournamentEntry,
+    schema: booleanText,
+    defaultValue: () => "true",
+    kind: "boolean",
+  },
   enableTestRooms: {
     key: "enableTestRooms",
     envVar: "ENABLE_TEST_ROOMS",
@@ -160,6 +169,7 @@ export const SITE_FEATURE_SETTING_KEYS = {
   songMultiplayerEntry: "enableSongMultiplayerEntry",
   ceeMultiplayerEntry: "enableCeeMultiplayerEntry",
   ceeRankedEntry: "enableCeeRankedEntry",
+  ceeTournamentEntry: "enableCeeTournamentEntry",
 } as const satisfies Record<SiteFeatureKey, RuntimeSettingKey>;
 
 /** 后台列表项：缺省、库内覆盖值与当前生效值一起给出，避免管理员猜现在到底是多少。 */

@@ -351,7 +351,7 @@ export function ceeReplayRound(patch: Partial<CEEReplayRound> = {}): CEEReplayRo
     startedAt: at(0),
     endedAt: at(110),
     omitted: 0,
-    rules: { syncMode: false, nonstopMode: false, maxAttempts: 8 },
+    rules: { syncMode: false, nonstopMode: false, maxAttempts: 8, clues: null },
     seats: [
       ceeSeat(HOST, 0, 5, null),
       ceeSeat(ME, 3, 8, 1),

@@ -4,11 +4,18 @@
  * 徽章是身份标识，不是按行为解锁的成就：
  * - `owner` 只由系统授予最高管理员；
  * - `contributor` 只由管理员人工授予；
+ * - `builder` 同样只由管理员人工授予，有它才能创建锦标赛的赛事；
  * - `pioneer` 在注册时按序号自动授予最早注册的一批用户（名额见 `PIONEER_BADGE_LIMIT`）。
  * 类型集合、展示文案与顺序都在这里固定，数据库 `badge` 表保存同一份目录用于关系完整性。
  */
-export const BADGE_KINDS = ["owner", "contributor", "pioneer"] as const;
+export const BADGE_KINDS = ["owner", "contributor", "builder", "pioneer"] as const;
 export type BadgeKind = (typeof BADGE_KINDS)[number];
+/** 由管理员授予与收回的徽章；其余由系统自动给，后台只展示。 */
+export const MANUAL_BADGE_KINDS = [
+  "contributor",
+  "builder",
+] as const satisfies readonly BadgeKind[];
+export type ManualBadgeKind = (typeof MANUAL_BADGE_KINDS)[number];
 
 /**
  * 已正式下线的徽章类型编号：启动时只删除这里**显式列出**的类型（授予关系随外键级联删除）。
@@ -23,12 +30,14 @@ export const PIONEER_BADGE_LIMIT = 1000;
 export const BADGE_LABELS: Record<BadgeKind, string> = {
   owner: "主理人",
   contributor: "贡献者",
+  builder: "共建者",
   pioneer: "先行者",
 };
 
 export const BADGE_DESCRIPTIONS: Record<BadgeKind, string> = {
   owner: "BakaGame的第一因",
   contributor: "为BakaGame做出卓越贡献的玩家",
+  builder: "为大家举办赛事的玩家",
   pioneer: "BakaGame最早的一批注册用户",
 };
 

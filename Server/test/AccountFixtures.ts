@@ -33,6 +33,7 @@ import type {
 import type { BadgeRepository } from "../src/infrastructure/db/BadgeRepository";
 import type { RegistrationRepository } from "../src/infrastructure/db/RegistrationRepository";
 import type { GameRecordRepository } from "../src/infrastructure/db/GameRecordRepository";
+import type { CEETournamentAdmin } from "../src/application/tournament/CEETournamentAdmin";
 import type { StatusEventRepository } from "../src/infrastructure/db/StatusEventRepository";
 import type {
   FeedbackFilter,
@@ -446,6 +447,8 @@ export const createAccountTestApp = (
     settings?: AppSettings;
     /** 状态事件仓储：默认不注入（`admin.statusEvents.*` 回 503），要测事件发布的用例自己带内存实现。 */
     statusEvents?: StatusEventRepository;
+    /** 锦标赛的控制口：默认不注入，`admin.tournaments.*` 回 503。 */
+    tournaments?: CEETournamentAdmin;
     /**
      * 前端来源；默认与后端同主机（`localhost`）。
      *
@@ -551,6 +554,7 @@ export const createAccountTestApp = (
     audit,
     reviews: antiCheatReviews,
     rooms,
+    tournaments: options.tournaments,
     siteStats,
     badges,
     // 夹具默认不带库：后台读到的运行期设置一律是环境变量缺省那侧。

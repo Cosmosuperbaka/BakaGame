@@ -110,6 +110,8 @@ export class AppSettings {
     // 排位入口还要求有进行中的赛季：赛季之外与功能开关关掉同一口径，入口置灰标注「暂时关闭」。
     const now = (this.options.now ?? Date.now)();
     features.ceeRankedEntry = features.ceeRankedEntry && currentCEERankedSeason(now) !== null;
+    features.ceeTournamentEntry =
+      features.ceeTournamentEntry && this.options.repository !== undefined;
     return features;
   }
 

@@ -37,6 +37,7 @@ const GROUP_OF: Record<AdminRuntimeSetting["key"], Group> = {
   enableSongMultiplayerEntry: "entry",
   enableCeeMultiplayerEntry: "entry",
   enableCeeRankedEntry: "entry",
+  enableCeeTournamentEntry: "entry",
   enableGeneralUnblock: "music",
   enableAnonymousQqSearch: "music",
   clientMinDesktopVersion: "client",
@@ -44,8 +45,11 @@ const GROUP_OF: Record<AdminRuntimeSetting["key"], Group> = {
   enableTestRooms: "test",
 };
 
-/** 后果与同组的不一样，组名下那句管不到它：排位赛只关首页入口，不拦已经在排位页面里的人。 */
-const HAS_OWN_NOTE: ReadonlySet<AdminRuntimeSetting["key"]> = new Set(["enableCeeRankedEntry"]);
+/** 后果与同组的不一样，组名下那句管不到它们：只关首页入口，不拦已经在排位页面或赛事里的人。 */
+const HAS_OWN_NOTE: ReadonlySet<AdminRuntimeSetting["key"]> = new Set([
+  "enableCeeRankedEntry",
+  "enableCeeTournamentEntry",
+]);
 
 const isOn = (item: AdminRuntimeSetting) => item.effectiveValue === "true";
 

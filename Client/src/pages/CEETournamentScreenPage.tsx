@@ -1,0 +1,229 @@
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { X } from "lucide-react";
+import { useParams } from "react-router";
+import type { CEETournamentMatchView } from "@bakagame/shared";
+import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
+import { CEETournamentAnswerStrip } from "@/components/cee/tournament/match/CEETournamentAnswer";
+import { CEETournamentGuessTable } from "@/components/cee/tournament/match/CEETournamentGuesses";
+import { CEETournamentMatchRules } from "@/components/cee/tournament/match/CEETournamentMatchNotes";
+import { CEETournamentScoreboard } from "@/components/cee/tournament/match/CEETournamentScoreboard";
+import { CEETournamentStandby } from "@/components/cee/tournament/match/CEETournamentStandby";
+import { CEETournamentStaleNotice } from "@/components/cee/tournament/CEETournamentStaleNotice";
+import { CEETournamentSync } from "@/components/cee/tournament/CEETournamentSync";
+import { useCEETournamentMatch } from "@/components/cee/tournament/UseCEETournamentSync";
+import { Seo } from "@/components/common/Seo";
+import { Button } from "@/components/ui/Button";
+import { Switch } from "@/components/ui/Switch";
+import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
+import { usePageNavigate } from "@/hooks/UsePageTransition";
+import { useScrollFade } from "@/hooks/UseScrollFade";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
+import { tournamentMatchPath, tournamentScreenPath } from "@/lib/tournament/Labels";
+import type { LiveLoss } from "@/lib/tournament/Live";
+import "@/components/cee/tournament/CEETournamentLive.css";
+
+/** 鼠标停下这么久就把操作收起来：投出去的画面里不留按钮。 */
+const IDLE_MS = 2500;
+
+function usePointerIdle(): boolean {
+  const [idle, setIdle] = useState(true);
+  useEffect(() => {
+    let timer: number | undefined;
+    const wake = () => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), IDLE_MS);
+    };
+    window.addEventListener("pointermove", wake);
+    return () => {
+      window.removeEventListener("pointermove", wake);
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return idle;
+}
+
+/** 动一动鼠标才出来的操作：开关 X 光与退出。按 X 键也能开关，画面里不会露出鼠标。 */
+function Controls({ match, onExit }: { match: CEETournamentMatchView | null; onExit: () => void }) {
+  const { run, busy } = useCEETournamentAction();
+  const idle = usePointerIdle();
+  const xray = match?.xray ?? false;
+  const able = match?.actions.xray ?? false;
+  const toggle = () => void run("cee.tournament.xray", { on: !xray });
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key.toLowerCase() !== "x" || event.repeat || event.ctrlKey || event.metaKey) return;
+    if (able) toggle();
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <div data-idle={idle || undefined} className="cee-screen-controls">
+      {able ? (
+        <label className="flex cursor-pointer items-center gap-2 px-2 text-sm">
+          <Switch checked={xray} disabled={busy} onCheckedChange={toggle} />X 光（按 X 键）
+        </label>
+      ) : null}
+      <Button variant="ghost" size="sm" onClick={onExit}>
+        <X aria-hidden="true" />
+        退出直播画面
+      </Button>
+    </div>
+  );
+}
+
+/** 一栏占满剩下的高度，最新的在最上面；放不下的在底边淡出，整屏不滚动。 */
+function Column({ label, children }: { label: string; children: ReactNode }) {
+  const [, ref] = useScrollFade<HTMLDivElement>("y");
+  return (
+    <section aria-label={label} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={ref} className="scrollbar-hidden scroll-fade-y min-h-0 flex-1 overflow-y-auto">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/** 一对一左右各一张表，表头写着是谁的；混战混在一张表里。 */
+function GuessColumns({ match: { entrants }, match }: { match: CEETournamentMatchView }) {
+  return (
+    <>
+      {entrants.length === 2 ? (
+        entrants.map(({ id, name }) => (
+          <Column key={id} label={`${name}的作答`}>
+            <CEETournamentGuessTable match={match} entrantId={id} screen emptyText="还没有猜" />
+          </Column>
+        ))
+      ) : (
+        <Column label="各方的作答">
+          <CEETournamentGuessTable match={match} screen />
+        </Column>
+      )}
+    </>
+  );
+}
+
+/** 还没有作答可看时放大题号与各方的时间、次数，有人猜了再换成作答表。 */
+function Guesses({ match }: { match: CEETournamentMatchView }) {
+  const { question } = match;
+  if (!question) return null;
+  const { hidden, phase, guesses } = question;
+  const standby = hidden || (phase === "guessing" && !guesses.length);
+  return (
+    <AnimatePresence initial={false} mode="wait">
+      <motion.div
+        key={standby ? "standby" : "guesses"}
+        variants={fadeSwap}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        className="cee-screen-guesses flex min-h-0 flex-1 gap-5"
+      >
+        {standby ? (
+          <CEETournamentStandby match={match} note={hidden ? "这一题结束后公开作答" : undefined} />
+        ) : (
+          <GuessColumns match={match} />
+        )}
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
+function Screen({ match, loss }: { match: CEETournamentMatchView; loss: LiveLoss | null }) {
+  const { question, entrants, result } = match;
+  const board = <CEETournamentScoreboard match={match} size="screen" loss={loss} />;
+  const opening = !question && !result;
+  // 第一题之前没有作答可看，写这场怎么打。
+  const play = opening ? (
+    <div className="cee-screen-rules">
+      <CEETournamentMatchRules match={match} />
+    </div>
+  ) : (
+    <>
+      {question?.answer ? (
+        <CEETournamentAnswerStrip
+          key={`${question.number}-${question.phase}`}
+          answer={question.answer}
+          number={question.number}
+          scanning={question.phase === "guessing"}
+          screen
+        />
+      ) : null}
+      <Guesses match={match} />
+    </>
+  );
+  if (entrants.length > 2)
+    return (
+      <div className="cee-screen-brawl min-h-0 flex-1 gap-8">
+        <Column label="名次">{board}</Column>
+        <div className="flex min-h-0 min-w-0 flex-col gap-4">{play}</div>
+      </div>
+    );
+  return opening ? (
+    <div className="flex flex-1 flex-col justify-center gap-8">
+      {board}
+      {play}
+    </div>
+  ) : (
+    <>
+      {board}
+      {play}
+    </>
+  );
+}
+
+/**
+ * 直播画面：一整屏的比分、答案与作答，投出去的就是这一页，字号随画面等比缩放。
+ * 断线时留着最后一幅并在角上说明，不黑屏；连上后自动接着更新。
+ */
+export default function CEETournamentScreenPage() {
+  const { tournamentId = "", matchId = "" } = useParams();
+  const navigate = usePageNavigate();
+  const {
+    view: match,
+    loss,
+    live,
+    error,
+    gone,
+    retry,
+  } = useCEETournamentMatch(tournamentId, matchId);
+  const back = { label: "退出直播画面", to: tournamentMatchPath(tournamentId, matchId) };
+  return (
+    <main className="cee-screen relative flex h-full min-h-0 flex-col gap-4 overflow-hidden px-8 py-6">
+      <Seo
+        path={tournamentScreenPath(tournamentId, matchId)}
+        title={`${match?.title ?? "对局"} - 那个游戏 - BakaGame`}
+        description="那个游戏锦标赛的直播画面。"
+        indexable={false}
+      />
+      <Controls match={match} onExit={() => void navigate(back.to)} />
+      {match ? (
+        <CEEDataSourceContext.Provider value={tournamentCEEDataSource}>
+          <header className="flex items-baseline gap-5">
+            <h1 className="min-w-0 truncate font-serif text-3xl font-semibold">
+              {match.tournamentTitle}
+            </h1>
+            <p className="shrink-0 font-serif text-xl text-muted-foreground">
+              {[match.stageName, match.title].filter(Boolean).join(" · ")}
+            </p>
+            <div className="ml-auto flex shrink-0 items-center">
+              <CEETournamentStaleNotice stale={!live} failure={error} onRetry={retry} />
+            </div>
+          </header>
+          <Screen match={match} loss={loss} />
+        </CEEDataSourceContext.Provider>
+      ) : (
+        <CEETournamentSync
+          error={error}
+          gone={gone}
+          goneText="这场对局已经被主办方撤掉。"
+          connectingText="正在打开直播画面"
+          back={back}
+          onRetry={retry}
+        />
+      )}
+    </main>
+  );
+}

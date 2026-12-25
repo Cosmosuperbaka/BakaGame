@@ -98,6 +98,7 @@ export function RoomShell({
   drawers = [],
   openDrawer = null,
   onDrawerChange,
+  flush = false,
 }: {
   /** 页面级不可见节点（Seo、audio 等），渲染在最外层容器里 */
   before?: ReactNode;
@@ -125,6 +126,8 @@ export function RoomShell({
   drawers?: RoomDrawerSpec[];
   openDrawer?: string | null;
   onDrawerChange?: (key: string | null) => void;
+  /** 游戏区不套框、贴着两边，顶栏写出标题：窄屏上放的内容自己就排成一页时用。 */
+  flush?: boolean;
 }) {
   const leaveRef = useRef<HTMLButtonElement>(null);
   // 桌面栏按断点决定挂不挂，而不是挂着再用样式藏起来：窄屏下聊天只在抽屉里有一份。
@@ -177,6 +180,7 @@ export function RoomShell({
           center={center}
           actions={actions}
           connectionIssue={connectionIssue}
+          flush={flush}
           toggles={drawers.map((drawer) => ({
             key: drawer.key,
             triggerRef: triggerRefs.get(drawer.key),
@@ -189,14 +193,22 @@ export function RoomShell({
           }))}
         />
 
-        <div className="relative flex min-h-0 flex-1 gap-2 overflow-hidden px-2 pb-2 md:gap-3 md:px-3 md:pb-3">
+        <div
+          className={cn(
+            "relative flex min-h-0 flex-1 gap-2 overflow-hidden md:gap-3",
+            !flush && "px-2 pb-2 md:px-3 md:pb-3"
+          )}
+        >
           <section className="relative flex min-h-0 min-w-0 flex-1 gap-2 overflow-hidden md:gap-3">
             {showPlayer ? player : null}
             {/* `isolate` 使游戏区内的浮层只在游戏区内部层级，不会越过玩家面板去盖住骑缝的展开按钮。 */}
             <main
               ref={gameRef}
               data-room-part="game"
-              className="isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-panel"
+              className={cn(
+                "isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+                !flush && "rounded-md border bg-panel"
+              )}
             >
               {game}
             </main>

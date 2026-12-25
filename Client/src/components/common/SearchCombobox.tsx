@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { AnimatePresence, motion } from "framer-motion";
 import { Search } from "lucide-react";
@@ -20,6 +20,12 @@ export interface SearchComboboxProps<T> {
   placeholder: string;
   maxLength?: number;
   disabled?: boolean;
+  /** 排在输入框前面、随时要看得见的一句（例如还剩多少时间）；浮出来的结果不会盖住它 */
+  lead?: ReactNode;
+  /** 结果只往下展开，高度收到剩下的地方：上面有不能盖住的内容时用。缺省放不下就翻到上方 */
+  below?: boolean;
+  /** 要从外面聚焦输入框时传入 */
+  inputRef?: RefObject<HTMLInputElement | null>;
   /** 输入框右侧的搜索按钮。按下不抢走输入框的焦点，结果面板保持展开 */
   actions?: ReactNode;
   /** 没有高亮候选时按回车：立即搜索 */
@@ -104,7 +110,7 @@ function useComboboxNavigation<T>({
  * 选中后面板不自己收起：调用处提交成功后清空结果，面板随之退场；提交失败时结果还在，可以换一个再选。
  * 输入框窄于 14rem 时，右侧按钮整组换到下一行并均分整宽，不把输入框挤得只剩几个字。
  * 面板走 Portal，所在区域滚动或裁切（游戏区、弹窗）都不会截断它；锚定整条搜索栏，宽度与之一致，按钮换行后面板也落在按钮之下、
- * 不盖住它们。窄屏上至少取 20rem（不超出视口），由碰撞避让推回屏内；下方空间不够时翻到上方。
+ * 不盖住它们。宽屏上搜索栏排在窄列里时至少取 20rem；下方空间不够时翻到上方。
  */
 export function SearchCombobox<T>({
   value,
@@ -113,6 +119,9 @@ export function SearchCombobox<T>({
   placeholder,
   maxLength,
   disabled = false,
+  lead,
+  below = false,
+  inputRef: givenInputRef,
   actions,
   onSubmit,
   busy = false,
@@ -131,7 +140,8 @@ export function SearchCombobox<T>({
 }: SearchComboboxProps<T>) {
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const ownInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = givenInputRef ?? ownInputRef;
   const [engaged, setEngaged] = useState(false);
 
   const items: SearchItem<T>[] = [
@@ -177,6 +187,7 @@ export function SearchCombobox<T>({
             setEngaged(false);
           }}
         >
+          {lead}
           <div
             data-disabled={disabled || undefined}
             className={cn(
@@ -239,6 +250,7 @@ export function SearchCombobox<T>({
               align="start"
               sideOffset={6}
               collisionPadding={12}
+              avoidCollisions={!below}
               onOpenAutoFocus={(event) => event.preventDefault()}
               onCloseAutoFocus={(event) => event.preventDefault()}
               onInteractOutside={(event) => {
@@ -254,7 +266,7 @@ export function SearchCombobox<T>({
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="z-popover w-(--radix-popover-trigger-width) min-w-[min(20rem,calc(100vw-1.5rem))] origin-(--radix-popover-content-transform-origin) overflow-hidden floating-surface shadow-md"
+                className="z-popover w-(--radix-popover-trigger-width) sm:min-w-80 origin-(--radix-popover-content-transform-origin) overflow-hidden floating-surface shadow-md"
               >
                 <SearchPanel
                   items={items}

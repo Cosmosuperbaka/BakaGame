@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { SlidingIndicator, type SlidingIndicatorShape } from "@/components/ui/SlidingIndicator";
 import { useIndicatorRect } from "@/hooks/UseIndicatorRect";
+import { TabShownContext, useTabShown } from "@/hooks/UseTabShown";
 import { tabPushSwap } from "@/lib/motion/Throw";
 import { tappable } from "@/lib/motion/Feedback";
 import { cn } from "@/lib/Utils";
@@ -15,6 +16,17 @@ interface TabsMotion {
 }
 
 const TabsMotionContext = React.createContext<TabsMotion>({ value: undefined, direction: 0 });
+
+/** 告诉内容它所在的页签开没开。退场中的内容还是旧元素，属性不会再更新，所以从上下文里现取。 */
+function TabShown({ value, children }: { value: string; children: React.ReactNode }) {
+  const outer = useTabShown();
+  const { value: active } = React.useContext(TabsMotionContext);
+  return (
+    <TabShownContext.Provider value={outer && active === value}>
+      {children}
+    </TabShownContext.Provider>
+  );
+}
 
 /**
  * 标签页根节点。受控与非受控都支持；切换由标签触发时按标签的先后算出方向，
@@ -103,12 +115,26 @@ export const TABS_TRIGGER_CLASS =
   // 标签贴在分隔线上（-mb-px 盖住那 1px），聚焦环向内收，不被弹窗边缘或分隔线切掉。
   "relative -mb-px inline-flex cursor-pointer items-center justify-center whitespace-nowrap rounded-t-md px-3 text-sm font-ui font-medium transition-colors hover:text-foreground focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:text-foreground";
 
+/**
+ * Radix 在鼠标按下时用脚本聚焦标签，浏览器会当成键盘操作画出聚焦框。
+ * 先声明不画框地聚焦一次，它再聚焦就不起作用；键盘切换照常有框。
+ */
+const focusQuietly = ({ button, currentTarget }: React.MouseEvent<HTMLElement>) => {
+  if (button === 0) currentTarget.focus({ focusVisible: false });
+};
+
 /** 标签。按压走 tappable：CSS 的 active:scale 没有过渡、按下松开都是硬切，也不受减弱动效约束。 */
 const TabsTrigger = React.forwardRef<
   React.ComponentRef<typeof TabsPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
 >(({ className, children, ...props }, ref) => (
-  <TabsPrimitive.Trigger ref={ref} asChild data-value={props.value} {...props}>
+  <TabsPrimitive.Trigger
+    ref={ref}
+    asChild
+    data-value={props.value}
+    onMouseDown={focusQuietly}
+    {...props}
+  >
     <motion.button type="button" {...tappable} className={cn(TABS_TRIGGER_CLASS, className)}>
       {children}
     </motion.button>
@@ -158,7 +184,9 @@ const TabsContent = React.forwardRef<
             className={className}
           >
             {/* 首屏那一页里之后才挂载的内容照常入场，不随整页一起被跳过 */}
-            <PresenceBoundary>{children}</PresenceBoundary>
+            <PresenceBoundary>
+              <TabShown value={value}>{children}</TabShown>
+            </PresenceBoundary>
           </motion.div>
         </TabsPrimitive.Content>
       ) : null}
@@ -174,6 +202,7 @@ TabsContent.displayName = TabsPrimitive.Content.displayName;
  */
 function TabsKeepAlive({
   value,
+  children,
   ...props
 }: Omit<React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>, "forceMount">) {
   const { value: active } = React.useContext(TabsMotionContext);
@@ -183,7 +212,9 @@ function TabsKeepAlive({
   if (!selected && !visited) return null;
   return (
     <React.Activity mode={selected ? "visible" : "hidden"}>
-      <TabsPrimitive.Content value={value} {...props} forceMount />
+      <TabsPrimitive.Content value={value} {...props} forceMount>
+        <TabShown value={value}>{children}</TabShown>
+      </TabsPrimitive.Content>
     </React.Activity>
   );
 }

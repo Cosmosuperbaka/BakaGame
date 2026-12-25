@@ -232,9 +232,10 @@ export function originalSettings(
   return result;
 }
 
-/** 本地设置转为上游格式；出题方式是本服务端的扩展，不发给原版服务器。常见标签本地固定开启，上游照常收到 `true`。 */
+/** 本地设置转为上游格式；出题方式与比赛线索是本服务端的扩展，不发给原版服务器。常见标签本地固定开启，上游照常收到 `true`。 */
 export const toOriginalSettings = ({
   answerMode: _answerMode,
+  competitionClues: _competitionClues,
   ...settings
 }: CEESettings): Record<string, unknown> => ({
   ...settings,

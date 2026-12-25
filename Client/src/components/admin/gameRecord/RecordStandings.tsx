@@ -3,9 +3,9 @@ import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
 import { Hint } from "@/components/ui/Tooltip";
 import { ShareBar } from "@/components/admin/AdminParts";
-import { gridColumns } from "@/components/admin/GridColumns";
 import type { StandingView, StandingsView } from "@/lib/AdminGameRecord";
 import { formatNumber } from "@/lib/AdminFormat";
+import { gridColumns } from "@/lib/GridColumns";
 import { cn } from "@/lib/Utils";
 
 /** 先给前几名，赢家不用翻；其余的人点开再看。 */

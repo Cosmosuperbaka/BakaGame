@@ -3,6 +3,7 @@ import {
   bannedCharacterIdsFor,
   isCharacterBanned,
   maskGuessTags,
+  withholdGuessClues,
   type CEEPickContext,
 } from "../src/domain/CEEPickRules";
 import type { CEEGuess } from "../src/shared/CEE";
@@ -88,5 +89,65 @@ describe("隐藏标签遮蔽", () => {
       { text: "黑发", matched: true, hidden: false, kind: "character" },
     ]);
     expect(sample.feedback.tags[0]?.text).toBe("校园");
+  });
+});
+
+describe("比赛线索裁剪", () => {
+  const full: CEEGuess = {
+    id: "g",
+    playerId: "me",
+    playerName: "我",
+    character: { id: 7, name: "甲", nameCn: "甲" },
+    correct: false,
+    partial: true,
+    syncRound: 2,
+    createdAt: 9,
+    feedback: {
+      gender: { value: "male", comparison: "no" },
+      popularity: { value: 120, comparison: "+" },
+      rating: { value: 7.6, comparison: "-" },
+      appearancesCount: { value: 3, comparison: "++" },
+      earliestAppearance: { value: 2004, comparison: "--" },
+      latestAppearance: { value: 2016, comparison: "=" },
+      sharedAppearances: [{ id: 10, name: "作品", nameCn: "作品" }],
+      tags: [{ text: "校园", matched: true, hidden: false, kind: "subject" }],
+      extraTags: [{ section: "能力", tags: [{ text: "吉他", matched: true }] }],
+    },
+  };
+  const closed = { gender: false, year: false, rating: false, popularity: false };
+  const unknown = { value: "?", comparison: "?" };
+  const nothing = {
+    gender: unknown,
+    popularity: unknown,
+    rating: unknown,
+    appearancesCount: unknown,
+    earliestAppearance: unknown,
+    latestAppearance: unknown,
+    sharedAppearances: [],
+    tags: [],
+    extraTags: [],
+  };
+
+  test.each([
+    ["gender", "gender"],
+    ["year", "latestAppearance"],
+    ["rating", "rating"],
+    ["popularity", "popularity"],
+  ] as const)("只放行 %s：对应的一项原样给出，其余一律未知", (clue, field) => {
+    const trimmed = withholdGuessClues(full, { ...closed, [clue]: true });
+    expect(trimmed.feedback).toEqual({
+      ...nothing,
+      [field]: full.feedback[field],
+    } as CEEGuess["feedback"]);
+  });
+
+  test("全部关闭仍给出猜了谁与是否猜中，只抹掉命中共同作品；原记录不动", () => {
+    const before = structuredClone(full);
+    expect(withholdGuessClues(full, closed)).toEqual({
+      ...full,
+      partial: false,
+      feedback: nothing,
+    } as CEEGuess);
+    expect(full).toEqual(before);
   });
 });

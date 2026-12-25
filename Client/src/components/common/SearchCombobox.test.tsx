@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SearchCombobox } from "@/components/common/SearchCombobox";
@@ -27,6 +27,7 @@ function Harness({
   blocked = [],
   onSelect = () => {},
   onSubmit,
+  below,
 }: {
   options?: Item[];
   status?: SearchStatus | null;
@@ -34,6 +35,7 @@ function Harness({
   blocked?: string[];
   onSelect?: (item: Item) => void;
   onSubmit?: () => void;
+  below?: boolean;
 }) {
   const [value, setValue] = useState("");
   return (
@@ -52,6 +54,8 @@ function Harness({
         listKey="list"
         status={status}
         back={back}
+        below={below}
+        lead={<p>还剩 12 秒</p>}
         actions={<button type="button">搜角色</button>}
       />
       <button type="button">别处</button>
@@ -60,6 +64,28 @@ function Harness({
 }
 
 describe("SearchCombobox", () => {
+  it("收起途中又展开，结果照样点得动", async () => {
+    // 与 index.css 里「收起中的浮层不接收指针」是同一条规则，测试环境不加载样式表，这里补上。
+    const sheet = document.createElement("style");
+    sheet.textContent =
+      '[data-radix-popper-content-wrapper] > [data-state="closed"] { pointer-events: none !important; }';
+    document.head.append(sheet);
+    onTestFinished(() => sheet.remove());
+
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<Harness onSelect={onSelect} />);
+    const input = screen.getByRole("combobox", { name: "搜索角色" });
+    await user.click(input);
+    const list = screen.getByRole("listbox");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(getComputedStyle(list).pointerEvents).toBe("none"));
+    await user.click(input);
+    expect(screen.getByRole("listbox")).toBe(list);
+    await user.click(screen.getByRole("option", { name: /后藤一里/ }));
+    expect(onSelect).toHaveBeenCalledWith(ITEMS[1]);
+  });
+
   it("聚焦时展开结果，点整行即选中", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
@@ -140,6 +166,34 @@ describe("SearchCombobox", () => {
     expect(blocked).toHaveAttribute("aria-disabled", "true");
     await user.click(blocked);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("放不下时缺省翻到上方；below 只往下展开，不盖住上面的内容", async () => {
+    // jsdom 不排版：搜索框摆在一屏的下缘，上面有大片空地。
+    const box = (y: number, height: number) => new DOMRect(0, y, 300, height);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element
+    ) {
+      return this.querySelector("[role=listbox]") ? box(0, 200) : box(680, 40);
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(300);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(768);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1024);
+    onTestFinished(() => void vi.restoreAllMocks());
+    const sideOf = async () => {
+      await userEvent.click(screen.getByRole("combobox"));
+      const list = await screen.findByRole("listbox");
+      return () => list.closest("[data-side]")?.getAttribute("data-side");
+    };
+    const { unmount } = render(<Harness />);
+    const usual = await sideOf();
+    await waitFor(() => expect(usual()).toBe("top"));
+    unmount();
+    render(<Harness below />);
+    const fixed = await sideOf();
+    await waitFor(() => expect(fixed()).toBe("bottom"));
+    expect(screen.getByText("还剩 12 秒")).toBeVisible();
   });
 
   it("二级列表顶上的返回行可点、可用键盘选到", async () => {

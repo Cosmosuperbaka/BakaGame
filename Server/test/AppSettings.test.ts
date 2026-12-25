@@ -193,6 +193,17 @@ describe("AppSettings 运行期设置", () => {
     expect(during.siteFeatures().ceeRankedEntry).toBe(false);
   });
 
+  it("锦标赛入口还要求配置了数据库，开关打开也不例外", async () => {
+    const withoutDatabase = new AppSettings({ defaults: {} });
+    expect(withoutDatabase.siteFeatures().ceeTournamentEntry).toBe(false);
+    const settings = new AppSettings({ repository: new FakeRepository(), defaults: {} });
+    expect(settings.siteFeatures().ceeTournamentEntry).toBe(true);
+    await settings.update("enableCeeTournamentEntry", "false", "actor-1");
+    expect(settings.siteFeatures().ceeTournamentEntry).toBe(false);
+    settings.close();
+    withoutDatabase.close();
+  });
+
   it("测试房开关缺省关闭，只有环境变量缺省显式为真或后台打开才生效", async () => {
     // 缺省是安全侧：没有任何配置（包括没有部署标记）时测试房号就是非法房号。
     expect(make(undefined).boolean("enableTestRooms")).toBe(false);

@@ -1,4 +1,4 @@
-import { useEffect, useId, type KeyboardEvent } from "react";
+import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { Slider } from "@/components/ui/Slider";
 import { useNumberDraft } from "@/components/common/room/settings/UseNumberDraft";
 import { useValueChange } from "@/hooks/UseValueChange";
@@ -44,7 +44,8 @@ function StepButton({
  * 按钮与输入框内的上下方向键立即生效；手动输入只在失焦或回车时提交并夹到范围内，
  * 输入 2026 这类多位数时不会在第一位就被夹成下限。数值变化时新值顺着增减方向轻轻顶上来。
  * 单位跟在标签后面，不接在凹槽外：凹槽各行等宽，同一面板里的步进器才能上下对齐。
- * 只读时显示数值与单位；`format` 把特殊值换成文字（0 → 「不限」）。
+ * 只读时显示数值与单位；`format` 把特殊值换成文字（0 → 「不限」）。能改时要把 0 也写成文字就给 `zero`，
+ * 点进去改的时候仍是数字。
  */
 export function SettingStepper({
   label,
@@ -57,6 +58,7 @@ export function SettingStepper({
   onChange,
   disabled = false,
   format,
+  zero,
 }: {
   label: string;
   description?: string;
@@ -69,10 +71,14 @@ export function SettingStepper({
   disabled?: boolean;
   /** 只读取值的文字；缺省为「数值 单位」 */
   format?: (value: number) => string;
+  /** 0 不是「零个」而是另一层意思时怎么写，例如「不清空」。 */
+  zero?: string;
 }) {
   const id = useId();
   const descriptionId = useId();
   const readOnly = useSettingsReadOnly();
+  const [editing, setEditing] = useState(false);
+  const special = value === 0 ? zero : undefined;
   const { draft, setDraft, commit, commitDraft } = useNumberDraft({
     value,
     minimum,
@@ -94,8 +100,11 @@ export function SettingStepper({
     });
   }, [change, readout, readOnly]);
   const handleKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") commitDraft();
-    else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    // 回车只收下这一格的数字：放在弹窗表单里时，不能连带把整张表单交出去。
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitDraft();
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       commit(value + (event.key === "ArrowUp" ? step : -step));
     }
@@ -140,12 +149,17 @@ export function SettingStepper({
           aria-valuemin={minimum}
           aria-valuemax={maximum}
           aria-valuenow={value}
+          aria-valuetext={special}
           aria-describedby={description ? descriptionId : undefined}
-          value={draft}
+          value={special && !editing ? special : draft}
           disabled={disabled}
           animate={readout}
           onChange={(event) => setDraft(event.target.value)}
-          onBlur={commitDraft}
+          onFocus={() => setEditing(true)}
+          onBlur={() => {
+            setEditing(false);
+            commitDraft();
+          }}
           onKeyDown={handleKey}
           className="min-w-0 flex-1 bg-transparent text-center text-sm font-medium tabular-nums outline-none disabled:cursor-not-allowed"
         />
@@ -316,8 +330,11 @@ function YearInput({
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commitDraft}
       onKeyDown={(event) => {
-        if (event.key === "Enter") commitDraft();
-        else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        // 与步进器一致：回车只收下这一格，不提交外层表单
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commitDraft();
+        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           event.preventDefault();
           // 留空（不限）时上键落到下限、下键落到上限，与方向键「从哪头进来」的直觉一致
           const up = event.key === "ArrowUp";

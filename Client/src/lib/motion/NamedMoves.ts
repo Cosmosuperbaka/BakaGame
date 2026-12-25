@@ -79,12 +79,97 @@ export const iconToggle: Variants = {
   exit: { opacity: 0, scale: 0.6, transition: spring.snap },
 };
 
+/**
+ * 对阵图里决出胜者：他走的那段线从这一场画到下一场，看得出是谁往前走了一步。
+ * 画线要读得出方向，用确定时长的两端缓；线的长短不受 MotionConfig 约束，减弱动效时由调用处直接落到终态。
+ */
+export const bracketAdvance = {
+  waiting: { pathLength: 0, opacity: 0 },
+  passed: { pathLength: 1, opacity: 1 },
+  transition: {
+    duration: duration.slow,
+    ease: ease.inOut,
+    opacity: { duration: duration.none },
+    // 编辑赛制时卡片挪动，线的两端跟着卡片走，用同一枚弹簧。
+    d: spring.settle,
+  },
+  still: { duration: duration.none },
+} as const;
+
+/**
+ * 领奖台：第三、第二、第一名的台阶依次从地面升起，名字等台阶立稳再落上去，冠军最后揭晓。
+ * 台阶只纵向缩放，以底边为原点，读作「升起来」。
+ */
+export const podiumRise = {
+  /** 每一级比上一级晚多久。 */
+  step: 0.16,
+  initial: { scaleY: 0 },
+  animate: { scaleY: 1 },
+  transition: spring.settle,
+  /** 台阶起步到名字落上去的间隔。 */
+  land: duration.base,
+  name: { initial: { opacity: 0, y: -8 }, animate: { opacity: 1, y: 0 } },
+} as const;
+
 /** 比分板的局分圆点换成结果时以 impulse 回弹落定，读作「这一局记上了」。 */
 export const pipSettle = {
   initial: { scale: 0.6 },
   animate: { scale: 1 },
   transition: spring.impulse,
 } as const;
+
+/** 限时的细线：长度就是剩下的时间，匀速烧到头；中途打开的从剩下的那一截烧起。单位都是秒。 */
+export const fuseBurn = (left: number, limit: number) =>
+  ({
+    initial: { scaleX: Math.min(1, left / limit) },
+    animate: { scaleX: 0 },
+    transition: { duration: left, ease: "linear" },
+  }) as const;
+
+/**
+ * 抽签：背面朝上的签绕竖轴翻过来，正面写着名字，翻稳了再盖上去处的章；亮够 `hold` 秒（留出念名字的
+ * 工夫）名字落进格子，由 `layoutId` 的弹簧接手，签纸往上抽走。翻面用确定时长的两端缓，
+ * 读得出是「翻」而不是「弹」。底下那一叠最上面的一张跟着提起来，仍是背面。
+ */
+const slipPerspective = 900;
+const slipTurn = duration.slow + duration.base;
+export const slipFlip = {
+  open: {
+    initial: { rotateY: -180, transformPerspective: slipPerspective },
+    animate: { rotateY: 0, transformPerspective: slipPerspective },
+    exit: { opacity: 0, y: -24, transition: { duration: duration.quick, ease: ease.inOut } },
+    transition: { duration: slipTurn, ease: ease.inOut },
+  },
+  /** 章是斜着盖的。 */
+  stamp: {
+    initial: { opacity: 0, scale: 1.5, rotate: -6 },
+    animate: { opacity: 1, scale: 1, rotate: -6 },
+    transition: { ...spring.impulse, delay: slipTurn },
+  },
+  deal: {
+    initial: { rotateY: -180, x: 5, y: 5, transformPerspective: slipPerspective },
+    animate: { rotateY: -180, x: 0, y: 0, transformPerspective: slipPerspective },
+    transition: spring.settle,
+  },
+  hold: 1.8,
+} as const;
+
+/** 开 X 光：光带自上而下扫过一遍，扫到一半时底下的答案显影；只在打开的那一刻扫，之后不再动。 */
+export const xrayScan: Record<
+  "beam" | "content",
+  { initial: TargetAndTransition; animate: TargetAndTransition; transition: Transition }
+> = {
+  beam: {
+    initial: { y: "-100%", opacity: 1 },
+    animate: { y: "100%", opacity: [1, 1, 0] },
+    transition: { duration: duration.slow * 2, ease: ease.inOut },
+  },
+  content: {
+    initial: { opacity: 0 },
+    animate: { opacity: 1 },
+    transition: { duration: duration.slow, delay: duration.base, ease: ease.out },
+  },
+};
 
 /**
  * Agent 操作页面的节拍。`moveMs` 是焦点框从上一个控件落到新控件的时间，与 `.agent-focus-box`
@@ -336,6 +421,30 @@ export const dropIn: Variants = {
     scale: 0.98,
     ...exitInert,
     transition: { duration: duration.instant },
+  },
+};
+
+/**
+ * 捡钱：硬币从按钮上抛起，一枚接一枚落进余额。横向匀速、纵向先抛后落，合成一道弧线；
+ * 每次一把 `count` 枚，落进去就看不见了。
+ */
+export const coinToss = {
+  count: 7,
+  initial: { x: 0, y: 0, opacity: 0, scale: 0.7 } satisfies TargetAndTransition,
+  to: (dx: number, dy: number, index: number): TargetAndTransition => {
+    const span = { duration: duration.slow + duration.base, delay: index * 0.05 };
+    return {
+      x: dx,
+      y: [0, Math.min(0, dy) - 24 - (index % 3) * 8, dy],
+      opacity: [0, 1, 1, 0],
+      scale: 1,
+      transition: {
+        x: { ...span, ease: "linear" },
+        y: { ...span, times: [0, 0.4, 1], ease: [ease.out, ease.inOut] },
+        opacity: { ...span, times: [0, 0.12, 0.88, 1] },
+        scale: { ...span, ease: ease.out },
+      },
+    };
   },
 };
 

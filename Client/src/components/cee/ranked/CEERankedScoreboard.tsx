@@ -6,8 +6,8 @@ import { Badge } from "@/components/ui/Badge";
 import { useSecondsLeft } from "@/hooks/UseSecondsLeft";
 import { pipSettle, readoutTick } from "@/lib/motion/NamedMoves";
 import { cn } from "@/lib/Utils";
+import { CEEAttemptMeter } from "../CEEAttemptMeter";
 import { formatRankedClock, formatRankedPoints } from "./CEERankedFormat";
-import { RankedAttemptMeter } from "./CEERankedMarks";
 
 /** 名牌上的身份：人机标明「人机」、定级中只给进度、已定级给整数分；人机的强度从不出现。 */
 function SeatIdentity({ seat }: { seat: CEERankedSeatView }) {
@@ -62,7 +62,12 @@ function SeatPlate({
           side === "opponent" && "flex-row-reverse"
         )}
       >
-        <RankedAttemptMeter used={seat.attempts} allowance={seat.allowance} side={side} />
+        <CEEAttemptMeter
+          used={seat.attempts}
+          allowance={seat.allowance}
+          own={side === "self"}
+          mirrored={side === "opponent"}
+        />
         {seat.online || !live ? null : (
           <span className="inline-flex items-center gap-1 text-warning">
             <WifiOff className="size-3" aria-hidden="true" />

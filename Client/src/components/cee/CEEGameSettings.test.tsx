@@ -6,7 +6,7 @@ import {
   SUBJECT_YEAR_BOUNDS,
   createDefaultCEESettings,
 } from "@bakagame/shared/values";
-import type { CEESettings } from "@bakagame/shared";
+import type { CEESettings, CEESource } from "@bakagame/shared";
 import { ceeWsClient } from "@/lib/CEEWs";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEE_NATIVE_ROOM_ID, ceeSnapshot } from "@/stories/fixtures/CEE";
@@ -30,11 +30,14 @@ const inRoom = (
     snapshot: ceeSnapshot({ roomId, settings, phase: patch.phase ?? "waiting" }),
   });
 };
-const panel = (settings: CEESettings, props: { waiting?: boolean; readOnly?: boolean } = {}) => (
+const panel = (
+  settings: CEESettings,
+  props: { waiting?: boolean; readOnly?: boolean; source?: CEESource } = {}
+) => (
   <CEEGameSettings
     roomId={CEE_NATIVE_ROOM_ID}
     settings={settings}
-    source="native"
+    source={props.source ?? "native"}
     waiting={props.waiting ?? true}
     readOnly={props.readOnly ?? false}
   />
@@ -261,6 +264,119 @@ describe("CEE 设置自动保存的防抖与失败", () => {
     expect(JSON.parse(window.localStorage.getItem(CEE_MEMORY_KEY)!)).toMatchObject({
       settings: { syncMode: true, allowAgents: false },
     });
+  });
+});
+
+describe("CEE 比赛线索设置", () => {
+  const ALL = { gender: true, year: true, rating: true, popularity: true };
+  /** 服务端照单全收：发出的整份设置随即成为房间现值；返回最近一次发出的设置。 */
+  const acceptingServer = () => {
+    let sent: CEESettings | undefined;
+    vi.spyOn(ceeWsClient, "send").mockImplementation(async (_type, payload) => {
+      sent = (payload as { settings: CEESettings }).settings;
+      inRoom(sent);
+      return {} as never;
+    });
+    return () => sent;
+  };
+  const toggle = (user: ReturnType<typeof userEvent.setup>, name: string) =>
+    user.click(screen.getByRole("switch", { name }));
+
+  it("第一次开启四项全给，标签与提示收起；逐项关掉，关了再开沿用刚才的组合", async () => {
+    const user = userEvent.setup();
+    const sent = acceptingServer();
+    inRoom(base());
+    render(panel(base()));
+    await user.click(screen.getByRole("button", { name: /猜测设置/ }));
+    expect(screen.queryByRole("switch", { name: "最高分" })).not.toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "作品标签数" })).toBeInTheDocument();
+
+    await toggle(user, "比赛线索");
+    await waitFor(() => expect(sent()?.competitionClues).toEqual(ALL));
+    await waitFor(() => {
+      for (const name of ["作品标签数", "图片提示"])
+        expect(screen.queryByRole("spinbutton", { name })).not.toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: "标签全局 BP" })).not.toBeInTheDocument();
+    });
+
+    await toggle(user, "最高分");
+    await waitFor(() => expect(sent()?.competitionClues?.rating).toBe(false));
+    await toggle(user, "比赛线索");
+    await waitFor(() => expect(sent()).not.toHaveProperty("competitionClues"));
+    expect(await screen.findByRole("spinbutton", { name: "作品标签数" })).toBeInTheDocument();
+    await toggle(user, "比赛线索");
+    await waitFor(() => expect(sent()?.competitionClues).toEqual({ ...ALL, rating: false }));
+  });
+
+  it("只属于这间房：换预设时保留，不写进下次建房的记忆", async () => {
+    const user = userEvent.setup();
+    const sent = acceptingServer();
+    const settings = base({ competitionClues: { ...ALL, gender: false } });
+    inRoom(settings);
+    render(panel(settings));
+    await user.click(screen.getByRole("button", { name: /题目设置/ }));
+    await user.click(screen.getByRole("combobox", { name: "玩法预设" }));
+    await user.click(await screen.findByRole("option", { name: "入门" }));
+    await waitFor(() => expect(sent()?.topNSubjects).toBe(30));
+    expect(sent()?.competitionClues).toEqual({ ...ALL, gender: false });
+    await waitFor(() =>
+      expect(JSON.parse(window.localStorage.getItem(CEE_MEMORY_KEY) ?? "null")).toMatchObject({
+        settings: { topNSubjects: 30 },
+      })
+    );
+    expect(window.localStorage.getItem(CEE_MEMORY_KEY)).not.toContain("competitionClues");
+  });
+
+  it("没开过的房间改设置、换预设都不带这一项：更新期间的旧服务端不认识它，会整份退回", async () => {
+    const user = userEvent.setup();
+    const sent = acceptingServer();
+    inRoom(base());
+    render(panel(base()));
+    await user.click(screen.getByRole("button", { name: /猜测设置/ }));
+    await toggle(user, "同步模式");
+    await waitFor(() => expect(sent()?.syncMode).toBe(true));
+    expect(sent()).not.toHaveProperty("competitionClues");
+    await user.click(screen.getByRole("button", { name: /题目设置/ }));
+    await user.click(screen.getByRole("combobox", { name: "玩法预设" }));
+    await user.click(await screen.findByRole("option", { name: "入门" }));
+    await waitFor(() => expect(sent()?.topNSubjects).toBe(30));
+    expect(sent()).not.toHaveProperty("competitionClues");
+  });
+
+  it("原版房没有这一项，导入的配置带着也不生效", async () => {
+    const user = userEvent.setup();
+    const sent = acceptingServer();
+    inRoom(base());
+    render(panel(base(), { source: "original" }));
+    await user.click(screen.getByRole("button", { name: /题目设置/ }));
+    await user.click(screen.getByRole("button", { name: /猜测设置/ }));
+    expect(screen.queryByRole("switch", { name: "比赛线索" })).not.toBeInTheDocument();
+
+    // 校验库在真正导入文件时才加载：先载好，下面等的只剩防抖。
+    await import("@bakagame/shared");
+    const file = new File(
+      [JSON.stringify(base({ maxAttempts: 7, competitionClues: ALL }))],
+      "cee-settings.json",
+      { type: "application/json" }
+    );
+    await user.upload(screen.getByLabelText("导入玩法配置"), file);
+    await waitFor(() => expect(sent()?.maxAttempts).toBe(7));
+    expect(sent()).not.toHaveProperty("competitionClues");
+    expect(screen.getByRole("spinbutton", { name: "作品标签数" })).toBeInTheDocument();
+  });
+
+  it("收起时摘要标出比赛线索，不再列出随之失效的标签 BP；非房主逐项看到取值", async () => {
+    const user = userEvent.setup();
+    const settings = base({ tagBan: true, competitionClues: { ...ALL, rating: false } });
+    inRoom(settings);
+    render(panel(settings, { readOnly: true }));
+    const group = screen.getByRole("button", { name: /猜测设置/ });
+    expect(group).toHaveTextContent("比赛线索");
+    expect(group).not.toHaveTextContent("标签 BP");
+    await user.click(group);
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByText("最高分").closest("div.flex-wrap")).toHaveTextContent("最高分关闭");
+    expect(screen.getByText("人气").closest("div.flex-wrap")).toHaveTextContent("人气开启");
   });
 });
 

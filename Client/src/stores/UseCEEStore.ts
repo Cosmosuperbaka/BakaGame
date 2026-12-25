@@ -130,7 +130,11 @@ export function resetCEEStateSync() {
 }
 
 export const ceeErrorMessage = (error: unknown): string => {
-  if (isProtocolError(error)) return antiCheatMessage(error.code) ?? error.message;
+  if (isProtocolError(error)) {
+    // 服务端只说得出哪个字段不合格式，玩家看不懂。
+    if (error.code === "INVALID_MESSAGE") return "填的内容不对，检查一下再试";
+    return antiCheatMessage(error.code) ?? error.message;
+  }
   if (error instanceof Error) return error.message;
   return "操作失败，请重试";
 };

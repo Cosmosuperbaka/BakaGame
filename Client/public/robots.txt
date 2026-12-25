@@ -13,9 +13,10 @@ Disallow: /whoisfaker/room/
 Disallow: /songuessr/room/
 Disallow: /cee/room/
 
-# 单人练习、排位与状态页同理；它们在初始 HTML 与运行时都标记 noindex。
+# 单人练习、排位、锦标赛与状态页同理；它们在初始 HTML 与运行时都标记 noindex。
 Disallow: /songuessr/solo
 Disallow: /cee/ranked
+Disallow: /cee/tournament
 Disallow: /status
 Disallow: /replay/
 

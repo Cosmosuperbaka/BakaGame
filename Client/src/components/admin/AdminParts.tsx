@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -30,11 +31,11 @@ import {
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Hint } from "@/components/ui/Tooltip";
 import { FormAlert } from "@/components/account/FormAlert";
-import { gridColumns } from "@/components/admin/GridColumns";
 import { SettingsFields } from "@/components/common/room/settings/Layout";
 import type { AdminAction, AdminQuery } from "@/hooks/UseAdminQuery";
 import { useFocusReturn } from "@/hooks/UseFocusReturn";
 import { formatClock, formatNumber } from "@/lib/AdminFormat";
+import { gridColumns } from "@/lib/GridColumns";
 import { cn } from "@/lib/Utils";
 
 /**
@@ -46,6 +47,7 @@ export function AdminPanelHeader({
   count,
   query,
   action,
+  crowded = false,
   children,
 }: {
   title: string;
@@ -54,6 +56,8 @@ export function AdminPanelHeader({
   /** 刷新按钮刷新的那一份；一页有几份数据时给主要的。 */
   query: Pick<AdminQuery<unknown>, "refreshing" | "updatedAt" | "reload">;
   action?: ReactNode;
+  /** 筛选占得宽、右边又有主操作：再宽一档才收成一行，免得挤不下时换行的是主操作。 */
+  crowded?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -68,7 +72,12 @@ export function AdminPanelHeader({
         )}
       </h2>
       {children ? (
-        <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-2 md:order-none md:w-auto">
+        <div
+          className={cn(
+            "order-last flex w-full min-w-0 flex-wrap items-center gap-2",
+            crowded ? "lg:order-none lg:w-auto" : "md:order-none md:w-auto"
+          )}
+        >
           {children}
         </div>
       ) : null}
@@ -408,17 +417,20 @@ export function EmptyNote({ children, className }: { children: ReactNode; classN
  * 列宽写在 `columns` 里（只管 md 以上），各行用 subgrid 共享同一组列，`auto` 列在行与行之间也对齐。
  * 窄屏缺省两列：主要文字占满、右侧留给时间一类的短内容，其余单元格由调用处折到第二行，任何宽度都不横滑；
  * 要另定窄屏的列就写 `narrow`，不写 `columns` 时宽屏也照它排。
+ * 每列写什么一眼看不出来的，用 `head` 加一行列名（md 以上才有），行里就不必每行重复同样的字。
  */
 export function AdminLedger({
   label,
   narrow = "minmax(0,1fr) auto",
   columns,
+  head,
   className,
   children,
 }: {
   label: string;
   narrow?: string;
   columns?: string;
+  head?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
@@ -431,6 +443,11 @@ export function AdminLedger({
         className
       )}
     >
+      {head ? (
+        <li className="col-span-full grid grid-cols-subgrid items-center px-4 py-2 text-xs text-muted-foreground max-md:hidden">
+          {head}
+        </li>
+      ) : null}
       {children}
     </ul>
   );
@@ -554,7 +571,7 @@ export function Pager({
   );
 }
 
-/** 「标题 + 字段 + 失败说明 + 取消/确认」的表单弹窗外壳；请求在途时不能关闭。 */
+/** 「标题 + 字段 + 失败说明 + 取消/确认」的表单弹窗外壳，字段再多按钮也看得到；请求在途时不能关闭。 */
 export function AdminFormDialog({
   open = true,
   title,
@@ -585,12 +602,14 @@ export function AdminFormDialog({
   const focusReturn = useFocusReturn();
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && !next && onClose()}>
-      <DialogContent {...focusReturn}>
+      <DialogContent framed {...focusReturn}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <SettingsFields>{children}</SettingsFields>
+        <DialogBody>
+          <SettingsFields>{children}</SettingsFields>
+        </DialogBody>
         {error ? <FormAlert>{error}</FormAlert> : null}
         <DialogFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>

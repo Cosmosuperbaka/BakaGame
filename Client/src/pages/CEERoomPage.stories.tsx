@@ -15,6 +15,8 @@ import {
   ceeAntiCheatHostRoom,
   ceeAntiCheatPendingRoom,
   ceeChoosingSetterRoom,
+  ceeClueGuessingRoom,
+  ceeClueSettledRoom,
   ceeGuessingRoom,
   ceeOriginalRoom,
   ceeOriginalSettledRoom,
@@ -197,6 +199,12 @@ export const GuessingPlayer: Story = {
   beforeEach: () => inRoom(ceeGuessingRoom("player")),
 };
 
+/** 开着比赛线索：反馈表只剩放行的比较项，没有提示区，玩家栏的进度看不出命中共同作品。 */
+export const GuessingClues: Story = {
+  name: "猜测阶段 · 比赛线索",
+  beforeEach: () => inRoom(ceeClueGuessingRoom()),
+};
+
 /** 玩家栏按队伍分块，队伍标题给合计分与共享次数、进度。 */
 export const GuessingTeams: Story = {
   name: "猜测阶段 · 组队",
@@ -354,6 +362,12 @@ export const SettledReplay: Story = {
     });
     return stubReplay("cee");
   },
+};
+
+/** 比赛线索只裁猜测：答案、得分表与下一步照旧。 */
+export const SettledClues: Story = {
+  name: "结算 · 比赛线索",
+  beforeEach: () => inRoom(ceeClueSettledRoom()),
   play: ({ canvasElement }) => loadLazyImages(canvasElement),
 };
 

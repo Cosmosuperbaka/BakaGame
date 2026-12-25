@@ -48,6 +48,12 @@ import { DatabaseGameRecordRepository } from "../infrastructure/db/GameRecordRep
 import { DatabaseStatusEventRepository } from "../infrastructure/db/StatusEventRepository";
 import { AntiCheatReviewRepository } from "../infrastructure/db/AntiCheatReviewRepository";
 import { CEERankedRepository } from "../infrastructure/db/CEERankedRepository";
+import {
+  CEEFranchiseIndex,
+  deriveCEEFranchisesInWorker,
+} from "../infrastructure/cee/CEEFranchiseIndex";
+import type { CEETournamentAdmin } from "./tournament/CEETournamentAdmin";
+import { createCEETournament } from "./tournament/CreateCEETournament";
 import { InMemoryAntiCheatReviewQueue, type CEEAntiCheatReviewBoard } from "./CEEAntiCheatSignals";
 import { createAndroidAttestationChecker } from "../infrastructure/AndroidAttestation";
 import { ClientChannel, InMemoryClientChannelStore } from "../infrastructure/ClientChannel";
@@ -188,6 +194,21 @@ export function createServer(
     gameRecorder,
     testRooms,
   });
+  // 状态事件、赛事都按部署环境分开存。标记缺省读作 development，与 `resolveDeploymentEnvironment` 的缺省一致。
+  const deploymentEnvironment = env.otelDeploymentEnvironment ?? DEFAULT_DEPLOYMENT_ENVIRONMENT;
+  const franchises = new CEEFranchiseIndex({
+    derive: () => deriveCEEFranchisesInWorker(env.bangumiDbPath!),
+    logger,
+  });
+  const tournament = createCEETournament({
+    env,
+    database,
+    environment: deploymentEnvironment,
+    // 账号装配在 CEE 之后（它要拿 CEE 做后台房间控制），用到时才去取。
+    account: () => account?.service,
+    franchiseOf: franchises.of,
+  });
+  if (tournament) franchises.start();
   const antiCheatReviews = database
     ? new AntiCheatReviewRepository(database, (message, context) => logger.warn(message, context))
     : new InMemoryAntiCheatReviewQueue();
@@ -207,26 +228,25 @@ export function createServer(
     // 排位与账号同模式：没有数据库就不注入审计仓储，排位整体不可用。
     rankedStore: database ? new CEERankedRepository(database) : undefined,
     rankedPool: data.cee,
-    // 账号装配在 CEE 之后（它要拿 CEE 做后台房间控制），所以昵称在调用时才去取。
     resolveRankedName: async (userId) => (await account?.service.displayName(userId)) ?? null,
+    tournament,
   });
   const games: GameServices = { faker, song, cee };
-  // 状态事件的部署环境标记与仓储：与状态账本同一口径，先于账号装配创建，两边共用一个实例。
-  // 标记缺省读作 development，与 `resolveDeploymentEnvironment` 的缺省一致。
-  const statusEnvironment = env.otelDeploymentEnvironment ?? DEFAULT_DEPLOYMENT_ENVIRONMENT;
+  // 状态事件仓储先于账号装配创建：与状态账本同一口径，两边共用一个实例。
   const statusEvents = database ? new DatabaseStatusEventRepository(database) : undefined;
   const account = createAccount({
     env,
     database,
     logger,
     rooms: games,
+    tournaments: cee.tournament?.admin,
     reviews: antiCheatReviews,
     settings,
     characters: data.cee,
     animeCover: (subjectId) => bangumi.resolveSubjectImage(subjectId),
     music,
     statusEvents,
-    statusEnvironment,
+    statusEnvironment: deploymentEnvironment,
     bangumiMirror: new BangumiMirrorMonitor({
       snapshot: () =>
         data.client.request({ method: "mirror.status" }) as Promise<BangumiMirrorSnapshot>,
@@ -239,7 +259,7 @@ export function createServer(
     settings,
     database,
   });
-  const { statusHistory, statusSamples } = createStatusLedgers(statusEnvironment, database);
+  const { statusHistory, statusSamples } = createStatusLedgers(deploymentEnvironment, database);
   // 上游读数的探针在这里装配而非 createApp：单测直接 createApp 时不带探针，
   // 不会发起任何真实外网请求。配了 Better Stack 就以它定等级、用直连探测补延迟，
   // 没配就完全靠直连。
@@ -275,6 +295,7 @@ export function createServer(
     disposeResources: async () => {
       // 回读定时器不参与退出竞赛，停机时先停掉。
       settings.close();
+      franchises.close();
       // 先等在途对局记录写完再关数据库连接。
       await gameRecords?.close();
       // 状态账本最后各落一次库：计数只在内存里攒着，停机不 flush 就丢掉这一段。
@@ -315,6 +336,7 @@ interface AccountWiring {
   database: Database | undefined;
   logger: EventLogger;
   rooms: Record<RecordedGame, AdminRoomControl>;
+  tournaments: CEETournamentAdmin | undefined;
   reviews: CEEAntiCheatReviewBoard;
   settings: AppSettings;
   /** 猜角色的回放靠题库重算反馈。 */
@@ -334,6 +356,7 @@ const createAccount = (wiring: AccountWiring) => {
     database,
     logger,
     rooms,
+    tournaments,
     reviews,
     settings,
     characters,
@@ -434,6 +457,7 @@ const createAccount = (wiring: AccountWiring) => {
     audit: new DatabaseAuditLogRepository(database),
     reviews,
     rooms,
+    tournaments,
     siteStats,
     badges,
     settings,

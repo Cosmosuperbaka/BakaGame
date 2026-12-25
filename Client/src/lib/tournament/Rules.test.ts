@@ -1,0 +1,183 @@
+import { describe, expect, it } from "vitest";
+import { tournamentScene } from "@/stories/fixtures/CEETournament";
+import {
+  applyRules,
+  matchRuleVariants,
+  paceText,
+  ruleFacts,
+  rulesProblem,
+  ruleVariants,
+  splitWinRule,
+  stageRuleSheets,
+  tournamentContest,
+  winLabel,
+  type RuleContest,
+} from "./Rules";
+
+const { view } = tournamentScene("playoffs");
+const { rules, stages, matches } = view;
+
+describe("规则的说法", () => {
+  it("平时不写没有特别之处的几句，和上一级不一样时才说", () => {
+    expect(ruleFacts("scoring", rules, "duel")).toContain("猜到同系列 1 分");
+    const plain = { ...rules.scoring, franchisePoints: 0 };
+    expect(ruleFacts("scoring", { ...rules, scoring: plain }, "duel").join()).not.toContain(
+      "同系列不给分"
+    );
+    expect(ruleVariants(rules, { scoring: plain }, "duel")).toEqual([
+      { section: "scoring", facts: ["猜到同系列不给分"] },
+    ]);
+  });
+
+  it("打多久只写算得出的：最少几题、一题最多多久，不限时就不写上限", () => {
+    const pace = (
+      win: (typeof rules.scoring)["win"],
+      { points = [3, 1], attempts = 8, limit = 60 } = {}
+    ) =>
+      paceText({
+        scoring: {
+          ...rules.scoring,
+          win,
+          exactPoints: points[0]!,
+          franchisePoints: points[1]!,
+        },
+        settings: { ...rules.settings, maxAttempts: attempts, timeLimit: limit },
+      });
+    const race = { mode: "matchPoint" as const, target: 10, clinch: false };
+    expect(pace(race)).toBe("最快 4 题打完一局，一题最多 8 分钟");
+    // 拿到赛点那一题不能当场赢，要再多一题。
+    expect(pace({ ...race, clinch: true })).toBe("最快 5 题打完一局，一题最多 8 分钟");
+    expect(pace(race, { points: [1, 2] })).toContain("最快 5 题");
+    expect(pace(race, { limit: 0 })).toBe("最快 4 题打完一局");
+    expect(pace(race, { attempts: 5, limit: 45 })).toContain("一题最多 3 分 45 秒");
+    expect(pace({ mode: "questions", count: 6 }, { attempts: 1, limit: 30 })).toBe(
+      "一局固定 6 题，一题最多 30 秒"
+    );
+    expect(pace({ mode: "clock", minutes: 20 })).toBe(
+      "一局答题满 20 分钟，打完手上这一题就结束，一题最多 8 分钟"
+    );
+  });
+
+  it("写了覆盖但内容相同的不算不一样；线索变了整份列出", () => {
+    expect(ruleVariants(rules, { flow: { ...rules.flow } }, "duel")).toEqual([]);
+    const [clues] = ruleVariants(rules, { clues: rules.clues.slice(0, 2) }, "duel");
+    expect(clues).toEqual({ section: "clues", facts: ["性别", "人气"] });
+    const both = { flow: { ...rules.flow, autoStart: true }, clues: rules.clues.slice(0, 2) };
+    expect(ruleVariants(rules, both, "duel").map(({ section }) => section)).toEqual([
+      "clues",
+      "flow",
+    ]);
+  });
+
+  it("混战没有加时：打平写成一题一题加赛，只改了加时的不算另有规定", () => {
+    const facts = (contest: RuleContest) =>
+      ruleFacts("scoring", rules, contest).filter((fact) => /加时先|加赛$/.test(fact));
+    const [duel] = facts("duel");
+    expect(facts("duel")).toEqual([expect.stringMatching(/^加时先/)]);
+    expect(facts("brawl")).toEqual(["名次线上打平的几方一题一题加赛"]);
+    expect(facts("both")).toEqual([`一对一${duel}`, "混战名次线上打平的几方一题一题加赛"]);
+    const other =
+      rules.scoring.overtime.mode === "race"
+        ? { mode: "mr3" as const }
+        : { mode: "race" as const, target: 4 };
+    const scoring = { ...rules.scoring, overtime: other };
+    expect(ruleVariants(rules, { scoring }, "duel")).toHaveLength(1);
+    expect(ruleVariants(rules, { scoring }, "brawl")).toEqual([]);
+  });
+
+  it("什么时候清空锁住的系列也照打法写：混战没有加时，也不换局", () => {
+    const bans = { every: null, onOvertime: true, betweenGames: true };
+    const text = (contest: RuleContest) =>
+      ruleFacts("scoring", { ...rules, scoring: { ...rules.scoring, bans } }, contest).at(-1);
+    expect(text("duel")).toBe("猜到过的系列对本方锁住，进加时、换局就清空");
+    expect(text("brawl")).toBe("猜到过的系列对本方锁住，进加赛就清空");
+    expect(text("both")).toBe("猜到过的系列对本方锁住，进加时或加赛、换局就清空");
+  });
+
+  it("赛事打的是一对一还是混战照各阶段算，只分组的不算，还没排的按一对一写", () => {
+    const formats = (moment: "drawn" | "brawls" | "playoffs") =>
+      tournamentScene(moment).view.stages.map(({ format }) => ({ format }));
+    const split = formats("drawn").filter(({ format }) => format.kind === "split");
+    const brawls = formats("brawls").filter(
+      ({ format }) => format.kind !== "split" && format.size > 2
+    );
+    const duels = formats("playoffs").filter(
+      ({ format }) => format.kind !== "split" && format.size === 2
+    );
+    for (const list of [split, brawls, duels]) expect(list.length).toBeGreaterThan(0);
+    expect(tournamentContest([])).toBe("duel");
+    expect(tournamentContest([...split, ...brawls])).toBe("brawl");
+    expect(tournamentContest(duels)).toBe("duel");
+    expect(tournamentContest([...brawls, ...duels])).toBe("both");
+  });
+
+  it("各阶段不同的分别列出，一样的并成一条", () => {
+    const playoffs = stageRuleSheets(rules, stages).find(({ stages }) =>
+      stages.some(({ name }) => name === "淘汰赛")
+    );
+    expect(playoffs!.variants.map(({ section }) => section)).toEqual(["scoring"]);
+    expect(playoffs!.variants[0]!.facts).toEqual(["先到 12 分拿到赛点，再猜中一题获胜"]);
+
+    const flow = { ...rules.flow, autoStart: true };
+    const { format } = stages[0]!;
+    const groups = [
+      { id: "a", name: "A 组" },
+      { id: "b", name: "B 组" },
+    ];
+    expect(
+      stageRuleSheets(
+        rules,
+        groups.map((group) => ({ ...group, format, rules: { flow } }))
+      )
+    ).toEqual([{ stages: groups, variants: [{ section: "flow", facts: ["人齐自动开题"] }] }]);
+  });
+
+  it("单独改过规则的一场，与它所在阶段的规则比", () => {
+    const special = matches.find(({ overrides }) => overrides.scoring)!;
+    expect(matchRuleVariants(special, rules, stages)).toEqual({
+      bestOf: null,
+      variants: [{ section: "scoring", facts: ["先到 15 分拿到赛点，再猜中一题获胜"] }],
+    });
+    const show = { nodeId: null, entrantIds: ["甲", "乙"], overrides: { bestOf: 3 as const } };
+    expect(matchRuleVariants(show, rules, stages)).toEqual({ bestOf: "BO3", variants: [] });
+  });
+
+  it("「胜负」一行写过的不再列一遍，只说是单独定的；其余几条照样列", () => {
+    const special = matches.find(({ overrides }) => overrides.scoring)!;
+    const scoring = { ...special.overrides.scoring!, franchisePoints: 0 };
+    const stage = stages.find(({ nodes }) => nodes.some(({ id }) => id === special.nodeId))!;
+    const usual = applyRules(rules, stage.rules);
+    const split = (overrides: (typeof special)["overrides"]) =>
+      splitWinRule(
+        matchRuleVariants({ ...special, overrides }, rules, stages),
+        applyRules(usual, overrides).scoring.win
+      );
+    expect(split(special.overrides)).toEqual({ winning: true, rest: [] });
+    expect(split({ scoring })).toEqual({
+      winning: true,
+      rest: [{ section: "scoring", facts: ["猜到同系列不给分"] }],
+    });
+    expect(split({ bestOf: 5 })).toEqual({ winning: true, rest: [] });
+    expect(split({ scoring: { ...usual.scoring, franchisePoints: 0 } }).winning).toBe(false);
+    expect(split({})).toEqual({ winning: false, rest: [] });
+  });
+
+  it("年份倒挂、目录还没同步时说出问题，没改题目的不查", () => {
+    const { settings } = rules;
+    expect(rulesProblem({})).toBeNull();
+    expect(rulesProblem({ settings })).toBeNull();
+    expect(rulesProblem({ settings: { ...settings, startYear: 2020, endYear: 2010 } })).toContain(
+      "年份"
+    );
+    const directory = { ...settings, useIndex: true };
+    expect(rulesProblem({ settings: { ...directory, indexId: null } })).toContain("同步");
+    expect(rulesProblem({ settings: { ...directory, indexId: 7 } })).toBeNull();
+  });
+
+  it("三种获胜条件各有短写", () => {
+    expect(winLabel({ mode: "matchPoint", target: 30, clinch: true })).toBe("赛点 30 分");
+    expect(winLabel({ mode: "matchPoint", target: 30, clinch: false })).toBe("先到 30 分");
+    expect(winLabel({ mode: "clock", minutes: 20 })).toBe("限时 20 分钟");
+    expect(winLabel({ mode: "questions", count: 12 })).toBe("共 12 题");
+  });
+});

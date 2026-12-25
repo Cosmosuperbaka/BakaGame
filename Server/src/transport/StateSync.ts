@@ -1,18 +1,43 @@
 import { compare } from "fast-json-patch";
 import { CEE_LOBBY_ROOMS_EVENT, CEE_STATE_EVENTS } from "../shared/CEE";
 import { CEE_RANKED_STATE_EVENT } from "../shared/CEERanked";
+import {
+  CEE_TOURNAMENT_LOBBY_EVENT,
+  CEE_TOURNAMENT_MATCH_EVENT,
+  CEE_TOURNAMENT_PREDICTIONS_EVENT,
+  CEE_TOURNAMENT_SELF_EVENT,
+  CEE_TOURNAMENT_STATE_EVENT,
+  CEE_TOURNAMENT_STATS_EVENT,
+  CEE_TOURNAMENT_WALLET_EVENT,
+} from "../shared/CEETournament";
 import type { EventPacket, StatePatchOperation, StateSyncPayload } from "../shared/Index";
 import { SONGUESSR_LOBBY_ROOMS_EVENT } from "../shared/SonGuessr";
 import { WHOISFAKER_LOBBY_ROOMS_EVENT } from "../shared/WhoIsFaker";
 import { isRecord } from "../shared/Json";
 
 export const STATE_FULL_SYNC_INTERVAL_MS = 60_000;
+/**
+ * 赛事的几条由成批观众同时看着，一处改动又同时发给所有人：照上面的周期校准，大家的整份会挤在同一秒，
+ * 把源站出口占满，别的房间也跟着卡。链路有序可靠，断过差量链时本来就从整份重新开始，周期校准只是兜底，
+ * 所以放长，并在这个范围里给每条连接随机错开。
+ */
+export const CROWD_FULL_SYNC_INTERVAL_MS = { min: 10 * 60_000, max: 20 * 60_000 } as const;
 export const STATE_MAX_PATCHES_BEFORE_FULL = 1_024;
 export const STATE_PATCH_TO_FULL_RATIO = 0.82;
 /** 单条连接攒着没发出去的状态字节超过这个水位就先丢状态帧：慢客户端不该把整台进程的内存吃穿。 */
 export const STATE_BACKLOG_SHED_BYTES = 128 * 1024;
 /** 回落到这个水位以下才恢复；补丁链已经断过，恢复后的第一份一定是全量。 */
 export const STATE_BACKLOG_RESUME_BYTES = 32 * 1024;
+
+const CROWD_EVENTS: ReadonlySet<string> = new Set([
+  CEE_TOURNAMENT_LOBBY_EVENT,
+  CEE_TOURNAMENT_STATE_EVENT,
+  CEE_TOURNAMENT_SELF_EVENT,
+  CEE_TOURNAMENT_MATCH_EVENT,
+  CEE_TOURNAMENT_STATS_EVENT,
+  CEE_TOURNAMENT_PREDICTIONS_EVENT,
+  CEE_TOURNAMENT_WALLET_EVENT,
+]);
 
 const STATE_EVENTS = new Set([
   "room.snapshot",
@@ -21,6 +46,7 @@ const STATE_EVENTS = new Set([
   "song.game.privateState",
   ...CEE_STATE_EVENTS,
   CEE_RANKED_STATE_EVENT,
+  ...CROWD_EVENTS,
 ]);
 
 /**
@@ -303,13 +329,15 @@ export function buildStatePatch(previous: unknown, next: unknown): StatePatchOpe
 interface ChannelState {
   revision: number;
   changesSinceFull: number;
-  lastFullAt: number;
+  /** 到这个时刻该校准一次整份。 */
+  fullDueAt: number;
   state: unknown;
 }
 
 export interface StateSyncEncoderOptions {
   now?: () => number;
   fullSyncIntervalMs?: number;
+  random?: () => number;
 }
 
 export interface StateSyncEncodeOptions {
@@ -330,14 +358,23 @@ export class StateSyncEncoder {
   private readonly channels = new Map<string, ChannelState>();
   private readonly now: () => number;
   private readonly fullSyncIntervalMs: number;
+  private readonly random: () => number;
 
   constructor(options: StateSyncEncoderOptions = {}) {
     this.now = options.now ?? (() => Date.now());
     this.fullSyncIntervalMs = options.fullSyncIntervalMs ?? STATE_FULL_SYNC_INTERVAL_MS;
+    this.random = options.random ?? Math.random;
   }
 
-  reset(): void {
-    this.channels.clear();
+  private nextFullAt(event: string, now: number): number {
+    if (!CROWD_EVENTS.has(event)) return now + this.fullSyncIntervalMs;
+    const { min, max } = CROWD_FULL_SYNC_INTERVAL_MS;
+    return now + min + this.random() * (max - min);
+  }
+
+  reset(events?: readonly string[]): void {
+    if (!events) return this.channels.clear();
+    for (const event of events) this.channels.delete(event);
   }
 
   /**
@@ -375,7 +412,7 @@ export class StateSyncEncoder {
       this.channels.set(payload.event, {
         revision: 1,
         changesSinceFull: 0,
-        lastFullAt: now,
+        fullDueAt: this.nextFullAt(payload.event, now),
         state: nextState,
       });
       return [{ kind: "state", packet: payload, sync, prepared }];
@@ -392,14 +429,12 @@ export class StateSyncEncoder {
       operations = buildStatePatch(previous.state, nextState);
     }
     if (operations.length === 0) {
-      if (!options.calibration || now - previous.lastFullAt < this.fullSyncIntervalMs) {
-        return [];
-      }
+      if (!options.calibration || now < previous.fullDueAt) return [];
 
       this.channels.set(payload.event, {
         ...previous,
         changesSinceFull: 0,
-        lastFullAt: now,
+        fullDueAt: this.nextFullAt(payload.event, now),
       });
       return [
         {
@@ -428,14 +463,14 @@ export class StateSyncEncoder {
       state: nextState,
     };
     const shouldSendFull =
-      now - previous.lastFullAt >= this.fullSyncIntervalMs ||
+      now >= previous.fullDueAt ||
       previous.changesSinceFull + 1 >= STATE_MAX_PATCHES_BEFORE_FULL ||
       estimateSerializedLength(operations) >= prepared.stateLength * STATE_PATCH_TO_FULL_RATIO;
 
     this.channels.set(payload.event, {
       revision,
       changesSinceFull: shouldSendFull ? 0 : previous.changesSinceFull + 1,
-      lastFullAt: shouldSendFull ? now : previous.lastFullAt,
+      fullDueAt: shouldSendFull ? this.nextFullAt(payload.event, now) : previous.fullDueAt,
       state: nextState,
     });
 
@@ -480,10 +515,10 @@ export function createStateSyncSender(
     calibrate: (payload: unknown): void => {
       emit(payload, { calibration: true });
     },
-    reset: (): void => {
+    reset: (events?: readonly string[]): void => {
       shedding.state = false;
       shedding.refresh = false;
-      encoder.reset();
+      encoder.reset(events);
     },
   };
 }

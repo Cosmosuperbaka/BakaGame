@@ -54,6 +54,7 @@ test("真实 Index：预通知只摘流，之后 SIGTERM 完整停机一次且�
     hold: [
       "buffer",
       "drain.faker",
+      "drain.cee",
       "drain.records",
       "stop",
       "dispose",
@@ -81,6 +82,7 @@ test("真实 Index：预通知只摘流，之后 SIGTERM 完整停机一次且�
   const awaitedStages: Stage[] = [
     "buffer",
     "drain.faker",
+    "drain.cee",
     "drain.records",
     "stop",
     "dispose",
@@ -104,6 +106,8 @@ test("真实 Index：预通知只摘流，之后 SIGTERM 完整停机一次且�
   // 排空集合覆盖到每一步：词对队列与共享的对局记录队列都被等到清零，不是只排一款游戏。
   expect(harness.calls).toContain("drain.faker:start");
   expect(harness.calls).toContain("drain.faker:end");
+  expect(harness.calls).toContain("drain.cee:start");
+  expect(harness.calls).toContain("drain.cee:end");
   expect(harness.calls).toContain("drain.records:start");
   expect(harness.calls).toContain("drain.records:end");
   expect(harness.calls).toContain("stop:start:true");
@@ -174,6 +178,7 @@ test("真实 Index：多个资源同时失败，仍 await Sentry close 且只退
   const harness = await createIndexShutdownHarness({
     failures: {
       "drain.faker": "throw",
+      "drain.cee": "throw",
       "drain.records": "throw",
       stop: "throw",
       dispose: "throw",
@@ -193,7 +198,15 @@ test("真实 Index：多个资源同时失败，仍 await Sentry close 且只退
     expect.objectContaining({
       message: "优雅停机清理完成但存在失败",
       details: {
-        failedStages: ["drain.faker", "drain.records", "stop", "dispose", "otlp", "sentry.flush"],
+        failedStages: [
+          "drain.faker",
+          "drain.cee",
+          "drain.records",
+          "stop",
+          "dispose",
+          "otlp",
+          "sentry.flush",
+        ],
       },
     })
   );

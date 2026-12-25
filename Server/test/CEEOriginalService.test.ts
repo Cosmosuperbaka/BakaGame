@@ -295,6 +295,30 @@ describe("原版房间适配", () => {
     expect((await sync(service)).snapshot.name).toBe(updated);
   });
 
+  test("设置里捎带比赛线索时其余设置照常保存，线索既不上报也不生效", async () => {
+    const { service, upstream } = setup();
+    await create(service);
+    await request(service, "first", {
+      id: "settings",
+      type: "cee.room.settings",
+      payload: {
+        settings: {
+          ...createDefaultCEESettings(),
+          maxAttempts: 7,
+          competitionClues: { gender: true, year: true, rating: true, popularity: true },
+        },
+      },
+    });
+    const sent = upstream.sockets[0]?.sent
+      .filter(({ event }) => event === "updateGameSettings")
+      .at(-1);
+    expect(sent?.payload).toHaveProperty("settings.maxAttempts", 7);
+    expect(sent?.payload).not.toHaveProperty("settings.competitionClues");
+    const { settings } = (await sync(service)).snapshot;
+    expect(settings.maxAttempts).toBe(7);
+    expect(settings).not.toHaveProperty("competitionClues");
+  });
+
   test("关闭作品搜索时猜题者不能绕过查询限制，零阈值提示对观战者也不显示", async () => {
     const { service, upstream } = setup();
     await create(service);

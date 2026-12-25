@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { AppError } from "../src/domain/Errors";
 import { BangumiDataWorkerClient } from "../src/infrastructure/BangumiDataWorkerClient";
 import { until } from "./support/Until";
 
@@ -67,13 +68,17 @@ describe("数据 Worker 崩溃恢复", () => {
     FakeWorker.autoReply = false;
     const inflight = client.request(QUERY);
     const settled = inflight.then(
-      () => "ok",
-      (error: { code?: string }) => error.code
+      () => null,
+      ({ code, message, details }: AppError) => ({ code, message, details })
     );
     const startedAt = Date.now();
     latest().crash();
-    // 在途请求要以明确错误落定，而不是挂到 20 秒的查询超时。
-    expect(await settled).toBe("BANGUMI_DATA_UNAVAILABLE");
+    // 在途请求要以明确错误落定，而不是挂到 20 秒的查询超时；崩溃的位置不回给请求的人。
+    expect(await settled).toEqual({
+      code: "BANGUMI_DATA_UNAVAILABLE",
+      message: "Bangumi 数据暂时不可用，请稍后再试",
+      details: undefined,
+    });
     expect(Date.now() - startedAt).toBeLessThan(500);
 
     // 退避期内的新请求快速失败。

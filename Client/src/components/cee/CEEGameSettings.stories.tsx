@@ -3,7 +3,12 @@ import { userEvent, within } from "storybook/test";
 import type { CEESettings } from "@bakagame/shared";
 import { SettingsStack } from "@/components/common/room/SettingsAccordion";
 import { presetCEE } from "@/stories/StorePresets";
-import { CEE_CUSTOM_SETTINGS, CEE_NATIVE_ROOM_ID, ceeSettings } from "@/stories/fixtures/CEE";
+import {
+  CEE_CUSTOM_SETTINGS,
+  CEE_NATIVE_ROOM_ID,
+  STORY_CLUES,
+  ceeSettings,
+} from "@/stories/fixtures/CEE";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEEGameSettings } from "./CEEGameSettings";
 
@@ -83,6 +88,27 @@ const directorySettings: CEESettings = ceeSettings({ useIndex: true, indexId: 12
 export const HostDirectory: Story = {
   name: "房主 · 使用目录",
   args: { settings: directorySettings },
+  play: openAll,
+};
+
+/** 开着比赛线索：标签、提示与标签全局 BP 收起，四个比较项逐项可关。 */
+const clueSettings: CEESettings = ceeSettings({ competitionClues: STORY_CLUES });
+export const HostClues: Story = {
+  name: "房主 · 比赛线索",
+  args: { settings: clueSettings },
+  play: openAll,
+};
+
+export const GuestClues: Story = {
+  name: "玩家 · 比赛线索 · 只读",
+  args: { settings: clueSettings, readOnly: true },
+  play: openAll,
+};
+
+/** 原版房由上游判定，没有比赛线索这一节。 */
+export const OriginalHost: Story = {
+  name: "原版房 · 房主",
+  args: { source: "original", settings: ceeSettings() },
   play: openAll,
 };
 

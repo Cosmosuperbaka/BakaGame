@@ -23,11 +23,17 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { Hint } from "@/components/ui/Tooltip";
-import { REPLAY_SPEEDS, type ReplayPlayer, type ReplaySpeed } from "@/hooks/UseReplayPlayer";
+import {
+  nextChapter,
+  REPLAY_SPEEDS,
+  type ReplayPlayer,
+  type ReplaySpeed,
+} from "@/hooks/UseReplayPlayer";
 import { iconToggle, readoutSwap } from "@/lib/motion/NamedMoves";
-import { replayClockAt } from "@/lib/replay/Timeline";
-import { formatClockTime } from "@/lib/Time";
+import { replayClockAt, type ReplayChapter, type ReplayMark } from "@/lib/replay/Timeline";
 import { cn } from "@/lib/Utils";
+import { ReplayMarkGlyph } from "./ReplayMarkGlyph";
+import { ReplayUpNext } from "./ReplayUpNext";
 
 /** 两枚图标在原地对换；键就是图标的名字。 */
 function SwapIcon({
@@ -163,16 +169,32 @@ function useNotice(step: string) {
 }
 
 /** 对局里的真实钟点与刚发生的那件事。钟点逐帧走，不念给读屏；事件换一句念一句。 */
-function Readout({ player, notice }: { player: ReplayPlayer; notice: string | null }) {
+function Readout({
+  player,
+  notice,
+  formatClock,
+  yielding,
+}: {
+  player: ReplayPlayer;
+  notice: string | null;
+  formatClock: (at: number) => string;
+  /** 让出地方：窄屏整行只念给读屏，中等宽度收起钟点。 */
+  yielding: boolean;
+}) {
   const { chapter, track, position, step } = player;
-  const clock = useTransform(() => formatClockTime(replayClockAt(chapter, track, position.get())));
+  const clock = useTransform(() => formatClock(replayClockAt(chapter, track, position.get())));
   const label = step === 0 ? chapter.label : (chapter.steps?.[step - 1]?.label ?? "");
   return (
-    <div className="flex min-w-0 flex-1 items-baseline gap-2 text-sm">
+    <div
+      className={cn(
+        "flex min-w-0 flex-1 items-baseline gap-2 text-sm",
+        yielding && "max-sm:sr-only"
+      )}
+    >
       <motion.span
         aria-hidden="true"
         data-testid="replay-clock"
-        className="shrink-0 tabular-nums text-muted-foreground"
+        className={cn("shrink-0 tabular-nums text-muted-foreground", yielding && "max-lg:hidden")}
       >
         {clock}
       </motion.span>
@@ -194,13 +216,41 @@ function Readout({ player, notice }: { player: ReplayPlayer; notice: string | nu
   );
 }
 
+/** 进度条上那几种刻度各是什么。刻度本身不念给读屏，这里也不念。 */
+function MarkLegend({
+  chapter,
+  marks,
+}: {
+  chapter: ReplayChapter;
+  marks: Partial<Record<ReplayMark, string>>;
+}) {
+  const present = new Set(chapter.steps?.map(({ mark }) => mark));
+  const shown = Object.entries(marks).filter(([mark]) => present.has(mark as ReplayMark));
+  if (!shown.length) return null;
+  return (
+    <ul
+      aria-hidden="true"
+      className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground max-lg:hidden"
+    >
+      {shown.map(([mark, text]) => (
+        <li key={mark} className="flex items-center gap-1.5">
+          <ReplayMarkGlyph mark={mark as ReplayMark} />
+          {text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function ChapterSelect({
   player,
   unit,
+  notes,
   onMenuClose,
 }: {
   player: ReplayPlayer;
   unit: string;
+  notes: boolean;
   onMenuClose: (event: Event) => void;
 }) {
   const { chapters, index } = player;
@@ -209,7 +259,7 @@ function ChapterSelect({
     <Select value={String(index)} onValueChange={(value) => player.goToChapter(Number(value))}>
       <SelectTrigger
         aria-label={`选择${unit}`}
-        className="h-8 w-auto shrink-0 px-2.5 text-xs max-sm:gap-1 max-sm:px-2"
+        className="ml-auto h-8 w-auto shrink-0 px-2.5 text-xs max-sm:gap-1 max-sm:px-2"
       >
         {/* 手机上只留图标，宽度让给读数；是第几回合，开场字卡与顶栏都写着 */}
         <ListVideo aria-hidden="true" className="size-4 sm:hidden" />
@@ -219,7 +269,11 @@ function ChapterSelect({
       </SelectTrigger>
       <SelectContent side="top" align="end" onCloseAutoFocus={onMenuClose}>
         {chapters.map((chapter, position) => (
-          <SelectItem key={chapter.id} value={String(position)} hint={chapter.note}>
+          <SelectItem
+            key={chapter.id}
+            value={String(position)}
+            hint={notes ? chapter.note : undefined}
+          >
             {chapter.label}
           </SelectItem>
         ))}
@@ -334,16 +388,28 @@ function Options({
 export function ReplayTransport({
   player,
   unit,
+  notes,
+  formatClock,
+  marks,
+  dockNext,
   spoiler,
   onMenuClose,
 }: {
   player: ReplayPlayer;
   unit: string;
+  /** 选章的菜单里写不写各章的附注。 */
+  notes: boolean;
+  formatClock: (at: number) => string;
+  /** 进度条上的刻度各是什么意思；不给就不写。 */
+  marks?: Partial<Record<ReplayMark, string>>;
+  /** 一章放完时「接着看」排在这里：刻度的说明让位，窄屏连读数也让给它。 */
+  dockNext: boolean;
   spoiler?: ReplaySpoilerControl;
   /** 下拉菜单合上时焦点落到哪里，由外壳定。 */
   onMenuClose: (event: Event) => void;
 }) {
   const notice = useNotice(`${player.chapter.id}:${player.step}`);
+  const upNext = dockNext && nextChapter(player) !== undefined;
   return (
     <div className="flex flex-col-reverse gap-1 md:flex-row md:items-center md:gap-3">
       <div className="flex items-center justify-between gap-1 md:contents">
@@ -356,8 +422,10 @@ export function ReplayTransport({
         />
       </div>
       <div className="flex min-h-8 min-w-0 items-center gap-2 md:contents">
-        <Readout player={player} notice={notice.text} />
-        <ChapterSelect player={player} unit={unit} onMenuClose={onMenuClose} />
+        <Readout player={player} notice={notice.text} formatClock={formatClock} yielding={upNext} />
+        {marks && !upNext ? <MarkLegend chapter={player.chapter} marks={marks} /> : null}
+        {dockNext ? <ReplayUpNext player={player} docked /> : null}
+        <ChapterSelect player={player} unit={unit} notes={notes} onMenuClose={onMenuClose} />
       </div>
     </div>
   );

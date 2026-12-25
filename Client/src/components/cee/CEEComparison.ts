@@ -1,6 +1,11 @@
 import { ArrowDown, ArrowUp, Check, ChevronsDown, ChevronsUp, Minus, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { CEECharacterView, CEEComparison, CEEFeedback } from "@bakagame/shared";
+import type {
+  CEECharacterView,
+  CEECompetitionClues,
+  CEEComparison,
+  CEEFeedback,
+} from "@bakagame/shared";
 
 /**
  * 比较值来自「猜测减答案」（服务端 buildCEEFeedback）；箭头指向答案，方向与差值相反。
@@ -41,11 +46,11 @@ export const CEE_GENDER_TEXT: Record<CEECharacterView["gender"], string> = {
   "?": "未知",
 };
 
-/** 反馈字段的中文名：反馈表、回放芯片与排位对手线索共用。 */
-export const CEE_FIELD_LABEL: Record<
-  Exclude<keyof CEEFeedback, "sharedAppearances" | "tags" | "extraTags">,
-  string
-> = {
+/** 反馈里的单值比较项；共同作品与各类标签另行展示。 */
+export type CEEValueField = Exclude<keyof CEEFeedback, "sharedAppearances" | "tags" | "extraTags">;
+
+/** 反馈字段的中文名：反馈表、回放芯片、排位对手线索与比赛线索的开关共用。 */
+export const CEE_FIELD_LABEL: Record<CEEValueField, string> = {
   gender: "性别",
   popularity: "人气",
   appearancesCount: "作品数",
@@ -53,3 +58,32 @@ export const CEE_FIELD_LABEL: Record<
   latestAppearance: "最晚登场",
   earliestAppearance: "最早登场",
 };
+
+/**
+ * 比赛线索的比较项各对应哪个反馈字段。设置面板的开关、反馈表的列与回放都从这里取，
+ * 房主看到的开关和玩家看到的列不会对不上。
+ */
+export const CEE_CLUE_FIELDS = [
+  { clue: "gender", field: "gender" },
+  { clue: "popularity", field: "popularity" },
+  { clue: "rating", field: "rating" },
+  { clue: "year", field: "latestAppearance" },
+] as const satisfies ReadonlyArray<{ clue: keyof CEECompetitionClues; field: CEEValueField }>;
+
+/** 房主放行的反馈字段，按上面的次序。 */
+export const clueFieldsOf = (clues: CEECompetitionClues): CEEValueField[] =>
+  CEE_CLUE_FIELDS.filter(({ clue }) => clues[clue]).map(({ field }) => field);
+
+/** 反馈表出哪些列：放行的比较项，以及有没有标签列（共同作品、标签与游戏专属标签）。 */
+export interface CEEFeedbackColumns {
+  fields: readonly CEEValueField[];
+  tags: boolean;
+}
+export const CEE_ALL_COLUMNS: CEEFeedbackColumns = {
+  fields: Object.keys(CEE_FIELD_LABEL) as CEEValueField[],
+  tags: true,
+};
+/** 房间开着比赛线索时只出放行的比较项，不出标签列。 */
+export const competitionColumns = (
+  clues: CEECompetitionClues | null | undefined
+): CEEFeedbackColumns => (clues ? { fields: clueFieldsOf(clues), tags: false } : CEE_ALL_COLUMNS);

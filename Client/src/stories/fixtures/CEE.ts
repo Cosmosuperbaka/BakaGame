@@ -1,6 +1,7 @@
 import type {
   CEEAppearance,
   CEECharacterView,
+  CEECompetitionClues,
   CEEFeedback,
   CEEFeedbackValue,
   CEESpectateRequest,
@@ -332,6 +333,28 @@ export function ceeGuess(
     syncRound: step.syncRound ?? 1,
     createdAt: STORY_EPOCH + step.at * 1000,
     feedback,
+  };
+}
+
+const WITHHELD: CEEFeedbackValue = { value: "?", comparison: "?" };
+
+/** 比赛线索：没放行的比较项置为未知，共同作品与标签清空（同服务端 withholdGuessClues）。 */
+export function ceeWithClues(guess: CEEGuess, clues: CEECompetitionClues): CEEGuess {
+  const { gender, popularity, rating, latestAppearance } = guess.feedback;
+  return {
+    ...guess,
+    partial: false,
+    feedback: {
+      gender: clues.gender ? gender : WITHHELD,
+      popularity: clues.popularity ? popularity : WITHHELD,
+      rating: clues.rating ? rating : WITHHELD,
+      latestAppearance: clues.year ? latestAppearance : WITHHELD,
+      earliestAppearance: WITHHELD,
+      appearancesCount: WITHHELD,
+      sharedAppearances: [],
+      tags: [],
+      extraTags: [],
+    },
   };
 }
 
@@ -733,6 +756,50 @@ export function ceeGuessingRoom(
     }),
   };
 }
+/** 房主这局开了比赛线索：只给性别、人气与最晚登场。 */
+export const STORY_CLUES: CEECompetitionClues = {
+  gender: true,
+  year: true,
+  rating: false,
+  popularity: true,
+};
+
+/** 把一个房间场景换成开着比赛线索的样子：猜测裁过、没有提示，进度里看不出命中共同作品。 */
+function underClues(scenario: CEERoomScenario, clues: CEECompetitionClues): CEERoomScenario {
+  const { snapshot, privateState } = scenario;
+  const trim = (guesses: CEEGuess[]) => guesses.map((guess) => ceeWithClues(guess, clues));
+  return {
+    snapshot: {
+      ...snapshot,
+      settings: { ...snapshot.settings, tagBan: false, competitionClues: clues },
+      players: snapshot.players.map((player) => ({
+        ...player,
+        marks: player.marks.replaceAll("💡", "❌"),
+      })),
+      roundSummary: snapshot.roundSummary && {
+        ...snapshot.roundSummary,
+        guesses: trim(snapshot.roundSummary.guesses),
+      },
+    },
+    privateState: {
+      ...privateState,
+      guesses: trim(privateState.guesses),
+      hints: [],
+      imageHintAvailable: false,
+    },
+  };
+}
+export function ceeClueGuessingRoom(): CEERoomScenario {
+  const { snapshot, privateState } = underClues(ceeGuessingRoom("player"), STORY_CLUES);
+  const chat = [
+    ...joined(SEATED),
+    chatLine(HOST, "这局用比赛线索，只看性别、人气和最晚登场", 30),
+    chatLine(ME, "2024 还在播，范围小多了", 196),
+  ];
+  return { snapshot: { ...snapshot, chat }, privateState };
+}
+export const ceeClueSettledRoom = (): CEERoomScenario => underClues(ceeSettledRoom(), STORY_CLUES);
+
 /** 同步模式第 3 轮：本人已提交、桃子与 Kanade 尚未提交，本人等待其他玩家。 */
 export function ceeSyncWaitingRoom(): CEERoomScenario {
   const settings = ceeSettings({ syncMode: true });

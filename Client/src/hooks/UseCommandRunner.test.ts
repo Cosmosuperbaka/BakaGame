@@ -12,7 +12,7 @@ type Spec = {
 };
 const POLICY: CommandPolicy<Spec> = { long: { timeout: 0, pollSync: true } };
 
-const setup = (lock: "command" | "single", pollSync?: () => void) => {
+const setup = (lock: "command" | "single" | "key", pollSync?: () => void) => {
   const send = vi.fn();
   const onError = vi.fn();
   const h = renderHook(() =>
@@ -90,6 +90,40 @@ describe("按命令名加锁（command）", () => {
     expect(h.result.current.pendingKey).toBe("按钮甲");
     await act(async () => ack.resolve("ok"));
     expect(h.result.current.pendingKey).toBeNull();
+  });
+});
+
+describe("按登记的键加锁（key）", () => {
+  it("列表里逐行操作互不耽误，同一行在途时重复点无效", async () => {
+    const acks = [deferred<string>(), deferred<string>()];
+    const { send, h } = setup("key");
+    send.mockReturnValueOnce(acks[0]!.promise).mockReturnValueOnce(acks[1]!.promise);
+    act(() => {
+      void h.result.current.run("alpha", { id: "1" }, { key: "row:1" });
+      void h.result.current.run("alpha", { id: "2" }, { key: "row:2" });
+      void h.result.current.run("alpha", { id: "1" }, { key: "row:1" });
+    });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(h.result.current.isPending("row:1")).toBe(true);
+    expect(h.result.current.isPending("row:2")).toBe(true);
+
+    await act(async () => acks[1]!.resolve("ok"));
+    expect(h.result.current.isPending("row:2")).toBe(false);
+    expect(h.result.current.isPending("row:1")).toBe(true);
+    await act(async () => acks[0]!.resolve("ok"));
+    expect(h.result.current.busy).toBe(false);
+  });
+
+  it("没登记键时按命令名加锁", async () => {
+    const ack = deferred<string>();
+    const { send, h } = setup("key");
+    send.mockReturnValue(ack.promise);
+    act(() => {
+      void h.result.current.run("alpha", { id: "1" });
+      void h.result.current.run("alpha", { id: "2" });
+    });
+    expect(send).toHaveBeenCalledOnce();
+    await act(async () => ack.resolve("ok"));
   });
 });
 

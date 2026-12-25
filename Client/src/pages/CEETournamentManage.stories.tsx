@@ -1,0 +1,133 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { CEETournamentMemberView } from "@bakagame/shared";
+import type { TournamentManagePart } from "@/lib/tournament/Labels";
+import { tournamentPageScene } from "@/stories/CEETournamentPageScene";
+import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
+import { panelScene, type TournamentMoment } from "@/stories/fixtures/CEETournament";
+import { presetCEE } from "@/stories/StorePresets";
+import CEETournamentPage from "./CEETournamentPage";
+
+const meta = {
+  title: "页面/CEE 锦标赛/赛事管理",
+  component: CEETournamentPage,
+  tags: ["page"],
+  parameters: { layout: "fullscreen" },
+  beforeEach: () => {
+    presetCEE({ connected: true });
+    return presetAccount({ status: "signedIn", profile: STORY_PROFILE });
+  },
+} satisfies Meta<typeof CEETournamentPage>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+type Options = NonNullable<Parameters<typeof tournamentPageScene>[1]>;
+const manage = (
+  moment: TournamentMoment,
+  part: TournamentManagePart,
+  options: Omit<Options, "role" | "tab" | "part"> = {}
+): Story => tournamentPageScene(moment, { role: "manager", tab: "manage", part, ...options });
+
+/** 邀请码用掉一个，看得到是谁用的；三个页签看的是同一份数据。 */
+const people = (query: string): Story =>
+  manage("signup", "people", {
+    query,
+    alter: ({ view, self }) => ({
+      self,
+      view: {
+        ...view,
+        invites: view.invites.map((invite, index) =>
+          index ? invite : { ...invite, memberId: view.players[0]!.id }
+        ),
+      },
+    }),
+  });
+export const 人员名单: Story = people("");
+export const 人员队伍: Story = people("?view=teams");
+export const 人员邀请码: Story = people("?view=invites");
+/** 刚建好的赛事：名单上只有主办方自己，赛制也还没排。 */
+export const 人员还没有选手: Story = manage("signup", "people", {
+  alter: ({ view, self }) => ({
+    self,
+    view: {
+      ...view,
+      teams: [],
+      players: [],
+      invites: [],
+      members: view.members.filter(({ id }) => id === self.member?.id),
+      stages: [],
+      boards: [],
+      matches: [],
+    },
+  }),
+});
+const many = (members: readonly CEETournamentMemberView[]) =>
+  Array.from({ length: 96 }, (_, index) => ({
+    ...members[index % members.length]!,
+    id: `many${index}`,
+    label: `${members[index % members.length]!.label}${index}`,
+  }));
+export const 人员上百人: Story = manage("signup", "people", {
+  alter: ({ view, self }) => ({ self, view: { ...view, members: many(view.members) } }),
+});
+export const 信息: Story = manage("signup", "info");
+export const 信息已开打: Story = manage("playoffs", "info");
+
+export const 对局: Story = manage("playoffs", "matches");
+export const 对局待安排: Story = manage("playoffs", "matches", { query: "?show=ready" });
+export const 对局刚排好赛制: Story = manage("drawn", "matches");
+export const 对局有过期没打的: Story = manage("league", "matches", {
+  alter: ({ view, self }) => ({
+    self,
+    view: {
+      ...view,
+      matches: view.matches.map((match, index, all) =>
+        index === all.findIndex(({ status }) => status === "waiting")
+          ? { ...match, status: "expired" }
+          : match
+      ),
+    },
+  }),
+});
+export const 对局还没有赛制: Story = manage("signup", "matches", {
+  alter: ({ view, self }) => ({ self, view: { ...view, stages: [], matches: [] } }),
+});
+
+export const 预测: Story = manage("league", "predictions", {
+  alter: ({ view, self }) => ({ self, view: { ...view, unanswered: 1 } }),
+  // 赛事与预测出自两份故事数据：只取不提到对局与选手的自定义几项，摆出各种状态。
+  more: () => {
+    const { predictions } = panelScene("betting");
+    const custom = predictions.predictions.find(({ spec }) => spec.kind === "custom")!;
+    const asking = (title: string) => ({ ...custom, spec: { ...custom.spec, title } });
+    return {
+      predictions: {
+        ...predictions,
+        predictions: [
+          { ...asking("开幕式会不会超过二十分钟"), id: "answer", status: "closed" },
+          custom,
+          {
+            ...asking("抽签时会不会抽到上届冠亚军同组"),
+            id: "done",
+            status: "settled",
+            winners: ["0"],
+            note: "以直播录像为准",
+          },
+        ],
+      },
+    };
+  },
+});
+export const 预测淘汰赛: Story = manage("playoffs", "predictions", {
+  more: () => ({ predictions: panelScene("playoffs").predictions }),
+});
+export const 预测已结束: Story = manage("finished", "predictions", {
+  more: () => ({ predictions: panelScene("finished").predictions }),
+});
+export const 预测还没开过: Story = manage("major", "predictions", {
+  more: () => ({
+    predictions: { ...panelScene("betting").predictions, predictions: [], board: [], gamblers: 0 },
+  }),
+});
+export const 预测打不开: Story = manage("playoffs", "predictions", {
+  more: () => ({ panelError: { code: "UNKNOWN", message: "打开失败，请稍后重试" } }),
+});

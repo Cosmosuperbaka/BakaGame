@@ -3,6 +3,7 @@ import { z } from "zod";
 import type {
   CEECharacterSummary,
   CEECharacterView,
+  CEECompetitionClues,
   CEEFeedback,
   CEEFeedbackValue,
   CEEGuess,
@@ -297,6 +298,15 @@ const ceeRoundSchema = z.object({
     syncMode: z.boolean(),
     nonstopMode: z.boolean(),
     maxAttempts: z.number().int().nullable(),
+    /** 开着比赛线索时只给放行的几项比较。 */
+    clues: z
+      .object({
+        gender: z.boolean(),
+        year: z.boolean(),
+        rating: z.boolean(),
+        popularity: z.boolean(),
+      })
+      .nullable() satisfies z.ZodType<CEECompetitionClues | null>,
   }),
   seats: z.array(
     seatSchema.extend({

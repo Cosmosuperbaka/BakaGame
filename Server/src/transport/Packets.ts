@@ -15,6 +15,17 @@ export const createAck = <TMessage extends { id: string; type: string; traceId?:
   serverNow: Date.now(),
 });
 
+/** 错误附带的说明照样给浏览器，只去掉调用栈：里面有服务器上的文件路径，只该留在日志里。 */
+const withoutStacks = (details: unknown): unknown => {
+  if (Array.isArray(details)) return details.map(withoutStacks);
+  if (details === null || typeof details !== "object") return details;
+  return Object.fromEntries(
+    Object.entries(details).flatMap(([key, value]) =>
+      key === "stack" ? [] : [[key, withoutStacks(value)]]
+    )
+  );
+};
+
 export const createErrorPacket = (
   id: string,
   code: string,
@@ -28,7 +39,7 @@ export const createErrorPacket = (
   error: {
     code,
     message,
-    details,
+    details: withoutStacks(details),
   },
 });
 

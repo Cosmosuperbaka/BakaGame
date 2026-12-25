@@ -1,4 +1,4 @@
-import type { CEERoomSnapshot } from "@bakagame/shared";
+import type { CEECompetitionClues, CEERoomSnapshot, CEESettings } from "@bakagame/shared";
 import { useCEEStore } from "@/stores/UseCEEStore";
 
 /**
@@ -10,3 +10,20 @@ export function waitingSnapshotOf(roomId: string): CEERoomSnapshot | null {
   const snapshot = useCEEStore.getState().snapshot;
   return snapshot?.roomId === roomId && snapshot.phase === "waiting" ? snapshot : null;
 }
+
+/** 把比赛线索换成给定的一份；关闭就是去掉这一项，不留空值。 */
+export function withClues(
+  settings: CEESettings,
+  clues: CEECompetitionClues | null | undefined
+): CEESettings {
+  const rest = { ...settings };
+  delete rest.competitionClues;
+  return clues ? { ...rest, competitionClues: clues } : rest;
+}
+
+/**
+ * 写进下次建房记忆的设置。MCP 接入与比赛线索只为这一间房开启：不进记忆，
+ * 新房间沿用上次设置时也以它自己的现值为准（见 `restoreCEESettings`）。
+ */
+export const rememberedSettings = (settings: CEESettings): CEESettings =>
+  withClues({ ...settings, allowAgents: false }, null);

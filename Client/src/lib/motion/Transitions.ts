@@ -55,7 +55,7 @@ export const duration = {
 /**
  * 退场即不再接收指针：浮层、遮罩、抽屉、提示条播退场动画的这一小段仍盖在页面上，
  * 不能吃掉玩家紧接着点向底下的那一下（关掉弹窗马上点别处、再点一次触发按钮重开）。
- * 退场被打断、元素重新入场时，framer-motion 会把它还原成样式表里的原值，不用在入场里写回。
+ * 退场被打断、元素重新入场时，framer-motion 会把它还原成退场开始时的原值，不用在入场里写回；弹出层例外，见 `popover`。
  */
 export const exitInert = { pointerEvents: "none" } as const;
 

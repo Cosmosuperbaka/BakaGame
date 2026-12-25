@@ -271,6 +271,12 @@ html {
   }
 }
 
+/* 开着的浮层总接收指针：它挂在 body 下，模态弹窗开着时 body 不接收。Radix 为此内联的 auto
+   会被入场变体的 revert-layer 盖掉，由这里补回，否则弹窗里搜出来的结果点不动。 */
+[data-radix-popper-content-wrapper] > [data-state="open"] {
+  pointer-events: auto;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   /* 开合用过渡而不是关键帧：展开途中收起、收起途中重开时，从当前的不透明度与缩放接着走，不先跳满再收。
      与 popover 变体同取 spring.swift；缩放原点由 Select / Tooltip 内容元素按 Radix 落位给出。 */

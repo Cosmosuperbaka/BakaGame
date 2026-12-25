@@ -22,7 +22,7 @@ import { updateRoomSettingsMemory, type CEERoomSettingsMemory } from "@/lib/Room
 import { CEEGameSettings } from "./CEEGameSettings";
 import { CEEReadyButton } from "./CEEReadyButton";
 import { CEETeamPicker } from "./CEETeamPicker";
-import { waitingSnapshotOf } from "./CEEWaitingSave";
+import { rememberedSettings, waitingSnapshotOf, withClues } from "./CEEWaitingSave";
 
 /**
  * 套用上局的玩法设置：用了 Bangumi 目录时先同步入库（服务端只从已落库的成员出题），
@@ -33,11 +33,14 @@ export async function restoreCEESettings(memory: CEERoomSettingsMemory): Promise
   if (settings.useIndex && settings.indexId !== null) {
     await useCEEStore.getState().sendCommand("cee.directory.import", { indexId: settings.indexId });
   }
-  // MCP 开关属于房间级独立设置，不从上一局的玩法记忆里继承；沿用本次建房得到的值。
-  const allowAgents = useCEEStore.getState().snapshot?.settings.allowAgents === true;
-  await useCEEStore
-    .getState()
-    .sendCommand("cee.room.settings", { settings: { ...settings, allowAgents } });
+  // MCP 接入与比赛线索只属于开启它的那间房，不从上一局的玩法记忆里继承；沿用本次建房得到的值。
+  const live = useCEEStore.getState().snapshot?.settings;
+  await useCEEStore.getState().sendCommand("cee.room.settings", {
+    settings: withClues(
+      { ...settings, allowAgents: live?.allowAgents === true },
+      live?.competitionClues
+    ),
+  });
 }
 
 /** 房主的房间设置草稿：名称、是否公开、是否允许旁观与私密密码。 */
@@ -89,7 +92,7 @@ const roomSummaryLines = (snapshot: CEERoomSnapshot): string[] => [
 /**
  * 旁观可见答案是玩法设置里的一项，但摆在房间设置里（与卧底、猜歌同位）：它不进题目与猜测的草稿，
  * 开关一动就把「房间里当前的整份设置」改这一项后发出，玩法设置的自动保存也始终沿用房间里的当前值。
- * 下次建房的记忆跟着记，没有记忆时以当前设置起一份（MCP 开关属于房间级，不进记忆）。
+ * 下次建房的记忆跟着记，没有记忆时以当前设置起一份。
  */
 async function saveSpectatorsSeeAnswers(roomId: string, value: boolean): Promise<void> {
   const live = waitingSnapshotOf(roomId);
@@ -99,7 +102,7 @@ async function saveSpectatorsSeeAnswers(roomId: string, value: boolean): Promise
   });
   updateRoomSettingsMemory("cee", (current) => ({
     settings: {
-      ...(current?.settings ?? { ...live.settings, allowAgents: false }),
+      ...(current?.settings ?? rememberedSettings(live.settings)),
       spectatorsSeeAnswers: value,
     },
   }));

@@ -317,7 +317,59 @@ describe("猜角色的回放", () => {
       used: 2,
     });
     expect(projected.seats[0]).toMatchObject({ rank: 1, total: 9, detail: { base: 5, setter: 0 } });
-    expect(projected.rules).toEqual({ syncMode: true, nonstopMode: false, maxAttempts: 10 });
+    expect(projected.rules).toEqual({
+      syncMode: true,
+      nonstopMode: false,
+      maxAttempts: 10,
+      clues: null,
+    });
+  });
+
+  test("开着比赛线索的局：没放行的比较项与作品命中都不给", () => {
+    const clues = { gender: true, year: false, rating: false, popularity: true };
+    const value = { value: "1", comparison: "=" } as const;
+    const projected = projectCEERound(
+      round({
+        timeline: [
+          {
+            at: 1_010,
+            type: "guess",
+            playerId: "seat-a",
+            name: "小鹿",
+            characterId: 2,
+            character: "雨",
+            correct: false,
+            partial: true,
+          },
+        ],
+        summary: { answer: { id: 1, nameCn: "雪" }, mode: { clues } },
+      }),
+      {
+        character: (id) => cast.get(id),
+        feedback: () => ({
+          gender: value,
+          popularity: value,
+          rating: value,
+          appearancesCount: value,
+          earliestAppearance: value,
+          latestAppearance: value,
+          sharedAppearances: [{ id: 9, name: "作品", nameCn: "" }],
+          tags: [],
+          extraTags: [],
+        }),
+      }
+    );
+    expect(projected.rules.clues).toEqual(clues);
+    expect(projected.events[0]).toMatchObject({
+      partial: false,
+      feedback: {
+        gender: value,
+        popularity: value,
+        rating: { comparison: "?" },
+        appearancesCount: { comparison: "?" },
+        sharedAppearances: [],
+      },
+    });
     const sent = JSON.stringify(projected);
     for (const secret of ["private-platform", "searchedAt", "searchMatched", "attempts"])
       expect(sent).not.toContain(secret);

@@ -1,0 +1,267 @@
+import type {
+  CEETournamentLiveScore,
+  CEETournamentMatchEntry,
+  CEETournamentNode,
+  CEETournamentPlaying,
+  CEETournamentStageView,
+} from "@bakagame/shared";
+import { matchEntrants, type TournamentEntrants } from "./Entrants";
+import { slotText, TOURNAMENT_MATCH_STATUS_TEXT, type TournamentMatchStatus } from "./Labels";
+import { formatMatchTime, formatPlanned } from "./Time";
+
+// ==================== 一场对局画成卡片要的东西 ====================
+// 对阵图、观战选场条与对局详情共用：谁对谁、比分是多少、谁赢了。
+
+export interface MatchupRow {
+  /** 席位还没定下是谁为 null，`name` 写的是他从哪里来。 */
+  entrantId: string | null;
+  name: string;
+  /**
+   * 最大的那个数，和比分板上一样：正在打的是眼下这一局的得分；打完的多局制是赢下的局数，一局定胜负是得分。
+   * 一对一打进加时后胜负只看加时，写加时里的得分。还没有、或结果是裁定的为 null。
+   */
+  score: number | null;
+  /** 一对一打进加时的，加时之前的得分：两边可以差着几分，不能当成比分来看。其余为 null。 */
+  regular: number | null;
+  /** 多局制正在打时已经赢下几局，画成圆点；其余为 null。 */
+  wins: number | null;
+  /**
+   * 没有比分时写在那个位置上的：裁定的不看打到几比几，写判谁胜谁负；往届记录里没到场、没打完的写明。
+   * 有比分、或名次不分胜负的为 null。
+   */
+  verdict: "胜" | "负" | "缺席" | "弃赛" | null;
+  /** 裁定之前已经打出来的比分，算法同 `score`；一局都没打为 null。 */
+  before: number | null;
+  /** 往届记录里打平、又没记加时的，胜负之外补一个得分；其余为 null。 */
+  points: number | null;
+  /** 混战加赛里的得分：只在打平的几方之间分先后，大数仍是原来的得分。没进加赛的为 null。 */
+  extra: number | null;
+  /** 名次，从 1 起，并列的相同；还没有结果为 null。 */
+  rank: number | null;
+  /** 有了结果之后，这一方算不算胜（晋级、留在胜者组或记一胜）；只论名次不分胜负的为 null。 */
+  won: boolean | null;
+}
+/** 名字下面的一行小字：队员、替补，或这个分是怎么来的；`tag` 是没到场、没打完这样要一眼看见的。 */
+export interface MatchupLine {
+  text: string;
+  tag?: string | null;
+}
+export interface Matchup {
+  status: TournamentMatchStatus;
+  /** 对局有了结果或已经开打时按名次排，否则按席位的次序。 */
+  rows: MatchupRow[];
+  /** 混战：名次线画在第几行下面，线以上算胜；一对一不画。 */
+  cut: number | null;
+  bestOf: number;
+  /** 多局制正在打第几局。 */
+  game: number | null;
+  /** 什么时候打、打到哪、怎么结束的；还没排对局的写在等什么。 */
+  caption: string;
+  /** 这一场的规则与所在阶段不同。 */
+  special: boolean;
+  /** 结果是裁定出来的，不是打出来的。 */
+  awarded: boolean;
+}
+
+/** 还没有比分与结果的一方。 */
+const BLANK = {
+  score: null,
+  regular: null,
+  wins: null,
+  verdict: null,
+  before: null,
+  points: null,
+  extra: null,
+  rank: null,
+  won: null,
+} satisfies Omit<MatchupRow, "entrantId" | "name">;
+
+/** 打到哪了。`game` 是第几局，一局定胜负的不写。 */
+function progressText(
+  { game, question, betweenGames, scores, extra }: CEETournamentLiveScore,
+  series: boolean
+) {
+  // 打完一局、下一局还没开：和比分板一样，仍说打完的这一局。
+  if (betweenGames) return `第 ${game} 局结束`;
+  const extended = !extra ? "" : scores.length > 2 ? "加赛" : "加时";
+  const part = `${series ? `第 ${game} 局` : ""}${extended}`;
+  return [part, question === null ? "" : `第 ${question} 题`].filter(Boolean).join(" · ");
+}
+
+function captionOf(
+  { status, live, result, startAt, bestOf, entrantIds }: CEETournamentMatchEntry,
+  now: number
+) {
+  if (status === "expired") return TOURNAMENT_MATCH_STATUS_TEXT.expired;
+  if (status === "live" && live) return progressText(live, bestOf > 1);
+  if (status === "waiting" && now > startAt)
+    return `${formatPlanned("原定", startAt, now)}，还没开始`;
+  const time = formatMatchTime(startAt, now);
+  if (result?.reason === "awarded") return `裁定 · ${time}`;
+  const extended = bestOf === 1 && entrantIds.length === 2 && result?.games.at(-1)?.extra;
+  return extended ? `加时 · ${time}` : time;
+}
+
+/** 从高到低的名次表换成每一方的名次，并列的相同。 */
+export function ranksOf(ranking: readonly (readonly string[])[]): Map<string, number> {
+  const ranks = new Map<string, number>();
+  for (const batch of ranking) {
+    const rank = ranks.size + 1;
+    for (const id of batch) ranks.set(id, rank);
+  }
+  return ranks;
+}
+
+function playedRows(
+  match: CEETournamentMatchEntry,
+  entrants: TournamentEntrants,
+  up: number
+): MatchupRow[] {
+  const { live, result, bestOf } = match;
+  const ranks = ranksOf(result?.ranking ?? []);
+  const single = bestOf === 1;
+  const game = live ?? result?.games.at(-1);
+  const awarded = result?.reason === "awarded";
+  const extra = (single || live ? game?.extra : null) ?? null;
+  const overtime = match.entrantIds.length === 2 ? extra : null;
+  return matchEntrants(match, entrants).map(({ id, name }, index) => {
+    const rank = ranks.get(id) ?? null;
+    const won = rank === null || up === 0 ? null : rank <= up;
+    const points = (single || live ? game?.scores : result?.wins)?.[index] ?? null;
+    const score = overtime ? overtime[index]! : points;
+    return {
+      entrantId: id,
+      name,
+      score: awarded ? null : score,
+      regular: overtime ? points : null,
+      wins: single || !live ? null : (live.wins[index] ?? null),
+      verdict: !awarded || won === null ? null : won ? "胜" : "负",
+      before: awarded && result.games.length ? score : null,
+      points: null,
+      extra: overtime || awarded ? null : (extra?.[index] ?? null),
+      rank,
+      won,
+    };
+  });
+}
+
+/** 各方排在第几，次序同 entrantIds：打完的照赛果，正在打的照此刻的名次；还没开打为 null。 */
+function placesOf({ live, result, entrantIds }: CEETournamentMatchEntry): readonly number[] | null {
+  if (live) return live.ranks;
+  if (!result) return null;
+  const ranks = ranksOf(result.ranking);
+  return entrantIds.map((id) => ranks.get(id) ?? Infinity);
+}
+/** 混战按名次排；一对一两行不换位置，看的人不用重新找。`places` 的次序同 `rows`。 */
+function ordered(rows: MatchupRow[], places: readonly number[] | null): MatchupRow[] {
+  if (rows.length <= 2 || !places) return rows;
+  return rows
+    .map((row, index) => ({ row, place: places[index]! }))
+    .sort((left, right) => left.place - right.place)
+    .map(({ row }) => row);
+}
+/** 名次线画在第几行下面：跨在线上的几方并列时画到整组之后，不从名次一样的两方中间穿过去。 */
+export function cutAfter(places: readonly number[], line: number): number {
+  const sorted = [...places].sort((left, right) => left - right);
+  return sorted.lastIndexOf(sorted[line - 1]!) + 1;
+}
+
+/** 赛程里的一场；`match` 是已经排好的对局，没排为 undefined；`now` 用来认出过了点还没开的。 */
+export function nodeMatchup(
+  node: CEETournamentNode,
+  match: CEETournamentMatchEntry | undefined,
+  stage: Pick<CEETournamentStageView, "format" | "nodes" | "seats">,
+  stages: readonly Pick<CEETournamentStageView, "id" | "name">[],
+  entrants: TournamentEntrants,
+  now: number
+): Matchup {
+  if (match) return matchup(match, entrants, now, node.up);
+  const status = node.status === "undrawn" || node.status === "ready" ? node.status : "pending";
+  return {
+    status,
+    rows: node.slots.map(({ entrantId, source }) => ({
+      ...BLANK,
+      entrantId,
+      name: (entrantId && entrants.get(entrantId)?.name) ?? slotText(source, stage, stages),
+    })),
+    cut: node.slots.length > 2 && node.up > 0 ? node.up : null,
+    bestOf: node.bestOf,
+    game: null,
+    caption: TOURNAMENT_MATCH_STATUS_TEXT[status],
+    special: false,
+    awarded: false,
+  };
+}
+/** 整张卡、整行是一个按钮，读屏只念这一句：看得到的都写进来。 */
+export function matchupLabel(
+  title: string,
+  { rows, caption, special }: Pick<Matchup, "rows" | "caption" | "special">
+): string {
+  const sides = rows.map(({ name, score, regular, wins, extra, verdict, won }) =>
+    [
+      name,
+      verdict ?? score,
+      regular === null || verdict ? null : `加时前 ${regular}`,
+      extra === null ? null : `加赛 ${extra}`,
+      wins === null ? null : `已赢 ${wins} 局`,
+      won && rows.length === 2 && verdict === null ? "获胜" : null,
+    ]
+      .filter((part) => part !== null)
+      .join(" ")
+  );
+  const parts = [...sides, caption, special ? "另有规定" : null];
+  return `${title}：${parts.filter(Boolean).join("，")}`;
+}
+/** 裁定的赛果写成一句：判谁胜，或按裁定的名次结束，再接上原因。 */
+export function awardText({ rows }: Pick<Matchup, "rows">, note: string | null): string {
+  const verdict =
+    rows.length === 2 ? `判「${rows.find(({ won }) => won)?.name}」胜` : "按裁定的名次结束";
+  return note ? `${verdict}：${note}` : `${verdict}，由主办方裁定`;
+}
+/** 单独看一场对局：`up` 是前几名算胜，表演赛只有第一名。 */
+export function matchup(
+  match: CEETournamentMatchEntry,
+  entrants: TournamentEntrants,
+  now: number,
+  up = 1
+): Matchup {
+  const { live, bestOf, status, entrantIds, overrides } = match;
+  const game = live && bestOf > 1 ? live.game : null;
+  const places = placesOf(match);
+  const line = entrantIds.length > 2 && up > 0 ? up : null;
+  return {
+    status,
+    rows: ordered(playedRows(match, entrants, up), places),
+    cut: line && places ? cutAfter(places, line) : line,
+    bestOf,
+    game,
+    caption: captionOf(match, now),
+    special: Object.keys(overrides).length > 0,
+    awarded: match.result?.reason === "awarded",
+  };
+}
+/** 大厅卡片上正在打的那一场：那里没有名单可查，名字随比分一起来，编号只用来分清各方。 */
+export function playingMatchup(
+  playing: CEETournamentPlaying
+): Pick<Matchup, "rows" | "bestOf" | "game" | "caption"> {
+  const { names, scores, extra, ranks, wins, bestOf, game } = playing;
+  const series = bestOf > 1;
+  const overtime = names.length === 2 ? extra : null;
+  return {
+    rows: ordered(
+      names.map((name, index) => ({
+        ...BLANK,
+        entrantId: String(index),
+        name,
+        score: overtime ? overtime[index]! : scores[index]!,
+        regular: overtime ? scores[index]! : null,
+        wins: series ? wins[index]! : null,
+        extra: overtime ? null : (extra?.[index] ?? null),
+      })),
+      ranks
+    ),
+    bestOf,
+    game: series ? game : null,
+    caption: progressText(playing, series),
+  };
+}

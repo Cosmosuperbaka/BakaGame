@@ -1,4 +1,5 @@
 import type {
+  CEECompetitionClues,
   CEEGuess,
   CEEPrivateState,
   CEERoomSnapshot,
@@ -11,7 +12,7 @@ import {
   type CEERound,
   type CEEUnit,
 } from "../domain/CEEModel";
-import { bannedCharacterIdsFor, maskGuessTags } from "../domain/CEEPickRules";
+import { bannedCharacterIdsFor, maskGuessTags, withholdGuessClues } from "../domain/CEEPickRules";
 import type { TestRoomPolicy } from "../domain/TestRooms";
 import { canSeeRoundSecrets } from "../domain/Visibility";
 import {
@@ -21,6 +22,7 @@ import {
   ceeRemainingAttempts,
   ceeSetterCandidates,
   getCEEUnit,
+  withholdPartialMarks,
 } from "../domain/CEERound";
 import { isCEEAntiCheatRoom } from "../shared/Index";
 
@@ -52,10 +54,18 @@ function ceeSpectateRequests(room: CEERoom): CEESpectateRequest[] {
     .filter((request) => request.name)
     .sort((a, b) => a.requestedAt - b.requestedAt);
 }
+/** 开着比赛线索的局，下发的每条猜测都先裁到放行的比较项；局中、重连与结算同一口径。 */
+const guessesWithClues = (
+  guesses: CEEGuess[],
+  clues: CEECompetitionClues | undefined
+): CEEGuess[] => (clues ? guesses.map((guess) => withholdGuessClues(guess, clues)) : guesses);
+
 export function ceeSnapshot(
   room: CEERoom,
   isMcpControlled?: (playerId: string) => boolean
 ): CEERoomSnapshot {
+  const clues = room.round?.settings.competitionClues;
+  const summary = room.summary;
   return {
     roomId: room.id,
     source: "native",
@@ -72,7 +82,10 @@ export function ceeSnapshot(
     setterPlayerId: room.setterPlayerId,
     phaseDeadlineAt: room.phaseDeadlineAt,
     chat: room.chat,
-    roundSummary: room.summary,
+    roundSummary:
+      clues && summary
+        ? { ...summary, guesses: guessesWithClues(summary.guesses, clues) }
+        : summary,
     upstreamConnected: true,
     spectateRequests: ceeSpectateRequests(room),
     players: [...room.players.values()].map((player) => ({
@@ -85,7 +98,7 @@ export function ceeSnapshot(
       score: player.score,
       status: player.status,
       attempts: player.attempts,
-      marks: player.marks,
+      marks: clues ? withholdPartialMarks(player.marks) : player.marks,
       syncCompleted: player.syncCompleted,
       ...(player.isAgent ? { isAgent: true } : {}),
       ...(isMcpControlled?.(player.id) ? { mcpControlled: true } : {}),
@@ -146,6 +159,7 @@ export function ceePrivateState(
   testRooms: TestRoomPolicy
 ): CEEPrivateState {
   const round = room.round;
+  const clues = round?.settings.competitionClues;
   const spectatePending = player.membership === "pendingSpectator";
   // 待批准旁观按「尚未入房」处理：私有状态整体清空，否则请求者能提前看到答案与全场猜测。
   if (spectatePending) return emptyCEEPrivateState(player, true);
@@ -186,10 +200,10 @@ export function ceePrivateState(
       room.phase === "choosingSetter" && isHost
         ? ceeSetterCandidates(room).map((candidate) => candidate.id)
         : [],
-    guesses: visibleGuesses(room, player, seesSecrets),
+    guesses: guessesWithClues(visibleGuesses(room, player, seesSecrets), clues),
     answer: round && seesSecrets ? round.answer : null,
     hints:
-      round && inGame
+      round && inGame && !clues
         ? round.hints.filter(
             (_, index) =>
               round.settings.useHints[index]! > 0 && remaining <= round.settings.useHints[index]!

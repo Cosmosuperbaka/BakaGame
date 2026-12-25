@@ -1,3 +1,4 @@
+import type { FormEvent } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
@@ -49,6 +50,30 @@ it("步进输入框由可见标签连同单位命名，手动输入在失焦时�
   await user.tab();
   expect(onChange).toHaveBeenCalledTimes(1);
   expect(onChange).toHaveBeenCalledWith(120);
+});
+
+it("0 有另一层意思时写成文字，点进去改的时候仍是数字", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(
+    <SettingStepper
+      label="每隔几题清空"
+      value={0}
+      minimum={0}
+      maximum={20}
+      zero="不清空"
+      onChange={onChange}
+    />
+  );
+  const input = screen.getByRole("spinbutton", { name: "每隔几题清空" });
+  expect(input).toHaveValue("不清空");
+  expect(input).toHaveAttribute("aria-valuetext", "不清空");
+  await user.click(input);
+  expect(input).toHaveValue("0");
+  await user.clear(input);
+  await user.type(input, "5");
+  await user.tab();
+  expect(onChange).toHaveBeenCalledWith(5);
 });
 
 it("文本输入由可见标签命名，密码框同样能按标签找到", async () => {
@@ -140,4 +165,35 @@ it("年份输入同样是数值调节控件，留空时不报当前值", async (
   await user.click(start);
   await user.keyboard("{ArrowUp}");
   expect(onChange).toHaveBeenLastCalledWith(2011, undefined);
+});
+
+it("放在表单里时，回车只收下这一格的数字，不提交整张表单", async () => {
+  const user = userEvent.setup();
+  const onStep = vi.fn();
+  const onYears = vi.fn();
+  const onSubmit = vi.fn((event: FormEvent) => event.preventDefault());
+  render(
+    <form onSubmit={onSubmit}>
+      <SettingStepper label="题数" value={10} minimum={1} maximum={100} onChange={onStep} />
+      <SettingYearRange
+        label="年份范围"
+        start={2021}
+        end={2026}
+        minimum={1900}
+        maximum={2200}
+        onChange={onYears}
+      />
+      <button type="submit">保存</button>
+    </form>
+  );
+  const enter = async (name: string, text: string) => {
+    const input = screen.getByRole("spinbutton", { name });
+    await user.clear(input);
+    await user.type(input, `${text}{Enter}`);
+  };
+  await enter("题数", "2");
+  expect(onStep).toHaveBeenLastCalledWith(2);
+  await enter("年份范围起始", "2006");
+  expect(onYears).toHaveBeenLastCalledWith(2006, 2026);
+  expect(onSubmit).not.toHaveBeenCalled();
 });

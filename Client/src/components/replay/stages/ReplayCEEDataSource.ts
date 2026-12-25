@@ -7,6 +7,7 @@ const nothing = async () => [];
 export const replayCEEDataSource: CEEDataSource = {
   searchCharacters: nothing,
   searchSubjects: nothing,
+  lookupSubjects: nothing,
   loadSubjectCharacters: nothing,
   characterImage: async (characterId, size) =>
     (await api.replays.characterImage({ characterId, size })).imageUrl ?? undefined,

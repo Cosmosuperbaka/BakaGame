@@ -21,6 +21,14 @@ const LONGEST_FRAME_MS = 100;
  */
 export const NEXT_CHAPTER_WAIT_MS = 8_000;
 
+/** 这一章放完了、后面还有：接着要放的那一章。 */
+export const nextChapter = ({
+  chapterDone,
+  chapters,
+  index,
+}: Pick<ReplayPlayer, "chapterDone" | "chapters" | "index">) =>
+  chapterDone ? chapters[index + 1] : undefined;
+
 /** 从哪里开始放。结算画面直接从刚打完的那一回合进来。 */
 export interface ReplayStart {
   chapter?: number;

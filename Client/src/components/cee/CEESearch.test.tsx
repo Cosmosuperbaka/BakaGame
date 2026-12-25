@@ -88,6 +88,26 @@ describe("CEE 角色搜索", () => {
     expect(input).toHaveValue("");
   });
 
+  it("带了出处的同名角色在名字下写明，其余的不写", async () => {
+    stubSearch();
+    const same = { ...NIJIKA, name: "喜多", nameCn: "喜多" };
+    useCEEStore.setState({
+      searchCharacters: async () => [
+        { ...same, id: 11, work: "孤独摇滚！" },
+        { ...same, id: 12, work: "轻音少女" },
+        BOCCHI,
+      ],
+    });
+    render(<CEESearch allowSubjects={false} onSelect={() => true} />);
+    await userEvent.type(screen.getByRole("combobox"), "喜多");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      expect.stringContaining("出自《孤独摇滚！》"),
+      expect.stringContaining("出自《轻音少女》"),
+      expect.not.stringContaining("出自"),
+    ]);
+  });
+
   it("提交失败时保留结果，可以换一个再选", async () => {
     const user = userEvent.setup();
     stubSearch();

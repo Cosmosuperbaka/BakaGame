@@ -13,7 +13,6 @@ import {
   replayStepAt,
   type ReplayChapter,
 } from "@/lib/replay/Timeline";
-import { formatClockTime } from "@/lib/Time";
 import { cn } from "@/lib/Utils";
 import { ReplayMarkGlyph } from "./ReplayMarkGlyph";
 
@@ -48,8 +47,14 @@ function useSegments(chapters: readonly ReplayChapter[], index: number, width: n
   }, [chapters, index, width]);
 }
 
+/** 进度条上的字怎么写：一章叫什么、写不写各章的附注、钟点的写法。 */
+interface Wording {
+  unit: string;
+  notes: boolean;
+  formatClock: (at: number) => string;
+}
 /** 悬停、拖动时说清那一刻是什么：落在这一章里念那一步，落在别的章上念那一章。 */
-function describe(player: ReplayPlayer, pointed: Pointed, unit: string) {
+function describe(player: ReplayPlayer, pointed: Pointed, { unit, notes, formatClock }: Wording) {
   const chapter = player.chapters[pointed.index];
   if (pointed.folded)
     return {
@@ -58,12 +63,12 @@ function describe(player: ReplayPlayer, pointed: Pointed, unit: string) {
       mark: undefined,
     };
   if (pointed.index !== player.index)
-    return { time: chapter.label, label: chapter.note ?? "", mark: undefined };
+    return { time: chapter.label, label: (notes && chapter.note) || "", mark: undefined };
   const position = pointed.within * player.track.duration;
   const step = replayStepAt(player.track, position);
   const current = chapter.steps?.[step - 1];
   return {
-    time: formatClockTime(replayClockAt(chapter, player.track, position)),
+    time: formatClock(replayClockAt(chapter, player.track, position)),
     label: current?.label ?? "开场",
     mark: current?.mark,
   };
@@ -72,13 +77,13 @@ function describe(player: ReplayPlayer, pointed: Pointed, unit: string) {
 function Bubble({
   player,
   pointed,
-  unit,
+  wording,
 }: {
   player: ReplayPlayer;
   pointed: Pointed;
-  unit: string;
+  wording: Wording;
 }) {
-  const { time, label, mark } = describe(player, pointed, unit);
+  const { time, label, mark } = describe(player, pointed, wording);
   const percent = `${pointed.across * 100}%`;
   return (
     <div
@@ -159,8 +164,8 @@ function CurrentSegment({ player, lifted }: { player: ReplayPlayer; lifted: bool
   );
 }
 
-const readout = (chapter: ReplayChapter, step: number) =>
-  `${formatClockTime(chapter.steps?.[step - 1]?.at ?? chapter.startedAt)}，${
+const readout = (chapter: ReplayChapter, step: number, formatClock: Wording["formatClock"]) =>
+  `${formatClock(chapter.steps?.[step - 1]?.at ?? chapter.startedAt)}，${
     chapter.steps?.[step - 1]?.label ?? "开场"
   }`;
 
@@ -169,7 +174,7 @@ const readout = (chapter: ReplayChapter, step: number) =>
  * 拖动只在当前这一段里走，拖到头也不会滑进别的回合；点别的段就跳到那一回合开头。
  * 方向键由放映外壳统一处理，焦点在不在这里都一样。
  */
-export function ReplaySeekBar({ player, unit }: { player: ReplayPlayer; unit: string }) {
+export function ReplaySeekBar({ player, ...wording }: { player: ReplayPlayer } & Wording) {
   const { chapters, index, step, track } = player;
   const barRef = useRef<HTMLDivElement>(null);
   const [pointed, setPointed] = useState<Pointed | null>(null);
@@ -239,7 +244,7 @@ export function ReplaySeekBar({ player, unit }: { player: ReplayPlayer; unit: st
                   "aria-valuemin": 0,
                   "aria-valuemax": track.starts.length - 1,
                   "aria-valuenow": step,
-                  "aria-valuetext": readout(chapter, step),
+                  "aria-valuetext": readout(chapter, step, wording.formatClock),
                 }
               : { "aria-hidden": true })}
             onPointerDown={(event) => {
@@ -291,7 +296,9 @@ export function ReplaySeekBar({ player, unit }: { player: ReplayPlayer; unit: st
       })}
       {fold("后面", after, chapters.length - after)}
       <AnimatePresence>
-        {pointed ? <Bubble key="bubble" player={player} pointed={pointed} unit={unit} /> : null}
+        {pointed ? (
+          <Bubble key="bubble" player={player} pointed={pointed} wording={wording} />
+        ) : null}
       </AnimatePresence>
     </div>
   );

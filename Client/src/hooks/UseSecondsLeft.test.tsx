@@ -88,6 +88,20 @@ describe("useSecondsLeft", () => {
     expect(renders()).toBe(1);
   });
 
+  it("没有截止时间时不走表，换上新的截止时刻，头一帧就按此刻算", () => {
+    const seen: number[] = [];
+    const { rerender } = renderHook(
+      ({ deadlineAt }: { deadlineAt: number | null }) => seen.push(useSecondsLeft(deadlineAt)),
+      { initialProps: { deadlineAt: null as number | null } }
+    );
+    act(() => {
+      vi.advanceTimersByTime(40_000);
+    });
+    seen.length = 0;
+    rerender({ deadlineAt: 170_000 });
+    expect(new Set(seen)).toEqual(new Set([30]));
+  });
+
   describe("本机时钟不准", () => {
     it("本机时钟快 60 秒：按服务端时间轴显示剩余秒数，并随时间正常归零", () => {
       // 本机此刻 100_000，服务端此刻 40_000；截止时刻 70_000 是服务端时间。

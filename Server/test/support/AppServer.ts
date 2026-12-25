@@ -1,11 +1,13 @@
 import { connect } from "node:net";
 
+import type { CEEService } from "../../src/application/CEEService";
 import { WhoIsFakerService } from "../../src/application/WhoIsFakerService";
 import type { AppEnv } from "../../src/config/Env";
 import { EventLogger } from "../../src/infrastructure/EventLogger";
 import { ClientChannel } from "../../src/infrastructure/ClientChannel";
 import type { AccountDependencies } from "../../src/transport/routes/Account";
 import { WsHandshakeQuota } from "../../src/transport/WsHandshakeQuota";
+import type { PlayerAccount } from "../../src/shared/Model";
 import type { SiteFeatures } from "../../src/shared/SiteFeatures";
 import { WS_HANDSHAKE_IP_MAX_CONNECTIONS } from "../../src/config/Constants";
 import { createTestApp as createApp } from "../AppFixtures";
@@ -63,6 +65,8 @@ export const startTestServer = (options?: {
   handshakeQuota?: WsHandshakeQuota;
   clientChannel?: ClientChannel;
   account?: AccountDependencies;
+  /** 缺省是不许访问外部数据的 CEE 服务；要跑完整玩法的用例自备。 */
+  cee?: CEEService;
 }) => {
   const env: AppEnv = {
     maintenanceToken: "test-maintenance-token",
@@ -80,7 +84,7 @@ export const startTestServer = (options?: {
   });
   const { app } = createApp({
     env,
-    games: { faker: whoIsFakerService },
+    games: { faker: whoIsFakerService, cee: options?.cee },
     logger,
     isShuttingDown: options?.isShuttingDown ?? (() => shuttingDown),
     siteFeatures: options?.siteFeatures,
@@ -163,8 +167,9 @@ export const upgradeStatusLine = (
   });
 
 /** 只实现握手用得到的 `socketAccount`；其余账号能力在握手测试里不会被触达。 */
-export const accountWithLookup = (lookup: () => Promise<undefined>) =>
-  ({ service: { socketAccount: lookup } }) as unknown as AccountDependencies;
+export const accountWithLookup = (
+  lookup: (headers: Headers) => Promise<PlayerAccount | undefined>
+) => ({ service: { socketAccount: lookup } }) as unknown as AccountDependencies;
 
 export const quotaOf = (
   overrides: Partial<ConstructorParameters<typeof WsHandshakeQuota>[0]> = {}

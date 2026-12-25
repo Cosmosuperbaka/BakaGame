@@ -8,6 +8,7 @@ import {
   RECONNECT_MIN_INTERVAL_MS,
   RECONNECT_STABLE_MS,
 } from "@/config/Constants";
+import { RECONNECTING_TEXT } from "@/lib/ConnectionCopy";
 import { resolveServerBase } from "@/lib/ServerEndpoint";
 import { rejectProtocol } from "@/lib/ProtocolFailure";
 import type { PreludeExchange } from "@/lib/TabSession";
@@ -358,7 +359,7 @@ export class WebSocketClient {
   ): Promise<Record<string, unknown>> {
     const socket = this.socket;
     if (socket?.readyState !== WebSocket.OPEN) {
-      return Promise.reject(new Error("WebSocket 未连接"));
+      return Promise.reject(new Error(RECONNECTING_TEXT));
     }
     return this.exchange(socket, type, payload);
   }
@@ -412,7 +413,7 @@ export class WebSocketClient {
         await this.waitForConnection(timeoutMs > 0 ? timeoutMs : DEFAULT_REQUEST_TIMEOUT_MS);
       } else {
         // eslint-disable-next-line @typescript-eslint/only-throw-error -- 抛的是协议错误体：调用方按 code 区分「未连接」与其它失败，包成 Error 会丢掉 code
-        throw { code: "NOT_CONNECTED", message: "WebSocket 未连接" };
+        throw { code: "NOT_CONNECTED", message: RECONNECTING_TEXT };
       }
     }
 
@@ -426,7 +427,7 @@ export class WebSocketClient {
           const result = await new Promise<T>((resolve, reject) => {
             const socket = this.socket;
             if (!socket || socket.readyState !== WebSocket.OPEN) {
-              rejectProtocol(reject, { code: "NOT_CONNECTED", message: "WebSocket 未连接" });
+              rejectProtocol(reject, { code: "NOT_CONNECTED", message: RECONNECTING_TEXT });
               return;
             }
 

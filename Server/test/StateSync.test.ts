@@ -5,6 +5,7 @@ import { createEvent } from "../src/transport/Packets";
 import {
   buildStatePatch,
   createStateSyncSender,
+  CROWD_FULL_SYNC_INTERVAL_MS,
   STATE_BACKLOG_RESUME_BYTES,
   STATE_BACKLOG_SHED_BYTES,
   StateSyncEncoder,
@@ -122,6 +123,31 @@ test("校准调用会在无业务变化时按周期重发全量状态", () => {
     payload: { mode: "full", revision: 1, state: { value: 1 } },
   });
   expect(encoder.encode(state, { calibration: true })).toEqual([]);
+});
+
+test("赛事有成批观众同时看着：校准周期放长，各连接错开，不在同一刻重发整份", () => {
+  let now = 0;
+  const { min, max } = CROWD_FULL_SYNC_INTERVAL_MS;
+  const frameOf = (value: number) =>
+    createEvent("cee.tournament.state", { value, filler: "x".repeat(1_000) });
+  // 同时进来的三位观众，分别抽到最早、居中与最晚。
+  const viewers = [0, 0.5, 1].map(
+    (random) => new DecodingStateSyncEncoder({ now: () => now, random: () => random })
+  );
+  const modesAt = (at: number) => {
+    now = at;
+    const frame = frameOf(at);
+    return viewers.map(
+      (viewer) => (viewer.encode(frame)[0] as { payload: { mode: string } }).payload.mode
+    );
+  };
+  expect(modesAt(0)).toEqual(["full", "full", "full"]);
+  expect(modesAt(60_000)).toEqual(["patch", "patch", "patch"]);
+  expect(modesAt(min - 1)).toEqual(["patch", "patch", "patch"]);
+  expect(modesAt(min)).toEqual(["full", "patch", "patch"]);
+  expect(modesAt((min + max) / 2)).toEqual(["patch", "full", "patch"]);
+  expect(modesAt(max - 1)).toEqual(["patch", "patch", "patch"]);
+  expect(modesAt(max).at(-1)).toBe("full");
 });
 
 test("快照内嵌活动领域对象时，补丁基线仍是准备时刻的值", () => {

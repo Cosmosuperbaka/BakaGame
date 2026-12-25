@@ -1,0 +1,288 @@
+import type {
+  CEETournamentClue,
+  CEETournamentMatchEntry,
+  CEETournamentMatchRules,
+  CEETournamentRuleOverrides,
+  CEETournamentScoring,
+  CEETournamentStage,
+  CEETournamentStageView,
+  CEETournamentWin,
+} from "@bakagame/shared";
+import { CEE_TOURNAMENT_CLUES } from "@bakagame/shared/values";
+import { scopeSummary } from "@/components/cee/CEESettingsRules";
+
+// ==================== 对局规则的说法 ====================
+// 规则分四段，按段从赛事、阶段、单场逐级覆盖；说明里各级不一样的要分别列出。
+
+export type RuleSection = keyof CEETournamentMatchRules;
+export const RULE_SECTIONS = ["scoring", "settings", "clues", "flow"] as const;
+export const RULE_SECTION_TEXT: Record<RuleSection, string> = {
+  scoring: "得分与胜负",
+  settings: "题目",
+  clues: "线索",
+  flow: "赛场",
+};
+export const TOURNAMENT_CLUE_TEXT: Record<CEETournamentClue, string> = {
+  gender: "性别",
+  popularity: "人气",
+  appearancesCount: "作品数",
+  rating: "最高分",
+  year: "登场年份",
+  subjectTags: "作品标签",
+  characterTags: "角色标签",
+  voiceActors: "声优",
+  extraTags: "游戏专属标签",
+  sharedAppearances: "共同作品",
+  franchise: "同系列",
+};
+
+/** 怎么算赢，一整句。 */
+export function winText(win: CEETournamentWin): string {
+  switch (win.mode) {
+    case "matchPoint":
+      return win.clinch
+        ? `先到 ${win.target} 分拿到赛点，再猜中一题获胜`
+        : `先到 ${win.target} 分获胜`;
+    case "clock":
+      return `答题时间满 ${win.minutes} 分钟，分高者胜`;
+    case "questions":
+      return `打满 ${win.count} 题，分高者胜`;
+  }
+}
+/** 怎么算赢的短写，挂在比分旁边。 */
+export function winLabel(win: CEETournamentWin): string {
+  switch (win.mode) {
+    case "matchPoint":
+      return win.clinch ? `赛点 ${win.target} 分` : `先到 ${win.target} 分`;
+    case "clock":
+      return `限时 ${win.minutes} 分钟`;
+    case "questions":
+      return `共 ${win.count} 题`;
+  }
+}
+const minutesText = (seconds: number): string => {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (!minutes) return `${rest} 秒`;
+  return rest ? `${minutes} 分 ${rest} 秒` : `${minutes} 分钟`;
+};
+/** 一局要打多久，只写由规则算得出的：最少几题、一题最多耗多久。不限时的一题没有上限，就不写。 */
+export function paceText({
+  scoring: { win, exactPoints, franchisePoints },
+  settings: { maxAttempts, timeLimit },
+}: Pick<CEETournamentMatchRules, "scoring" | "settings">): string {
+  const longest = timeLimit ? `，一题最多 ${minutesText(timeLimit * maxAttempts)}` : "";
+  switch (win.mode) {
+    case "matchPoint": {
+      // 要再猜中一题才算赢的，拿到赛点那一题不能当场赢。
+      const fastest =
+        Math.ceil(win.target / Math.max(exactPoints, franchisePoints)) + Number(win.clinch);
+      return `最快 ${fastest} 题打完一局${longest}`;
+    }
+    case "clock":
+      return `一局答题满 ${win.minutes} 分钟，打完手上这一题就结束${longest}`;
+    case "questions":
+      return `一局固定 ${win.count} 题${longest}`;
+  }
+}
+/** 规则用在哪种对局上；`both` 是一个赛事里两种都有。 */
+export type RuleContest = "duel" | "brawl" | "both";
+export const contestOf = (parties: number): RuleContest => (parties > 2 ? "brawl" : "duel");
+type FormatOnly = Pick<CEETournamentStage, "format">;
+/** 一个阶段打的是哪种；只分组的不比赛，按一对一写。 */
+export const stageContest = ({ format }: FormatOnly): RuleContest =>
+  contestOf(format.kind === "split" ? 2 : format.size);
+/** 整个赛事打的是哪种；赛制还没排时按一对一写。 */
+export function tournamentContest(stages: readonly FormatOnly[]): RuleContest {
+  const [first = "duel", ...others] = stages
+    .filter(({ format }) => format.kind !== "split")
+    .map(stageContest);
+  return others.some((contest) => contest !== first) ? "both" : first;
+}
+
+const overtimeText = (overtime: CEETournamentScoring["overtime"]) =>
+  overtime.mode === "race"
+    ? `加时先猜中 ${overtime.target} 题且领先者胜`
+    : "加时先赢四回合者胜，三比三重开一段";
+const BRAWL_TIE_TEXT = "名次线上打平的几方一题一题加赛";
+/** 打平以后怎么分出来：混战没有加时，不照规则里的加时写。 */
+function tieTexts(overtime: CEETournamentScoring["overtime"], contest: RuleContest): string[] {
+  switch (contest) {
+    case "duel":
+      return [overtimeText(overtime)];
+    case "brawl":
+      return [BRAWL_TIE_TEXT];
+    case "both":
+      return [`一对一${overtimeText(overtime)}`, `混战${BRAWL_TIE_TEXT}`];
+  }
+}
+/** 加时怎么算赢的短写，打进加时后换掉比分旁边的获胜条件。 */
+export const overtimeLabel = (overtime: CEETournamentScoring["overtime"]) =>
+  overtime.mode === "race" ? `加时先猜中 ${overtime.target} 题` : "加时先赢 4 回合";
+const TIE_BREAK_TEXT: Record<RuleContest, string> = {
+  duel: "进加时",
+  brawl: "进加赛",
+  both: "进加时或加赛",
+};
+function bansText(bans: CEETournamentScoring["bans"], contest: RuleContest): string {
+  if (!bans) return "不锁系列";
+  const cleared = [
+    ...(bans.every ? [`每 ${bans.every} 题`] : []),
+    ...(bans.onOvertime ? [TIE_BREAK_TEXT[contest]] : []),
+    // 混战只打一局，没有换局。
+    ...(bans.betweenGames && contest !== "brawl" ? ["换局"] : []),
+  ];
+  return `猜到过的系列对本方锁住${cleared.length ? `，${cleared.join("、")}就清空` : ""}`;
+}
+export function cluesText(clues: readonly CEETournamentClue[]): string[] {
+  const given = CEE_TOURNAMENT_CLUES.filter((clue) => clues.includes(clue));
+  if (given.length === CEE_TOURNAMENT_CLUES.length) return ["全部线索"];
+  return given.length ? given.map((clue) => TOURNAMENT_CLUE_TEXT[clue]) : ["不给线索"];
+}
+
+interface RuleLine {
+  text: string;
+  /** 没有特别之处的一句：平时不写，和上一级不一样时才说。 */
+  quiet?: boolean;
+}
+const line = (text: string): RuleLine => ({ text });
+const either = (on: boolean, text: string, otherwise: string): RuleLine =>
+  on ? { text } : { text: otherwise, quiet: true };
+
+/** 一段规则的每一项各一句，次序按选手最关心的来。 */
+function ruleLines(
+  section: RuleSection,
+  rules: CEETournamentMatchRules,
+  contest: RuleContest
+): RuleLine[] {
+  switch (section) {
+    case "scoring": {
+      const { exactPoints, franchisePoints, win, overtime, bans } = rules.scoring;
+      return [
+        line(`猜中 ${exactPoints} 分`),
+        either(franchisePoints > 0, `猜到同系列 ${franchisePoints} 分`, "猜到同系列不给分"),
+        line(winText(win)),
+        ...tieTexts(overtime, contest).map(line),
+        line(bansText(bans, contest)),
+      ];
+    }
+    case "settings": {
+      const { maxAttempts, timeLimit, syncMode } = rules.settings;
+      return [
+        ...scopeSummary(rules.settings).filter(Boolean).map(line),
+        line(`每题 ${maxAttempts} 次机会`),
+        line(timeLimit ? `每次 ${timeLimit} 秒` : "不限时"),
+        either(syncMode, "同步作答", "不同步作答"),
+      ];
+    }
+    case "clues":
+      return cluesText(rules.clues).map(line);
+    case "flow": {
+      const { spectate, reveal, autoStart, pauseOnDisconnect } = rules.flow;
+      return [
+        line(spectate === "live" ? "观众实时看到作答" : "观众在本题结束后看到作答"),
+        line(reveal === "settled" ? "本题结束公布答案" : "答案由导播开 X 光公布"),
+        either(autoStart, "人齐自动开题", "由裁判逐题开题"),
+        either(pauseOnDisconnect, "选手掉线时暂停", "选手掉线不暂停"),
+      ];
+    }
+  }
+}
+export const ruleFacts = (
+  section: RuleSection,
+  rules: CEETournamentMatchRules,
+  contest: RuleContest
+): string[] =>
+  ruleLines(section, rules, contest).flatMap(({ text, quiet }) => (quiet ? [] : [text]));
+
+/** 逐级覆盖后的整份规则。 */
+export const applyRules = (
+  base: CEETournamentMatchRules,
+  ...overrides: readonly CEETournamentRuleOverrides[]
+): CEETournamentMatchRules =>
+  overrides.reduce<CEETournamentMatchRules>((rules, layer) => ({ ...rules, ...layer }), base);
+
+/** 还不能照着打的地方；没有问题为 null。分数与题数由控件限住，不会越界。 */
+export function rulesProblem({ settings }: CEETournamentRuleOverrides): string | null {
+  if (!settings) return null;
+  if (settings.startYear > settings.endYear) return "起始年份不能晚于结束年份";
+  if (settings.useIndex && !settings.indexId) return "用目录出题，要先填好编号并同步";
+  return null;
+}
+
+const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+
+export interface RuleVariant {
+  section: RuleSection;
+  facts: string[];
+}
+/** 说清是哪一类规则：只写「性别，人气」看不出规定的是线索。 */
+export const variantText = ({ section, facts }: RuleVariant): string =>
+  `${RULE_SECTION_TEXT[section]}：${facts.join("，")}`;
+
+/** 比上一级真的不一样的那几段，每段只写变了的几句；写了覆盖但内容相同的不算。 */
+export function ruleVariants(
+  base: CEETournamentMatchRules,
+  overrides: CEETournamentRuleOverrides,
+  contest: RuleContest
+): RuleVariant[] {
+  const rules = applyRules(base, overrides);
+  return RULE_SECTIONS.flatMap((section) => {
+    const usual = ruleLines(section, base, contest).map(({ text }) => text);
+    const lines = ruleLines(section, rules, contest).map(({ text }) => text);
+    const changed = lines.filter((text) => !usual.includes(text));
+    if (!changed.length && lines.length === usual.length) return [];
+    // 线索是一份清单，只写多出来的会让人以为别的都没了，所以整份列出。
+    return [{ section, facts: section === "clues" || !changed.length ? lines : changed }];
+  });
+}
+
+export interface RuleSheet {
+  /** 规则一样的阶段写在一起。 */
+  stages: Pick<CEETournamentStage, "id" | "name">[];
+  variants: RuleVariant[];
+}
+/** 与赛事规则不同的阶段，一样的并成一条。 */
+export function stageRuleSheets(
+  rules: CEETournamentMatchRules,
+  stages: readonly Pick<CEETournamentStage, "id" | "name" | "format" | "rules">[]
+): RuleSheet[] {
+  const sheets: RuleSheet[] = [];
+  for (const { id, name, format, rules: overrides } of stages) {
+    const variants = ruleVariants(rules, overrides, stageContest({ format }));
+    if (!variants.length) continue;
+    const alike = sheets.find((sheet) => same(sheet.variants, variants));
+    if (alike) alike.stages.push({ id, name });
+    else sheets.push({ stages: [{ id, name }], variants });
+  }
+  return sheets;
+}
+
+/** 单独改过规则的一场，与它所在阶段的规则比。 */
+export function matchRuleVariants(
+  match: Pick<CEETournamentMatchEntry, "nodeId" | "entrantIds" | "overrides">,
+  rules: CEETournamentMatchRules,
+  stages: readonly Pick<CEETournamentStageView, "format" | "rules" | "nodes">[]
+): { bestOf: string | null; variants: RuleVariant[] } {
+  const stage = stages.find(({ nodes }) => nodes.some(({ id }) => id === match.nodeId));
+  const { bestOf, ...overrides } = match.overrides;
+  const contest = stage ? stageContest(stage) : contestOf(match.entrantIds.length);
+  return {
+    bestOf: bestOf ? `BO${bestOf}` : null,
+    variants: ruleVariants(applyRules(rules, stage?.rules ?? {}), overrides, contest),
+  };
+}
+
+/** 对局详情里几局几胜、怎么算赢已经另有一行：这两样是不是单独改的只说一声，其余几条照样列。 */
+export function splitWinRule(
+  { bestOf, variants }: ReturnType<typeof matchRuleVariants>,
+  win: CEETournamentWin
+): { winning: boolean; rest: RuleVariant[] } {
+  const goal = winText(win);
+  return {
+    winning: bestOf !== null || variants.some(({ facts }) => facts.includes(goal)),
+    rest: variants
+      .map(({ section, facts }) => ({ section, facts: facts.filter((fact) => fact !== goal) }))
+      .filter(({ facts }) => facts.length > 0),
+  };
+}

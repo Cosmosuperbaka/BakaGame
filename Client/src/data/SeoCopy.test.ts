@@ -100,6 +100,7 @@ describe("robots.txt", () => {
         "/cee/room/",
         "/songuessr/solo",
         "/cee/ranked",
+        "/cee/tournament",
         "/status",
         "/api/",
       ])

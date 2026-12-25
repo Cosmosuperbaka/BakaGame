@@ -4,14 +4,15 @@ import { SettingSwitchRow } from "@/components/common/room/settings/ChoiceFields
 import { Button } from "@/components/ui/Button";
 import { useCopyFeedback } from "@/hooks/UseCopyFeedback";
 import { errorText } from "@/lib/ErrorMessage";
-import { mcpEndpoint, mcpSiteOrigin } from "@/lib/McpConfig";
+import { mcpEndpoint } from "@/lib/McpConfig";
+import { siteOrigin } from "@/lib/SiteOrigin";
 import { closePageControl, openPageControl } from "@/lib/SiteWs";
 import { resetPageControl, usePageControl } from "@/stores/UsePageControl";
 import { serverNow } from "@/stores/UseServerClock";
 
 /** 交给 Agent 的接管指令：端点 + 这把一次性配对码，别的一概不需要。 */
 const pageControlPrompt = (code: string): string =>
-  `请读取 ${mcpSiteOrigin()}/llms.txt，并用远程 MCP 连接 ${mcpEndpoint()}。` +
+  `请读取 ${siteOrigin()}/llms.txt，并用远程 MCP 连接 ${mcpEndpoint()}。` +
   ` 调用 control_page({ code: "${code}" }) 接管我当前的标签页，之后用 page_state 看页面、page_act 操作控件，只作为 Agent 自行游玩。`;
 
 /** 配对码区块：人类把它（或整段指令）交给 Agent；页面侧不落盘，刷新后要重新生成。 */

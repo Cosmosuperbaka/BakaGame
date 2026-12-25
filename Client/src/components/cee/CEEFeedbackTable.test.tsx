@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CEEGuess } from "@bakagame/shared";
+import type { CEECompetitionClues, CEEGuess } from "@bakagame/shared";
+import { ceeWithClues } from "@/stories/fixtures/CEE";
+import { competitionColumns } from "./CEEComparison";
 import { CEEFeedbackTable } from "./CEEFeedbackTable";
 
 const guess: CEEGuess = {
@@ -71,6 +73,32 @@ describe("角色反馈", () => {
     expect(within(specs.getByText(payload)).queryByRole("img")).not.toBeInTheDocument();
   });
 
+  it("直播画面上只写最要紧的：一个名字、对上的标签，没给线索的压成一行；表头写是谁的", () => {
+    const character = { ...guess.character, name: "原名", nameCn: "译名" };
+    const tags = [
+      { id: 1, text: "热血", matched: true },
+      { id: 2, text: "日常", matched: false },
+    ];
+    const guesses = [
+      { ...guess, character, feedback: { ...guess.feedback, tags } },
+      { ...guess, id: "locked", character, feedback: null, blank: "已锁的系列不给线索" },
+    ] as unknown as CEEGuess[];
+    const { rerender } = render(<CEEFeedbackTable guesses={guesses} />);
+    expect(screen.getAllByText("原名")).toHaveLength(2);
+    expect(screen.getByText("日常")).toBeInTheDocument();
+    expect(screen.getByText("已锁的系列不给线索")).toBeInTheDocument();
+
+    rerender(<CEEFeedbackTable guesses={guesses} brief heading="青空文库" />);
+    expect(screen.queryByText("原名")).toBeNull();
+    expect(screen.getAllByText("译名")).toHaveLength(2);
+    expect(screen.getByText("热血")).toBeInTheDocument();
+    expect(screen.queryByText("日常")).toBeNull();
+    expect(screen.queryByText("已锁的系列不给线索")).toBeNull();
+    const columns = screen.getAllByRole("columnheader");
+    expect(columns[0]).toHaveTextContent("青空文库");
+    expect(screen.getAllByRole("rowheader")[0]).toHaveAttribute("colspan", String(columns.length));
+  });
+
   it("以答案方向解释猜测与答案的数值差，并隐藏未知评分哨兵", () => {
     render(<CEEFeedbackTable guesses={[guess]} />);
     const [profile, works, years] = screen.getAllByRole("cell");
@@ -132,6 +160,84 @@ describe("角色反馈", () => {
     expect(screen.queryByText(/第 1 轮/)).not.toBeInTheDocument();
     rerender(<CEEFeedbackTable guesses={[guess]} showRound />);
     expect(screen.getByText(/第 1 轮/)).toBeInTheDocument();
+  });
+
+  it("还不能给看的猜测占一行：只说有人猜中，不写角色，并说明何时能看到", () => {
+    const concealed = {
+      ...guess,
+      correct: true,
+      character: null,
+      feedback: null,
+      blank: "公布答案后显示",
+    };
+    render(<CEEFeedbackTable guesses={[guess, concealed]} />);
+    const [row] = screen.getAllByRole("rowheader");
+    expect(within(row!).getByText("暂不公开")).toBeInTheDocument();
+    expect(within(row!).getByText("猜中")).toBeInTheDocument();
+    // 说明占满余下的列，不留下几个空格子。
+    expect(screen.getByRole("cell", { name: "公布答案后显示" })).toHaveAttribute("colspan", "4");
+  });
+
+  it("没有线索的一次照常写角色；标记以这一行自己带的为准，猜中的不再另加标记", () => {
+    const banned = { ...guess, id: "banned", feedback: null, mark: "系列已锁", blank: "不给线索" };
+    const solved = { ...guess, id: "solved", correct: true, mark: "同系列" };
+    render(<CEEFeedbackTable guesses={[banned, solved]} />);
+    const [first, second] = screen.getAllByRole("rowheader");
+    expect(within(second!).getByText("角色")).toBeInTheDocument();
+    expect(within(second!).getByText("系列已锁")).toBeInTheDocument();
+    expect(within(first!).getByText("猜中")).toBeInTheDocument();
+    expect(within(first!).queryByText("同系列")).not.toBeInTheDocument();
+  });
+
+  describe("比赛线索", () => {
+    const closed = { gender: false, year: false, rating: false, popularity: false };
+    const table = (changes: Partial<CEECompetitionClues>) => {
+      const clues = { ...closed, ...changes };
+      return (
+        <CEEFeedbackTable
+          guesses={[ceeWithClues(guess, clues)]}
+          columns={competitionColumns(clues)}
+        />
+      );
+    };
+    const headers = () =>
+      screen
+        .getAllByRole("columnheader")
+        .map((header) => header.getAttribute("aria-label") ?? header.textContent);
+
+    it("只列放行的比较项，没有标签列", () => {
+      render(table({ gender: true, popularity: true }));
+      expect(headers()).toEqual(["角色", "性别与人气"]);
+      const cell = screen.getByRole("cell");
+      expect(within(cell).getByRole("img", { name: "女" })).toBeInTheDocument();
+      expect(cell).toHaveTextContent("人气200");
+    });
+
+    it("成对的格子里只放行一项时，那一项仍在原来的列", () => {
+      render(table({ rating: true, year: true }));
+      expect(headers()).toEqual(["角色", "最高分", "最晚登场"]);
+      const [rating, latest] = screen.getAllByRole("cell");
+      expect(rating).toHaveTextContent("最高分未知");
+      expect(latest).toHaveTextContent("最晚登场2012");
+    });
+
+    it("四项全关仍列出猜了谁与是否猜中，并在表头说明不公开线索", () => {
+      const correct = ceeWithClues({ ...guess, correct: true }, closed);
+      render(<CEEFeedbackTable guesses={[correct]} columns={competitionColumns(closed)} />);
+      expect(headers()).toEqual(["角色本局不公开比较线索"]);
+      expect(within(screen.getByRole("rowheader")).getByText("猜中")).toBeInTheDocument();
+      expect(screen.queryByText("未知")).not.toBeInTheDocument();
+    });
+
+    it("第一次猜测之前先说清会给哪几项", () => {
+      const clues = { ...closed, gender: true, year: true };
+      const { rerender } = render(
+        <CEEFeedbackTable guesses={[]} columns={competitionColumns(clues)} />
+      );
+      expect(screen.getByText("提交第一个猜测后，这里会显示性别、最晚登场")).toBeInTheDocument();
+      rerender(<CEEFeedbackTable guesses={[]} columns={competitionColumns(closed)} />);
+      expect(screen.getByText("本局不公开比较线索，提交后只显示是否猜中")).toBeInTheDocument();
+    });
   });
 
   describe("共同作品", () => {

@@ -16,11 +16,13 @@ const CLAMP = { 2: "line-clamp-2", 3: "line-clamp-3" } as const;
  *
  * 用在资料行、表格单元这类「一行标签 + 一段内容」的位置：内容就地截断，不另起一个折叠标题。
  * 字号、颜色与行高由 `className` 给出，箭头颜色经 `toggleClassName` 跟随所在行（缺省为次要文字色）。
+ * 要留更多行的长文传 `clampClassName`，用自己那一页的样式截断。
  * `label` 是被截断内容的名称，箭头的可访问名据此写成「展开{label}」「收起{label}」。
  */
 export function ClampedText({
   label,
   lines = 2,
+  clampClassName = CLAMP[lines],
   defaultExpanded = false,
   className,
   toggleClassName,
@@ -28,6 +30,8 @@ export function ClampedText({
 }: {
   label: string;
   lines?: keyof typeof CLAMP;
+  /** 收起时的截断样式，给了它就不看 `lines`。 */
+  clampClassName?: string;
   defaultExpanded?: boolean;
   className?: string;
   toggleClassName?: string;
@@ -62,7 +66,7 @@ export function ClampedText({
       <div
         ref={textRef}
         id={id}
-        className={cn(className, !expanded && CLAMP[lines], toggleable && "pr-6")}
+        className={cn(className, !expanded && clampClassName, toggleable && "pr-6")}
       >
         {children}
       </div>

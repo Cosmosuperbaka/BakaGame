@@ -10,6 +10,13 @@ import {
   QQ_NUMBER_PATTERN,
 } from "./Account";
 import { BADGE_KINDS } from "./Badges";
+import type { CEETournamentInfo } from "./CEETournamentRules";
+import {
+  CEE_TOURNAMENT_LIMITS,
+  CEE_TOURNAMENT_PHASES,
+  CEE_TOURNAMENT_REGISTRATION_MODES,
+  CEE_TOURNAMENT_VISIBILITIES,
+} from "./CEETournamentValues";
 import {
   ACCOUNT_ROLES,
   ANTI_CHEAT_REVIEW_STATUSES,
@@ -256,6 +263,48 @@ export const adminFeedbackDetailSchema = adminFeedbackSchema.extend({
   content: z.string(),
   userAgent: z.string().nullable(),
   replies: z.array(feedbackReplySchema.extend({ author: userRefSchema.nullable() })),
+});
+
+const tournamentId = z.string().min(1).max(16);
+const tournamentTime = z.number().int().min(0).max(CEE_TOURNAMENT_LIMITS.latestAt);
+/** 与赛事页「基本信息」是同一份内容，时间都是毫秒时间戳。 */
+const tournamentInfoSchema = z.object({
+  title: z.string().trim().min(1, "请填写赛事名称").max(CEE_TOURNAMENT_LIMITS.titleLength),
+  notice: z.string().max(CEE_TOURNAMENT_LIMITS.noticeLength),
+  startAt: tournamentTime,
+  endAt: tournamentTime,
+  visibility: z.enum(CEE_TOURNAMENT_VISIBILITIES),
+  registration: z.object({
+    mode: z.enum(CEE_TOURNAMENT_REGISTRATION_MODES),
+    until: tournamentTime.nullable(),
+    approval: z.boolean(),
+  }),
+}) satisfies z.ZodType<CEETournamentInfo>;
+export const adminTournamentSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  official: z.boolean(),
+  visibility: z.enum(CEE_TOURNAMENT_VISIBILITIES),
+  registration: z.enum(CEE_TOURNAMENT_REGISTRATION_MODES),
+  phase: z.enum(CEE_TOURNAMENT_PHASES),
+  /** 往届记录：照抄进来的，没有赛制与对局可改；写明起止时刻准到哪一级。别的赛事为空。 */
+  chronicle: z.object({ precision: z.enum(["day", "year"]) }).nullable(),
+  /** 已经通过的选手数；往届记录的名单不全时为空。 */
+  players: z.number().int().nullable(),
+  /** 已经决出的头名；一个赛事里有几张榜就有几个。 */
+  champions: z.array(z.string()),
+  owner: userRefSchema.nullable(),
+  startAt: z.string(),
+  endAt: z.string(),
+  createdAt: z.string(),
+});
+export const adminTournamentDetailSchema = adminTournamentSchema.extend({
+  /** 保存时原样带回：期间别处改过的话会被拒绝，不会盖掉别人的改动。 */
+  revision: z.number().int(),
+  info: tournamentInfoSchema,
+  /** 排上去的对局数，以及其中有了赛果的。 */
+  matches: z.number().int(),
+  finishedMatches: z.number().int(),
 });
 
 /** 复核条目状态：只有人能在后台改，代码路径永不写除 `open` 以外的值。 */
@@ -624,6 +673,52 @@ const adminContract = {
       )
       .output(z.object({ ok: z.literal(true) })),
   },
+  tournaments: {
+    list: op(
+      "分页查赛事，从最近创建的往前，不公开的也列出；`query` 按赛事名称包含匹配，或填整个赛事编号。",
+      "admin"
+    )
+      .input(
+        z.object({
+          query: z.string().trim().max(CEE_TOURNAMENT_LIMITS.titleLength).optional(),
+          finished: z.boolean().optional(),
+          official: z.boolean().optional(),
+          ...page,
+        })
+      )
+      .output(paged(adminTournamentSchema)),
+    get: op("赛事详情：可以修改的基本信息、版本号与对局进度。", "admin", 404)
+      .input(z.object({ tournamentId }))
+      .output(adminTournamentDetailSchema),
+    create: op("新建赛事；`ownerUserId` 是创建者，缺省为自己。", "admin", 404)
+      .input(
+        z.object({
+          info: tournamentInfoSchema,
+          official: z.boolean(),
+          ownerUserId: userId.optional(),
+        })
+      )
+      .output(adminTournamentDetailSchema),
+    update: op(
+      "修改基本信息、官方标记与创建者，打开着的赛事页马上跟着变。`revision` 取自详情，期间别处改过时报 `TOURNAMENT_CHANGED`。",
+      "admin",
+      404,
+      409
+    )
+      .input(
+        z.object({
+          tournamentId,
+          revision: z.number().int().min(1),
+          info: tournamentInfoSchema,
+          official: z.boolean(),
+          ownerUserId: userId,
+        })
+      )
+      .output(adminTournamentDetailSchema),
+    remove: op("删除赛事，连同全部对局记录、选手数据与预测；打过的也能删，不能恢复。", "admin", 404)
+      .input(z.object({ tournamentId }))
+      .output(z.object({ ok: z.literal(true) })),
+  },
   games: {
     list: op("分页查对局记录，可按游戏、房号、参与人过滤。", "admin")
       .input(
@@ -828,5 +923,7 @@ export type AdminAntiCheatAggregate = z.infer<typeof adminAntiCheatAggregateSche
 export type AntiCheatReviewStatus = z.infer<typeof antiCheatReviewStatusSchema>;
 export type AuditEntry = z.infer<typeof auditEntrySchema>;
 export type AdminRoom = z.infer<typeof adminRoomSchema>;
+export type AdminTournament = z.infer<typeof adminTournamentSchema>;
+export type AdminTournamentDetail = z.infer<typeof adminTournamentDetailSchema>;
 export type AdminOverview = z.infer<typeof adminOverviewSchema>;
 export type SentryOverview = z.infer<typeof sentryOverviewSchema>;

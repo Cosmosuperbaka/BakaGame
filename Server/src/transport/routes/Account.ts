@@ -69,14 +69,18 @@ const STATUS_BY_CODE: Record<string, number> = {
   NOT_FOUND: 404,
   ROOM_NOT_FOUND: 404,
   PLAYER_NOT_FOUND: 404,
+  TOURNAMENT_NOT_FOUND: 404,
   RATE_LIMITED: 429,
   NAME_CHANGE_COOLDOWN: 409,
+  TOURNAMENT_CHANGED: 409,
   MAIL_UNAVAILABLE: 503,
   AVATAR_UNAVAILABLE: 503,
   QQ_LOGIN_UNAVAILABLE: 503,
   SONG_UNAVAILABLE: 503,
   ACCOUNT_DISABLED: 503,
   STATUS_EVENTS_DISABLED: 503,
+  TOURNAMENT_DISABLED: 503,
+  TOURNAMENT_UNAVAILABLE: 503,
   SERVICE_UNAVAILABLE: 503,
 };
 
@@ -249,6 +253,21 @@ const createRpcRouter = (
         ),
         kick: adminOnly.admin.rooms.kick.handler(({ context, input }) =>
           admin.kickPlayer(context.userId, input)
+        ),
+      },
+      tournaments: {
+        list: adminOnly.admin.tournaments.list.handler(({ input }) => admin.listTournaments(input)),
+        get: adminOnly.admin.tournaments.get.handler(({ input }) =>
+          admin.getTournament(input.tournamentId)
+        ),
+        create: adminOnly.admin.tournaments.create.handler(({ context, input }) =>
+          admin.createTournament(context.userId, input)
+        ),
+        update: adminOnly.admin.tournaments.update.handler(({ context, input }) =>
+          admin.updateTournament(context.userId, input)
+        ),
+        remove: adminOnly.admin.tournaments.remove.handler(({ context, input }) =>
+          admin.removeTournament(context.userId, input.tournamentId)
         ),
       },
       feedback: {

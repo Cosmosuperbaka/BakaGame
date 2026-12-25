@@ -148,6 +148,69 @@ const updateNotice = (entry: AuditRecord): Clause => {
   return [status ? `把${noticeOf(entry)}改为${status}` : `修改了${noticeOf(entry)}`];
 };
 
+/** 「赛事「…」」；没记标题时说「一个赛事」。 */
+const tournamentOf = ({ detail }: AuditRecord): string => {
+  const title = textOf(detail?.title);
+  return title ? `赛事「${title}」` : "一个赛事";
+};
+
+const createTournament = (entry: AuditRecord): Clause => {
+  const { detail, actor } = entry;
+  const owner = textOf(detail?.owner);
+  const title = `新建了${detail?.official === true ? "官方" : ""}${tournamentOf(entry)}`;
+  // 自己主办的不必再说一遍自己。
+  return owner && owner !== actor?.name
+    ? around(`${title}，交给`, { name: owner }, "主办")
+    : [title];
+};
+
+/** 改动里记的是字段名，几个字段可能是同一回事。 */
+const TOURNAMENT_CHANGES: Record<string, string> = {
+  title: "标题",
+  notice: "公告",
+  startAt: "时间",
+  endAt: "时间",
+  registration: "报名方式",
+  visibility: "谁看得到",
+  official: "官方标记",
+  owner: "创建者",
+};
+const updateTournament = (entry: AuditRecord): Clause => {
+  const { detail } = entry;
+  const changes: unknown[] = Array.isArray(detail?.changes) ? detail.changes : [];
+  const parts = [
+    ...new Set(changes.flatMap((change) => labelIn(TOURNAMENT_CHANGES, change) ?? [])),
+  ];
+  const [only] = parts.length === 1 ? changes : [];
+  const owner = textOf(detail?.owner);
+  if (only === "official")
+    return [
+      detail?.official === true
+        ? `把${tournamentOf(entry)}标为官方`
+        : `取消了${tournamentOf(entry)}的官方标记`,
+    ];
+  if (only === "owner" && owner) return around(`把${tournamentOf(entry)}转给`, { name: owner });
+  return [`修改了${tournamentOf(entry)}${parts.length ? `的${parts.join("、")}` : ""}`];
+};
+
+const TOURNAMENT_THEN: Record<string, string> = {
+  upcoming: "当时还没开始",
+  running: "当时正在进行",
+  finished: "当时已经结束",
+};
+const removeTournament = (entry: AuditRecord): Clause => {
+  const { phase, players } = entry.detail ?? {};
+  return [
+    [
+      `删除了${tournamentOf(entry)}`,
+      labelIn(TOURNAMENT_THEN, phase),
+      typeof players === "number" && players > 0 ? `有 ${players} 名选手` : null,
+    ]
+      .filter(Boolean)
+      .join("，"),
+  ];
+};
+
 /**
  * 每一种操作：筛选里的叫法，与它的那句话（不含操作人）。
  * 与服务端 `AdminService` 的写操作一一对应，顺序就是筛选下拉的顺序。
@@ -179,6 +242,9 @@ const ACTIONS: Record<string, { label: string; say: (entry: AuditRecord) => Clau
   "feedback.reply": { label: "回复反馈", say: () => ["回复了一条反馈"] },
   "feedback.setStatus": { label: "改反馈状态", say: setFeedbackStatus },
   "antiCheat.setStatus": { label: "处理反作弊记录", say: setReviewStatus },
+  "tournament.create": { label: "新建赛事", say: createTournament },
+  "tournament.update": { label: "修改赛事", say: updateTournament },
+  "tournament.remove": { label: "删除赛事", say: removeTournament },
   "statusEvent.create": { label: "发布公告", say: (entry) => [`发布了${noticeOf(entry)}`] },
   "statusEvent.update": { label: "修改公告", say: updateNotice },
   "statusEvent.delete": { label: "删除公告", say: (entry) => [`删除了${noticeOf(entry)}`] },

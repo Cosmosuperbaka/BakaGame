@@ -114,6 +114,36 @@ export class AccountService {
     return (await this.findUser(userId))?.name ?? null;
   }
 
+  /** 账号在锦标赛里的身份：是不是管理员、能不能办赛、QQ 号与昵称；账号不存在或被封禁为 null。 */
+  async identityOf(userId: string): Promise<{
+    admin: boolean;
+    builder: boolean;
+    qqNumber: string | null;
+    name: string;
+  } | null> {
+    const row = await this.findUser(userId);
+    // 封禁只删登录会话，已经建立的连接还带着账号，要在这里拦住。
+    if (!row || row.banned) return null;
+    const badges = await this.options.badges.badgesOf(userId);
+    return {
+      admin: row.role === "admin",
+      builder: badges.some(({ kind }) => kind === "builder"),
+      qqNumber: row.qqNumber ?? null,
+      name: row.name,
+    };
+  }
+  /** 这些 QQ 号各是哪个账号；没注册的与被封禁的不在结果里。 */
+  async idsOfQqNumbers(qqNumbers: readonly string[]): Promise<Map<string, string>> {
+    if (!qqNumbers.length) return new Map();
+    const { adapter } = await this.options.auth.$context;
+    const rows = await adapter.findMany<AccountRow>({
+      model: "user",
+      where: [{ field: "qqNumber", operator: "in", value: [...qqNumbers] }],
+      limit: qqNumbers.length,
+    });
+    return new Map(rows.flatMap((row) => (row.banned ? [] : [[row.qqNumber!, row.id]])));
+  }
+
   /** 把指定 QQ 号对应的已注册账号提升为管理员；尚未注册的在建号钩子里按同一名单处理。 */
   async promoteAdmins(qqNumbers: readonly string[]): Promise<void> {
     if (!qqNumbers.length) return;

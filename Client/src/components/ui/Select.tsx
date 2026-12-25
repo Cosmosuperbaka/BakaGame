@@ -43,7 +43,7 @@ const SelectTrigger = React.forwardRef<
       type="button"
       {...headerTappable}
       className={cn(
-        "group/select field-frame flex h-9 w-full cursor-pointer items-center justify-between gap-2 whitespace-nowrap rounded-md bg-background px-3 py-2 text-sm placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+        "group/select field-frame flex h-9 w-full cursor-pointer items-center justify-between gap-2 whitespace-nowrap rounded-md bg-background px-3 py-2 text-sm placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate",
         className
       )}
     >
@@ -113,8 +113,10 @@ const SelectContent = React.forwardRef<
     // Radix 卸载后把焦点还给触发框；收起途中玩家已经点进别处（输入框、按钮）时焦点留在那里，不被拉回。
     const handleCloseAutoFocus = (event: Event) => {
       onCloseAutoFocus?.(event);
+      // 停在弹窗容器上的不算：那是选项消失后弹窗的焦点陷阱接住的，不是玩家点过去的。
       const active = document.activeElement;
-      if (active && active !== document.body) event.preventDefault();
+      const resting = !active || active === document.body || active.matches("[role$=dialog]");
+      if (!resting) event.preventDefault();
     };
     return (
       <SelectPrimitive.Portal>

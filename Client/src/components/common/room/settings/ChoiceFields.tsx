@@ -96,7 +96,8 @@ export function SettingSelect({
         onValueChange={(next) => onChange(next === EMPTY_VALUE ? "" : next)}
         disabled={disabled}
       >
-        <SelectTrigger id={id}>
+        {/* 长选项在框内截断，不把这一列撑宽。 */}
+        <SelectTrigger id={id} className="min-w-0">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

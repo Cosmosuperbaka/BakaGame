@@ -1,8 +1,12 @@
 import { adminKeys, type AdminInput } from "@/lib/AdminQueries";
 import { api } from "@/lib/Api";
-import { invalidateQueries, writeQuery } from "@/lib/QueryCache";
+import { dropQuery, invalidateQueries, writeQuery } from "@/lib/QueryCache";
 import { invalidatePublicProfile } from "@/lib/ProfileCache";
-import type { AdminFeedbackDetail, AdminRuntimeSetting } from "@bakagame/shared";
+import type {
+  AdminFeedbackDetail,
+  AdminRuntimeSetting,
+  AdminTournamentDetail,
+} from "@bakagame/shared";
 
 /**
  * 管理后台的全部写操作，以及每一个会让哪些读取变旧。
@@ -103,6 +107,22 @@ export const adminWrites = {
       detailOf(adminKeys.antiCheatHistory, id),
       adminKeys.overview,
     ]
+  ),
+
+  createTournament: write(
+    (input: AdminInput["tournaments"]["create"]) => api.admin.tournaments.create(input),
+    () => [adminKeys.tournaments]
+  ),
+  updateTournament: write(
+    (input: AdminInput["tournaments"]["update"]) => api.admin.tournaments.update(input),
+    () => [adminKeys.tournaments],
+    ({ tournamentId }, detail) =>
+      writeQuery<AdminTournamentDetail>(detailOf(adminKeys.tournament, tournamentId), () => detail)
+  ),
+  removeTournament: write(
+    (input: AdminInput["tournaments"]["remove"]) => api.admin.tournaments.remove(input),
+    () => [adminKeys.tournaments],
+    ({ tournamentId }) => dropQuery(detailOf(adminKeys.tournament, tournamentId))
   ),
 
   createStatusEvent: write(

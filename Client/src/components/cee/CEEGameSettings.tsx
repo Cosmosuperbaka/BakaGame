@@ -9,11 +9,11 @@ import { useCEEAction } from "@/hooks/UseCEEAction";
 import { saveRoomSettingsMemory } from "@/lib/RoomSettingsMemory";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
 import { ceePresets } from "./CEEPresets";
-import { waitingSnapshotOf } from "./CEEWaitingSave";
+import { rememberedSettings, waitingSnapshotOf, withClues } from "./CEEWaitingSave";
 import { CEEGuessPanel } from "./CEEGuessPanel";
 import { CEEQuestionPanel } from "./CEEQuestionPanel";
 import { SETTINGS_FILE_LIMIT } from "./CEESettingOptions";
-import { settingsValidationMessage, summaries } from "./CEESettingsRules";
+import { directorySyncNotice, settingsValidationMessage, summaries } from "./CEESettingsRules";
 import { useSettingsDraft } from "@/hooks/UseSettingsDraft";
 import { useCopyFeedback } from "@/hooks/UseCopyFeedback";
 import { bakaClientType } from "@/lib/BakaChannel";
@@ -68,8 +68,7 @@ export function CEEGameSettings({
   const presets = useMemo(() => ceePresets(), []);
   const values = readOnly ? settings : draft;
   const subjects = useCEESubjectNames(values.addedSubjects);
-  const change = <K extends keyof CEESettings>(key: K, value: CEESettings[K]) =>
-    setDraft((current) => ({ ...current, [key]: value }));
+  const patch = (next: Partial<CEESettings>) => setDraft((current) => ({ ...current, ...next }));
 
   const validation = readOnly ? "" : settingsValidationMessage(draft, syncedIndexId);
 
@@ -84,9 +83,7 @@ export function CEEGameSettings({
       await useCEEStore.getState().sendCommand("cee.room.settings", { settings: next });
       return next;
     },
-    // MCP 接入是房间级开关，不进下次建房的记忆。
-    remember: (next) =>
-      saveRoomSettingsMemory("cee", { settings: { ...next, allowAgents: false } }),
+    remember: (next) => saveRoomSettingsMemory("cee", { settings: rememberedSettings(next) }),
     onError: (error) => useCEEStore.getState().reportError(error),
   });
 
@@ -94,13 +91,14 @@ export function CEEGameSettings({
     const result = await run("cee.directory.import", { indexId });
     if (!result) return;
     setSyncedIndex({ epoch, id: indexId });
-    setDirectoryNotice(
-      `已同步 ${result.subjectIds.length} 部作品${result.missingSubjectIds.length ? `，缺失 ${result.missingSubjectIds.length} 部` : ""}`
-    );
+    setDirectoryNotice(directorySyncNotice(result));
   };
   const applyPreset = (name: string) => {
-    // 预设只换玩法规则，出题方式是房主对这间房的选择，原样保留。
-    const next = { ...structuredClone(presets[name]), answerMode: draft.answerMode };
+    // 预设只换玩法规则，出题方式与比赛线索是房主对这间房的选择，原样保留。
+    const next = withClues(
+      { ...structuredClone(presets[name]), answerMode: draft.answerMode },
+      draft.competitionClues
+    );
     setDraft(next);
     setPresetName(name);
     setFileError("");
@@ -129,7 +127,9 @@ export function CEEGameSettings({
       if (file.size > SETTINGS_FILE_LIMIT) throw new Error("配置文件过大");
       // 设置文件按 schema 校验，校验库只在真正导入文件时才加载，不进首屏包。
       const { parseCEESettings } = await loadChunk(() => import("@bakagame/shared"));
-      setDraft(parseCEESettings(JSON.parse(await file.text()) as unknown));
+      const imported = parseCEESettings(JSON.parse(await file.text()) as unknown);
+      // 原版房没有比赛线索：文件里带着也不进草稿，否则标签与提示被收起，却没有开关能关掉它。
+      setDraft(source === "native" ? imported : withClues(imported, null));
       setPresetName("");
       setFileError("");
     } catch (failure) {
@@ -169,17 +169,17 @@ export function CEEGameSettings({
 
       <CEEQuestionPanel
         values={values}
-        draft={draft}
-        setDraft={setDraft}
-        change={change}
+        onPatch={patch}
         readOnly={readOnly}
         summary={summary.question}
         open={questionOpen}
         onOpenChange={setQuestionOpen}
         subjects={subjects}
-        directoryNotice={directoryNotice}
-        syncDirectory={syncDirectory}
-        pending={pending}
+        directory={{
+          notice: directoryNotice,
+          syncing: pending.has("cee.directory.import"),
+          sync: (indexId) => void syncDirectory(indexId),
+        }}
         presets={presets}
         presetName={presetName}
         fileError={fileError}
@@ -192,9 +192,10 @@ export function CEEGameSettings({
 
       <CEEGuessPanel
         values={values}
-        draft={draft}
-        change={change}
+        onPatch={patch}
+        onCluesChange={(clues) => setDraft((current) => withClues(current, clues))}
         readOnly={readOnly}
+        native={source === "native"}
         summary={summary.guess}
         open={guessOpen}
         onOpenChange={setGuessOpen}

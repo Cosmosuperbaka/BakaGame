@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Check } from "lucide-react";
+import type { CEEFeedbackColumns } from "@/components/cee/CEEComparison";
 import { CEEFeedbackTable } from "@/components/cee/CEEFeedbackTable";
 import { CEEGuessNameList } from "@/components/cee/CEEGuessNameList";
 import { CEEMarks } from "@/components/cee/CEEMarks";
@@ -12,10 +13,13 @@ import { cn } from "@/lib/Utils";
 /** 一组出手：有反馈的进猜测表，旧记录里只有名字的列成清单。 */
 export function CEEPicks({
   picks,
+  columns,
   showRound,
   emptyText,
 }: {
   picks: readonly CEEReplayPick[];
+  /** 放行的列；缺省给完整反馈。 */
+  columns?: CEEFeedbackColumns;
   showRound: boolean;
   emptyText: string;
 }) {
@@ -24,7 +28,12 @@ export function CEEPicks({
   return (
     <>
       {guesses.length || !nameless.length ? (
-        <CEEFeedbackTable guesses={guesses} showRound={showRound} emptyText={emptyText} />
+        <CEEFeedbackTable
+          guesses={guesses}
+          columns={columns}
+          showRound={showRound}
+          emptyText={emptyText}
+        />
       ) : null}
       {nameless.length ? <CEEGuessNameList guesses={nameless} /> : null}
     </>
@@ -39,6 +48,7 @@ export function CEEGuessBoard({
   board,
   open,
   maxAttempts,
+  columns,
   syncMode = false,
   markId,
 }: {
@@ -46,6 +56,7 @@ export function CEEGuessBoard({
   /** 猜中的那一次是否摆出来。 */
   open: boolean;
   maxAttempts: number | null;
+  columns?: CEEFeedbackColumns;
   syncMode?: boolean;
   /** 同一屏里的几张表共用一个，标记才能在它们之间滑动。 */
   markId: string;
@@ -100,7 +111,7 @@ export function CEEGuessBoard({
         ) : null}
       </AnimatePresence>
       {solved && visible.length === 0 ? null : (
-        <CEEPicks picks={visible} showRound={syncMode} emptyText="还没有出手" />
+        <CEEPicks picks={visible} columns={columns} showRound={syncMode} emptyText="还没有出手" />
       )}
     </section>
   );

@@ -6,6 +6,7 @@ import { useCopyFeedback } from "@/hooks/UseCopyFeedback";
 import { useMeasuredWidth } from "@/hooks/UseMeasuredHeight";
 import { readoutSwap } from "@/lib/motion/NamedMoves";
 import { spring } from "@/lib/motion/Transitions";
+import { siteOrigin } from "@/lib/SiteOrigin";
 import { cn } from "@/lib/Utils";
 
 /** 等待页的房间链接：展示完整地址并一键复制，复制失败交给调用方提示。 */
@@ -14,7 +15,7 @@ export function RoomLinkShare({ path, onCopyError }: { path: string; onCopyError
   const copied = copiedKey !== null;
   const labelRef = useRef<HTMLSpanElement>(null);
   const labelWidth = useMeasuredWidth(labelRef);
-  const shareUrl = `${window.location.origin}${path}`;
+  const shareUrl = `${siteOrigin()}${path}`;
 
   const handleCopy = async () => {
     if (!(await copy(shareUrl))) onCopyError();

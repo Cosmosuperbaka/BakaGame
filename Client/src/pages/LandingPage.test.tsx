@@ -179,22 +179,14 @@ describe("LandingPage", () => {
     expect(screen.queryByText(/反作弊/)).not.toBeInTheDocument();
   });
 
-  it("开放猜角色多人模式与排位赛，锦标赛保留未上线状态", () => {
+  it("猜角色的多人模式、排位赛与锦标赛都能进", () => {
     renderLandingPage();
 
     const ceeEntry = screen.getByTestId("game-entry-animecharguessr");
     const songEntry = screen.getByTestId("game-entry-songuessr");
     expect(ceeEntry).toBeInTheDocument();
-    expect(ceeEntry.querySelector("[aria-disabled='true']")).toBeInTheDocument();
-    expect(within(ceeEntry).getAllByText("即将上线")).toHaveLength(1);
-
-    expect(within(ceeEntry).getByRole("link", { name: /多人模式/ })).toBeEnabled();
-    expect(within(ceeEntry).getByRole("link", { name: /排位赛/ })).toBeEnabled();
-    expect(within(ceeEntry).getByText("多人模式")).toBeInTheDocument();
-    expect(within(ceeEntry).getByText("锦标赛")).toBeInTheDocument();
-
-    // Songuessr 两个子模式都已开放，不应再出现即将上线角标
-    expect(within(songEntry).queryByText("即将上线")).not.toBeInTheDocument();
+    expect(ceeEntry.querySelector("[aria-disabled='true']")).not.toBeInTheDocument();
+    expect(screen.queryByText("即将上线")).not.toBeInTheDocument();
 
     // 可用入口都是真链接：抓取器、中键与「在新标签页打开」都拿得到地址。
     expect(screen.getByRole("link", { name: /Who is Faker/ })).toHaveAttribute(
@@ -209,6 +201,10 @@ describe("LandingPage", () => {
       "href",
       "/cee/ranked"
     );
+    expect(within(ceeEntry).getByRole("link", { name: /锦标赛/ })).toHaveAttribute(
+      "href",
+      "/cee/tournament"
+    );
     expect(within(songEntry).getByRole("link", { name: /单人模式/ })).toHaveAttribute(
       "href",
       "/songuessr/solo"
@@ -217,7 +213,14 @@ describe("LandingPage", () => {
     expect(within(songEntry).getByRole("link", { name: /单人模式/ })).toBeInTheDocument();
   });
 
-  it("入口胶囊左端带玩法图标：开始、单人、多人、排位各一种，进不去的换成状态图标", () => {
+  it("入口胶囊左端带玩法图标：开始、单人、多人、排位、锦标赛各一种，进不去的换成状态图标", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ ...OPEN_SITE_FEATURES, ceeMultiplayerEntry: false }),
+      }))
+    );
     renderLandingPage();
 
     const iconOf = (element: HTMLElement) =>
@@ -230,14 +233,14 @@ describe("LandingPage", () => {
     expect(iconOf(within(song).getByRole("link", { name: /单人模式/ }))).toBe("lucide-user-round");
     expect(iconOf(within(song).getByRole("link", { name: /多人模式/ }))).toBe("lucide-users-round");
     expect(iconOf(within(cee).getByRole("link", { name: /排位赛/ }))).toBe("lucide-medal");
+    expect(iconOf(within(cee).getByRole("link", { name: /锦标赛/ }))).toBe("lucide-trophy");
     expect(iconOf(within(screen.getByTestId("game-entry-mystery-1")).getByRole("button"))).toBe(
       "lucide-play"
     );
-    // 还没上线的锦标赛不画奖杯：色块换成虚线框里的时钟，和能进的入口一眼分开。
-    const tournament = within(cee)
-      .getByText("锦标赛", { selector: "span" })
-      .closest("[aria-disabled]");
-    expect(iconOf(tournament as HTMLElement)).toBe("lucide-clock");
+    // 关掉的入口不画玩法图标：色块换成虚线框里的暂停，和能进的入口一眼分开。
+    await waitFor(() => expect(within(cee).getByText("暂时关闭")).toBeInTheDocument());
+    const closed = within(cee).getByText("多人模式").closest("[aria-disabled]");
+    expect(iconOf(closed as HTMLElement)).toBe("lucide-circle-pause");
   });
 
   it("六款游戏排在同一面海报墙里，神秘游戏的海报与正式游戏一样", () => {
@@ -343,10 +346,9 @@ describe("LandingPage", () => {
     await user.click(rankedLabel);
     expect(window.location.pathname).toBe("/");
 
-    // 同卡其它入口照常：多人模式可点，锦标赛仍是「即将上线」，两种不可用态不混用文案。
+    // 同卡其它入口照常可点。
     expect(within(ceeEntry).getByRole("link", { name: /多人模式/ })).toBeEnabled();
-    expect(within(ceeEntry).getByText("锦标赛")).toBeInTheDocument();
-    expect(within(ceeEntry).getByText("即将上线")).toBeInTheDocument();
+    expect(within(ceeEntry).getByRole("link", { name: /锦标赛/ })).toBeEnabled();
   });
 
   it("后台临时关掉谁是卧底和猜歌单人后，入口原位置灰，其余模式照常", async () => {

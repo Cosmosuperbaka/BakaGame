@@ -23,7 +23,7 @@ export {
   qqEmailOf,
 } from "./Account";
 export { PAGE_REATTACH_GRACE_MS, SITE_PAGE_ACTIONS, isAgentPagePath } from "./AgentPages";
-export { badgeDescriptionOf, badgeLabelOf } from "./Badges";
+export { BADGE_LABELS, MANUAL_BADGE_KINDS, badgeDescriptionOf, badgeLabelOf } from "./Badges";
 export { BANGUMI_MAINTENANCE_LABELS } from "./BangumiMirrorValues";
 export { ceeGuessResultLabel } from "./CEEGuessResult";
 export { createDefaultCEESettings } from "./CEEDefaults";
@@ -37,6 +37,44 @@ export {
   ceeRankedTier,
 } from "./CEERankedValues";
 export { CEE_RANKED_SEASONS } from "./CEERankedSeasons";
+export {
+  ceeTournamentCutsOf,
+  ceeTournamentDrawOrder,
+  ceeTournamentDrawRounds,
+  ceeTournamentStageSize,
+  ceeTournamentUntilOptions,
+  hasCEETournamentThirdPlace,
+  isCEETournamentBracket,
+  planCEETournament,
+  planCEETournamentSwiss,
+  shareCEETournament,
+  ceeTournamentLineageOf,
+} from "./CEETournamentPlan";
+export {
+  CEE_TOURNAMENT_METRICS,
+  CEE_TOURNAMENT_RATING_SMOOTHING,
+  CEE_TOURNAMENT_RATING_WEIGHTS,
+  ceeTournamentBaseline,
+  ceeTournamentMetricOf,
+  rateCEETournament,
+  ceeTournamentQuestionFloor,
+  isCEETournamentAverageMetric,
+  sumCEETournamentStats,
+  totalCEETournamentStats,
+  unpackCEETournamentLines,
+} from "./CEETournamentStats";
+export {
+  CEE_TOURNAMENT_CLUES,
+  CEE_TOURNAMENT_FORMATS,
+  CEE_TOURNAMENT_ID,
+  CEE_TOURNAMENT_LIMITS,
+  CEE_TOURNAMENT_PURSE,
+  CEE_TOURNAMENT_REGISTRATION_MODES,
+  CEE_TOURNAMENT_SCORING,
+  CEE_TOURNAMENT_STAFF,
+  CEE_TOURNAMENT_VISIBILITIES,
+  ceeTournamentPayout,
+} from "./CEETournamentValues";
 export { CLIENT_CHAT_WINDOW, mergeChatWindow } from "./ChatWindow";
 export { CLIENT_UA_UNKNOWN, parseClientUserAgent } from "./ClientUserAgent";
 export { GAME_ROUTES, gameOfPath, roomIdOfPath } from "./GameRoutes";

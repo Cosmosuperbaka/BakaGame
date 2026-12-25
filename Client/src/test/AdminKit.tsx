@@ -35,6 +35,13 @@ const admin = vi.hoisted(() => ({
   feedback: { list: vi.fn(), get: vi.fn(), reply: vi.fn(), setStatus: vi.fn() },
   antiCheat: { list: vi.fn(), history: vi.fn(), setStatus: vi.fn() },
   games: { list: vi.fn(), get: vi.fn() },
+  tournaments: {
+    list: vi.fn(),
+    get: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    remove: vi.fn(),
+  },
   statusEvents: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
   audit: { list: vi.fn() },
   settings: { list: vi.fn(), set: vi.fn() },
@@ -172,6 +179,7 @@ beforeEach(() => {
   admin.feedback.list.mockResolvedValue(nothing);
   admin.antiCheat.list.mockResolvedValue(nothing);
   admin.games.list.mockResolvedValue(nothing);
+  admin.tournaments.list.mockResolvedValue(nothing);
   admin.statusEvents.list.mockResolvedValue(nothing);
   admin.audit.list.mockResolvedValue(nothing);
   admin.settings.list.mockResolvedValue({ items: [] });
