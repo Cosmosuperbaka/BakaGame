@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SnowEngine } from "./SnowEngine";
+import { SnowGround, type SnowTrack } from "./SnowGround";
 
 const createContext = () => {
   const clearRect = vi.fn();
@@ -17,6 +18,7 @@ const createContext = () => {
 let back: ReturnType<typeof createContext>;
 let front: ReturnType<typeof createContext>;
 let engine: SnowEngine;
+let tracks: Set<SnowTrack>;
 
 beforeEach(() => {
   back = createContext();
@@ -24,7 +26,8 @@ beforeEach(() => {
   // 贴图在 jsdom 里取不到二维上下文，引擎照样能跑，只是贴图为空
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   let seed = 0;
-  engine = new SnowEngine(back.context, front.context, () => {
+  tracks = new Set();
+  engine = new SnowEngine(back.context, front.context, new SnowGround(tracks), () => {
     seed = (seed * 16807 + 11) % 2147483647;
     return seed / 2147483647;
   });
@@ -35,6 +38,10 @@ beforeEach(() => {
     foot: "blue",
     edge: "gray",
     shadow: "black",
+    carrot: "orange",
+    carrotShade: "red",
+    twig: "brown",
+    coal: "black",
   });
 });
 
@@ -173,6 +180,52 @@ it("碎雪顺着指针的方向飞", () => {
   };
   engine.setDensity("lobby");
   expect(landing(1500) - landing(-1500)).toBeGreaterThan(60);
+});
+
+describe("碎雪落地", () => {
+  /** 一条横贯 (0, `y`) 的边线，记下落在上面的雪。 */
+  const addTrack = (y: number) => {
+    const landed: number[] = [];
+    const track: SnowTrack = {
+      edge: () => ({ left: 0, right: 800, y }),
+      scoop: () => 0,
+      pile: (_, area) => landed.push(area),
+      maxRadius: 20,
+    };
+    tracks.add(track);
+    return { track, total: () => landed.reduce((sum, area) => sum + area, 0) };
+  };
+  const burst = { x: 300, y: 100, width: 60, area: 600, speed: 0 };
+
+  it("落在下面最先碰到的边线上积起来，扫掉多少就积多少", () => {
+    engine.resize(800, 600, 1);
+    const upper = addTrack(200);
+    const lower = addTrack(300);
+    engine.bits.shed(burst);
+    for (let index = 0; index < 60; index += 1) engine.step(0.02);
+    expect(engine.bits.count).toBe(0);
+    expect(upper.total()).toBeCloseTo(600);
+    expect(lower.total()).toBe(0);
+  });
+
+  it("从一条边线上扫下来的不会又落回这条边线，从它前面掉到下一条", () => {
+    engine.resize(800, 600, 1);
+    const upper = addTrack(100);
+    const lower = addTrack(200);
+    engine.bits.shed({ ...burst, past: upper.track });
+    for (let index = 0; index < 60; index += 1) engine.step(0.02);
+    expect(upper.total()).toBe(0);
+    expect(lower.total()).toBeCloseTo(600);
+  });
+
+  it("落空的半路消散，不出画面两侧", () => {
+    engine.resize(800, 600, 1);
+    engine.bits.shed({ ...burst, x: 790, width: 10, speed: 3000 });
+    engine.step(0.05);
+    engine.draw();
+    for (let index = 0; index < 40; index += 1) engine.step(0.05);
+    expect(engine.bits.count).toBe(0);
+  });
 });
 
 it("扫落的碎雪画在前景，消散后把前景清干净就不再碰它", () => {

@@ -9,6 +9,10 @@
   --snow-foot: oklch(0.86 0.03 247);
   --snow-edge: oklch(0.7 0.05 248 / 0.5);
   --snow-shadow: oklch(0.45 0.06 255 / 0.15);
+  --snow-carrot: oklch(0.72 0.17 52);
+  --snow-carrot-shade: oklch(0.6 0.16 45);
+  --snow-twig: oklch(0.42 0.05 55);
+  --snow-coal: oklch(0.27 0.015 260);
 }
 
 :root.dark {
@@ -18,6 +22,11 @@
   --snow-foot: oklch(0.72 0.03 250);
   --snow-edge: oklch(0.98 0.005 245 / 0.4);
   --snow-shadow: oklch(0.12 0.03 260 / 0.28);
+  --snow-carrot: oklch(0.7 0.155 52);
+  --snow-carrot-shade: oklch(0.57 0.14 45);
+  /* 暗色页面上树枝要比底色亮，否则手臂看不见 */
+  --snow-twig: oklch(0.55 0.055 60);
+  --snow-coal: oklch(0.24 0.015 260);
 }
 
 .snow-field {
@@ -37,6 +46,42 @@
 /* 压在页面内容上，低于抽屉、弹窗与提示。 */
 .snow-field-front {
   z-index: var(--z-index-panel);
+}
+
+/* 雪球的把手：层本身不接指针，只有盖在雪球上的几小块接。 */
+.snow-grips {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-index-panel);
+  overflow: clip;
+  pointer-events: none;
+}
+
+.snow-grip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  cursor: grab;
+  pointer-events: auto;
+  /* 只有按在雪球上的手指是在搬雪球，别处照常滚动页面 */
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.snow-grip:active {
+  cursor: grabbing;
+}
+
+/* 手指比雪球粗：触屏上往外多认一圈 */
+@media (pointer: coarse) {
+  .snow-grip::before {
+    position: absolute;
+    inset: -12px;
+    border-radius: 50%;
+    content: "";
+  }
 }
 
 /* 零高度的定位条，不参与父元素的布局；雪画在它的上方，向下只搭过边线一两像素。 */

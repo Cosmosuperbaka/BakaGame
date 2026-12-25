@@ -27,6 +27,9 @@ beforeEach(() => {
       setTransform: vi.fn(),
       translate: vi.fn(),
       rotate: vi.fn(),
+      scale: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
       beginPath: vi.fn(),
       closePath: vi.fn(),
       lineTo: vi.fn(),
@@ -88,23 +91,37 @@ describe("积雪", () => {
         : new DOMRect(40, 100, 320, 0);
     });
   };
-  const glide = (container: HTMLElement, points: ReadonlyArray<readonly [number, number]>) => {
-    for (const [clientX, clientY] of points)
-      fireEvent(container, new MouseEvent("pointermove", { bubbles: true, clientX, clientY }));
+  let at = 0;
+  /** 依次移到这些位置，每两处之间隔 `gap` 毫秒。 */
+  const glide = (
+    container: Element,
+    points: ReadonlyArray<readonly [number, number]>,
+    gap: number
+  ) => {
+    for (const [clientX, clientY] of points) {
+      at += gap;
+      const event = new MouseEvent("pointermove", { bubbles: true, clientX, clientY });
+      Object.defineProperties(event, { timeStamp: { value: at }, pointerId: { value: 1 } });
+      fireEvent(container, event);
+    }
   };
   /** 竖着从 `from` 划到 `to`。 */
   const sweep = (container: HTMLElement, x: number, from: number, to: number) =>
     glide(
       container,
-      Array.from({ length: 9 }, (_, index) => [x, from + ((to - from) * index) / 8] as const)
+      Array.from({ length: 9 }, (_, index) => [x, from + ((to - from) * index) / 8] as const),
+      16
     );
-  /** 横着从 `from` 划到 `to`，每一步都让落雪走一帧。 */
-  const roll = (container: HTMLElement, y: number, from: number, to: number) => {
+  /** 横着从 `from` 划到 `to`，每一步都让落雪走一帧；`gap` 越小划得越快。 */
+  const roll = (container: HTMLElement, y: number, from: number, to: number, gap = 32) => {
     for (let index = 0; index <= 16; index += 1) {
-      glide(container, [[from + ((to - from) * index) / 16, y]]);
+      glide(container, [[from + ((to - from) * index) / 16, y]], gap);
       frame();
     }
   };
+  beforeEach(() => {
+    at += 10_000;
+  });
   let clock = 0;
   const frame = () =>
     act(() => {
@@ -151,7 +168,7 @@ describe("积雪", () => {
     expect(outline(container)).toBe(full);
   });
 
-  it("横着划过滚起雪球，只铲掉滚过的一段；还没划到的地方原样不动", () => {
+  it("横着慢慢推滚起雪球，只铲掉滚过的一段；还没划到的地方原样不动", () => {
     stubMatchMedia(false);
     placeLedge();
     const { container } = render(<Host snowing />);
@@ -167,6 +184,58 @@ describe("积雪", () => {
     const rested = outline(container);
     for (let index = 0; index < 5; index += 1) frame();
     expect(outline(container)).toBe(rested);
+  });
+
+  it("横着一把扫过去是扫雪：划过的一段都没了，不起雪球", () => {
+    stubMatchMedia(false);
+    placeLedge();
+    const { container } = render(<Host snowing />);
+    const full = outline(container)!;
+    roll(container, 92, 60, 340, 8);
+    const swept = outline(container)!;
+    expect(swept.length).toBeLessThan(full.length / 2);
+    for (let index = 0; index < 10; index += 1) frame();
+    expect(container.querySelector(".snow-grip")).toBeNull();
+  });
+
+  it("雪球能抓起来：拿在手里时划过积雪不扫也不滚，松手落回来", () => {
+    stubMatchMedia(false);
+    placeLedge();
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    const { container } = render(<Host snowing />);
+    roll(container, 92, 60, 240);
+    for (let index = 0; index < 60; index += 1) frame();
+    const grip = container.querySelector<HTMLElement>(".snow-grip")!;
+    expect(grip.closest("[aria-hidden]")).not.toBeNull();
+    const rested = grip.style.transform;
+    const press = (type: string, clientX: number, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 });
+      Object.defineProperty(event, "pointerId", { value: 1 });
+      fireEvent(grip, event);
+    };
+    press("pointerdown", 230, 90);
+    glide(grip, [[230, 80]], 16);
+    frame();
+    const before = outline(container);
+    glide(
+      grip,
+      [
+        [230, 60],
+        [230, 110],
+        [250, 95],
+        [260, 40],
+      ],
+      16
+    );
+    for (let index = 0; index < 10; index += 1) frame();
+    expect(outline(container)).toBe(before);
+    expect(grip.style.transform).not.toBe(rested);
+    press("pointerup", 260, 40);
+    for (let index = 0; index < 60; index += 1) frame();
+    // 落回边线上：把手的下沿正好在 y = 100
+    const top = Number(/, (.+)px\)/.exec(grip.style.transform)![1]);
+    expect(Math.abs(top + parseFloat(grip.style.height) - 100)).toBeLessThan(1.5);
+    expect(container.querySelectorAll(".snow-grip")).toHaveLength(1);
   });
 
   it("手指抹过也能扫掉，扫雪不拦截下面的点击", () => {

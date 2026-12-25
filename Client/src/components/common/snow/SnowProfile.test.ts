@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
-import { ledgeGrowth, snowSweep } from "@/lib/motion/Snowfall";
+import { ledgeGrowth, snowPile, snowSweep } from "@/lib/motion/Snowfall";
 import {
   bodyPath,
   coveredProfile,
   crestPath,
+  pileCover,
   refillCover,
   snowProfile,
   sweepCover,
@@ -64,4 +65,66 @@ it("扫净后先空一会儿，再积回原来的厚度", () => {
   expect(height).toBeGreaterThan(0);
   expect(height).toBeLessThan(heightAt(samples, 140));
   expect(refillCover(cover, ledgeGrowth.refill * 1.2)).toBeNull();
+});
+
+/** 轮廓下面的面积（平方像素）。 */
+const areaUnder = (samples: readonly SnowSample[]) =>
+  samples.slice(1).reduce((sum, { x, height }, index) => {
+    const before = samples[index]!;
+    return sum + ((x - before.x) * (height + before.height)) / 2;
+  }, 0);
+
+it("落下来的雪堆成中间高两边低的一堆，落多少就多出多少", () => {
+  const samples = snowProfile(600, 5, "ground");
+  const { cover } = sweepCover(samples, null, 0, 600);
+  const heap = coveredProfile(
+    samples,
+    pileCover(samples, cover, { at: 300, area: 800, spread: 50 }, "ground")
+  );
+  expect(areaUnder(heap)).toBeCloseTo(800, -1);
+  expect(heightAt(heap, 300)).toBeGreaterThan(heightAt(heap, 270));
+  expect(heightAt(heap, 270)).toBeGreaterThan(heightAt(heap, 255));
+  expect(heightAt(heap, 420)).toBe(0);
+});
+
+it("堆到上限就向两边摊开，靠着端点的一堆往里折，都不少雪", () => {
+  const samples = snowProfile(600, 5, "ground");
+  const { cover } = sweepCover(samples, null, 0, 600);
+  for (const [at, area] of [
+    [300, 4000],
+    [598, 900],
+    [0, 900],
+  ] as const) {
+    const heap = coveredProfile(
+      samples,
+      pileCover(samples, cover, { at, area, spread: 40 }, "ground")
+    );
+    expect(peak(heap)).toBeLessThanOrEqual(snowPile.ceiling.ground);
+    expect(areaUnder(heap)).toBeGreaterThan(area * 0.95);
+    expect(areaUnder(heap)).toBeLessThan(area * 1.05);
+  }
+});
+
+it("堆在卡片上的雪到了圆角照样收薄；再扫一把连新落的一起扫走", () => {
+  const samples = snowProfile(360, 5, "card");
+  const piled = pileCover(samples, null, { at: 355, area: 900, spread: 40 }, "card");
+  const heap = coveredProfile(samples, piled);
+  expect(heap.at(-1)!.height).toBe(0);
+  expect(areaUnder(heap)).toBeGreaterThan(areaUnder(samples) + 300);
+  const swept = sweepCover(samples, piled, 250, 360);
+  expect(swept.removed).toBeGreaterThan(sweepCover(samples, null, 250, 360).removed + 200);
+  expect(heightAt(coveredProfile(samples, swept.cover), 300)).toBe(0);
+});
+
+it("雪堆慢慢塌平，表面的疙瘩先抹掉，最后完全融进原来的雪", () => {
+  const samples = snowProfile(600, 5, "ground");
+  let cover = pileCover(samples, null, { at: 300, area: 200, spread: 10 }, "ground");
+  const before = peak(cover.piled.map((height) => ({ height })));
+  for (let index = 0; index < 20; index += 1) cover = refillCover(cover, 0.08)!;
+  expect(peak(cover.piled.map((height) => ({ height })))).toBeLessThan(before * 0.8);
+  let rounds = 0;
+  for (let left: typeof cover | null = cover; left && rounds < 1000; rounds += 1)
+    left = refillCover(left, 0.5);
+  expect(rounds).toBeGreaterThan(20);
+  expect(rounds).toBeLessThan(400);
 });

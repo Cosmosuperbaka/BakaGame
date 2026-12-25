@@ -9,7 +9,9 @@ export interface SnowPath {
 export interface SnowStroke extends SnowPath {
   /** 横向速度（像素每秒），向右为正。 */
   speed: number;
-  /** 横着划是滚雪球，竖着划是扫雪；刚开始动、还看不出方向时为 null。 */
+  /** 不分方向有多快（像素每秒），取最近一小会儿的平均。 */
+  pace: number;
+  /** 横着慢慢挪是滚雪球；竖着划、或者横着一把扫过去都是扫雪；刚开始动、还看不出来时为 null。 */
   gesture: "roll" | "sweep" | null;
   target: EventTarget | null;
 }
@@ -22,6 +24,12 @@ const HEADING_SPAN = 24;
 const HEADING_MIN = 5;
 /** 横向要比竖向多出这么多倍才算开始滚；已经在滚的，竖向超过横向才算停。 */
 const ROLL_BIAS = 1.5;
+/** 横着挪得比这慢（像素每秒）才是在推雪球；已经在推的放宽一些，手上快慢不匀不会断。 */
+const ROLL_PACE = { start: 560, keep: 860 };
+/** 要这样慢慢挪出这么长一段才开始推：一把扫过去的起手与收尾也慢，那不是在推。 */
+const ROLL_LEAD = 14;
+/** 判断快慢时往回看多久。 */
+const PACE_SPAN_MS = 45;
 /** 算速度时的最短间隔：同一帧里连着两次移动不会算出天文数字。 */
 const MIN_INTERVAL_MS = 8;
 
@@ -29,21 +37,37 @@ const listeners = new Set<(stroke: SnowStroke) => void>();
 let last: { x: number; y: number; at: number } | null = null;
 /** 最近一段路里横向与竖向各走了多少，越早的越不算数。 */
 let travel = { x: 0, y: 0 };
+/** 最近一小会儿走了多长、用了多久。 */
+let recent = { length: 0, ms: 0 };
+/** 已经连着慢慢挪了多长。 */
+let eased = 0;
 let gesture: SnowStroke["gesture"] = null;
 
 /** 从这里开始新的一笔：只记下位置，还没有划过什么。 */
 function begin(x: number, y: number, at: number): void {
   last = { x, y, at };
   travel = { x: 0, y: 0 };
+  recent = { length: 0, ms: 0 };
+  eased = 0;
   gesture = null;
 }
 
-/** 把这一小段算进方向里。按走过的路程淡忘，不按时间：慢慢推和快快甩用的是同一个标准。 */
-function readGesture(dx: number, dy: number): SnowStroke["gesture"] {
-  const kept = Math.exp(-Math.hypot(dx, dy) / HEADING_SPAN);
+function readPace(length: number, ms: number): number {
+  const kept = Math.exp(-ms / PACE_SPAN_MS);
+  recent = { length: recent.length * kept + length, ms: recent.ms * kept + ms };
+  return (recent.length / Math.max(MIN_INTERVAL_MS, recent.ms)) * 1000;
+}
+
+/** 把这一小段算进方向与快慢里。方向按走过的路程淡忘，不按时间：慢慢推和快快甩用的是同一个标准。 */
+function readGesture(dx: number, dy: number, pace: number): SnowStroke["gesture"] {
+  const length = Math.hypot(dx, dy);
+  const kept = Math.exp(-length / HEADING_SPAN);
   travel = { x: travel.x * kept + Math.abs(dx), y: travel.y * kept + Math.abs(dy) };
+  const rolling = gesture === "roll";
+  eased = pace <= (rolling ? ROLL_PACE.keep : ROLL_PACE.start) ? eased + length : 0;
   if (travel.x + travel.y < HEADING_MIN) return gesture;
-  return travel.x > travel.y * (gesture === "roll" ? 1 : ROLL_BIAS) ? "roll" : "sweep";
+  if (eased === 0 || travel.x <= travel.y * (rolling ? 1 : ROLL_BIAS)) return "sweep";
+  return eased >= ROLL_LEAD ? "roll" : gesture;
 }
 
 function follow(x: number, y: number, { timeStamp: at, target }: Event): void {
@@ -53,9 +77,10 @@ function follow(x: number, y: number, { timeStamp: at, target }: Event): void {
   }
   const from = last;
   last = { x, y, at };
-  gesture = readGesture(x - from.x, y - from.y);
+  const pace = readPace(Math.hypot(x - from.x, y - from.y), at - from.at);
+  gesture = readGesture(x - from.x, y - from.y, pace);
   const speed = ((x - from.x) / Math.max(MIN_INTERVAL_MS, at - from.at)) * 1000;
-  const stroke: SnowStroke = { fromX: from.x, fromY: from.y, x, y, speed, gesture, target };
+  const stroke: SnowStroke = { fromX: from.x, fromY: from.y, x, y, speed, pace, gesture, target };
   for (const listener of listeners) listener(stroke);
 }
 

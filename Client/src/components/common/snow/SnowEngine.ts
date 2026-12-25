@@ -2,6 +2,8 @@ import type { SnowDensity } from "@/lib/Snowfall";
 import { closeFlake, flakeDepth, flakeFade, flakeStir, wind } from "@/lib/motion/Snowfall";
 import { SnowBalls } from "./SnowBalls";
 import { SnowBits } from "./SnowBits";
+import type { SnowGround } from "./SnowGround";
+import type { SnowmanColors } from "./Snowman";
 import {
   createBallSprites,
   paintFlake,
@@ -60,11 +62,12 @@ interface Sprites {
   crumb: HTMLCanvasElement;
   ball: BallStamp;
   shadow: string;
+  snowman: SnowmanColors;
 }
 
 /**
  * 落雪的模拟与绘制。两张画布：`back` 垫在页面内容背后（卡片与面板是实底，天然挡住雪），
- * `front` 在内容之上、弹窗之下，只画首页的几片近雪、雪球与碎雪。
+ * `front` 在内容之上、弹窗之下，只画首页的几片近雪、雪球、雪人与碎雪。
  * 本类不碰时间与 DOM 事件：调度见 SnowLoop，挂载见 SnowScene。
  */
 export class SnowEngine {
@@ -83,18 +86,21 @@ export class SnowEngine {
 
   private readonly back: CanvasRenderingContext2D;
   private readonly front: CanvasRenderingContext2D;
+  private readonly ground: SnowGround;
   private readonly random: () => number;
 
   constructor(
     back: CanvasRenderingContext2D,
     front: CanvasRenderingContext2D,
+    ground: SnowGround,
     random: () => number = Math.random
   ) {
     this.back = back;
     this.front = front;
+    this.ground = ground;
     this.random = random;
-    this.bits = new SnowBits(random);
-    this.balls = new SnowBalls((burst, puff) => this.bits.shed(burst, puff));
+    this.bits = new SnowBits(ground, random);
+    this.balls = new SnowBalls(ground, (burst, puff) => this.bits.shed(burst, puff));
   }
 
   /** 目标雪花数：随画布面积、场景与机器快慢变化。 */
@@ -121,6 +127,7 @@ export class SnowEngine {
     for (const flake of [...this.flakes, ...this.closeFlakes]) flake.x *= ratio;
     this.width = width;
     this.height = height;
+    Object.assign(this.ground, { width, height });
     for (const ctx of [this.back, this.front]) {
       ctx.canvas.width = Math.round(width * pixelRatio);
       ctx.canvas.height = Math.round(height * pixelRatio);
@@ -136,6 +143,7 @@ export class SnowEngine {
       crumb,
       ball: stamp,
       shadow: palette.shadow,
+      snowman: palette,
     };
   }
 
@@ -186,7 +194,8 @@ export class SnowEngine {
     );
     this.advance(this.flakes, this.targetCount, seconds, breeze, flakeDepth);
     this.advance(this.closeFlakes, this.targetCloseCount, seconds, breeze, closeFlake);
-    this.balls.step(seconds, this.width, this.height);
+    this.ground.renew();
+    this.balls.step(seconds);
     this.bits.step(seconds);
   }
 
@@ -262,7 +271,11 @@ export class SnowEngine {
     const busy = this.closeFlakes.length > 0 || this.balls.count > 0 || this.bits.count > 0;
     if (busy || this.frontDirty) front.clearRect(0, 0, this.width, this.height);
     this.frontDirty = busy;
-    this.balls.draw(front, sprites.ball, sprites.shadow);
+    this.balls.draw(front, {
+      stamp: sprites.ball,
+      shadow: sprites.shadow,
+      snowman: sprites.snowman,
+    });
     for (const flake of this.closeFlakes) {
       const { depth } = flake;
       stampFlake(front, sprites.soft, {

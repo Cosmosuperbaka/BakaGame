@@ -1,5 +1,7 @@
-/** 画雪用到的颜色，取自 Snow.css 的变量：前两种给空中的雪花，其余给积雪滚成的雪球。 */
-export interface SnowPalette {
+import type { SnowmanColors } from "./Snowman";
+
+/** 画雪用到的颜色，取自 Snow.css 的变量：前两种给空中的雪花，其余给积雪滚成的雪球与雪人。 */
+export interface SnowPalette extends SnowmanColors {
   flakeCore: string;
   flakeRim: string;
   core: string;

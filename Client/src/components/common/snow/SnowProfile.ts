@@ -1,4 +1,4 @@
-import { ledgeGrowth, snowSweep } from "@/lib/motion/Snowfall";
+import { ledgeGrowth, snowPile, snowSweep } from "@/lib/motion/Snowfall";
 import type { SnowLedgeKind } from "@/lib/Snowfall";
 
 /** 积雪轮廓上的一个采样点：`x` 自左缘起，`height` 是高出边线多少像素。 */
@@ -7,8 +7,13 @@ export interface SnowSample {
   height: number;
 }
 
-/** 与采样点一一对应的留存量：1 是完整的雪，0 是扫净，负值是扫净后还要空一会儿才重新积。 */
-export type SnowCover = readonly number[];
+/** 积雪被动过之后的样子，两份都与采样点一一对应。 */
+export interface SnowCover {
+  /** 原来的雪还剩几成：1 是完整，0 是扫净，负值是扫净后还要空一会儿才重新积。 */
+  kept: readonly number[];
+  /** 后来落上去的雪又堆了多高（像素）。 */
+  piled: readonly number[];
+}
 
 /** 采样间距：再密看不出差别，再疏曲线会把小起伏抹平。 */
 const SAMPLE_STEP = 7;
@@ -68,11 +73,20 @@ export function snowProfile(width: number, seed: number, kind: SnowLedgeKind): S
   });
 }
 
-/** 按留存量压低之后的轮廓。窗口拉宽后采样点变多，多出来的按完整的雪算。 */
-export function coveredProfile(samples: readonly SnowSample[], cover: SnowCover): SnowSample[] {
+/** 采样点各自代表多宽的一段。 */
+const spanAt = (samples: readonly SnowSample[], index: number) => {
+  const { x } = samples[index]!;
+  return ((samples[index + 1]?.x ?? x) - (samples[index - 1]?.x ?? x)) / 2;
+};
+
+/** 算上扫掉的与后来堆上的之后的轮廓。窗口拉宽后采样点变多，多出来的按没动过的雪算。 */
+export function coveredProfile(
+  samples: readonly SnowSample[],
+  cover: SnowCover | null
+): SnowSample[] {
   return samples.map(({ x, height }, index) => ({
     x,
-    height: height * Math.max(0, cover[index] ?? 1),
+    height: height * Math.max(0, cover?.kept[index] ?? 1) + (cover?.piled[index] ?? 0),
   }));
 }
 
@@ -88,22 +102,91 @@ export function sweepCover(
   brush: { core: number; edge: number } = snowSweep
 ): { cover: SnowCover; removed: number } {
   let removed = 0;
-  const next = samples.map(({ x, height }, index) => {
-    const before = cover?.[index] ?? 1;
+  const kept: number[] = [];
+  const piled: number[] = [];
+  samples.forEach(({ x, height }, index) => {
+    const before = cover?.kept[index] ?? 1;
+    const heap = cover?.piled[index] ?? 0;
     const distance = Math.max(from - x, x - to, 0);
     const slope = smooth(clamp01((distance - brush.core) / brush.edge));
     const after = Math.min(before, distance <= brush.core ? -snowSweep.rest : slope);
-    const span = ((samples[index + 1]?.x ?? x) - (samples[index - 1]?.x ?? x)) / 2;
-    removed += (Math.max(0, before) - Math.max(0, after)) * height * span;
-    return after;
+    kept.push(after);
+    piled.push(heap * slope);
+    const lost = (Math.max(0, before) - Math.max(0, after)) * height + heap * (1 - slope);
+    removed += lost * spanAt(samples, index);
   });
-  return { cover: next, removed };
+  return { cover: { kept, piled }, removed };
 }
 
-/** 过了 `seconds` 秒之后的留存量；全部积满时返回 null。 */
-export function refillCover(cover: SnowCover, seconds: number): SnowCover | null {
-  const next = cover.map((left) => Math.min(1, left + seconds / ledgeGrowth.refill));
-  return next.every((left) => left === 1) ? null : next;
+/** 落在一处的雪：离左端多远、多大面积（平方像素）、向两边各摊开多宽。 */
+export interface SnowHeap {
+  at: number;
+  area: number;
+  spread: number;
+}
+
+/** 卡片两端留出的一截：雪堆到这里跟着圆角收薄，不在端点立成一堵墙。 */
+const HEAP_TAPER = 20;
+/** 堆不下时向两边摊开几轮，每轮宽多少。 */
+const HEAP_ROUNDS = 7;
+const HEAP_WIDEN = 1.6;
+
+/** 把雪堆到边线上：中间高两边低，到了高度上限就向两边摊开；两端像有挡板，雪折回来，不凭空少掉。 */
+export function pileCover(
+  samples: readonly SnowSample[],
+  cover: SnowCover | null,
+  { at, area, spread }: SnowHeap,
+  kind: SnowLedgeKind
+): SnowCover {
+  const width = samples.at(-1)!.x;
+  const heights = coveredProfile(samples, cover).map(({ height }) => height);
+  const piled = samples.map((_, index) => cover?.piled[index] ?? 0);
+  const tapered = kind === "card" || kind === "row";
+  const ceilings = samples.map(({ x }) => {
+    const inset = clamp01(Math.min(x, width - x) / HEAP_TAPER);
+    // 上限自己有起伏：雪堆满时顶上不是一块平台
+    const uneven = 0.72 + 0.28 * noise(x, 46, 5);
+    return snowPile.ceiling[kind] * uneven * (tapered ? Math.sqrt(inset * (2 - inset)) : 1);
+  });
+  let rest = area;
+  let reach = spread;
+  for (let round = 0; round < HEAP_ROUNDS && rest > 0.5; round += 1) {
+    const hump = (offset: number) => smooth(clamp01(1 - Math.abs(offset) / reach));
+    const shares = samples.map(({ x }, index) =>
+      heights[index]! < ceilings[index]!
+        ? hump(x - at) + hump(x + at) + hump(2 * width - x - at)
+        : 0
+    );
+    const total = shares.reduce((sum, share, index) => sum + share * spanAt(samples, index), 0);
+    const lift = total > 0 ? rest / total : 0;
+    shares.forEach((share, index) => {
+      const added = Math.min(lift * share, Math.max(0, ceilings[index]! - heights[index]!));
+      heights[index]! += added;
+      piled[index]! += added;
+      rest -= added * spanAt(samples, index);
+    });
+    reach *= HEAP_WIDEN;
+  }
+  return { kept: samples.map((_, index) => cover?.kept[index] ?? 1), piled };
+}
+
+/** 雪堆矮到这个高度就当它平了：指数衰减自己到不了零。 */
+const HEAP_FLAT = 0.15;
+
+/** 过了 `seconds` 秒之后的样子：扫空的地方重新积，堆起来的抹平疙瘩、慢慢塌下去。全部复原时返回 null。 */
+export function refillCover({ kept, piled }: SnowCover, seconds: number): SnowCover | null {
+  const sunk = Math.exp(-seconds / snowPile.sink);
+  const blend = (1 - Math.exp(-seconds / snowPile.smooth)) / 2;
+  const next = {
+    kept: kept.map((left) => Math.min(1, left + seconds / ledgeGrowth.refill)),
+    piled: piled.map((height, index) => {
+      const around = ((piled[index - 1] ?? height) + (piled[index + 1] ?? height)) / 2;
+      const eased = (height + (around - height) * blend) * sunk;
+      return eased < HEAP_FLAT ? 0 : eased;
+    }),
+  };
+  const restored = next.kept.every((left) => left === 1) && next.piled.every((height) => !height);
+  return restored ? null : next;
 }
 
 const fixed = (value: number) => Number(value.toFixed(2));
