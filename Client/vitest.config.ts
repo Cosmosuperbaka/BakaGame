@@ -77,17 +77,17 @@ export default defineConfig({
       reporter: ["text", "html", "lcov"],
       reportsDirectory: "./coverage",
       // 覆盖率棘轮：阈值 = 一次实测读数 − 0.5pp，只许跟着实测往上走，不许往下调。
-      // 标定口径：vitest 5.0.3 + v8 provider，261 个测试文件全绿时
-      // All files 为 statements 90.58、branches 82.8、functions 88.24、lines 92.4；
+      // 标定口径：vitest 5.1.2 + v8 provider，394 个测试文件全绿时
+      // All files 为 statements 93.56、branches 86.62、functions 92.6、lines 94.91；
       // 0.5pp 余量覆盖的是复跑抖动（jsdom 里的定时器与动画分支在不同机器上会差得更多）。
       // 阈值贴着实测会让门禁变成 flaky，而 flaky 的门禁最终被人关掉。
       // 收紧时机：每补完一个模块的用例集就按同一口径重测一次，把四值重新抬到「实测 − 0.5pp」。
       // 新增模块却压低实测，是要补覆盖的信号，不是要下调阈值的理由：先给新模块补测试。
       thresholds: {
-        statements: 90,
-        branches: 82.3,
-        functions: 87.7,
-        lines: 91.9,
+        statements: 93,
+        branches: 86.1,
+        functions: 92.1,
+        lines: 94.4,
       },
       include: ["src/**/*.{ts,tsx}"],
       exclude: [
