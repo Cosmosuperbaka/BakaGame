@@ -79,7 +79,7 @@ fn main() {
             .capabilities_path_pattern(capabilities_pattern)
             .app_manifest(tauri_build::AppManifest::new().commands(&[
                 "baka_self_check",
-                "baka_client_id",
+                "baka_secure_screen",
                 "baka_ticket",
                 "baka_update_status",
                 "baka_update_install",

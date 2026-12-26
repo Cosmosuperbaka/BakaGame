@@ -14,7 +14,9 @@ const BRIDGE_SOURCE = readFileSync(
 const SCRIPT = (() => {
   const match = /const BRIDGE_JS: &str = r#"([\s\S]*?)"#;/.exec(BRIDGE_SOURCE);
   if (!match) throw new Error("没有在 bridge.rs 里找到桥接脚本原文");
-  return match[1].replaceAll("__BAKA_CLIENT_VERSION__", "0.0.0");
+  return match[1]
+    .replaceAll("__BAKA_CLIENT_VERSION__", "0.0.0")
+    .replaceAll("__BAKA_SITE_ORIGIN__", JSON.stringify("https://game.example.com"));
 })();
 
 type TicketReply = { ticket: string; ttlMs?: number; expiresAt?: number };
@@ -23,27 +25,34 @@ function harness(options: {
   wallNow: number;
   reply: () => TicketReply;
   /** 页面地址；缺省是站点。壳的本地启动页上桥接脚本不注入。 */
-  location?: { protocol: string; hostname: string };
+  location?: URL;
+  subframe?: boolean;
+  rejectChannel?: boolean;
 }) {
   const clock = { wall: options.wallNow, mono: 1_000 };
   const timers: Array<{ fn: () => void; ms: number }> = [];
   const invokes: string[] = [];
+  const screenChanges: unknown[] = [];
   const sandbox: Record<string, unknown> = {
     Date: { now: () => clock.wall },
     setTimeout: (fn: () => void, ms: number) => timers.push({ fn, ms }),
     setInterval: (fn: () => void, ms: number) => timers.push({ fn, ms }),
-    location: options.location ?? { protocol: "https:", hostname: "game.example.com" },
+    location: options.location ?? new URL("https://game.example.com/cee"),
   };
   const windowObject: Record<string, unknown> = {
     performance: { now: () => clock.mono },
     __TAURI_INTERNALS__: {
-      invoke: async (command: string) => {
+      invoke: async (command: string, args: unknown) => {
         invokes.push(command);
+        if (command === "baka_secure_screen") screenChanges.push(args);
         return options.reply();
       },
     },
   };
-  windowObject.top = windowObject;
+  windowObject.top = options.subframe ? {} : windowObject;
+  if (options.rejectChannel) {
+    Object.defineProperty(windowObject, "__BAKA_CHANNEL__", { value: undefined, writable: true });
+  }
   sandbox.window = windowObject;
   runInNewContext(SCRIPT, sandbox, { filename: "bridge.rs(js)" });
   const settle = async () => {
@@ -53,8 +62,9 @@ function harness(options: {
   const channel = () =>
     (windowObject.__BAKA_CHANNEL__ ?? {}) as {
       channelTicket: string;
+      setSecureScreen: (enabled: boolean) => void;
     };
-  return { clock, invokes, settle, poll, channel, windowObject };
+  return { clock, invokes, screenChanges, settle, poll, channel, windowObject };
 }
 
 const ticketCalls = (invokes: string[]) => invokes.filter((name) => name === "baka_ticket").length;
@@ -93,14 +103,55 @@ test("过了有效期的票会被轮询换掉，改时间或休眠都不会让�
   expect(ticketCalls(h.invokes)).toBe(afterRefresh + 1);
 });
 
-test("壳的本地启动页上不注入桥接对象，也不向壳要票", async () => {
-  for (const location of [
-    { protocol: "http:", hostname: "tauri.localhost" },
-    { protocol: "tauri:", hostname: "localhost" },
+test("只有配置站点的顶层页面可以领取票据，不能把可改写的对象当作桥接", async () => {
+  for (const override of [
+    { location: new URL("http://tauri.localhost/") },
+    { location: new URL("tauri://localhost/") },
+    { location: new URL("about:blank") },
+    { location: new URL("https://cdn.example.com/image") },
+    { location: new URL("https://game.example.com:8443/") },
+    { location: new URL("https://game.example.com.other.example/") },
+    { location: new URL("http://game.example.com/") },
+    { location: new URL("blob:https://game.example.com/content") },
+    { subframe: true },
+    { rejectChannel: true },
   ]) {
-    const h = harness({ wallNow: 1_000, reply: () => ({ ticket: "T", ttlMs: 30_000 }), location });
+    const h = harness({
+      wallNow: 1_000,
+      reply: () => ({ ticket: "T", ttlMs: 30_000 }),
+      ...override,
+    });
     await h.settle();
     expect(h.windowObject.__BAKA_CHANNEL__).toBeUndefined();
     expect(h.invokes).toEqual([]);
   }
+});
+
+test("唤醒后抢在轮询前同步读票也会丢弃旧票，随后只交出一张新票", async () => {
+  let serial = 0;
+  const h = harness({ wallNow: 1_000, reply: () => ({ ticket: String(++serial), ttlMs: 30_000 }) });
+  await h.settle();
+  h.clock.wall += 600_000;
+  expect(h.channel().channelTicket).toBe("");
+  await h.settle();
+  expect(h.channel().channelTicket).toBe("2");
+  expect(h.channel().channelTicket).toBe("");
+});
+
+test("后加载脚本换掉 IPC 引用也接不到补票与窗口保护请求", async () => {
+  const h = harness({ wallNow: 1_000, reply: () => ({ ticket: "T", ttlMs: 30_000 }) });
+  await h.settle();
+  const replaced: string[] = [];
+  (h.windowObject.__TAURI_INTERNALS__ as Record<string, unknown>).invoke = (cmd: string) => {
+    replaced.push(cmd);
+    return Promise.resolve({});
+  };
+  expect(Object.isFrozen(h.channel())).toBe(true);
+  expect(h.channel().channelTicket).toBe("T");
+  h.channel().setSecureScreen(true);
+  h.channel().setSecureScreen(false);
+  await h.settle();
+  expect(replaced).toEqual([]);
+  expect(ticketCalls(h.invokes)).toBe(2);
+  expect(h.screenChanges).toEqual([{ enabled: true }, { enabled: false }]);
 });

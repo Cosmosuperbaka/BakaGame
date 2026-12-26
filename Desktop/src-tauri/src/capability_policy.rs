@@ -59,11 +59,14 @@ fn release_capabilities_grant_only_the_bridge_commands() {
         .iter()
         .map(|command| allow_permission(command))
         .collect();
-    assert_eq!(
-        expected.len(),
-        5,
-        "页面可调的应用命令应是 5 条：{expected:?}"
-    );
+    let required = BTreeSet::from([
+        "allow-baka-ticket".to_owned(),
+        "allow-baka-self-check".to_owned(),
+        "allow-baka-secure-screen".to_owned(),
+        "allow-baka-update-status".to_owned(),
+        "allow-baka-update-install".to_owned(),
+    ]);
+    assert_eq!(expected, required, "只向页面开放实际使用的命令");
 
     let files = json_files_in(&manifest_dir().join("capabilities"));
     assert!(!files.is_empty(), "发布构建至少要有一个能力文件");
@@ -84,12 +87,11 @@ fn release_capabilities_grant_only_the_bridge_commands() {
             );
             granted.insert(permission.to_string());
         }
-        // 只给开发服务器用的来源不能出现在发布构建的能力里
-        let urls = capability["remote"]["urls"].to_string();
-        assert!(
-            !urls.contains("http://"),
-            "{} 带了明文来源，开发用的能力应放在 capabilities/dev/",
-            file.display()
+        assert_eq!(capability["windows"], serde_json::json!([crate::config::WINDOW_LABEL]));
+        assert_eq!(
+            capability["remote"]["urls"],
+            serde_json::json!([crate::config::DEFAULT_SITE_URL]),
+            "发布构建只授权正式站点，不能把资源域、通配来源或开发服务器一并授权"
         );
     }
     assert_eq!(

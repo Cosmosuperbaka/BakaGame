@@ -11,6 +11,7 @@
 //!   platform: "windows" | "macos",            // 取自 `device::PLATFORM`，按编译目标定
 //!   clientVersion: string,
 //!   channelTicket: string,                    // 壳签好的一次性票据；无票时为空串
+//!   setSecureScreen(enabled: boolean): void,
 //!   selfCheck(): Promise<SelfCheckReport>,        // { hardFail, softFail, keyProtection }
 //! }
 //! ```
@@ -36,10 +37,11 @@ const BRIDGE_JS: &str = r#"(function () {
   var isTop = false;
   try { isTop = window.top === window; } catch (e) { isTop = false; }
   if (!isTop) { return; }
-  // 壳的本地启动页不是站点：它没有桥接命令权限，也不该拿票
-  var local = true;
-  try { local = location.protocol === "tauri:" || location.hostname === "tauri.localhost"; } catch (e) { local = true; }
-  if (local) { return; }
+  // 精确比对配置来源。blob: 可能继承站点的 origin，仍不属于站点文档。
+  try {
+    if ((location.protocol !== "https:" && location.protocol !== "http:") ||
+        location.origin !== __BAKA_SITE_ORIGIN__ || location.username || location.password) return;
+  } catch (e) { return; }
 
   // 与 Rust 侧 attest::TICKET_MARGIN_MS 同值：留出网络与页面时序余量，
   // 不把「到页面手上才过期」的票交出去
@@ -49,11 +51,14 @@ const BRIDGE_JS: &str = r#"(function () {
 
   // IPC 句柄延迟解析：初始化脚本可能跑在 Tauri 注入 __TAURI_INTERNALS__ 之前。
   // 只认 __TAURI_INTERNALS__：壳不开 withGlobalTauri，页面上没有全局 API 对象
+  var boundInvoke = null;
   var resolveInvoke = function () {
+    if (boundInvoke) { return boundInvoke; }
     try {
       var internals = window.__TAURI_INTERNALS__;
       if (internals && typeof internals.invoke === "function") {
-        return function (cmd, args) { return internals.invoke(cmd, args || {}); };
+        boundInvoke = internals.invoke.bind(internals);
+        return boundInvoke;
       }
     } catch (e) {}
     return null;
@@ -122,6 +127,12 @@ const BRIDGE_JS: &str = r#"(function () {
     clientType: "desktop",
     platform: "__BAKA_PLATFORM__",
     clientVersion: "__BAKA_CLIENT_VERSION__",
+    setSecureScreen: function (enabled) {
+      var invoke = resolveInvoke();
+      if (!invoke || typeof enabled !== "boolean") { return; }
+      // 系统不支持窗口保护时仍可进房。
+      try { invoke("baka_secure_screen", { enabled: enabled }).catch(function () {}); } catch (e) {}
+    },
     selfCheck: function () {
       var invoke = resolveInvoke();
       if (!invoke) { return Promise.reject(new Error("桌面 IPC 不可用")); }
@@ -145,8 +156,8 @@ const BRIDGE_JS: &str = r#"(function () {
     enumerable: true,
     configurable: false,
     get: function () {
-      var handed = ticketValue;
-      if (handed.length > 0) {
+      var handed = ticketIsUsable() ? ticketValue : "";
+      if (ticketValue.length > 0) {
         clearTicket();
         requestTicket(true);
       }
@@ -162,14 +173,14 @@ const BRIDGE_JS: &str = r#"(function () {
       writable: false
     });
   } catch (e) {
-    // defineProperty 被拒时退回直接赋值，仍然保持「页面脚本执行前已存在」
-    try { window.__BAKA_CHANNEL__ = Object.freeze(channel); } catch (e2) {}
+    // 不能保证只读时不发布通道，也不向页面交付票据。
+    return;
   }
 
   // 每次导航都会重跑这段脚本：立刻要一张（壳在导航时也预签过），之后按轮询补，
   // 保证页面任何时候同步读取都能拿到一张没用过、也没到期的票
   requestTicket(true);
-  setTimeout(function () { requestTicket(true); }, 300);
+  setTimeout(function () { requestTicket(false); }, 300);
   setInterval(function () { requestTicket(false); }, TICKET_POLL_MS);
 })();
 "#;
@@ -177,10 +188,20 @@ const BRIDGE_JS: &str = r#"(function () {
 /// 版本与平台在脚本原文里的占位符
 const VERSION_TOKEN: &str = "__BAKA_CLIENT_VERSION__";
 const PLATFORM_TOKEN: &str = "__BAKA_PLATFORM__";
+const ORIGIN_TOKEN: &str = "__BAKA_SITE_ORIGIN__";
 
 /// 生成注入用的脚本原文：版本占位符换成经过滤的版本串，平台占位符换成注册时上报的
 /// 同一个常量（`device::PLATFORM`）——页面看到的平台与服务端登记的平台不会各说各话。
-pub fn build() -> String {
+pub fn build(site: &str) -> String {
+    let Ok(url) = tauri::Url::parse(site) else {
+        return String::new();
+    };
+    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+        return String::new();
+    }
+    let Ok(origin) = serde_json::to_string(&url.origin().ascii_serialization()) else {
+        return String::new();
+    };
     let safe_version: String = crate::config::client_version()
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
@@ -188,6 +209,7 @@ pub fn build() -> String {
     BRIDGE_JS
         .replace(VERSION_TOKEN, &safe_version)
         .replace(PLATFORM_TOKEN, crate::device::PLATFORM)
+        .replace(ORIGIN_TOKEN, &origin)
 }
 
 #[cfg(test)]
@@ -211,9 +233,14 @@ mod tests {
 
     /// 壳的本地启动页上不注入：它没有桥接命令权限，注入了也只会拿到 not allowed
     #[test]
-    fn bridge_skips_the_local_start_page() {
-        assert!(BRIDGE_JS.contains(r#"location.hostname === "tauri.localhost""#));
-        assert!(BRIDGE_JS.contains(r#"location.protocol === "tauri:""#));
+    fn bridge_is_bound_to_the_configured_origin() {
+        let script = build("https://game.example.com:444/cee");
+        assert!(script.contains(r#"location.origin !== "https://game.example.com:444""#));
+        assert!(!script.contains(ORIGIN_TOKEN));
+        assert!(build("http://localhost:5173").contains(r#""http://localhost:5173""#));
+        assert!(build("tauri://localhost/index.html").is_empty());
+        assert!(build("https://user@game.example.com").is_empty());
+        assert!(build("about:blank").is_empty());
     }
 
     /// 票的到期只按相对有效期算：脚本不再读服务端的绝对时刻，也不拿它与本地时钟比较
@@ -228,7 +255,7 @@ mod tests {
     #[test]
     fn platform_token_replaced_with_registered_platform() {
         assert!(BRIDGE_JS.contains(PLATFORM_TOKEN));
-        let rendered = build();
+        let rendered = build("https://game.example.com");
         assert!(!rendered.contains(PLATFORM_TOKEN));
         let expected = format!("platform: \"{}\",", crate::device::PLATFORM);
         assert!(
@@ -241,7 +268,7 @@ mod tests {
     /// 版本串注入后必须仍是安全的字符串字面量内容（不带引号与反斜杠）
     #[test]
     fn version_token_replaced() {
-        let rendered = build();
+        let rendered = build("https://game.example.com");
         assert!(!rendered.contains("__BAKA_CLIENT_VERSION__"));
         let line = rendered
             .lines()

@@ -13,6 +13,8 @@ mod device;
 mod dnsproxy;
 mod http;
 mod httpdns;
+#[cfg(target_os = "windows")]
+mod load_policy;
 mod notice;
 mod page_guard;
 mod peb;
@@ -252,14 +254,12 @@ fn spawn_ticket_pump(handle: tauri::AppHandle) {
     });
 }
 
-/// 设备注册成功后 `clientId` 的落盘位置由 `device` 模块负责；这里只做命令包装。
-///
-/// `clientId` 刻意**不进** `__BAKA_CHANNEL__`：契约里只有身份、能力与票据，多一个字段就是改协议。
-/// 前端如果确实需要它（比如把它写进握手帧），调用这个契约外的命令取。
+/// 只允许切换发起调用的窗口，不接收窗口标签或其他窗口操作。
 #[tauri::command]
-async fn baka_client_id(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    let state = app.state::<AppState>();
-    Ok(state.current_device().and_then(|device| device.client_id()))
+fn baka_secure_screen(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    window
+        .set_content_protected(enabled)
+        .map_err(|_| "当前系统无法切换窗口内容保护".to_owned())
 }
 
 /// 桥接的 `channelTicket`：给页面一张**没用过**的一次性票据。
@@ -278,7 +278,7 @@ async fn baka_ticket(app: tauri::AppHandle) -> Result<Option<attest::TicketPaylo
     .map_err(|err| format!("取票任务异常：{err}"))?
 }
 
-/// 壳本体自动更新的状态（契约外命令，调用方式同 `baka_client_id`）：
+/// 壳本体自动更新的状态（契约外命令）：
 /// 页面据此决定更新提醒里给「重启更新」「正在准备更新」还是「下载最新版」。
 ///
 /// 页面只在首页更新提醒在场时才来读，说明服务端已经公布了更新的版本：壳这边若停在「没有新版」
@@ -440,15 +440,12 @@ fn open_in_system_browser(url: &str) {
 
 /// 只允许留在壳自己的站点、本地启动页与空白页上，其余导航一律拒绝（外链经新窗口请求交给系统浏览器）
 fn navigation_allowed(url: &str, site: &str) -> bool {
-    url == "about:blank"
-        || splash::is_local_page(url)
-        || within_site(url, site)
-        || within_site(url, "https://bg.baka.website")
+    url == "about:blank" || splash::is_local_page(url) || within_site(url, site)
 }
 
 /// `url` 是否落在 `base` 这个站点上：整串相等，或紧接 `/`、`?`、`#` 的子路径。
 ///
-/// 不能用 `starts_with(base)` 了事——那样 `https://game.baka.website.evil.example`
+/// 不能用 `starts_with(base)` 了事——那样 `https://game.example.com.evil.example`
 /// 也算「同一个站点」，页面能把窗口导航到外站，站内身份就成了钓鱼的外壳。
 fn within_site(url: &str, base: &str) -> bool {
     let base = base.trim_end_matches('/');
@@ -552,7 +549,7 @@ fn create_main_window(
         // 不调用 builder 的 devtools()：它需要 `devtools` cargo feature，
         // 而 release 构建默认不开该 feature，DevTools 本身就不存在（计划 P2.1 的选型理由）
         // 初始化脚本在页面脚本之前执行，桥接必须在这个时机注入
-        .initialization_script(bridge::build())
+        .initialization_script(bridge::build(&site))
         .initialization_script(splash::init_script(&site))
         // 拦掉浏览器自带的右键菜单与打印等快捷键（可编辑元素与选中文字放行），见 `page_guard`
         .initialization_script(page_guard::script())
@@ -560,14 +557,20 @@ fn create_main_window(
         .zoom_hotkeys_enabled(true)
         .on_navigation(move |url| {
             let allowed = navigation_allowed(url.as_str(), &nav_site);
-            // 本地启动页拿不到票，也不需要为它备票
-            if allowed && !splash::is_local_page(url.as_str()) {
+            // 本地启动页与空白页都不参与取票。
+            if allowed && within_site(url.as_str(), &nav_site) {
                 // 换页面上下文：交给过旧页面的票先清掉，再后台补一张没交出去的（已有可用的就不补），
                 // 让新页面的第一次同步读取就有票可用（票 30 秒 TTL）
                 nav_handle.state::<AppState>().on_navigation_allowed();
                 spawn_ticket_pump(pump_handle.clone());
             }
             allowed
+        })
+        .on_page_load(|window, payload| {
+            // 整页跳转没有 React 卸载回调。新文档开始加载时先解除旧对局的窗口保护。
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                let _ = window.set_content_protected(false);
+            }
         })
         // 页面里 `target="_blank"` 的链接（如下载新版安装包）交给系统浏览器，壳内一律不开新窗口
         .on_new_window(|url, _features| {
@@ -602,6 +605,8 @@ pub fn run() {
     notice::log_identity();
     // 父进程要趁早记下：自动更新后拉起新版壳的安装程序很快就退出，晚了快照里就没有它了
     selfcheck::remember_parent();
+    #[cfg(target_os = "windows")]
+    load_policy::apply(!cfg!(debug_assertions));
 
     // 单实例保护只在发布构建启用：开发时需要同时开多个壳（不同账号联调）。
     // 已有实例在跑就让位并退出（Windows 先把它的窗口拉到前台），不去碰同一份设备密钥文件、
@@ -629,7 +634,7 @@ pub fn run() {
         .manage(self_update::UpdateState::new())
         .invoke_handler(tauri::generate_handler![
             baka_self_check,
-            baka_client_id,
+            baka_secure_screen,
             baka_ticket,
             baka_update_status,
             baka_update_install
@@ -743,21 +748,22 @@ mod tests {
     /// 站内导航要放行，前缀相同的域名要挡住（否则窗口能被导航去外站当钓鱼壳）
     #[test]
     fn navigation_stays_on_site() {
-        let site = "https://game.baka.website";
-        assert!(navigation_allowed("https://game.baka.website", site));
-        assert!(navigation_allowed("https://game.baka.website/", site));
-        assert!(navigation_allowed("https://game.baka.website/cee?x=1", site));
-        assert!(navigation_allowed("https://game.baka.website#top", site));
+        let site = "https://game.example.com";
+        assert!(navigation_allowed(site, site));
+        assert!(navigation_allowed("https://game.example.com/", site));
+        assert!(navigation_allowed("https://game.example.com/cee?x=1", site));
+        assert!(navigation_allowed("https://game.example.com#top", site));
         assert!(navigation_allowed("about:blank", site));
-        assert!(navigation_allowed("https://bg.baka.website/a.png", site));
+        assert!(!navigation_allowed("https://images.example.com/a.png", site));
         // 壳自己的本地启动页（Windows 与 macOS 两种来源）
         assert!(navigation_allowed("http://tauri.localhost/index.html", site));
         assert!(navigation_allowed("tauri://localhost/index.html", site));
         assert!(!navigation_allowed("http://tauri.localhost.evil.example/", site));
 
-        assert!(!navigation_allowed("https://game.baka.website.evil.example/", site));
-        assert!(!navigation_allowed("https://evil.example/?next=https://game.baka.website", site));
-        assert!(!navigation_allowed("https://game.baka.website:8443/", site));
+        assert!(!navigation_allowed("https://game.example.com.evil.example/", site));
+        assert!(!navigation_allowed("https://evil.example/?next=https://game.example.com", site));
+        assert!(!navigation_allowed("https://game.example.com:8443/", site));
+        assert!(!navigation_allowed("https://game.example.com@other.example/", site));
         assert!(!navigation_allowed("http://localhost:5173/", site));
     }
 

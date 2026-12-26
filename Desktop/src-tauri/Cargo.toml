@@ -1,6 +1,6 @@
 [package]
 name = "bakagame-desktop"
-version = "0.2.5"
+version = "0.2.6"
 description = "BakaGame 桌面壳：远程 URL 窗口 + 设备密钥签名 + 原生自检"
 authors = ["BakaGame"]
 edition = "2021"
@@ -55,9 +55,11 @@ tauri-plugin-window-state = "2.5.0"
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
-# 自检给白名单外的模块验数字签名（见 src/selfcheck/signature.rs）。结构体布局复杂，不手写绑定；
-# 这一版本来就在锁文件里（tauri 等依赖在用），只是多开两个特性。
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Security_WinTrust"] }
+# 模块签名和当前进程的系统装载策略共用 SDK 绑定。
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Security_WinTrust",
+    "Win32_System_LibraryLoader", "Win32_System_SystemServices", "Win32_System_Threading",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
