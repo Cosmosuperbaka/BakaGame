@@ -15,8 +15,20 @@
       主题的合法值与默认值不手写：构建插件从 src/themes/Registry.ts 写入下面两个占位
       （scripts/vite-plugins/ThemeRegistry.ts），未知值一律回落默认主题。
     -->
-    <script>
+    <script id="bakagame-theme">
       (() => {
+        // 非阻塞字体表在本脚本之后才开始解析。用捕获阶段监听加载，避免内联 onload。
+        document.addEventListener(
+          "load",
+          function applyFonts(event) {
+            const sheet = event.target;
+            if (!(sheet instanceof HTMLLinkElement) || sheet.id !== "bakagame-fonts") return;
+            sheet.media = "all";
+            document.removeEventListener("load", applyFonts, true);
+          },
+          true
+        );
+
         const root = document.documentElement;
         const themes = __BAKAGAME_THEME_IDS__;
         let theme = null;

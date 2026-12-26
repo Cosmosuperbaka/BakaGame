@@ -47,7 +47,8 @@ export function generatedFontsPlugin({ readOnly = false } = {}): Plugin {
         if (!ctx.bundle || path.resolve(ctx.filename) !== APP_INDEX_HTML) return html;
         const sheet = Object.keys(ctx.bundle).find((name) => FONTS_ASSET_PATTERN.test(name));
         if (!sheet) throw new Error("构建产物里找不到字体样式表，无法写入非阻塞加载标签");
-        const link = `<link rel="stylesheet" crossorigin href="/${sheet}" media="print" onload="this.media = 'all'" />`;
+        // 首帧脚本捕获加载事件后切回 all，页面不需要开放内联事件处理器。
+        const link = `<link id="bakagame-fonts" rel="stylesheet" crossorigin href="/${sheet}" media="print" />`;
         const anchor = html.search(/<link[^>]*rel="stylesheet"/);
         if (anchor === -1)
           throw new Error("入口 HTML 里没有样式表标签，无法确定字体样式表的插入位置");

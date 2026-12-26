@@ -1,10 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement } from "react";
 import { render, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { staticShellPlugin } from "../../scripts/vite-plugins/StaticShell";
+import { injectThemeRegistry } from "../../scripts/vite-plugins/ThemeRegistry";
 import { Seo } from "@/components/common/Seo";
 import { PAGE_META, RUNTIME_PAGES, SITE_ORIGIN } from "@/data/PageMeta";
 
@@ -17,10 +18,10 @@ const parse = (html: string) => new DOMParser().parseFromString(html, "text/html
 beforeAll(async () => {
   root = mkdtempSync(path.join(tmpdir(), "static-shell-"));
   mkdirSync(dist());
-  copyFileSync(
-    path.resolve(import.meta.dirname, "../../index.html"),
-    path.join(dist(), "index.html")
-  );
+  mkdirSync(path.join(root, "esa"));
+  const source = readFileSync(path.resolve(import.meta.dirname, "../../index.html"), "utf8");
+  writeFileSync(path.join(root, "index.html"), source);
+  writeFileSync(path.join(dist(), "index.html"), injectThemeRegistry(source));
   const plugin = staticShellPlugin();
   plugin.configResolved({ root, build: { outDir: "dist" } });
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -38,6 +39,18 @@ const tagKey = (element: Element) =>
     : `meta:${element.getAttribute("name") ?? element.getAttribute("property")}`;
 
 describe("登记页的静态外壳", () => {
+  it("所有目录页、短地址、运行时页与 404 都在脚本之前声明来源约束", () => {
+    const files = PAGE_META.flatMap(({ path }) =>
+      path === "/" ? ["index.html"] : [`${path.slice(1)}.html`, `${path.slice(1)}/index.html`]
+    );
+    for (const file of [...files, ...RUNTIME_PAGES.map(({ file }) => file)]) {
+      const html = readDist(file);
+      const policy = html.indexOf('http-equiv="Content-Security-Policy"');
+      expect(policy, file).toBeGreaterThan(0);
+      expect(policy, file).toBeLessThan(html.indexOf("<script"));
+    }
+  });
+
   it("双形态落盘：目录索引与 clean URL 两种主机都能命中", () => {
     for (const meta of PAGE_META) {
       const segment = meta.path.replace(/^\//, "");

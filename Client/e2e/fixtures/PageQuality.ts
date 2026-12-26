@@ -29,6 +29,8 @@ export type PageQuality = {
   muteResourceNoise(page: Page): void;
   /** 只豁免夹具主动返回错误的那一次请求，重试和同页其它请求仍受检查。 */
   expectHttpError(request: Request, status: number): void;
+  /** 仅接受指定页面、指定脚本哈希对应的一次预期 CSP 拒绝。 */
+  expectInlineScriptBlocked(page: Page, hash: string): void;
   /** 用例跑完才结算：页面坏了却不转红，正是这套守卫要消灭的事。 */
   assert(): void;
 };
@@ -37,6 +39,7 @@ export function createPageQuality(): PageQuality {
   const failures = new Map<Page, string[]>();
   const muted = new WeakSet<Page>();
   const expectedErrors = new Map<Request, number>();
+  const expectedBlocks = new Map<Page, string>();
 
   const watch = (page: Page) => {
     const collected: string[] = [];
@@ -45,6 +48,15 @@ export function createPageQuality(): PageQuality {
     const onPageError = (error: Error) => collected.push(`pageerror: ${error.message}`);
     const onConsole = (message: ConsoleMessage) => {
       if (message.type() !== "error") return;
+      const hash = expectedBlocks.get(page);
+      if (
+        hash &&
+        message.text().includes("Content Security Policy") &&
+        message.text().includes(hash)
+      ) {
+        expectedBlocks.delete(page);
+        return;
+      }
       if (muted.has(page) && message.text().startsWith("Failed to load resource")) return;
       if (telemetryDegraded && message.text().includes("429 (Too Many Requests)")) return;
       if (accountLayerDisabled && message.text().includes("503 (Service Unavailable)")) return;
@@ -80,8 +92,10 @@ export function createPageQuality(): PageQuality {
     watchContext: (context) => context.on("page", watch),
     muteResourceNoise: (page) => muted.add(page),
     expectHttpError: (request, status) => expectedErrors.set(request, status),
+    expectInlineScriptBlocked: (page, hash) => expectedBlocks.set(page, hash),
     assert: () => {
       expect(expectedErrors.size, "夹具声明的 HTTP 错误应当实际发生").toBe(0);
+      expect(expectedBlocks.size, "预期被拒绝的探针脚本必须实际触发 CSP").toBe(0);
       const all = [...failures.values()].flat();
       expect(all, all.join("\n")).toEqual([]);
     },

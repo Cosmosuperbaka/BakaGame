@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { SITE_ORIGIN } from "../src/data/PageMeta";
 import { test, expect, getLoopback, isLoopbackUrl } from "./fixtures/Isolation";
 
@@ -13,6 +14,57 @@ const ABOUTS_TAB_PAGES = [
 // 写入当前路由的 title/description/canonical/robots，真实浏览器同时验证没有重复标签。
 // 页面标题写页面是什么，不堆搜索词；toHaveTitle 用严格相等断言，防止被悄悄加长。
 test.describe("页面 SEO 元信息", () => {
+  test("浏览器拒绝未登记的内联脚本", async ({ page, pageQuality }) => {
+    await page.goto("/");
+    const probe = 'document.documentElement.dataset.cspProbe = "executed"';
+    pageQuality.expectInlineScriptBlocked(
+      page,
+      `sha256-${createHash("sha256").update(probe).digest("base64")}`
+    );
+    const violation = await page.evaluate((code) => {
+      return new Promise<string[]>((resolve, reject) => {
+        document.addEventListener(
+          "securitypolicyviolation",
+          (event) => {
+            resolve([event.blockedURI, event.effectiveDirective, event.disposition]);
+          },
+          { once: true }
+        );
+        const script = document.createElement("script");
+        script.textContent = code;
+        document.head.append(script);
+        script.remove();
+        if (document.documentElement.dataset.cspProbe) reject(new Error("未登记的脚本被执行"));
+      });
+    }, probe);
+    expect(violation).toEqual(["inline", "script-src-elem", "enforce"]);
+  });
+
+  test("生产脚本策略保留主题、非阻塞字体、应用入口和回放 Worker", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("bakagame:theme", "dark"));
+    await page.goto("/");
+    await expect(page.locator('head meta[http-equiv="Content-Security-Policy"]')).toHaveCount(1);
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(page.locator("#bakagame-fonts")).toHaveAttribute("media", "all");
+    await expect(page.locator('#root a[href="/cee"]').first()).toBeVisible();
+    const result = await page.evaluate(async () => {
+      const url = URL.createObjectURL(
+        new Blob(["postMessage('ready')"], { type: "text/javascript" })
+      );
+      const worker = new Worker(url);
+      try {
+        return await new Promise<string>((resolve, reject) => {
+          worker.onmessage = (event) => resolve(event.data);
+          worker.onerror = () => reject(new Error("回放 Worker 未能启动"));
+        });
+      } finally {
+        worker.terminate();
+        URL.revokeObjectURL(url);
+      }
+    });
+    expect(result).toBe("ready");
+  });
+
   test("首页标题就是站名，注入描述与 canonical", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle("BakaGame");

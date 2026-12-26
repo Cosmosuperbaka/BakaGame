@@ -31,6 +31,7 @@
  */
 import path from "path";
 import fs from "fs";
+import { secureShellTemplates } from "./ShellContentPolicy.ts";
 import {
   PAGE_META,
   RUNTIME_PAGES,
@@ -192,12 +193,14 @@ function writeRuntimeShells(distDir: string, original: string): void {
 }
 
 export function staticShellPlugin() {
-  let distDir = path.resolve(import.meta.dirname, "../../dist");
+  let root = path.resolve(import.meta.dirname, "../..");
+  let distDir = path.join(root, "dist");
   return {
     name: "static-shell",
     apply: "build" as const,
     // 产物目录取自实际生效的构建配置，不写死 ../../dist。
     configResolved(config: { root: string; build: { outDir: string } }) {
+      root = config.root;
       distDir = path.resolve(config.root, config.build.outDir);
     },
     async closeBundle() {
@@ -218,7 +221,12 @@ export function staticShellPlugin() {
       assertShellFaq();
       assertShareDescription();
 
-      const pages = PAGE_META.map((meta) => buildShellPage(original, meta));
+      const templates = secureShellTemplates(
+        original,
+        fs.readFileSync(path.join(root, "index.html"), "utf8"),
+        SHELL_CLEAR_CODE
+      );
+      const pages = PAGE_META.map((meta) => buildShellPage(templates.page, meta));
 
       // 先全部生成再落盘：index.html 同时是模板来源，边读边写会污染后续路由。
       for (const page of pages) {
@@ -245,7 +253,7 @@ export function staticShellPlugin() {
         }
       }
 
-      writeRuntimeShells(distDir, original);
+      writeRuntimeShells(distDir, templates.runtime);
 
       // ESA 在未命中静态资源时运行边缘函数；直接携带同一次构建的外壳，
       // 避免边缘静态资源子请求受重写、鉴权或重定向行为影响。
@@ -257,7 +265,7 @@ export function staticShellPlugin() {
         const key = game ? `@room/${game}` : page.file === "404.html" ? "@404" : "@runtime";
         esaShells[key] = fs.readFileSync(path.join(distDir, page.file), "utf8");
       }
-      const esaModule = path.resolve(import.meta.dirname, "../../esa/shells.generated.mjs");
+      const esaModule = path.join(root, "esa/shells.generated.mjs");
       fs.writeFileSync(esaModule, `export const shells = ${JSON.stringify(esaShells)};\n`);
 
       // 产物冒烟的期望值与外壳同源：把登记的路径、标题、正文 H1 与 canonical 序列化出去，
