@@ -246,7 +246,12 @@ export function createRoomRuntime<
         .reconnect(roomId)
         .catch(() => {})
         .finally(() => {
-          if (status.readRestart() !== null && connected && generation === gen && shutdownSeq === seq) {
+          if (
+            status.readRestart() !== null &&
+            connected &&
+            generation === gen &&
+            shutdownSeq === seq
+          ) {
             setRestart(null);
           }
         });

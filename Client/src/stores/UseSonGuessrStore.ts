@@ -6,11 +6,7 @@ import {
   type QueryReuseCache,
 } from "@/lib/QueryReuse";
 import { permanentRoomErrorMessage, roomIsGone } from "@/lib/PermanentRoomError";
-import {
-  SEAT_END_EVENTS,
-  isPermanentRoomError,
-  mergeChatWindow,
-} from "@bakagame/shared/values";
+import { SEAT_END_EVENTS, isPermanentRoomError, mergeChatWindow } from "@bakagame/shared/values";
 import type {
   ChatMessage,
   SonGuessrAck,

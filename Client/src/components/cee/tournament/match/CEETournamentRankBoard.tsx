@@ -79,7 +79,9 @@ function Row({
               <AnimatedNumber value={score} gain="before" />
             </span>
             {extra !== null ? (
-              <span className="font-ui text-xs text-muted-foreground tabular-nums">加赛 {extra}</span>
+              <span className="font-ui text-xs text-muted-foreground tabular-nums">
+                加赛 {extra}
+              </span>
             ) : null}
           </>
         ) : null}
