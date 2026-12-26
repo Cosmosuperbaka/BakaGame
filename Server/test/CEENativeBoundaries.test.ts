@@ -171,13 +171,21 @@ describe("CEE 房间与提示边界", () => {
     await expect(unavailable.send(host, "cee.game.imageHint", {})).rejects.toMatchObject({
       code: "IMAGE_UNAVAILABLE",
     });
+    const fetching = deferred();
     const download = deferred<Response>();
-    const hints = new CEEImageHints({ fetcher: async () => download.promise });
+    const hints = new CEEImageHints({
+      fetcher: () => {
+        fetching.resolve();
+        return download.promise;
+      },
+    });
     const h = keep(ceeTestHarness({}, hints, SOLO));
     const player = await h.create();
     await h.configure(player, { maxAttempts: 2, useImageHint: 2 });
     await h.send(player, "cee.game.start", {});
     const pending = h.send(player, "cee.game.imageHint", {});
+    // 确认已进入图片处理，再跨过结算，覆盖生成后的第二次复核。
+    await fetching.promise;
     await h.send(player, "cee.game.surrender", {});
     const png = await sharp({
       create: { width: 20, height: 20, channels: 3, background: "#ee99aa" },

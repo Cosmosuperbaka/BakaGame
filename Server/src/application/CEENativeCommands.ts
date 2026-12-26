@@ -117,7 +117,7 @@ export const createCEENativeCommands = (testRooms: TestRoomPolicy): CEENativeCom
   "cee.room.update": {
     access: "host",
     phases: WAITING_ONLY,
-    run: (ctx, { room, seat }, message) => ctx.state.updateSettings(room, seat, message.payload),
+    run: (ctx, at, message) => ctx.state.updateSettings(at, message.payload),
   },
   // 房主没有准备态：开局权在房主手里，准备与否对他没有意义，界面也不显示准备按钮。
   "cee.player.ready": {
@@ -225,7 +225,7 @@ export const createCEENativeCommands = (testRooms: TestRoomPolicy): CEENativeCom
           throw new AppError("PLAYERS_NOT_READY", "至少两名玩家在线，且其他参与者准备后才能开始");
       },
     ],
-    run: (ctx, { room }) => startCEEGame(ctx, room),
+    run: (ctx, at) => startCEEGame(ctx, at),
   },
   "cee.game.chooseSetter": {
     access: "host",
@@ -236,8 +236,8 @@ export const createCEENativeCommands = (testRooms: TestRoomPolicy): CEENativeCom
     access: "seat",
     phases: phaseRule(["answering"], "仅当前出题人可以提交答案", "NOT_SETTER"),
     guards: [isCurrentSetter],
-    run: (ctx, { room, seat }, message) =>
-      submitCEEAnswer(ctx, room, seat, message.payload.characterId, message.payload.hints),
+    run: (ctx, at, message) =>
+      submitCEEAnswer(ctx, at, message.payload.characterId, message.payload.hints),
   },
   "cee.game.cancel": {
     access: "host",
@@ -247,8 +247,7 @@ export const createCEENativeCommands = (testRooms: TestRoomPolicy): CEENativeCom
   "cee.game.guess": {
     access: "seat",
     phases: "any",
-    run: (ctx, { connection, room, seat }, message) =>
-      submitCEEGuess(ctx, connection, room, seat, message.payload.characterId),
+    run: (ctx, at, message) => submitCEEGuess(ctx, at, message.payload.characterId),
   },
   "cee.game.surrender": {
     access: "seat",
@@ -265,6 +264,6 @@ export const createCEENativeCommands = (testRooms: TestRoomPolicy): CEENativeCom
   "cee.game.imageHint": {
     access: "seat",
     phases: "any",
-    run: (ctx, { room, seat }) => requestCEEImageHint(ctx, room, seat),
+    run: (ctx, at) => requestCEEImageHint(ctx, at),
   },
 });

@@ -57,7 +57,7 @@ export class CEENativeService {
       random: options.random ?? Math.random,
       // 检索台账由入口层持有（原版房与增强房共用一条命令入口），这里只读。
       provenance: options.provenance,
-      inFlight: new Set<string>(),
+      inFlight: new Map(),
       schedule: (room) => this.schedule(room),
       rescheduleAll: () => this.rescheduleAll(),
     };

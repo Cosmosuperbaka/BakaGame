@@ -30,6 +30,7 @@ import { createEvent } from "../transport/Packets";
 import { NOOP_ANTI_CHEAT_REVIEW_QUEUE, type CEEAntiCheatReviewQueue } from "./CEEAntiCheatSignals";
 import { ceePrivateState, ceeSnapshot, ceeRoomSummary } from "./CEEViews";
 import { RoomIdReservations } from "./room/RoomIdReservations";
+import type { CommandAt } from "./room/CommandTable";
 import { RoomPasswordGate } from "./room/RoomPasswordGate";
 import { RoomTimers, type TimerSeam } from "./room/RoomTimers";
 import type { RoomShape } from "./room/RoomCore";
@@ -248,9 +249,11 @@ export class CEERooms {
         createdAt: this.now(),
         lastActivityAt: this.now(),
       };
-      if (password) room.passwordHash = await this.passwords.hash(password);
-      if (!this.connections.findConnection(connection.id) || connection.roomId)
-        throw new AppError("SESSION_INVALID", "连接状态已经变化，请重新加入");
+      if (password) {
+        room.passwordHash = await this.passwords.hash(password);
+        this.ensureFree(connection);
+        if (antiCheat) this.requireClientAdmission(connection);
+      }
       player.ready = true;
       this.rooms.set(id, room);
       try {
@@ -279,9 +282,16 @@ export class CEERooms {
     if (seat) return this.resumeSeat(connection, room, seat);
     const name = this.name(payload.userName);
     // 口令门以可见性为准、摘要为空一律不匹配：私密房任何时候都不能无口令进入。
+    const checkedPassword = room.passwordHash;
     await this.passwords.verify(room, room.visibility, payload.password, connection.id);
     this.ensureFree(connection);
     if (this.rooms.get(room.id) !== room) throw new AppError("ROOM_NOT_FOUND", "房间已经关闭");
+    // 等待期间页面可能已被接管，或同一标签页的另一条连接已先落座。
+    this.requireAdmission(connection, room);
+    const current = findSeat(this.seatContext, room, connection);
+    if (current) return this.resumeSeat(connection, room, current);
+    if (room.visibility === "private" && room.passwordHash !== checkedPassword)
+      throw new AppError("PASSWORD_INCORRECT", "房间密码已更改，请重新加入");
     if (
       [...room.players.values()].some((player) => player.name.toLowerCase() === name.toLowerCase())
     )
@@ -347,6 +357,17 @@ export class CEERooms {
       throw new AppError("ROOM_MISMATCH", "指令房间与当前会话不一致");
     room.lastActivityAt = this.now();
     return { room, player };
+  }
+
+  /** 异步动作只能由发起时的连接和席位完成。回座保留席位，退房再进只保留玩家号。 */
+  isCurrentSeat({ room, seat, connection }: CommandAt<CEERoom, CEEPlayerRecord>): boolean {
+    return (
+      this.rooms.get(room.id) === room &&
+      room.players.get(seat.id) === seat &&
+      seat.online &&
+      seat.connectionId === connection.id &&
+      this.connections.findConnection(connection.id) === connection
+    );
   }
 
   private requireHost(room: CEERoom, player: CEEPlayerRecord): void {
@@ -433,10 +454,10 @@ export class CEERooms {
   }
   /** 私密即有密码：切到私密时必须带新密码或已有密码；留空保留原密码；公开房清除密码。 */
   async updateSettings(
-    room: CEERoom,
-    actor: CEEPlayerRecord,
+    at: CommandAt<CEERoom, CEEPlayerRecord>,
     payload: CEEPayload<"cee.room.update">
   ): Promise<void> {
+    const { room, seat: actor } = at;
     const name = this.name(payload.name);
     const password = normalizePassword(payload.password ?? "");
     if (payload.visibility === "private" && !password && !room.passwordHash)
@@ -449,6 +470,8 @@ export class CEERooms {
           : room.passwordHash;
     // 入口处的房主与阶段由命令表守卫；口令摘要期间房主或阶段可能变了，回来要再核一遍。
     if (this.rooms.get(room.id) !== room) throw new AppError("ROOM_NOT_FOUND", "房间已经关闭");
+    if (!this.isCurrentSeat(at))
+      throw new AppError("SESSION_INVALID", "连接状态已经变化，请重新加入");
     this.requireHost(room, actor);
     this.requireWaiting(room);
     room.name = name;
@@ -484,6 +507,7 @@ export class CEERooms {
     delete room.preparationId;
     for (const player of room.players.values()) {
       player.ready = player.id === room.hostPlayerId;
+      player.setsRound = false;
       player.status = "waiting";
       player.attempts = 0;
       player.marks = "";
@@ -634,6 +658,7 @@ export class CEERooms {
       team: null,
       membership: "active",
       score: 0,
+      setsRound: false,
       status: "waiting",
       attempts: 0,
       marks: "",

@@ -4,8 +4,15 @@ import {
   CEE_SPECTATE_QUEUE_MAX,
 } from "../src/application/CEERoomSpectate";
 import { createDefaultCEESettings, parseCEESettings } from "../src/shared/CEE";
-import { ceeTestHarness, type CEETestClient, type CEETestIdentity } from "./CEENativeFixtures";
+import {
+  ceeTestHarness,
+  character,
+  type CEETestClient,
+  type CEETestIdentity,
+} from "./CEENativeFixtures";
 import type { ClientChannelProof, PlayerAccount } from "../src/shared/Index";
+import { CEEImageHints } from "../src/infrastructure/CEEImageHints";
+import { deferred } from "./support/Deferred";
 
 const account = (id: string): PlayerAccount => ({ userId: id, image: null });
 const channel = (clientType: ClientChannelProof["clientType"] = "desktop"): ClientChannelProof => ({
@@ -317,6 +324,336 @@ describe("CEE 反作弊房旁观审批", () => {
     await h.send(mate, "cee.player.spectate", { spectator: false });
     expect(h.snapshot(host).spectateRequests).toEqual([]);
     expect(h.snapshot(mate).players.find((p) => p.id === mate.id)?.membership).toBe("active");
+  });
+});
+
+describe("CEE 局中重建席位", () => {
+  const joinWithTab = async (h: ReturnType<typeof ceeTestHarness>) => {
+    const guest = h.connect("玩家", trusted("u-guest"));
+    guest.record.tabKey = "b".repeat(64);
+    await h.send(guest, "cee.room.join", { userName: "玩家" });
+    return guest;
+  };
+  const leaveAndJoin = async (h: ReturnType<typeof ceeTestHarness>, guest: CEETestClient) => {
+    const { id, token } = guest;
+    await h.send(guest, "cee.room.leave", {});
+    await h.send(guest, "cee.room.join", { userName: "重进" });
+    expect(guest.id).toBe(id!);
+    expect(guest.token).not.toBe(token!);
+  };
+  const expectObserver = (h: ReturnType<typeof ceeTestHarness>, guest: CEETestClient) => {
+    expect(h.snapshot(guest).players.find((p) => p.id === guest.id)).toMatchObject({
+      status: "observing",
+      attempts: 0,
+      marks: "",
+      syncCompleted: false,
+    });
+    expect(h.privateState(guest)).toMatchObject({
+      answer: null,
+      guesses: [],
+      bannedCharacterIds: [],
+      canGuess: false,
+      canSurrender: false,
+      imageHintAvailable: false,
+      deadlineAt: null,
+    });
+  };
+
+  for (const bakaAntiCheat of [false, true]) {
+    test(`${bakaAntiCheat ? "反作弊房" : "普通房"}退房重进只有旁观权限，恢复快照保留旁观，下一局可正常参赛`, async () => {
+      const h = ceeTestHarness();
+      const host = await h.create("房主", trusted("u-host"), { bakaAntiCheat });
+      const guest = await joinWithTab(h);
+      await h.configure(host, { globalPick: true, spectatorsSeeAnswers: bakaAntiCheat });
+      await h.ready(guest);
+      await h.send(host, "cee.game.start", {});
+      await h.guess(guest, 2);
+      await h.guess(host, 3);
+      expect(h.privateState(guest).bannedCharacterIds).toContain(3);
+      await leaveAndJoin(h, guest);
+      expectObserver(h, guest);
+      await expect(h.guess(guest, 1)).rejects.toMatchObject({ code: "CANNOT_GUESS" });
+      await expect(h.send(guest, "cee.game.surrender", {})).rejects.toMatchObject({
+        code: "CANNOT_SURRENDER",
+      });
+
+      const restored = ceeTestHarness();
+      expect(restored.service.restoreSnapshots(h.service.exportSnapshots(), h.now())).toBe(1);
+      const back = restored.connect("恢复", trusted("u-guest"));
+      await restored.send(back, "cee.room.reconnect", {
+        roomId: "1234",
+        sessionToken: guest.token!,
+      });
+      expectObserver(restored, back);
+      const owner = restored.connect("房主", trusted("u-host"));
+      await restored.send(owner, "cee.room.reconnect", {
+        roomId: "1234",
+        sessionToken: host.token!,
+      });
+      await restored.guess(owner, 1);
+      expect(restored.privateState(back).answer?.id).toBe(1);
+      expect(restored.snapshot(back).roundSummary?.guesses.map((g) => g.character.id)).toEqual([
+        2, 3, 1,
+      ]);
+      expect(
+        restored.snapshot(back).roundSummary?.scores.find((s) => s.playerId === back.id)?.partial
+      ).toBe(1);
+      await restored.send(owner, "cee.game.start", {});
+      expect(restored.privateState(back)).toMatchObject({
+        canGuess: true,
+        answer: null,
+        guesses: [],
+      });
+    });
+  }
+
+  test("队友后续猜测、胜出或认输均不改写重进者的旁观席", async () => {
+    for (const won of [true, false]) {
+      const { h, host } = await antiCheatRoom();
+      const guest = await joinWithTab(h);
+      const mate = await h.join("队友", trusted("u-mate"));
+      await h.configure(host, { nonstopMode: true, globalPick: true });
+      for (const member of [guest, mate]) await h.send(member, "cee.player.team", { team: 1 });
+      await h.ready(guest, mate);
+      await h.send(host, "cee.game.start", {});
+      await leaveAndJoin(h, guest);
+      await h.guess(mate, 3);
+      expectObserver(h, guest);
+      if (won) await h.guess(mate, 1);
+      else await h.send(mate, "cee.game.surrender", {});
+      expect(h.privateState(mate).answer?.id).toBe(1);
+      expectObserver(h, guest);
+    }
+  });
+
+  test("出题人退房重建席位后不继承出题权限，未离席的出题队友仍可观看", async () => {
+    const { h, host } = await antiCheatRoom();
+    const setter = await joinWithTab(h);
+    const mate = await h.join("队友", trusted("u-mate"));
+    for (const member of [setter, mate]) await h.send(member, "cee.player.team", { team: 1 });
+    await h.chooseSetter(host, setter.id!);
+    await h.send(setter, "cee.game.setAnswer", { characterId: 1, hints: [] });
+    await leaveAndJoin(h, setter);
+    await h.guess(host, 3);
+    expectObserver(h, setter);
+    expect(h.privateState(mate).answer?.id).toBe(1);
+    expect(h.privateState(mate).guesses).toHaveLength(1);
+  });
+});
+
+describe("CEE 异步操作的原连接归属", () => {
+  test("同标签页并发入房复用已落座的席位，不重置会话和昵称", async () => {
+    const { h, host } = await antiCheatRoom();
+    const first = h.connect("首次", trusted("u-guest"));
+    const second = h.connect("刷新", trusted("u-guest"));
+    first.record.tabKey = second.record.tabKey = "c".repeat(64);
+    await Promise.all([
+      h.send(first, "cee.room.join", { userName: "首次" }),
+      h.send(second, "cee.room.join", { userName: "刷新" }),
+    ]);
+    expect(second.token).toBe(first.token!);
+    expect(h.snapshot(host).players.map((p) => p.name)).toEqual(["房主", "首次"]);
+    expect(first.closed).toHaveLength(1);
+    await h.ready(second);
+  });
+
+  test("更改口令期间房主换连接，旧请求不能再改房间设置", async () => {
+    const { h, host } = await antiCheatRoom();
+    const pending = h.send(host, "cee.room.update", {
+      name: "改名",
+      visibility: "private",
+      password: "测试口令",
+      allowSpectators: false,
+    });
+    const back = h.connect("重连", trusted("u-host"));
+    await h.send(back, "cee.room.reconnect", { roomId: "1234", sessionToken: host.token! });
+    await expect(pending).rejects.toMatchObject({ code: "SESSION_INVALID" });
+    expect(h.snapshot(back)).toMatchObject({
+      name: "测试房间",
+      visibility: "public",
+      allowSpectators: true,
+    });
+  });
+
+  test("入房等待期间口令被更换，旧口令不能落座，使用新口令可加入", async () => {
+    const { h, host } = await antiCheatRoom();
+    await h.send(host, "cee.room.update", {
+      name: "私密房",
+      visibility: "private",
+      allowSpectators: true,
+      password: "原口令",
+    });
+    const newDigest = await Bun.password.hash("新口令");
+    const guest = h.connect("玩家", trusted("u-guest"));
+    const pending = h.send(guest, "cee.room.join", { userName: "玩家", password: "原口令" });
+    // 固定另一次改密在口令校验返回之前完成，避免依赖两次异步计算的快慢。
+    h.service.state.rooms.get("1234")!.passwordHash = newDigest;
+    await expect(pending).rejects.toMatchObject({ code: "PASSWORD_INCORRECT" });
+    expect(guest.record.roomId).toBeUndefined();
+    await h.send(guest, "cee.room.join", { userName: "玩家", password: "新口令" });
+    expect(h.snapshot(host).players).toHaveLength(2);
+  });
+
+  test("随机出题等待期间房主换连接，旧准备任务结束后仍可正常开局", async () => {
+    const load = deferred<ReturnType<typeof character>>();
+    const h = ceeTestHarness({ chooseRandomCharacter: () => load.promise });
+    const host = await h.create();
+    const guest = await h.join("玩家");
+    await h.configure(host, {});
+    await h.ready(guest);
+    const pending = h.send(host, "cee.game.start", {});
+    const back = h.connect("重连");
+    await h.send(back, "cee.room.reconnect", { roomId: "1234", sessionToken: host.token! });
+    load.resolve(character(1));
+    await expect(pending).rejects.toMatchObject({ code: "ROUND_CANCELLED" });
+    expect(h.snapshot(back).phase).toBe("waiting");
+    await h.ready(guest);
+    await h.send(back, "cee.game.start", {});
+    expect(h.privateState(back).canGuess).toBe(true);
+  });
+
+  test("等待私密房口令期间接管页面，建房或加入均不落座，解除接管后可以重试", async () => {
+    const h = ceeTestHarness();
+    const host = h.connect("房主", trusted("u-host"));
+    const guest = h.connect("玩家", trusted("u-guest"));
+    let driven = false;
+    host.record.agentDriven = guest.record.agentDriven = () => driven;
+    const create = () =>
+      h.send(host, "cee.room.create", {
+        source: "native",
+        roomId: "1234",
+        name: "私密房",
+        userName: "房主",
+        visibility: "private",
+        password: "测试口令",
+        bakaAntiCheat: true,
+        allowSpectators: true,
+        allowAgents: true,
+      });
+    const creating = create();
+    driven = true;
+    await expect(creating).rejects.toMatchObject({ code: "AGENTS_NOT_ALLOWED" });
+    expect(h.service.state.isRoomIdTaken("1234")).toBe(false);
+    expect(host.record.roomId).toBeUndefined();
+    driven = false;
+    await create();
+    const join = () => h.send(guest, "cee.room.join", { userName: "玩家", password: "测试口令" });
+    const joining = join();
+    driven = true;
+    await expect(joining).rejects.toMatchObject({ code: "AGENTS_NOT_ALLOWED" });
+    expect(guest.record.roomId).toBeUndefined();
+    expect(h.snapshot(host).players).toHaveLength(1);
+    expect(guest.sent).toEqual([]);
+    driven = false;
+    await join();
+    expect(h.snapshot(host).players).toHaveLength(2);
+  });
+
+  test("猜测查询期间换连接，旧结果不扣次，新连接保留原猜测并继续行动", async () => {
+    const load = deferred<ReturnType<typeof character>>();
+    const h = ceeTestHarness({
+      getCharacter: async (id) => (id === 4 ? load.promise : character(id)),
+    });
+    const host = await h.create();
+    const guest = await h.join("玩家");
+    await h.configure(host, {});
+    await h.ready(guest);
+    await h.send(host, "cee.game.start", {});
+    await h.guess(guest, 3);
+    const pending = h.guess(guest, 4);
+    const back = h.connect("重连");
+    await h.send(back, "cee.room.reconnect", { roomId: "1234", sessionToken: guest.token! });
+    load.resolve(character(4));
+    await expect(pending).rejects.toMatchObject({ code: "ROUND_CANCELLED" });
+    expect(h.privateState(back).guesses.map((g) => g.character.id)).toEqual([3]);
+    await h.guess(back, 1);
+    expect(h.snapshot(back).roundSummary?.winners[0].playerId).toBe(guest.id!);
+  });
+
+  test("重连后可以立即重新猜测，旧查询收尾不能清掉新猜测的占位", async () => {
+    const oldLoad = deferred<ReturnType<typeof character>>();
+    const newLoad = deferred<ReturnType<typeof character>>();
+    const h = ceeTestHarness({
+      getCharacter: (id) => (id === 3 ? oldLoad.promise : newLoad.promise),
+    });
+    const host = await h.create();
+    const guest = await h.join("玩家");
+    await h.configure(host, {});
+    await h.ready(guest);
+    await h.send(host, "cee.game.start", {});
+    const oldGuess = h.guess(guest, 3);
+    const back = h.connect("重连");
+    await h.send(back, "cee.room.reconnect", { roomId: "1234", sessionToken: guest.token! });
+    const newGuess = h.guess(back, 4).then(
+      () => "accepted",
+      (error) => error.code as string
+    );
+    oldLoad.resolve(character(3));
+    await expect(oldGuess).rejects.toMatchObject({ code: "ROUND_CANCELLED" });
+    await expect(h.guess(back, 1)).rejects.toMatchObject({ code: "ACTION_PENDING" });
+    newLoad.resolve(character(4));
+    expect(await newGuess).toBe("accepted");
+    expect(h.privateState(back).guesses.map((guess) => guess.character.id)).toEqual([4]);
+  });
+
+  test("手动答案查询期间换连接，旧连接不能提交，回座者仍可出题", async () => {
+    const load = deferred<ReturnType<typeof character>>();
+    const h = ceeTestHarness({ getCharacter: () => load.promise });
+    const host = await h.create();
+    const setter = await h.join("出题人");
+    await h.chooseSetter(host, setter.id!);
+    const pending = h.send(setter, "cee.game.setAnswer", { characterId: 1, hints: [] });
+    const back = h.connect("重连");
+    await h.send(back, "cee.room.reconnect", { roomId: "1234", sessionToken: setter.token! });
+    load.resolve(character(1));
+    await expect(pending).rejects.toMatchObject({ code: "ROUND_CANCELLED" });
+    expect(h.privateState(back).canSetAnswer).toBe(true);
+    await h.send(back, "cee.game.setAnswer", { characterId: 1, hints: [] });
+    expect(h.snapshot(host).phase).toBe("guessing");
+  });
+
+  test("提示地址返回前退房，旧席位不能再发起图片处理", async () => {
+    const image = deferred<string>();
+    let renders = 0;
+    const hints = new CEEImageHints();
+    hints.render = async () => {
+      renders++;
+      return "测试图片";
+    };
+    const h = ceeTestHarness({ resolveCharacterImage: () => image.promise }, hints);
+    const host = await h.create();
+    const guest = await h.join("玩家");
+    await h.configure(host, { maxAttempts: 2, useImageHint: 2 });
+    await h.ready(guest);
+    await h.send(host, "cee.game.start", {});
+    const pending = h.send(guest, "cee.game.imageHint", {});
+    await h.send(guest, "cee.room.leave", {});
+    image.resolve("https://example.com/image");
+    await expect(pending).rejects.toMatchObject({ code: "HINT_LOCKED" });
+    expect(renders).toBe(0);
+  });
+
+  test("提示生成中换连接，旧请求拿不到结果，原席位重连后仍可获取", async () => {
+    const rendering = deferred<string>();
+    const started = deferred();
+    const hints = new CEEImageHints();
+    hints.render = () => {
+      started.resolve();
+      return rendering.promise;
+    };
+    const h = ceeTestHarness({}, hints);
+    const host = await h.create();
+    const guest = await h.join("玩家");
+    await h.configure(host, { maxAttempts: 2, useImageHint: 2 });
+    await h.ready(guest);
+    await h.send(host, "cee.game.start", {});
+    const pending = h.send(guest, "cee.game.imageHint", {});
+    await started.promise;
+    const back = h.connect("重连");
+    await h.send(back, "cee.room.reconnect", { roomId: "1234", sessionToken: guest.token! });
+    rendering.resolve("测试图片");
+    await expect(pending).rejects.toMatchObject({ code: "HINT_LOCKED" });
+    expect(await h.send(back, "cee.game.imageHint", {})).toEqual({ dataUrl: "测试图片" });
   });
 });
 

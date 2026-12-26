@@ -36,11 +36,15 @@ export function ceeParticipants(room: CEERoom, setterId = room.setterPlayerId): 
  * 本局的出题一方：指定出题人本人，以及与他同队、一起临时观战的队友。
  * 他们的秘密本来就是自己给的，局中恒可见答案；随机出题没有出题人。
  */
-export function ceeSetsRound(room: CEERoom, player: CEEPlayerRecord): boolean {
+function onSetterSide(room: CEERoom, player: CEEPlayerRecord): boolean {
   const setter = room.setterPlayerId ? room.players.get(room.setterPlayerId) : undefined;
   if (!setter) return false;
   if (player.id === setter.id) return true;
   return setter.team !== null && player.team === setter.team && player.membership === "active";
+}
+/** 旧快照沿用原判定。新席位不会凭同一个公开玩家号继承已经离房的出题人的权限。 */
+export function ceeSetsRound(room: CEERoom, player: CEEPlayerRecord): boolean {
+  return player.setsRound ?? onSetterSide(room, player);
 }
 /** 能当出题人的：在线、且他出题后（连同队友一起观战）还留得下猜题者。逐人重算参与者是 O(n²)，只在需要时算。 */
 export function ceeSetterCandidates(room: CEERoom): CEEPlayerRecord[] {
@@ -105,6 +109,7 @@ export function beginCEERound(
   if (!participants.length) throw new AppError("NO_PARTICIPANTS", "至少需要一名在线猜题玩家");
   const units = new Map<string, CEEUnit>();
   for (const player of room.players.values()) {
+    player.setsRound = onSetterSide(room, player);
     player.attempts = 0;
     player.marks = "";
     player.syncCompleted = false;
@@ -167,6 +172,8 @@ export function unitHasActor(room: CEERoom, unit: CEEUnit, exceptPlayerId?: stri
   });
 }
 export function getCEEUnit(room: CEERoom, player: CEEPlayerRecord): CEEUnit | undefined {
+  // 参赛名单和单位成员号留给结算用，重进的旁观席没有这一局的单位。
+  if (player.status === "observing" || room.players.get(player.id) !== player) return undefined;
   const unit = room.round?.units.get(ceeUnitId(player));
   return unit?.memberIds.includes(player.id) ? unit : undefined;
 }
@@ -196,7 +203,7 @@ export function requireCEEAction(
 function copyUnit(room: CEERoom, unit: CEEUnit): void {
   for (const id of unit.memberIds) {
     const player = room.players.get(id);
-    if (!player) continue;
+    if (!player || player.status === "observing") continue;
     player.attempts = unit.attempts;
     player.marks = unit.marks;
     player.syncCompleted = unit.completed;
@@ -214,7 +221,7 @@ function finishUnit(
   unit.marks += mark;
   for (const id of unit.memberIds) {
     const player = room.players.get(id);
-    if (player) player.status = status;
+    if (player?.status === "playing") player.status = status;
   }
   copyUnit(room, unit);
 }
@@ -288,7 +295,7 @@ function nextUnitDeadlineAt(settings: CEESettings, now: number): number | null {
 function markUnitSolved(room: CEERoom, unit: CEEUnit, player: CEEPlayerRecord): void {
   for (const id of unit.memberIds) {
     const member = room.players.get(id);
-    if (member) member.status = id === player.id ? "solved" : "teamWon";
+    if (member?.status === "playing") member.status = id === player.id ? "solved" : "teamWon";
   }
 }
 /** 猜中者入榜：名次与基础分按模式冻结，血战即时加分、普通模式留到结算统一记分。 */

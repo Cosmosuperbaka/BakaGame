@@ -165,10 +165,8 @@ export function ceePrivateState(
   if (spectatePending) return emptyCEEPrivateState(player, true);
   const unit = getCEEUnit(room, player);
   const observing = room.phase === "settled" || player.status !== "playing";
-  // 答完的正式玩家（猜中、用尽、认输）与出题一方照旧看得到答案；本局不在参与名单里的人
-  // （旁观者、中途加入者、开局时不在线者）是旁观位：局中是否可见由房间开关决定，揭晓后恒可见。
-  const bystander =
-    Boolean(round) && !ceeSetsRound(room, player) && !round!.participants.includes(player.id);
+  // 答完的正式席位仍有本局单位。退房再进虽沿用原玩家号，但和中途加入者一样只是旁观位。
+  const bystander = Boolean(round) && !ceeSetsRound(room, player) && !unit;
   // 反作弊房里旁观要房主逐个批准，批准就是这道门：批准过的旁观者局中可见，
   // 其余旁观位（中途加入者、开局时不在线者）要等揭晓，房间开关不参与。
   const spectatorsSeeAnswers = isCEEAntiCheatRoom(room.settings)

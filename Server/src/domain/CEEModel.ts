@@ -13,6 +13,8 @@ import type {
 export interface CEEPlayerRecord extends CEEPlayer {
   sessionToken: string;
   connectionId?: string;
+  /** 开局时冻结在席位上的出题方权限。旧停机快照没有该字段。 */
+  setsRound?: boolean;
   joinedAt: number;
   /** 最近一次在线的时刻：入座、每次绑定、转离线时更新；离线席位清理以它起算。 */
   lastSeenAt: number;
