@@ -42,6 +42,7 @@ import type { EventLogger } from "../../infrastructure/EventLogger";
 import { ceeTournamentCrewOf } from "./CEETournamentAccess";
 import type { CEETournamentJournal } from "./CEETournamentJournal";
 import type { CEETournamentPresence } from "./CEETournamentPresence";
+import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
 import type { CEETournamentStore } from "./CEETournamentStore";
 
 /** 断线后等这么久才算离场：刷新页面、切换网络不该打断全场，也不该让合议少一票。 */
@@ -94,6 +95,8 @@ export interface CEETournamentMatchRuntime {
   summary: string;
 }
 export interface CEETournamentRuntime {
+  /** 仅练习房有，永远不进入赛事记录。 */
+  readonly practice?: CEETournamentPracticeRoom;
   record: CEETournamentRecord;
   /** 没打完的、与有人正在看的对局；打完又没人看的会移出去，再打开时重读。 */
   readonly matches: Map<string, CEETournamentMatchRuntime>;
@@ -140,13 +143,20 @@ export interface CEETournamentContext {
   advance(runtime: CEETournamentRuntime, matchId: string): void;
 }
 
+/** 推进与回放仅依赖对局日志。练习房提供自己的内存日志，拿不到赛事写入队列。 */
+export type CEETournamentMatchContext = Omit<CEETournamentContext, "store" | "journal" | "draw"> & {
+  readonly store: Pick<CEETournamentStore, "events">;
+  readonly journal: Pick<CEETournamentJournal, "append" | "saveStats" | "settled">;
+};
+
 /** 等数据库的这段时间里赛事可能已经删了：改它之前都要先核对还在不在。 */
 export function requireCEETournamentAlive(
   { runtimes }: Pick<CEETournamentContext, "runtimes">,
   runtime: CEETournamentRuntime
 ): void {
-  if (runtimes.get(runtime.record.id) !== runtime)
-    throw new AppError("TOURNAMENT_NOT_FOUND", "这个赛事已经删除");
+  if (runtimes.get(runtime.record.id) === runtime) return;
+  if (runtime.practice) throw new AppError("MATCH_CHANGED", "练习房已经关闭或从头再来");
+  throw new AppError("TOURNAMENT_NOT_FOUND", "这个赛事已经删除");
 }
 
 export function ceeTournamentMatchState(
@@ -220,6 +230,7 @@ function earlierStats(
 
 /** 一场对局此刻的全貌：安排、运行状态与到场的人。 */
 export interface CEETournamentScene {
+  readonly practice: CEETournamentPracticeRoom | null;
   readonly record: CEETournamentRecord;
   readonly match: CEETournamentMatchRecord;
   readonly state: CEETournamentMatchRuntime;
@@ -235,7 +246,15 @@ export function ceeTournamentSceneOf(
   const { record } = runtime;
   const match = requireCEETournamentMatch(record, matchId);
   const state = ceeTournamentMatchState(runtime, matchId);
-  return { record, match, state, online: presence.membersIn(record, match), now: now() };
+  const practice = runtime.practice ?? null;
+  return {
+    record,
+    match,
+    state,
+    practice,
+    online: presence.membersIn(record, match, practice),
+    now: now(),
+  };
 }
 
 /** 对局此刻处在开放时间的哪一段；到点时还在答的题最多再等一段收尾时间。 */
@@ -281,9 +300,14 @@ export function ceeTournamentAbsentees(scene: CEETournamentScene): CEETournament
             .map((seat) => seat.memberId);
     for (const seatId of seats) needed.add(seatId);
   }
-  if (lacksCEETournamentDirector(scene))
-    for (const { id } of ceeTournamentCrewOf(record, match, "director")) needed.add(id);
-  return record.members.filter(({ id }) => missing.has(id) && needed.has(id));
+  const absent = record.members.filter(({ id }) => missing.has(id) && needed.has(id));
+  if (lacksCEETournamentDirector(scene)) {
+    // 练习房可以中途换身份。最后一位导播一旦坐下就已不在工作人员名单里。
+    const last = scene.practice?.lastDirector;
+    const directors = last ? [last] : ceeTournamentCrewOf(record, match, "director");
+    absent.push(...directors.filter(({ id }) => missing.has(id)));
+  }
+  return absent;
 }
 
 /** 下一题要上场、却没有一个人在场的参赛方叫什么；都有人时为 null。 */
@@ -316,7 +340,7 @@ export function ceeTournamentHold(scene: CEETournamentScene): string | null {
 
 /**
  * 现在为什么不能开下一题；可以开为 null。打到一半有人离开不算在内，那由裁判决定等不等；
- * 第一题之前每一方都得有人到场，否则等于没通知就开打。
+ * 开启掉线暂停时，第一题之前每一方都得有人到场。
  */
 export function ceeTournamentStartProblem(scene: CEETournamentScene): string | null {
   const { record, match, state, now } = scene;
@@ -326,7 +350,7 @@ export function ceeTournamentStartProblem(scene: CEETournamentScene): string | n
   if (window === "before") return "还没到开赛时间";
   if (window !== "open") return "已过结束时间，请延长时间或裁定赛果";
   if (state.broken) return "对局记录读不出来，只能裁定赛果";
-  if (match.frozen && !play) return "对局记录还在读取，请稍后再试";
+  if (match.frozen && !play && !scene.practice) return "对局记录还在读取，请稍后再试";
   if (state.picking) return "正在抽题";
   if (play) return ceeTournamentPlayProblem(play, "start");
   const problem = ceeTournamentLineupProblem(record, match);

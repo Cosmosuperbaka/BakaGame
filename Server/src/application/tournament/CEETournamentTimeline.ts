@@ -5,7 +5,7 @@ import type { CEETournamentMotions } from "./CEETournamentMotions";
 import {
   ceeTournamentSceneOf,
   ceeTournamentWindowOf,
-  type CEETournamentContext,
+  type CEETournamentMatchContext,
   type CEETournamentDue,
   type CEETournamentRuntime,
   type CEETournamentScene,
@@ -16,13 +16,17 @@ const MAX_STEPS = 64;
 
 export class CEETournamentTimeline {
   constructor(
-    private readonly ctx: CEETournamentContext,
+    private readonly ctx: CEETournamentMatchContext,
     private readonly matches: CEETournamentMatches,
     private readonly motions: CEETournamentMotions
   ) {}
 
   private dueOf(runtime: CEETournamentRuntime, scene: CEETournamentScene): CEETournamentDue[] {
-    return [...this.matches.due(runtime, scene), ...this.motions.due(runtime, scene)];
+    return [
+      ...this.matches.due(runtime, scene),
+      ...this.motions.due(runtime, scene),
+      ...(scene.practice?.bots.due(scene) ?? []),
+    ];
   }
 
   /** 局面变了：重算两个倒数与合议。 */

@@ -14,6 +14,7 @@ import {
   type CEETournamentListEntry,
   type CEETournamentLobbyView,
   type CEETournamentMatchView,
+  type CEETournamentPracticeEntry,
   type CEETournamentSelfView,
   type CEETournamentStatsView,
   type CEETournamentView,
@@ -81,7 +82,8 @@ const PHASE_ORDER: Record<CEETournamentListEntry["phase"], number> = {
 
 export class CEETournamentPublisher {
   constructor(
-    private readonly ctx: Pick<CEETournamentContext, "presence" | "runtimes" | "journal" | "now">
+    private readonly ctx: Pick<CEETournamentContext, "presence" | "runtimes" | "journal" | "now">,
+    private readonly practices: (parent: CEETournamentRuntime) => CEETournamentPracticeEntry[]
   ) {}
 
   /**
@@ -139,6 +141,22 @@ export class CEETournamentPublisher {
 
   // ---------- 赛事页 ----------
 
+  /** 练习只动名单成员的个人推送，不重算整张赛程、数据与竞猜。 */
+  practiceList(runtime: CEETournamentRuntime): void {
+    const { record } = runtime;
+    const entries = this.practices(runtime);
+    for (const watch of this.ctx.presence.ofTournament(record.id)) {
+      const visitor = ceeTournamentVisitorOf(watch);
+      const access = accessCEETournament(record, visitor);
+      if (!access.duties.some((duty) => duty !== "applicant")) continue;
+      push(
+        watch.connection,
+        CEE_TOURNAMENT_SELF_EVENT,
+        ceeTournamentSelfView(record, visitor, access, entries)
+      );
+    }
+  }
+
   tournament(runtime: CEETournamentRuntime, only?: CEETournamentWatch): void {
     const { record } = runtime;
     const watches = this.ctx.presence.ofTournament(record.id);
@@ -152,12 +170,13 @@ export class CEETournamentPublisher {
     };
     const views = new Map<string, CEETournamentView>();
     const selves = new Map<string, CEETournamentSelfView>();
+    const practices = this.practices(runtime);
     for (const watch of only ? [only] : watches) {
       const visitor = ceeTournamentVisitorOf(watch);
       const access = accessCEETournament(record, visitor);
       const memberId = ceeTournamentMemberOf(record, visitor)?.id;
       const self = shared(selves, memberId ?? `${access.manage} ${visitor.admin}`, () =>
-        ceeTournamentSelfView(record, visitor, access)
+        ceeTournamentSelfView(record, visitor, access, practices)
       );
       push(watch.connection, CEE_TOURNAMENT_SELF_EVENT, self);
       const view = shared(views, `${access.manage} ${access.open}`, () =>
@@ -239,16 +258,21 @@ export class CEETournamentPublisher {
     const views = new Map<string, CEETournamentMatchView>();
     for (const watch of watches) {
       const visitor = ceeTournamentVisitorOf(watch);
-      if (!accessCEETournament(record, visitor).open) {
+      const { practice } = runtime;
+      if (!(practice ? practice.canView(visitor) : accessCEETournament(record, visitor).open)) {
         this.dropMatch(watch);
         continue;
       }
       const role = ceeTournamentMatchRoleOf(record, scene.match, visitor);
-      const clientIssue = role.seatId === null ? null : ceeClientIssue(watch.connection);
+      const practiceManage = practice?.canManage(visitor);
+      const clientIssue =
+        practice || role.seatId === null ? null : ceeClientIssue(watch.connection);
       // 选手各看各的，裁判各有各的表态；其余身份相同的人看到的都一样。
       const own = role.seatId ?? (role.referee ? role.memberId : null);
-      const key = JSON.stringify([own, clientIssue, role.duties, role.manage]);
-      const view = shared(views, key, () => ceeTournamentMatchView(scope, { role, clientIssue }));
+      const key = JSON.stringify([own, clientIssue, role.duties, role.manage, practiceManage]);
+      const view = shared(views, key, () =>
+        ceeTournamentMatchView(scope, { role, clientIssue, practiceManage })
+      );
       push(watch.connection, CEE_TOURNAMENT_MATCH_EVENT, view);
     }
   }
@@ -265,7 +289,8 @@ export class CEETournamentPublisher {
     const { matches } = runtime.record;
     for (const { id } of matches) this.match(runtime, id);
     for (const watch of this.ctx.presence.inMatchesOf(runtime.record.id))
-      if (!matches.some(({ id }) => id === watch.match?.matchId)) this.dropMatch(watch);
+      if (!watch.match?.practice && !matches.some(({ id }) => id === watch.match?.matchId))
+        this.dropMatch(watch);
     this.tournament(runtime);
     this.stats(runtime);
   }

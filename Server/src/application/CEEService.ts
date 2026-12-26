@@ -91,6 +91,8 @@ const textFieldsOf = (message: CEEClientMessage): string[] => {
       return message.payload.matches.flatMap(({ match }) => matchTextsOf(match));
     case "cee.tournament.matchUpdate":
       return matchTextsOf(message.payload.match);
+    case "cee.tournament.practiceCreate":
+      return "nodeId" in message.payload.source ? [message.payload.source.title] : [];
     case "cee.tournament.matchAward":
       return [message.payload.note];
     case "cee.tournament.predictionCreate":

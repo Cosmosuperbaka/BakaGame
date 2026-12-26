@@ -48,7 +48,7 @@ import {
   ceeTournamentWindowOf,
   lacksCEETournamentDirector,
   requireCEETournamentAlive,
-  type CEETournamentContext,
+  type CEETournamentMatchContext,
   type CEETournamentDue,
   type CEETournamentRuntime,
   type CEETournamentScene,
@@ -68,9 +68,9 @@ type RulingOf<K extends CEETournamentRuling["kind"]> = Extract<CEETournamentRuli
 
 export class CEETournamentMatches {
   /** 正在查角色资料的席位：同一个人一次只能提交一个。 */
-  private readonly guessing = new Set<string>();
+  private readonly guessing = new Set<string | object>();
 
-  constructor(private readonly ctx: CEETournamentContext) {}
+  constructor(private readonly ctx: CEETournamentMatchContext) {}
 
   private sceneOf(runtime: CEETournamentRuntime, matchId: string): CEETournamentScene {
     return ceeTournamentSceneOf(this.ctx, runtime, matchId);
@@ -89,7 +89,11 @@ export class CEETournamentMatches {
     const state = ceeTournamentMatchState(runtime, matchId);
     requireCEETournamentAlive(ctx, runtime);
     // 日志还没读回来就接着写，会把原来的事件盖掉。
-    if (!state.play && requireCEETournamentMatch(runtime.record, matchId).frozen)
+    if (
+      !runtime.practice &&
+      !state.play &&
+      requireCEETournamentMatch(runtime.record, matchId).frozen
+    )
       throw new Error("对局日志还没有读回来");
     const now = options.at ?? ctx.now();
     // 在副本上应用，全部成功再换上：中途出错时这一场仍停在上一件事之后。
@@ -167,9 +171,10 @@ export class CEETournamentMatches {
     runtime: CEETournamentRuntime,
     matchId: string,
     ruling: CEETournamentRuling,
-    by: string[]
+    by: string[],
+    authorId: string
   ): Promise<void> {
-    if (ruling.kind === "start") return this.start(runtime, matchId, ruling, by);
+    if (ruling.kind === "start") return this.start(runtime, matchId, ruling, by, authorId);
     const scene = this.sceneOf(runtime, matchId);
     this.requireRuling(scene, ruling);
     if (ruling.kind === "award") return this.award(runtime, matchId, ruling, by);
@@ -228,7 +233,8 @@ export class CEETournamentMatches {
     runtime: CEETournamentRuntime,
     matchId: string,
     ruling: Omit<RulingOf<"start">, "kind">,
-    by: string[]
+    by: string[],
+    authorId?: string
   ): Promise<void> {
     const { ctx } = this;
     const before = this.sceneOf(runtime, matchId);
@@ -248,6 +254,12 @@ export class CEETournamentMatches {
       state.picking = false;
       requireCEETournamentAlive(ctx, runtime);
       const scene = this.sceneOf(runtime, matchId);
+      // 抽题期间裁判可能已经坐上了选手席，或被撤下。自动开题没有发起人。
+      if (
+        authorId &&
+        !ceeTournamentCrewOf(scene.record, scene.match, "referee").some(({ id }) => id === authorId)
+      )
+        throw new AppError("FORBIDDEN", "提出裁决的人已经不是本场裁判");
       this.requireStartable(scene, ruling);
       if (ceeTournamentRulesOf(scene.record, scene.match).settings !== settings)
         throw new AppError("MATCH_CHANGED", "规则刚刚改过，请重新开题");
@@ -263,7 +275,10 @@ export class CEETournamentMatches {
     } catch (error) {
       state.picking = false;
       // 抽题期间这一场可能已经删了，那就没有页面要更新。
-      if (runtime.record.matches.some((entry) => entry.id === matchId))
+      if (
+        ctx.runtimes.get(runtime.record.id) === runtime &&
+        runtime.record.matches.some((entry) => entry.id === matchId)
+      )
         ctx.changed(runtime, matchId);
       throw error;
     }
@@ -317,10 +332,18 @@ export class CEETournamentMatches {
     runtime: CEETournamentRuntime,
     matchId: string,
     seatId: string,
-    { number, characterId }: CEETournamentPayload<"cee.tournament.guess">
+    { number, characterId }: CEETournamentPayload<"cee.tournament.guess">,
+    stillCurrent?: () => boolean
   ): Promise<void> {
     const { ctx } = this;
+    const occupant = runtime.practice?.occupant(seatId);
     const check = (): CEETournamentPlay => {
+      requireCEETournamentAlive(ctx, runtime);
+      if (
+        (runtime.practice && (!occupant || occupant !== runtime.practice.occupant(seatId))) ||
+        (stillCurrent && !stillCurrent())
+      )
+        throw new AppError("SEAT_CHANGED", "这个席位已经换人了");
       // 唤醒可能晚于截止时刻：先把到点的事做完，超时之后才提交的不算数。
       ctx.advance(runtime, matchId);
       const { play } = ceeTournamentMatchState(runtime, matchId);
@@ -331,7 +354,7 @@ export class CEETournamentMatches {
       return play;
     };
     const { room } = check();
-    const key = `${matchId} ${seatId}`;
+    const key = occupant ?? `${matchId} ${seatId}`;
     if (this.guessing.has(key)) throw new AppError("ACTION_PENDING", "上一次猜测还在提交");
     this.guessing.add(key);
     try {
@@ -442,7 +465,7 @@ export class CEETournamentMatches {
   /** 打过、但不在内存里的对局：要用得先把整场日志读回来重放。没开打的、读不懂的都不算。 */
   isStored(runtime: CEETournamentRuntime, match: CEETournamentMatchRecord): boolean {
     const state = ceeTournamentMatchState(runtime, match.id);
-    return match.frozen !== null && !state.play && !state.broken;
+    return !runtime.practice && match.frozen !== null && !state.play && !state.broken;
   }
   /** 读回一场对局；几个人同时打开只读一次。库一时读不到就抛错，可以再试。 */
   async load(runtime: CEETournamentRuntime, match: CEETournamentMatchRecord): Promise<void> {

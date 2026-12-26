@@ -180,7 +180,7 @@ test("多余字段、不雅名称与数据库存不下的时刻在入口就被�
   expect(answered.error?.code).toBe("TEXT_SENSITIVE");
 });
 
-test("选手从客户端连进来才能比赛；关掉页面就算离场，别人立刻看得到", async () => {
+async function arrangedMatch() {
   const connect = startSite();
   const owner = await connect(ORGANIZER);
   const tournamentId = await createCup(owner);
@@ -209,6 +209,11 @@ test("选手从客户端连进来才能比赛；关掉页面就算离场，别�
   });
   const [matchId] = (payload as { matchIds: string[] }).matchIds;
   const target = { tournamentId, matchId: matchId! };
+  return { connect, owner, first, second, target };
+}
+
+test("选手从客户端连进来才能比赛；关掉页面就算离场，别人立刻看得到", async () => {
+  const { connect, owner, first, second, target } = await arrangedMatch();
   const start = () =>
     owner.send("cee.tournament.ruling", { ruling: { kind: "start", number: 1, force: false } });
   const web = await connect("player-2");
@@ -235,6 +240,50 @@ test("选手从客户端连进来才能比赛；关掉页面就算离场，别�
 
   second.socket.close();
   await owner.event(CEE_TOURNAMENT_MATCH_EVENT, /waitingFor[^\]]*选手2/);
+});
+
+test("练习房通过同表校验和原对局通道：拒绝混填来源，网页能坐下、开题、作答、重开和关闭", async () => {
+  const { connect, owner, target } = await arrangedMatch();
+  const { tournamentId, matchId } = target;
+  const extra = { tournamentId, source: { matchId, nodeId: "a-u1-0", title: "决赛" } };
+  expect((await owner.send("cee.tournament.practiceCreate", extra)).error?.code).toBe(
+    "INVALID_MESSAGE"
+  );
+  const source = { matchId };
+  const web = await connect("visitor");
+  expect(
+    (await web.send("cee.tournament.practiceCreate", { tournamentId, source })).error?.code
+  ).toBe("FORBIDDEN");
+  const reply = await owner.send("cee.tournament.practiceCreate", { tournamentId, source });
+  const room = reply.payload as { matchId: string };
+  expect(room.matchId).not.toBe(matchId);
+  const practice = { tournamentId, ...room };
+  for (const who of [owner, web])
+    expect((await who.send("cee.tournament.matchOpen", practice)).payload).toEqual({});
+  const view = await web.event(CEE_TOURNAMENT_MATCH_EVENT, /"occupants"/);
+  const seats = [...view.matchAll(/"seatId":"([^"]+)","kind":"empty"/g)].map(([, id]) => id!);
+  expect(seats).toHaveLength(2);
+  expect(
+    (await web.send("cee.tournament.practiceSeat", { ...room, seatId: seats[0]!, action: "sit" }))
+      .payload
+  ).toEqual({});
+  expect(
+    (await owner.send("cee.tournament.practiceSeat", { ...room, seatId: seats[1]!, action: "bot" }))
+      .payload
+  ).toEqual({});
+  const ruling = { kind: "start", number: 1, force: false } as const;
+  expect((await owner.send("cee.tournament.ruling", { ruling })).payload).toEqual({
+    pending: false,
+  });
+  expect((await web.send("cee.tournament.guess", { number: 1, characterId: 101 })).payload).toEqual(
+    {}
+  );
+  await web.event(CEE_TOURNAMENT_MATCH_EVENT, /角色101/);
+  expect((await owner.send("cee.tournament.practiceRestart", practice)).payload).toEqual({});
+  expect((await owner.send("cee.tournament.practiceClose", practice)).payload).toEqual({});
+  expect((await web.send("cee.tournament.matchOpen", practice)).error?.code).toBe(
+    "MATCH_NOT_FOUND"
+  );
 });
 
 test("没有启用锦标赛时，命令一律回「没有开启」", async () => {

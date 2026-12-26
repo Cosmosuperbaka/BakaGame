@@ -104,6 +104,16 @@ describe("聊天敏感词检测只做一次", () => {
 
 /** 入口筛查要挑对字段、按对顺序：额度、聊天限流、敏感词、检索配额各管各的，路由之前一律先过。 */
 describe("入口筛查的字段选取与先后", () => {
+  test("练习房场次标题和正式对局标题一样在派发前检查", async () => {
+    const { run, connect } = setup();
+    await expect(
+      run(connect("practice"), {
+        type: "cee.tournament.practiceCreate",
+        payload: { tournamentId: "cup", source: { nodeId: "a-u1-0", title: BAD } },
+      })
+    ).rejects.toMatchObject({ code: "TEXT_SENSITIVE" });
+  });
+
   test("建房房名与昵称、进房昵称、改名房名、自填提示都在派发前检测", async () => {
     const { enter, run, connect } = setup();
     const createPayload = (name: string, userName: string) => ({

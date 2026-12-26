@@ -8,6 +8,7 @@ import type {
 } from "../../domain/tournament/CEETournamentRecord";
 import { ceeClientIssue } from "../CEEClientAdmission";
 import type { CEETournamentAccount, CEETournamentVisitor } from "./CEETournamentAccess";
+import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
 
 /** 一条连接正开着什么。大厅、赛事页与对局各占一处，可以同时开着：观战页签就是赛事页加对局。 */
 export interface CEETournamentWatch {
@@ -24,7 +25,11 @@ export interface CEETournamentWatch {
   tournamentId: string | null;
   /** 赛事页之外另要的一页；赛事页一关就跟着关掉。 */
   panel: CEETournamentPanel;
-  match: { readonly tournamentId: string; readonly matchId: string } | null;
+  match: {
+    readonly tournamentId: string;
+    readonly matchId: string;
+    readonly practice: boolean;
+  } | null;
   /** 三处各打开或关闭过几次，见 `CEETournamentPresence.take`。 */
   readonly turns: Record<CEETournamentPlace, number>;
 }
@@ -94,21 +99,28 @@ export class CEETournamentPresence {
     return [...this.watches.values()].filter((watch) => watch.match?.tournamentId === tournamentId);
   }
 
-  /** 到场的成员编号。坐在场上的人要用客户端打开才算到场，工作人员用什么都行。 */
-  membersIn(record: CEETournamentRecord, match: CEETournamentMatchRecord): Set<string> {
+  /** 到场的成员编号。正式对局的选手要用客户端打开才算到场，练习房也算网页与模拟选手。 */
+  membersIn(
+    record: CEETournamentRecord,
+    match: CEETournamentMatchRecord,
+    practice: CEETournamentPracticeRoom | null = null
+  ): Set<string> {
     const watches = this.ofMatch(match.id);
-    if (watches.length === 0) return new Set();
+    if (watches.length === 0 && !practice) return new Set();
     const accounts = new Set<string | null>();
     const clients = new Set<string | null>();
     for (const watch of watches) {
       const { accountId } = ceeTournamentVisitorOf(watch);
       accounts.add(accountId);
-      if (ceeClientIssue(watch.connection) === null) clients.add(accountId);
+      if (practice || ceeClientIssue(watch.connection) === null) clients.add(accountId);
     }
     const seated = new Set(ceeTournamentLineupOf(record, match).map((seat) => seat.memberId));
     return new Set(
       record.members.flatMap(({ id, accountId }) =>
-        accountId !== null && (seated.has(id) ? clients : accounts).has(accountId) ? [id] : []
+        practice?.isBot(id) ||
+        (accountId !== null && (seated.has(id) ? clients : accounts).has(accountId))
+          ? [id]
+          : []
       )
     );
   }

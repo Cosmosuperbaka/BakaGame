@@ -189,6 +189,8 @@ export function tournamentScene(
       admin: false,
       member,
       enter,
+      canCreatePractice: role === "referee",
+      practices: [],
     },
   };
 }

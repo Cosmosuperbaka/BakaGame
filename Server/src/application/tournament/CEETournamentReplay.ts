@@ -26,7 +26,7 @@ import {
 import {
   ceeTournamentSceneOf,
   ceeTournamentStatsOf,
-  type CEETournamentContext,
+  type CEETournamentMatchContext,
   type CEETournamentRuntime,
   type CEETournamentScene,
 } from "./CEETournamentRuntime";
@@ -153,7 +153,7 @@ interface KeptReplay {
 export class CEETournamentReplays {
   private readonly kept = new Map<string, KeptReplay>();
 
-  constructor(private readonly ctx: CEETournamentContext) {}
+  constructor(private readonly ctx: CEETournamentMatchContext) {}
 
   /** `beforeRead` 只在真要读库时调用，用来查次数限制；它抛错就不读。 */
   open(

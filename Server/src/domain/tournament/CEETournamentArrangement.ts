@@ -182,12 +182,15 @@ function placeExhibition(
   };
 }
 
+export const cleanCEETournamentMatchTitle = (title: string): string =>
+  cleanCEETournamentText(title, "对局标题", LIMITS.titleLength);
+
 function checkDraft(
   record: CEETournamentRecord,
   draft: CEETournamentMatchDraft,
   now: number
 ): Pick<CEETournamentMatchRecord, "draft" | "entrantIds"> {
-  const title = cleanCEETournamentText(draft.title, "对局标题", LIMITS.titleLength);
+  const title = cleanCEETournamentMatchTitle(draft.title);
   const { startAt, endAt } = draft;
   if (startAt >= endAt || endAt <= now)
     throw new AppError("INVALID_TIME", `「${title}」的结束时间要晚于开始时间和现在`);
@@ -305,6 +308,21 @@ export function assignCEETournamentCrew(
 
 // ---------- 开打与赛果 ----------
 
+/** 正式开题与练习建房共同使用，已开打的场次只取当时定下的那一份。 */
+export function ceeTournamentSnapshotOf(
+  record: CEETournamentRecord,
+  match: Contest
+): CEETournamentFrozen {
+  return (
+    match.frozen ?? {
+      ...ceeTournamentFormatOf(record, match),
+      rules: ceeTournamentRulesOf(record, match),
+      entrants: ceeTournamentEntrantsOf(record, match),
+      seats: ceeTournamentLineupOf(record, match),
+    }
+  );
+}
+
 /** 第一题开出时定下打法、规则、名字与名单。 */
 export function freezeCEETournamentMatch(
   record: CEETournamentRecord,
@@ -313,14 +331,7 @@ export function freezeCEETournamentMatch(
   const match = requireCEETournamentMatch(record, matchId);
   const problem = ceeTournamentLineupProblem(record, match);
   if (problem) throw new AppError("LINEUP_INCOMPLETE", problem);
-  return patchMatch(record, matchId, {
-    frozen: {
-      ...ceeTournamentFormatOf(record, match),
-      rules: ceeTournamentRulesOf(record, match),
-      entrants: ceeTournamentEntrantsOf(record, match),
-      seats: ceeTournamentLineupOf(record, match),
-    },
-  });
+  return patchMatch(record, matchId, { frozen: ceeTournamentSnapshotOf(record, match) });
 }
 
 type Played = Pick<CEETournamentMatchResult, "wins" | "games">;

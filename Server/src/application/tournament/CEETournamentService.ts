@@ -78,6 +78,7 @@ import { requireCEEClientAdmission } from "../CEEClientAdmission";
 import { runCEEDataCommand } from "../CEEDataCommands";
 import {
   accessCEETournament,
+  canCreateCEETournamentPractice,
   ceeTournamentGamblerOf,
   ceeTournamentMatchRoleOf,
   ceeTournamentMemberOf,
@@ -91,6 +92,7 @@ import { createId, createInviteCode, createTournamentId } from "./CEETournamentI
 import type { CEETournamentTimer } from "./CEETournamentJournal";
 import { ceeTournamentListEntry } from "./CEETournamentListing";
 import { isCEETournamentRefereePicking } from "./CEETournamentMatches";
+import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
 import { ceeTournamentVisitorOf, type CEETournamentWatch } from "./CEETournamentPresence";
 import { CEETournamentReplays, type CEETournamentReplay } from "./CEETournamentReplay";
 import { ceeTournamentMatchState, type CEETournamentRuntime } from "./CEETournamentRuntime";
@@ -137,7 +139,7 @@ type Handlers = {
   ) => Promise<CEETournamentResponse<K>>;
 };
 /** 这条连接正开着的对局，以及它在里面的身份。 */
-interface Seat {
+interface Seat extends Pick<CEETournamentEngine, "matches" | "motions"> {
   readonly runtime: CEETournamentRuntime;
   readonly match: CEETournamentMatchRecord;
   readonly role: CEETournamentMatchRole;
@@ -204,6 +206,11 @@ export class CEETournamentService {
   private leaveMatch(watch: CEETournamentWatch): void {
     const { runtimes, presence } = this.engine.ctx;
     const { match: left } = watch;
+    if (left?.practice) {
+      watch.match = null;
+      this.engine.practice(left.tournamentId, left.matchId)?.sync();
+      return;
+    }
     const runtime = left && runtimes.get(left.tournamentId);
     const match = runtime?.record.matches.find(({ id }) => id === left?.matchId);
     const member = runtime && ceeTournamentMemberOf(runtime.record, ceeTournamentVisitorOf(watch));
@@ -231,12 +238,23 @@ export class CEETournamentService {
   private async lookUp(watch: CEETournamentWatch, accountId: string): Promise<boolean> {
     try {
       const account = await this.accounts.identify(accountId);
+      const open = watch.match;
+      const practice = open?.practice && this.engine.practice(open.tournamentId, open.matchId);
       if (!account && watch.match) {
         this.leaveMatch(watch);
         this.engine.publisher.dropMatch(watch);
       }
+      const wasAdmin = watch.account?.admin;
       watch.account = account;
       watch.gone = account === null;
+      if (practice && wasAdmin !== account?.admin) {
+        practice.identify(watch);
+        practice.sync();
+      }
+      if (wasAdmin !== undefined && wasAdmin !== account?.admin) {
+        const page = this.openedBy(watch);
+        if (page) this.engine.publisher.tournament(page, watch);
+      }
       return true;
     } catch (error) {
       // 查询失败的错误文本里带着账号编号，日志只记是哪一类错误。
@@ -265,6 +283,16 @@ export class CEETournamentService {
     if (connection.isAgent || connection.agentDriven?.())
       throw new AppError("AGENTS_NOT_ALLOWED", "赛事不支持 Agent 进入");
     const watch = this.engine.ctx.presence.watchOf(connection);
+    if (
+      watch.match?.practice &&
+      this.now() - watch.identifiedAt >= IDENTITY_MAX_AGE_MS &&
+      message.type !== "cee.tournament.matchClose" &&
+      message.type !== "cee.tournament.matchOpen"
+    ) {
+      const open = watch.match;
+      await this.identify(watch, IDENTITY_MAX_AGE_MS);
+      if (watch.match !== open) throw new AppError("MATCH_NOT_OPEN", "请重新进入对局");
+    }
     return this.handlers[message.type](watch, message.payload);
   }
 
@@ -526,6 +554,38 @@ export class CEETournamentService {
         return claimCEETournament(wallet, this.now());
       }),
 
+    // ---------- 练习房 ----------
+    "cee.tournament.practiceCreate": async (watch, { tournamentId, source }) => {
+      await this.identify(watch, 0);
+      const { name } = requireIdentity(watch);
+      const parent = exceptChronicle(await this.acquire(watch, tournamentId));
+      const { record } = parent;
+      const visitor = ceeTournamentVisitorOf(watch);
+      if (!canCreateCEETournamentPractice(record, accessCEETournament(record, visitor)))
+        throw new AppError("FORBIDDEN", "只有赛事管理员和裁判可以开练习房");
+      const label = ceeTournamentMemberOf(record, visitor)?.label ?? name;
+      return { matchId: this.engine.createPractice(parent, requireAccount(watch), label, source) };
+    },
+    "cee.tournament.practiceClose": async (watch, target) => {
+      const room = await this.managedPractice(watch, target);
+      this.engine.closePractice(room);
+      return {};
+    },
+    "cee.tournament.practiceRestart": async (watch, target) => {
+      const room = await this.managedPractice(watch, target);
+      room.restart();
+      return {};
+    },
+    "cee.tournament.practiceSeat": async (watch, payload) => {
+      const open = watch.match;
+      await this.identify(watch, 0);
+      requireIdentity(watch);
+      if (!open?.practice || open !== watch.match || open.matchId !== payload.matchId)
+        throw new AppError("MATCH_NOT_OPEN", "请先进入这间练习房");
+      this.requirePractice(watch, open).seat(watch, payload);
+      return {};
+    },
+
     // ---------- 对局里 ----------
     "cee.tournament.matchOpen": (watch, payload) => this.openMatch(watch, payload),
     "cee.tournament.matchClose": async (watch) => {
@@ -547,30 +607,30 @@ export class CEETournamentService {
       return question;
     },
     "cee.tournament.ruling": async (watch, { ruling }) => {
-      const { runtime, match, refereeId } = this.refereeSeat(watch);
-      const pending = await this.engine.motions.propose(runtime, match.id, refereeId, ruling);
+      const { runtime, match, refereeId, motions } = this.refereeSeat(watch);
+      const pending = await motions.propose(runtime, match.id, refereeId, ruling);
       return { pending };
     },
     "cee.tournament.motionVote": async (watch, vote) => {
-      const { runtime, match, refereeId } = this.refereeSeat(watch);
-      await this.engine.motions.vote(runtime, match.id, refereeId, vote);
+      const { runtime, match, refereeId, motions } = this.refereeSeat(watch);
+      await motions.vote(runtime, match.id, refereeId, vote);
       return {};
     },
     "cee.tournament.motionWithdraw": async (watch, { motionId }) => {
-      const { runtime, match, refereeId } = this.refereeSeat(watch);
-      this.engine.motions.withdraw(runtime, match.id, refereeId, motionId);
+      const { runtime, match, refereeId, motions } = this.refereeSeat(watch);
+      motions.withdraw(runtime, match.id, refereeId, motionId);
       return {};
     },
     "cee.tournament.xray": async (watch, { on }) => {
-      const { runtime, match, role } = this.seatOf(watch);
+      const { runtime, match, role, matches } = this.seatOf(watch);
       if (!role.director && !role.manage)
         throw new AppError("FORBIDDEN", "只有这场对局的导播可以开关 X 光");
-      this.engine.matches.xray(runtime, match.id, on, signerOf(watch, runtime));
+      matches.xray(runtime, match.id, on, signerOf(watch, runtime));
       return {};
     },
     "cee.tournament.guess": async (watch, payload) => {
-      const { runtime, match, seatId } = this.playerSeat(watch);
-      await this.engine.matches.guess(runtime, match.id, seatId, payload);
+      const { runtime, match, seatId, matches } = this.playerSeat(watch);
+      await matches.guess(runtime, match.id, seatId, payload);
       return {};
     },
 
@@ -581,7 +641,11 @@ export class CEETournamentService {
       return { results: await tellCEENamesakesApart(this.data, results) };
     },
     "cee.tournament.subjectSearch": async (watch, payload) => {
-      if (!this.isOrganizing(watch)) this.requireSubjectSearch(watch);
+      if (
+        !this.isOrganizing(watch) ||
+        (watch.match?.practice && this.seatOf(watch).role.seatId !== null)
+      )
+        this.requireSubjectSearch(watch);
       return runCEEDataCommand(this.data, "cee.subject.search", payload);
     },
     "cee.tournament.subjectCharacters": async (watch, payload) => {
@@ -732,6 +796,28 @@ export class CEETournamentService {
 
   // ==================== 对局命令 ====================
 
+  private requirePractice(
+    watch: CEETournamentWatch,
+    { tournamentId, matchId }: CEETournamentPayload<"cee.tournament.matchOpen">
+  ): CEETournamentPracticeRoom {
+    const room = this.engine.practice(tournamentId, matchId);
+    if (!room?.canView(ceeTournamentVisitorOf(watch)))
+      throw new AppError("MATCH_NOT_FOUND", "对局不存在，或者你没有观看权限");
+    return room;
+  }
+
+  private async managedPractice(
+    watch: CEETournamentWatch,
+    target: CEETournamentPayload<"cee.tournament.practiceClose">
+  ): Promise<CEETournamentPracticeRoom> {
+    await this.identify(watch, 0);
+    requireIdentity(watch);
+    const room = this.requirePractice(watch, target);
+    if (!room.canManage(ceeTournamentVisitorOf(watch)))
+      throw new AppError("FORBIDDEN", "只有开房的人、管理员或裁判可以管理练习房");
+    return room;
+  }
+
   private async openMatch(
     watch: CEETournamentWatch,
     { tournamentId, matchId }: CEETournamentPayload<"cee.tournament.matchOpen">
@@ -739,9 +825,21 @@ export class CEETournamentService {
     this.requireViewQuota(watch);
     const { matches, publisher, ctx } = this.engine;
     const isCurrent = ctx.presence.take(watch, "match");
+    if (this.engine.practice(tournamentId, matchId)) {
+      await this.identify(watch, 0);
+      if (!isCurrent()) return {};
+      const room = this.requirePractice(watch, { tournamentId, matchId });
+      requireIdentity(watch);
+      if (watch.match?.matchId !== matchId) this.leaveMatch(watch);
+      watch.match = { tournamentId, matchId, practice: true };
+      publisher.restart(watch, "match");
+      room.identify(watch);
+      room.sync();
+      return {};
+    }
     const runtime = await this.acquire(watch, tournamentId);
     if (!isCurrent()) return {};
-    this.link(watch, runtime);
+    if (runtime.record.matches.some(({ id }) => id === matchId)) this.link(watch, runtime);
     const match = this.requireViewable(watch, runtime, matchId);
     if (matches.isStored(runtime, match)) {
       this.requireReadQuota(watch);
@@ -751,7 +849,7 @@ export class CEETournamentService {
       this.requireViewable(watch, runtime, matchId);
     }
     if (watch.match?.matchId !== matchId) this.leaveMatch(watch);
-    watch.match = { tournamentId, matchId };
+    watch.match = { tournamentId, matchId, practice: false };
     publisher.restart(watch, "match");
     const member = ceeTournamentMemberOf(runtime.record, ceeTournamentVisitorOf(watch));
     if (member) matches.joined(runtime, matchId, member.id);
@@ -764,8 +862,15 @@ export class CEETournamentService {
     { tournamentId, matchId }: CEETournamentPayload<"cee.tournament.matchLog">
   ) {
     this.requireViewQuota(watch);
-    const runtime = await this.acquire(watch, tournamentId);
-    const match = this.requireViewable(watch, runtime, matchId);
+    const practice = this.engine.practice(tournamentId, matchId);
+    if (practice) await this.identify(watch, 0);
+    const runtime = practice
+      ? this.requirePractice(watch, { tournamentId, matchId }).runtime
+      : await this.acquire(watch, tournamentId);
+    if (practice) requireIdentity(watch);
+    const match = practice
+      ? requireCEETournamentMatch(runtime.record, matchId)
+      : this.requireViewable(watch, runtime, matchId);
     if (!match.result) throw new AppError("MATCH_NOT_FINISHED", "这场还没打完，打完才能看");
     return { runtime, match };
   }
@@ -774,8 +879,18 @@ export class CEETournamentService {
     payload: CEETournamentPayload<"cee.tournament.matchLog">
   ): Promise<CEETournamentReplay> {
     const { runtime, match } = await this.finishedMatch(watch, payload);
-    if (!match.frozen) throw new AppError("MATCH_NOT_PLAYED", "这场没有开打，没有可看的回放");
-    return this.replays.open(runtime, match, () => this.requireReadQuota(watch));
+    if (!match.frozen || (runtime.practice && !runtime.matches.get(match.id)?.play))
+      throw new AppError("MATCH_NOT_PLAYED", "这场没有开打，没有可看的回放");
+    const checkRoom = () => {
+      if (runtime.practice && this.requirePractice(watch, payload).runtime !== runtime)
+        throw new AppError("MATCH_CHANGED", "练习房已经从头再来");
+    };
+    checkRoom();
+    const replay = await (runtime.practice?.replays ?? this.replays).open(runtime, match, () =>
+      this.requireReadQuota(watch)
+    );
+    checkRoom();
+    return replay;
   }
   /** 没权限看与不存在同一个回应，免得拿编号试出有没有这一场。 */
   private requireViewable(
@@ -791,12 +906,17 @@ export class CEETournamentService {
 
   private seatOf(watch: CEETournamentWatch): Seat {
     const { match: open } = watch;
-    const runtime = open && this.engine.ctx.runtimes.get(open.tournamentId);
+    const runtime =
+      open &&
+      (open.practice
+        ? this.requirePractice(watch, open).runtime
+        : this.engine.ctx.runtimes.get(open.tournamentId));
     if (!open || !runtime) throw new AppError("MATCH_NOT_OPEN", "请先进入一场对局");
     const { record } = runtime;
     const match = requireCEETournamentMatch(record, open.matchId);
     const role = ceeTournamentMatchRoleOf(record, match, ceeTournamentVisitorOf(watch));
-    return { runtime, match, role };
+    const { matches, motions } = runtime.practice ?? this.engine;
+    return { runtime, match, role, matches, motions };
   }
   private refereeSeat(watch: CEETournamentWatch): Seat & { readonly refereeId: string } {
     const seat = this.seatOf(watch);
@@ -805,12 +925,12 @@ export class CEETournamentService {
       throw new AppError("FORBIDDEN", "只有这场对局的裁判可以这样做");
     return { ...seat, refereeId: memberId };
   }
-  /** 选手作答要用官方客户端；别的身份、只是看比赛，用什么都行。 */
+  /** 选手在正式对局里作答要用官方客户端。 */
   private playerSeat(watch: CEETournamentWatch): Seat & { readonly seatId: string } {
     const seat = this.seatOf(watch);
     const { seatId } = seat.role;
     if (seatId === null) throw new AppError("FORBIDDEN", "只有这场对局的选手可以这样做");
-    requireCEEClientAdmission(watch.connection, "tournament");
+    if (!seat.runtime.practice) requireCEEClientAdmission(watch.connection, "tournament");
     return { ...seat, seatId };
   }
   /** 这条连接正开着的赛事。 */
