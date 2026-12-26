@@ -11,14 +11,18 @@ const QuestionMark = createLucideIcon("question-mark", [
   ["path", { d: "M12 20h.01", key: "dot" }],
 ]);
 
-const ICONS: Record<Gender, LucideIcon> = { female: Venus, male: Mars, "?": QuestionMark };
+const MARKS: Record<Gender, { icon: LucideIcon; color?: string }> = {
+  male: { icon: Mars, color: "text-gender-male" },
+  female: { icon: Venus, color: "text-gender-female" },
+  "?": { icon: QuestionMark },
+};
 
-/** 性别符号：反馈表与答案卡共用。颜色跟随所在文字，不按性别分色；读屏照念「女 / 男 / 未知」。 */
+/** 只给性别符号上色，未知问号与旁边的判定图标仍继承各自的文字色。 */
 export function CEEGenderMark({ gender, className }: { gender: Gender; className?: string }) {
-  const Icon = ICONS[gender];
+  const { icon: Icon, color } = MARKS[gender];
   return (
     <Icon
-      className={cn("size-4 shrink-0", className)}
+      className={cn("size-4 shrink-0", color, className)}
       role="img"
       aria-label={CEE_GENDER_TEXT[gender]}
     />

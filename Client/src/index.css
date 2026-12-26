@@ -83,6 +83,8 @@
   --color-info-foreground: var(--info-foreground);
   --color-questioner: var(--questioner);
   --color-questioner-foreground: var(--questioner-foreground);
+  --color-gender-male: var(--gender-male);
+  --color-gender-female: var(--gender-female);
 
   --font-sans: var(--font-sans);
   --font-serif: var(--font-serif);

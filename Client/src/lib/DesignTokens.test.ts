@@ -307,6 +307,20 @@ describe("状态色与次要文字令牌", () => {
         }
       });
 
+      it("性别图标在答案卡、普通格与匹配格上均清晰可辨", () => {
+        for (const token of ["gender-male", "gender-female"]) {
+          const ink = luminanceOf(colorOf(token));
+          for (const name of theme.tintSurfaces) {
+            const surface = colorOf(name);
+            const match = tinted(colorOf("success"), surface, 0.1);
+            const ratio = Math.min(contrast(luminanceOf(surface), ink), contrast(match, ink));
+            expect(ratio, `${token} / ${name} ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+              requiredRatio(theme, name)
+            );
+          }
+        }
+      });
+
       for (const token of STATUS_TOKENS) {
         it(`${token} 作文字压标定表面与自身 \`/10\` 浅底 ≥ 4.5:1，实底压前景 ≥ 4.5:1`, () => {
           const status = colorOf(token);

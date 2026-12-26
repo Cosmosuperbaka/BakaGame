@@ -77,6 +77,8 @@
   --info-foreground: oklch(1 0 0);
   --questioner: oklch(0.484 0.15 300);
   --questioner-foreground: oklch(1 0 0);
+  --gender-male: oklch(0.47 0.14 249);
+  --gender-female: oklch(0.495 0.17 351);
   /* 正文与表单保留文楷，缺字回落思源宋体；中文分片不含西文，正文与标题里的英文统一由思源宋体画。 */
   --font-kai:
     "LXGW WenKai", "Noto Serif SC", "Source Serif 4 Variable", serif, "Apple Color Emoji",
@@ -186,6 +188,8 @@
   --info-foreground: oklch(0.2747 0.0139 57.6523);
   --questioner: oklch(0.768 0.128 300);
   --questioner-foreground: oklch(0.2747 0.0139 57.6523);
+  --gender-male: oklch(0.785 0.115 245);
+  --gender-female: oklch(0.805 0.125 349);
   /* 暗色投影不能沿用亮色的 hsl(28 13% 20%)：那个颜色比暗色页面底（约 hsl(25 15% 15%)）还亮，
      叠上去不是变暗而是发灰，浮层、提示条与弹窗在暗色下完全失去浮起感。改用近黑的暖褐，
      透明度按暗底需要的可见度抬高；偏移与档位结构与亮色一致，三档用法见 DesignGuide §5。 */

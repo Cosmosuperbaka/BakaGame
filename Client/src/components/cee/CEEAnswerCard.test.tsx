@@ -53,15 +53,18 @@ describe("CEE 答案卡", () => {
   });
 
   it.each([
-    ["female", "女"],
-    ["male", "男"],
-    ["?", "未知"],
-  ] as const)("性别 %s 画成符号，读屏照念「%s」", (gender, name) => {
+    ["female", "女", "text-gender-female"],
+    ["male", "男", "text-gender-male"],
+    ["?", "未知", undefined],
+  ] as const)("性别 %s 使用对应图标颜色，读屏照念「%s」", (gender, name, color) => {
     vi.stubGlobal("IntersectionObserver", ImmediateObserver);
     vi.spyOn(ceeWsClient, "send").mockResolvedValue({ imageUrl: LARGE } as never);
     // 大图按角色缓存：换个编号，不占用下面那条用例的第一次请求。
     render(<CEEAnswerCard answer={{ ...answer, id: 2, highestRating: 8, gender }} />);
-    expect(screen.getByRole("img", { name }).tagName).toBe("svg");
+    const icon = screen.getByRole("img", { name });
+    expect(icon.tagName).toBe("svg");
+    if (color) expect(icon).toHaveClass(color);
+    else expect(icon.getAttribute("class")).not.toContain("text-gender-");
     expect(screen.queryByText(name)).not.toBeInTheDocument();
   });
 

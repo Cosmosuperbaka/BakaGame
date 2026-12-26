@@ -18,13 +18,14 @@ const ROUND: CEEGuess[] = [
   ceeGuess({ player: PEACH, character: "nijika", at: 52 }, "nijika"),
 ];
 
-/** 未知评分、被他人先发现的标签与游戏专属标签：反馈里不可比较或已隐藏的几种写法。 */
+/** 未知性别与评分、被他人先发现的标签以及游戏专属标签。 */
 const EDGE_CASES: CEEGuess[] = [
   {
     ...ROUND[2]!,
     id: "edge",
     feedback: {
       ...ROUND[2]!.feedback,
+      gender: { value: "?", comparison: "?" },
       rating: { value: -1, comparison: "?" },
       tags: ROUND[2]!.feedback.tags.map((tag, index) =>
         index === 1 ? { ...tag, text: "???", matched: false, hidden: true } : tag
@@ -159,7 +160,7 @@ export const CluesNarrow: Story = {
   ],
 };
 
-export const EdgeCases: Story = { name: "未知评分与隐藏标签", args: { guesses: EDGE_CASES } };
+export const EdgeCases: Story = { name: "未知性别、评分与隐藏标签", args: { guesses: EDGE_CASES } };
 
 const under = (clues: CEECompetitionClues) => ({
   columns: competitionColumns(clues),
