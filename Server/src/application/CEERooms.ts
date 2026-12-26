@@ -9,6 +9,7 @@ import type { SnapshottedRoom } from "../shared/RoomSnapshot";
 import {
   advanceCEERound,
   getCEEUnit,
+  rememberDepartedCEESeat,
   surrenderCEE,
   tickCEERound,
   unitHasActor,
@@ -718,6 +719,7 @@ export class CEERooms {
   }
   private remove(room: CEERoom, player: CEEPlayerRecord): void {
     const unit = getCEEUnit(room, player);
+    rememberDepartedCEESeat(room, player);
     if (room.phase === "guessing" && unit && !unit.ended && !unitHasActor(room, unit, player.id))
       surrenderCEE(room, player, this.now());
     player.online = false;

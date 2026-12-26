@@ -13,6 +13,7 @@ import {
   type CEEPlayerRecord,
   type CEERoom,
   type CEERound,
+  type CEEScoringSeat,
   type CEEUnit,
 } from "./CEEModel";
 import {
@@ -176,6 +177,23 @@ export function getCEEUnit(room: CEERoom, player: CEEPlayerRecord): CEEUnit | un
   if (player.status === "observing" || room.players.get(player.id) !== player) return undefined;
   const unit = room.round?.units.get(ceeUnitId(player));
   return unit?.memberIds.includes(player.id) ? unit : undefined;
+}
+/** 结算和回放必须认同一份参赛名单。同号的新旁观席不接手原席位的身份或分数。 */
+export function ceeScoringSeat(room: CEERoom, id: string): CEEScoringSeat | undefined {
+  const departed = room.round?.departedSeats?.[id];
+  if (departed) return departed;
+  const player = room.players.get(id);
+  if (!player) return undefined;
+  if (room.setterPlayerId === id) return ceeSetsRound(room, player) ? player : undefined;
+  return getCEEUnit(room, player) ? player : undefined;
+}
+/** 永久退房前留住本局归属；临时断线仍由原席位结算。 */
+export function rememberDepartedCEESeat(room: CEERoom, player: CEEPlayerRecord): void {
+  const { round } = room;
+  if (!round || room.phase !== "guessing" || ceeScoringSeat(room, player.id) !== player) return;
+  const { id, name, team, score, account } = player;
+  const departed = (round.departedSeats ??= {});
+  departed[id] = { id, name, team, score, account: account && { userId: account.userId } };
 }
 export interface CEEActionProblem {
   readonly code: string;
@@ -460,7 +478,7 @@ const emptyScoreDetail = (playerId: string, playerName: string): CEEScoreDetail 
 function initScores(room: CEERoom, round: CEERound): Map<string, CEEScoreDetail> {
   const scores = new Map<string, CEEScoreDetail>();
   for (const id of round.participants) {
-    const player = room.players.get(id);
+    const player = ceeScoringSeat(room, id);
     if (player) scores.set(id, emptyScoreDetail(id, player.name));
   }
   return scores;
@@ -473,7 +491,7 @@ function applyWinnerScores(
 ): void {
   for (const winner of round.winners) {
     scores.set(winner.playerId, winner.detail);
-    const player = room.players.get(winner.playerId);
+    const player = ceeScoringSeat(room, winner.playerId);
     if (player && !round.settings.nonstopMode) player.score += winner.detail.score;
   }
 }
@@ -489,11 +507,12 @@ function awardSharedAppearancePoint(
         id,
         position: round.guesses.findIndex((guess) => guess.playerId === id && guess.partial),
       }))
-      .filter((hit) => hit.position >= 0 && room.players.has(hit.id))
+      .filter((hit) => hit.position >= 0 && scores.has(hit.id))
       .sort((a, b) => a.position - b.position);
     const winner = hits[0];
     if (winner && !round.winners.some((correct) => correct.playerId === winner.id)) {
-      room.players.get(winner.id)!.score++;
+      const player = ceeScoringSeat(room, winner.id);
+      if (player) player.score++;
       const detail = scores.get(winner.id)!;
       detail.score++;
       detail.partial = 1;
@@ -503,7 +522,7 @@ function awardSharedAppearancePoint(
 }
 /** 出题人得分与明细。 */
 function scoreSetter(room: CEERoom, round: CEERound, scores: Map<string, CEEScoreDetail>): void {
-  const setter = room.setterPlayerId ? room.players.get(room.setterPlayerId) : undefined;
+  const setter = room.setterPlayerId ? ceeScoringSeat(room, room.setterPlayerId) : undefined;
   if (!setter) return;
   const result = calculateCEESetterScore({
     nonstop: round.settings.nonstopMode,

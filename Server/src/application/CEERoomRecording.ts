@@ -1,4 +1,5 @@
 import type { CEEForfeit, CEERoom } from "../domain/CEEModel";
+import { ceeScoringSeat } from "../domain/CEERound";
 import type { GameRecordEvent, GameRecorder } from "../domain/GameRecord";
 import { isCEEAntiCheatRoom, type CEEGuess } from "../shared/Index";
 import {
@@ -58,7 +59,7 @@ export class CEERoomRecording {
     if (!round || !summary || this.recordedSummaries.has(summary)) return;
     this.recordedSummaries.add(summary);
     const signals = this.guessSignals.get(room.id) ?? new Map<string, CEEGuessSignal>();
-    const nameOf = (playerId: string) => room.players.get(playerId)?.name ?? playerId;
+    const nameOf = (playerId: string) => ceeScoringSeat(room, playerId)?.name ?? playerId;
     const ref = this.gameRecorder.record({
       game: "cee",
       roomId: room.id,
@@ -68,7 +69,7 @@ export class CEERoomRecording {
       endedAt: this.now(),
       players: summary.scores.map((score) => ({
         playerId: score.playerId,
-        userId: room.players.get(score.playerId)?.account?.userId ?? null,
+        userId: ceeScoringSeat(room, score.playerId)?.account?.userId ?? null,
         name: score.playerName,
         score: score.score,
       })),
@@ -96,8 +97,8 @@ export class CEERoomRecording {
         },
         seats: summary.scores.map((score) => ({
           playerId: score.playerId,
-          team: room.players.get(score.playerId)?.team ?? null,
-          total: room.players.get(score.playerId)?.score,
+          team: ceeScoringSeat(room, score.playerId)?.team ?? null,
+          total: ceeScoringSeat(room, score.playerId)?.score,
           rank: score.rank,
           base: score.base,
           firstGuess: score.firstGuess,

@@ -43,6 +43,10 @@ export interface CEEForfeit {
   /** 超时扣掉的次数；放弃为 0。 */
   used: number;
 }
+/** 结算与回放归属所需的最小席位信息，不保存连接、会话凭据和头像。 */
+export type CEEScoringSeat = Pick<CEEPlayer, "id" | "name" | "team" | "score"> & {
+  account?: { userId: string };
+};
 export interface CEERound {
   id: string;
   answer: CEECharacterView;
@@ -50,6 +54,8 @@ export interface CEERound {
   hints: string[];
   units: Map<string, CEEUnit>;
   participants: string[];
+  /** 只在参赛者永久离席时保存，随本局停机快照恢复，不进客户端视图。 */
+  departedSeats?: Record<string, CEEScoringSeat>;
   guesses: CEEGuess[];
   forfeits: CEEForfeit[];
   characters: Map<number, CEECharacterView>;

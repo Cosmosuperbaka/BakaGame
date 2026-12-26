@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { GameRoundRecord } from "../src/domain/GameRecord";
 import {
   CEE_SPECTATE_APPROVAL_TIMEOUT_MS,
   CEE_SPECTATE_QUEUE_MAX,
@@ -358,6 +359,60 @@ describe("CEE 局中重建席位", () => {
       deadlineAt: null,
     });
   };
+
+  for (const role of ["猜题人", "出题人"] as const) {
+    test(`${role}退房后换号旁观，停机恢复也不转移得分和回放归属`, async () => {
+      const records: GameRoundRecord[] = [];
+      const gameRecorder = {
+        record(round: GameRoundRecord) {
+          records.push(round);
+          return null;
+        },
+        finishRoom() {},
+      };
+      const h = ceeTestHarness({}, undefined, { gameRecorder });
+      const host = await h.create("房主", trusted("u-host"), { bakaAntiCheat: true });
+      const guest = await joinWithTab(h);
+      if (role === "猜题人") {
+        await h.ready(guest);
+        await h.send(host, "cee.game.start", {});
+        await h.guess(guest, 2);
+      } else {
+        await h.chooseSetter(host, guest.id!);
+        await h.send(guest, "cee.game.setAnswer", { characterId: 1, hints: [] });
+      }
+      await h.send(guest, "cee.room.leave", {});
+      const other = h.connect("新旁观", trusted("u-other"));
+      other.record.tabKey = guest.record.tabKey;
+      await h.send(other, "cee.room.join", { userName: "新旁观" });
+      expect(other.id).toBe(guest.id!);
+      // 旁观席也能再次离开，不能把原参赛者的信息覆盖掉。
+      await leaveAndJoin(h, other);
+      const restored = ceeTestHarness({}, undefined, { gameRecorder });
+      expect(restored.service.restoreSnapshots(h.service.exportSnapshots(), h.now())).toBe(1);
+      const owner = restored.connect("房主", trusted("u-host"));
+      await restored.send(owner, "cee.room.reconnect", {
+        roomId: "1234",
+        sessionToken: host.token!,
+      });
+      await restored.guess(owner, 1);
+      const snapshot = restored.snapshot(owner);
+      expect(snapshot.phase).toBe("settled");
+      expect(snapshot.players.find((p) => p.id === other.id)?.score).toBe(0);
+      const detail = snapshot.roundSummary?.scores.find((s) => s.playerId === guest.id);
+      expect(detail?.playerName).toBe("玩家");
+      if (role === "猜题人") expect(detail?.partial).toBe(1);
+      expect(records).toHaveLength(1);
+      expect(records[0]!.players.find((p) => p.playerId === guest.id)).toMatchObject({
+        name: "玩家",
+        userId: "u-guest",
+        score: detail!.score,
+      });
+      expect(records[0]!.players.some((p) => p.userId === "u-other")).toBe(false);
+      if (role === "出题人") expect(records[0]!.summary.setter).toBe("玩家");
+      expect(JSON.stringify(snapshot)).not.toContain("u-guest");
+    });
+  }
 
   for (const bakaAntiCheat of [false, true]) {
     test(`${bakaAntiCheat ? "反作弊房" : "普通房"}退房重进只有旁观权限，恢复快照保留旁观，下一局可正常参赛`, async () => {
