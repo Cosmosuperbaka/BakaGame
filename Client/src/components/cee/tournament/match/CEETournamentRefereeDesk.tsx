@@ -13,7 +13,7 @@ import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { useCEETournamentConfirm } from "@/hooks/UseCEETournamentForm";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { absenceText, nextRuling, refereePicks, rulingText } from "@/lib/tournament/Live";
-import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
+import { reportTournamentError, tournamentErrorMessage } from "@/lib/tournament/Practice";
 import {
   CEETournamentPickStep,
   CEETournamentRulingAwardStep,
@@ -52,9 +52,9 @@ function NextStep({ match }: { match: CEETournamentMatchView }) {
             setForcing({
               open: true,
               ruling: { ...ruling, force: true },
-              reason: ceeErrorMessage(error),
+              reason: tournamentErrorMessage(error),
             });
-          else useCEEStore.getState().reportError(error);
+          else reportTournamentError(error);
         },
       }
     );
@@ -128,7 +128,7 @@ function MoreSteps({ match }: { match: CEETournamentMatchView }) {
   return (
     <>
       {steps.map(({ step: entry, icon: Icon, text }) =>
-        actions[entry.kind] ? (
+        actions[entry.kind] && !(match.practice && entry.kind === "crew") ? (
           <Button
             key={entry.kind}
             variant="ghost"

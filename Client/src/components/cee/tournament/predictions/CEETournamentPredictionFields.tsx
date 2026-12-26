@@ -1,5 +1,8 @@
-import type { CEETournamentMetric } from "@bakagame/shared";
-import { CEE_TOURNAMENT_LIMITS as LIMITS, CEE_TOURNAMENT_METRICS } from "@bakagame/shared/values";
+import type { CEETournamentBetMetric } from "@bakagame/shared";
+import {
+  CEE_TOURNAMENT_BET_METRICS,
+  CEE_TOURNAMENT_LIMITS as LIMITS,
+} from "@bakagame/shared/values";
 import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
 import { SettingStepper } from "@/components/common/room/settings/NumberFields";
 import { SettingTextArea, SettingTextField } from "@/components/common/room/settings/TextFields";
@@ -103,8 +106,8 @@ function StatFields(props: FieldProps) {
       <SettingSelect
         label="哪一项数据"
         value={draft.metric}
-        options={CEE_TOURNAMENT_METRICS.map((value) => ({ value, label: METRIC_TEXT[value] }))}
-        onChange={(metric) => onChange({ metric: metric as CEETournamentMetric })}
+        options={CEE_TOURNAMENT_BET_METRICS.map((value) => ({ value, label: METRIC_TEXT[value] }))}
+        onChange={(metric) => onChange({ metric: metric as CEETournamentBetMetric })}
       />
       {draft.kind === "statTop" || draft.kind === "totalTop" ? (
         <MembersField {...props} />

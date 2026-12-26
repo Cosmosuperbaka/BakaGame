@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { tournamentEntrants } from "@/lib/tournament/Entrants";
 import { stageCards } from "@/lib/tournament/StageCards";
 import { CEETournamentStoryScope } from "@/stories/CEETournamentStoryScope";
@@ -40,6 +40,9 @@ it("规则另有规定的阶段，键盘走到那张卡就说明哪里不同", a
 });
 
 it("表演赛过了点还没开始：先省名字，时间与状态单独一段、不省略", () => {
+  // 钉在本地正午，二十分钟前始终落在同一天，避免午夜零点后二十分钟内跨到「昨天」。
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 26, 12) });
+  onTestFinished(() => void vi.useRealTimers());
   const scene = tournamentScene("playoffs");
   const matches = scene.view.matches.map((match) =>
     match.status === "waiting" ? { ...match, startAt: Date.now() - 20 * 60_000 } : match

@@ -73,8 +73,10 @@ export function CEETournamentArrival({
   lost: boolean;
 }) {
   const { text, next } = openingWait(match);
-  const noShow = noShowText(match);
-  const overdue = overdueText(match, useMinuteClock());
+  const practice = Boolean(match.practice);
+  const noShow = practice ? null : noShowText(match);
+  const now = useMinuteClock();
+  const overdue = practice ? null : overdueText(match, now);
   const Icon = lost ? WifiOff : CircleCheck;
   return (
     <section

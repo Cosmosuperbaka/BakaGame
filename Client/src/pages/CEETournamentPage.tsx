@@ -71,7 +71,7 @@ function Meta({ view }: { view: CEETournamentView }) {
         {phase === "upcoming" ? <StartsIn startAt={info.startAt} /> : TOURNAMENT_PHASE_TEXT[phase]}
       </span>
       {official ? (
-        <span className="sm:hidden">
+        <span className="md:hidden">
           <CEETournamentOfficialMark />
         </span>
       ) : null}
@@ -227,7 +227,7 @@ export default function CEETournamentPage() {
         badge={
           view?.official ? (
             // 窄屏标题旁放不下，写在下面那一行里。
-            <span className="font-ui text-sm font-normal max-sm:hidden">
+            <span className="font-ui text-sm font-normal max-md:hidden">
               <CEETournamentOfficialMark />
             </span>
           ) : null

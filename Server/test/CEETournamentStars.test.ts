@@ -41,7 +41,7 @@ const line = (memberId: string, level: number, questions = 20): CEETournamentSta
     entrantId: memberId.split("-")[0]!,
     rating: 1,
     questions,
-    parts: { hits: total, push: total, helped: total, impact: total, speed: total },
+    parts: { hits: total, swing: total, speed: total, push: total, helped: total },
   };
 };
 const matchOf = (...lines: CEETournamentStatLine[]): CEETournamentMatchStats => ({

@@ -16,7 +16,8 @@ import {
   ceeTournamentMatchState,
   ceeTournamentPresentReferees,
   ceeTournamentSceneOf,
-  type CEETournamentContext,
+  requireCEETournamentAlive,
+  type CEETournamentMatchContext,
   type CEETournamentDue,
   type CEETournamentMotion,
   type CEETournamentRuntime,
@@ -47,7 +48,7 @@ export const ceeTournamentMotionPending = (
 
 export class CEETournamentMotions {
   constructor(
-    private readonly ctx: CEETournamentContext,
+    private readonly ctx: CEETournamentMatchContext,
     private readonly matches: CEETournamentMatches
   ) {}
 
@@ -65,10 +66,11 @@ export class CEETournamentMotions {
     if (ceeTournamentPresentReferees(scene).every(({ id }) => id === authorId)) {
       state.motion = null;
       const by = signersOf(runtime, { authorId, approved: new Set() });
-      await this.matches.rule(runtime, matchId, ruling, by);
+      await this.matches.rule(runtime, matchId, ruling, by, authorId);
       return false;
     }
     const pick = await this.matches.pickOf(scene, ruling);
+    requireCEETournamentAlive(this.ctx, runtime);
     if (pick) {
       // 查角色资料的这段时间里局面可能变了。
       const later = ceeTournamentSceneOf(this.ctx, runtime, matchId);
@@ -137,7 +139,13 @@ export class CEETournamentMotions {
     const state = ceeTournamentMatchState(runtime, matchId);
     state.motion = null;
     try {
-      await this.matches.rule(runtime, matchId, motion.ruling, signersOf(runtime, motion));
+      await this.matches.rule(
+        runtime,
+        matchId,
+        motion.ruling,
+        signersOf(runtime, motion),
+        motion.authorId
+      );
     } catch (error) {
       // 等题库的这段时间里可能已经有人提了新的一项，那就只把原因回给表态的人。
       if (state.motion === null) this.end(runtime, matchId, motion, "failed", null);

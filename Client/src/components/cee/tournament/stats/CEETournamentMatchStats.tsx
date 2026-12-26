@@ -40,7 +40,10 @@ function Lines({
           <th scope="col" className="cee-line-cell pb-1.5 text-right font-normal">
             {METRIC_SHORT.hits}
           </th>
-          <th scope="col" className="cee-line-push pb-1.5 text-right font-normal">
+          <th scope="col" className="cee-line-swing pb-1.5 text-right font-normal">
+            {METRIC_SHORT.swing}
+          </th>
+          <th scope="col" className="cee-line-cell cee-line-push pb-1.5 text-right font-normal">
             {METRIC_SHORT.push}
           </th>
           <th scope="col" className="cee-line-cell pb-1.5 text-right font-normal">
@@ -51,7 +54,7 @@ function Lines({
       <tbody>
         {rows.length ? null : (
           <tr className="border-b">
-            <td colSpan={4} className="py-3 text-muted-foreground">
+            <td colSpan={5} className="py-3 text-muted-foreground">
               {empty}
             </td>
           </tr>
@@ -80,7 +83,10 @@ function Lines({
             <td className="text-right text-muted-foreground">
               {row.stats.hits}/{row.stats.questions}
             </td>
-            <td className="text-right text-muted-foreground">
+            <td className="text-right">
+              <CEETournamentMetricValue metric="swing" value={metricOf(row, "swing")} />
+            </td>
+            <td className="cee-line-push text-right text-muted-foreground">
               {metricValue("push", metricOf(row, "push"))}
             </td>
             <td className="text-right text-base font-semibold">
@@ -190,7 +196,7 @@ export function CEETournamentMatchStats({
       </div>
       {/* 题难的一场人人都低：不说明拿什么当 1.00，最佳的 0.9 会被当成算错了。 */}
       <p className="font-ui text-xs text-muted-foreground">
-        Rating 的 1.00 是{exhibition ? "这一场" : "赛事打到这一场为止"}的平均水平。
+        Rating 的 1.00 是{exhibition ? "这一场" : "同阶段打到这一场为止"}的平均水平。
       </p>
     </div>
   );

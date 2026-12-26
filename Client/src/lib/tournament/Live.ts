@@ -75,7 +75,7 @@ export interface LiveSide extends CEETournamentScoreRow {
   /** 这一方有几个人在场，一共几个人。 */
   present: number;
   size: number;
-  /** 比赛中掉线的人；整方都不在时只有队名。 */
+  /** 比赛中掉线的人，练习房的空席位不算；整方都掉线时只有队名。 */
   absent: string[];
   progress: CEETournamentEntrantView;
   /** 本人在这一方。 */
@@ -97,6 +97,13 @@ export function hasPlayerView(match: CEETournamentMatchView): boolean {
   );
 }
 
+/** 练习房里没人坐的席位；正式对局的席位都有主，恒为假。 */
+export const isVacantSeat = (
+  { practice }: Pick<CEETournamentMatchView, "practice">,
+  seatId: string
+): boolean =>
+  practice?.occupants.some((entry) => entry.seatId === seatId && entry.kind === "empty") ?? false;
+
 /** 一对一两行不换位置，看的人不用重新找；混战按此刻的名次排。 */
 export function liveSides(match: CEETournamentMatchView): LiveSide[] {
   const { board, entrants, result, question } = match;
@@ -106,7 +113,8 @@ export function liveSides(match: CEETournamentMatchView): LiveSide[] {
   const sides = board.rows.map((row): LiveSide => {
     const progress = entrants.find(({ id }) => id === row.entrantId)!;
     const seats = match.seats.filter((seat) => seat.entrantId === row.entrantId);
-    const absent = seats.filter((seat) => !seat.online);
+    const offline = seats.filter((seat) => !seat.online);
+    const absent = offline.filter(({ id }) => !isVacantSeat(match, id));
     const solo = seats.length === 1 && seats[0]!.label === progress.name;
     const rank = ranks.get(row.entrantId) ?? row.rank;
     return {
@@ -114,7 +122,7 @@ export function liveSides(match: CEETournamentMatchView): LiveSide[] {
       rank,
       name: progress.name,
       members: solo ? [] : seats.map(({ id, label, online }) => ({ id, label, online })),
-      present: seats.length - absent.length,
+      present: seats.length - offline.length,
       size: seats.length,
       absent:
         !question || result || row.benched
@@ -490,8 +498,9 @@ export function rulingText(match: CEETournamentMatchView, ruling: CEETournamentR
 export function absenceText({
   seats,
   rules,
-}: Pick<CEETournamentMatchView, "seats" | "rules">): string | null {
-  if (seats.every(({ online }) => online)) return null;
+  practice,
+}: Pick<CEETournamentMatchView, "seats" | "rules" | "practice">): string | null {
+  if (seats.every(({ id, online }) => online || isVacantSeat({ practice }, id))) return null;
   if (!rules.settings.timeLimit)
     return "这一场不限时，没回来的人不猜，这一题就结束不了，只能作废。";
   const teams = new Set(seats.map(({ entrantId }) => entrantId)).size < seats.length;

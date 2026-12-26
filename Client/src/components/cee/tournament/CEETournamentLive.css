@@ -48,11 +48,11 @@
 }
 
 /* 断线：比分与说明照样看得清，只淡化按不动的操作；停住的计时一起变淡，和「正在走」分得开。 */
-:is(.cee-desk, .cee-option) {
+:is(.cee-desk, .cee-option, .cee-practice) {
   transition: opacity var(--motion-duration-base) var(--motion-ease-out);
 }
 
-.cee-page-body[inert] :is(.cee-desk, .cee-option) {
+.cee-page-body[inert] :is(.cee-desk, .cee-option, .cee-practice) {
   opacity: 0.6;
   transition-delay: 1s;
 }
@@ -635,4 +635,18 @@ html:has(.cee-screen) {
   .cee-rulings > li {
     grid-template: "time ruling signers" auto / 6.5rem minmax(0, 1fr) auto;
   }
+}
+
+/* ---------- 练习房席位：一对一并排，混战多席位按宽度多列并在超高时滚内区 ---------- */
+.cee-practice-sides {
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  align-items: start;
+}
+
+.cee-practice-sides[data-brawl] {
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+}
+
+.cee-practice-scroll {
+  max-block-size: 28rem;
 }

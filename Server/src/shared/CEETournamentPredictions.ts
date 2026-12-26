@@ -7,7 +7,7 @@ import {
   CEETournamentTimestampSchema,
   tournamentStrict as strict,
 } from "./CEETournamentRules";
-import { CEE_TOURNAMENT_METRICS } from "./CEETournamentStats";
+import { CEE_TOURNAMENT_BET_METRICS } from "./CEETournamentStats";
 import {
   CEE_TOURNAMENT_LIMITS as LIMITS,
   CEE_TOURNAMENT_PURSE,
@@ -20,7 +20,7 @@ const nullable = <T extends Parameters<typeof t.Union>[0][number]>(schema: T) =>
   t.Union([schema, t.Null()]);
 const id = CEETournamentIdSchema;
 const stageId = CEETournamentStageIdSchema;
-const metric = t.Union(CEE_TOURNAMENT_METRICS.map((name) => t.Literal(name)));
+const metric = t.Union(CEE_TOURNAMENT_BET_METRICS.map((name) => t.Literal(name)));
 /** 界线：猜高于还是低于它；正好等于就退回，所以次数类一般填半个数。最多两位小数，由领域层取整。 */
 const line = t.Number({ minimum: 0, maximum: LIMITS.predictionLine });
 /** 一名选手的某项数据是高是低。 */

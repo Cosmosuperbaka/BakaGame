@@ -78,6 +78,13 @@ export const 信息: Story = manage("signup", "info");
 export const 信息已开打: Story = manage("playoffs", "info");
 
 export const 对局: Story = manage("playoffs", "matches");
+export const 对局可开练习房: Story = {
+  ...对局,
+  play: async ({ canvasElement }) => {
+    // 管理页为懒加载分块，首次冷编译可能超过 Testing Library 默认的 1 秒超时。
+    await within(canvasElement).findAllByRole("button", { name: /开练习房/ }, { timeout: 10_000 });
+  },
+};
 export const 对局待安排: Story = manage("playoffs", "matches", { query: "?show=ready" });
 export const 对局还没锁定赛制: Story = manage("signup", "matches");
 export const 对局刚锁定赛制: Story = manage("drawn", "matches");

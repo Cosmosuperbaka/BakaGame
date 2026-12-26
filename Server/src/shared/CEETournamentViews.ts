@@ -353,6 +353,10 @@ export interface CEETournamentSelfView {
   member: CEETournamentMemberView | null;
   /** 能以选手或工作人员的身份进场的对局。 */
   enter: string[];
+  /** 本人有开练习房的身份，数量上限另在创建时核对。 */
+  canCreatePractice: boolean;
+  /** 只列给名单上的工作人员与已通过的选手；其余人凭链接进入。 */
+  practices: CEETournamentPracticeEntry[];
 }
 /** 站点管理员强行改动之前要核对的：除了他点名的那一处，还会跟着作废哪些抽签（含排好的对阵）与对局。 */
 export interface CEETournamentLoss {
@@ -563,7 +567,41 @@ export interface CEETournamentRulingEntry {
   /** 提出的人在前，其余是表示同意的，自动进行的为空；只给工作人员，其余为 null。 */
   by: string[] | null;
 }
+export interface CEETournamentPracticeEntry {
+  /** 练习房编号，配原赛事编号用 matchOpen 打开。 */
+  matchId: string;
+  /** 创建时的来源。未安排时没有对局编号，表演赛没有场次编号。 */
+  source: {
+    nodeId: string | null;
+    matchId: string | null;
+    title: string;
+    stageName: string | null;
+    exhibition: boolean;
+  };
+  createdBy: string;
+  createdAt: number;
+  expiresAt: number;
+  /** 已占席位含模拟选手与暂时掉线的人。 */
+  occupied: number;
+  capacity: number;
+  status: "waiting" | "playing" | "paused" | "betweenGames" | "done";
+  game: number;
+  question: number | null;
+}
+
+export interface CEETournamentPracticeView extends CEETournamentPracticeEntry {
+  /** 席位编号对应 seats[].id；原选手名字与在线状态仍读 seats。 */
+  occupants: Array<
+    { seatId: string; kind: "empty" | "bot" } | { seatId: string; kind: "account"; label: string }
+  >;
+  /** sit 只可选空位，leave 只可选自己的席位，manage 可腾空、放模拟选手、重开与关房。 */
+  actions: { sit: boolean; leave: boolean; manage: boolean };
+  clientNotice: string;
+}
+
 export interface CEETournamentMatchView {
+  /** 正式对局为 null。练习房的赛果、作答与数据只留到从头再来或关房。 */
+  practice: CEETournamentPracticeView | null;
   id: string;
   tournamentId: string;
   /** 赛事名：对局页与直播画面不另外打开赛事页。 */

@@ -10,7 +10,8 @@ import type { ReplayStart } from "@/hooks/UseReplayPlayer";
 import { send } from "@/lib/CEEWs";
 import { loadChunk } from "@/lib/ChunkRecovery";
 import { REPLAY_PARAM, tournamentMatchPath } from "@/lib/tournament/Labels";
-import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
+import { tournamentErrorMessage } from "@/lib/tournament/Practice";
+import { useCEEStore } from "@/stores/UseCEEStore";
 
 /**
  * 在对局页里看回放时，地址跟着题号走：刷新还在那一题，也能直接发给别人。
@@ -67,7 +68,7 @@ export function CEETournamentReplayButton({
     },
     {
       emptyText: "这场没有开过题，没有可看的回放",
-      errorText: ceeErrorMessage,
+      errorText: tournamentErrorMessage,
       onError: (message) => {
         setCovering(false);
         useCEEStore.getState().showToast(message, "error");

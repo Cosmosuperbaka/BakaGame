@@ -79,6 +79,7 @@ export interface CEETournamentMatchScope {
   readonly stats: CEETournamentMatchView["stats"];
 }
 export interface CEETournamentMatchViewer {
+  readonly practiceManage?: boolean | undefined;
   readonly role: CEETournamentMatchRole;
   /** 选手这条连接的客户端问题；没有问题、或不是选手为 null。 */
   readonly clientIssue: CEETournamentMatchView["clientIssue"];
@@ -224,12 +225,17 @@ export function ceeTournamentMatchView(
     staff ? members.map(({ id, label }) => ({ id, label, online: online.has(id) })) : [];
   return {
     id: match.id,
+    practice: scene.practice?.view(role.seatId, viewer.practiceManage) ?? null,
     tournamentId: record.id,
     tournamentTitle: record.info.title,
     title: match.draft.title,
-    exhibition: match.draft.contest.mode === "exhibition",
-    stageName: ceeTournamentStageOf(record, match.draft)?.name ?? null,
-    stages: record.stages.filter(({ format }) => format.kind !== "split").length,
+    exhibition: scene.practice?.source.exhibition ?? match.draft.contest.mode === "exhibition",
+    stageName: scene.practice
+      ? scene.practice.source.stageName
+      : (ceeTournamentStageOf(record, match.draft)?.name ?? null),
+    stages:
+      scene.practice?.stages ??
+      record.stages.filter(({ format }) => format.kind !== "split").length,
     refereesListed: ceeTournamentStaffOf(record).some(({ roles }) => roles.includes("referee")),
     duties: role.duties,
     seatId: role.seatId,
@@ -253,8 +259,8 @@ export function ceeTournamentMatchView(
     hold: staff ? scope.hold : null,
     referees: crewView(scope.referees),
     directors: crewView(scope.directors),
-    crew: role.manage ? match.crew : null,
-    staff: role.manage ? ceeTournamentStaffOf(record) : [],
+    crew: role.manage && !scene.practice ? match.crew : null,
+    staff: role.manage && !scene.practice ? ceeTournamentStaffOf(record) : [],
     motion: staff ? motionView(scene, role) : null,
     deliberating: state.motion !== null && state.motion.ended === null,
     result: match.result,
@@ -463,7 +469,7 @@ function rulingsOf(
 // ---------- 可做的操作 ----------
 
 function actionsOf(
-  { scene: { match, state }, window, startProblem }: CEETournamentMatchScope,
+  { scene: { match, state, practice }, window, startProblem }: CEETournamentMatchScope,
   { clientIssue }: Viewpoint,
   { seatId, manage, referee, director }: CEETournamentMatchRole
 ): CEETournamentMatchActions {
@@ -487,6 +493,6 @@ function actionsOf(
     nextGame: able("nextGame"),
     award: rules && window !== "before",
     xray: (director || manage) && play !== null,
-    crew: manage && active,
+    crew: !practice && manage && active,
   };
 }

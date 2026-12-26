@@ -49,6 +49,8 @@ const FANS =
 const random = seededRandom(20261224);
 const chance = (percent: number) => random(100) < percent;
 const pick = <T>(items: readonly T[]): T => items[random(items.length)]!;
+/** 每人猜题时抢到手的分量，高低错开：队友都一样强的话，数据榜拉不开差距，看不出样子。 */
+const talentOf = (player: string) => 1 + ((Math.max(0, PLAYERS.indexOf(player)) * 7) % 5);
 
 // ---------- 记下来的画面 ----------
 
@@ -259,7 +261,13 @@ class Cup {
       this.plans.set(matchId, this.plan(this.owner.match!, answer));
       return;
     }
-    const answer = pick(CEE_CAST_IDS);
+    // 同一场不会重复出题：挑到出过的，服务端会换一个，这一题安排好的猜中就落空了，所以顺着往后找。
+    const used = this.picked.get(matchId) ?? new Set();
+    const from = random(CEE_CAST_IDS.length);
+    const answer = [...CEE_CAST_IDS.slice(from), ...CEE_CAST_IDS.slice(0, from)].find(
+      (id) => !used.has(id)
+    )!;
+    this.picked.set(matchId, used.add(answer));
     answers.push(answer);
     await wait(4_000);
     if (this.owner.match!.question?.phase !== "guessing") await this.owner.start();
@@ -281,8 +289,10 @@ class Cup {
     if (!next) return wait(5_000);
     if (next.at > arena.now) await wait(next.at - arena.now);
     sides.get(next.entrantId)!.shift();
-    const seats = this.owner.match!.seats.filter((seat) => seat.entrantId === next.entrantId);
-    await person(pick(seats).label).guessCode(next.characterId, this.owner.number);
+    const names = this.owner
+      .match!.seats.filter((seat) => seat.entrantId === next.entrantId)
+      .flatMap(({ label }) => Array<string>(talentOf(label)).fill(label));
+    await person(pick(names)).guessCode(next.characterId, this.owner.number);
   }
   /** 打到分出胜负，或到 `stop` 说停为止；停下之后可以接着打。 */
   async play(
@@ -511,7 +521,8 @@ async function betting(ids: readonly string[], from: Cup = cup): Promise<void> {
     for (const id of ids) {
       const prediction = fan.predictions!.predictions.find((entry) => entry.id === id);
       if (prediction?.status !== "open") continue;
-      if (prediction.spec.kind !== "pickem" && chance(25)) continue;
+      // 谁会赢一定押：押过的样子要有得看。
+      if (!["pickem", "winner"].includes(prediction.spec.kind) && chance(25)) continue;
       const options = prediction.options.map((option) => option.id);
       if (prediction.spec.kind === "pickem") {
         const { cut, perfect, winless } = prediction.spec;
@@ -730,6 +741,12 @@ async function playoffs(): Promise<void> {
   snapshot("playoffs");
   await panel("playoffs");
   await lobby();
+  // 第一局输的那方追回来，打满三局：分局看数据的画面要有得选。
+  const { board, entrants: rivals } = organizer.match!;
+  for (const { id, name } of rivals)
+    cup.skills.set(name, board.rows.find((row) => row.entrantId === id)!.wins ? 15 : 95);
+  await cup.play(matchId!, (match) => match.board.game === 3);
+  cup.skills.clear();
   await cup.play(matchId!);
   scene("finished", viewer);
   await cup.run("p");
@@ -760,7 +777,9 @@ const format = (name: string, other: Cup) => {
 };
 /** 十六人瑞士轮，三胜晋级三负淘汰，打到第四轮。 */
 async function major(): Promise<Cup> {
-  const other = new Cup(organizer, cup.skills);
+  // 种子越靠前越强：观众照着强弱挑，名单大半能中，才看得到硬币升级。
+  const skills = new Map(PLAYERS.slice(0, 16).map((name, index) => [name, 90 - index * 5]));
+  const other = new Cup(organizer, skills);
   await other.open("MAJ2R8KX", {
     title: "单人瑞士轮大赛",
     registration: { mode: "invite", until: null, approval: false },

@@ -103,7 +103,7 @@ it("两人的数字全都一样时，谁都不标最佳", () => {
   expect(screen.queryByText("最佳")).toBeNull();
 });
 
-it("Rating 打得好的绿、不好的红、平平的灰，其余数字不上色", () => {
+it("Rating 打得好的绿、不好的红、平平的灰，摆动按正负，其余数字不上色", () => {
   const match = matchScene("finished");
   const [strong, even, ...rest] = match.stats!.lines;
   const rated = (line: Stats["lines"][number], rating: number) =>
@@ -117,5 +117,5 @@ it("Rating 打得好的绿、不好的红、平平的灰，其余数字不上色
   expect(screen.getByText("1.00", { selector: "td *" })).toHaveClass("text-muted-foreground");
   for (const poor of screen.getAllByText("0.95")) expect(poor).toHaveClass("text-destructive");
   const colored = [...document.querySelectorAll("td [class*=text-]")];
-  expect(colored).toHaveLength(match.stats!.lines.length);
+  expect(colored).toHaveLength(match.stats!.lines.length * 2);
 });

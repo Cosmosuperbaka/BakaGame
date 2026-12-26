@@ -3,7 +3,6 @@
 import type { CEECharacterSummary } from "../../shared/CEE";
 import {
   CEE_TOURNAMENT_LIMITS,
-  type CEETournamentMatchStats,
   type CEETournamentMotionEnd,
   type CEETournamentRuling,
 } from "../../shared/CEETournament";
@@ -26,11 +25,16 @@ import {
 import { ceeTournamentPlayProblem } from "../../domain/tournament/CEETournamentPlayFlow";
 import {
   ceeTournamentRulesOf,
+  ceeTournamentStageOf,
   type CEETournamentMatchRecord,
   type CEETournamentMemberRecord,
   type CEETournamentRecord,
 } from "../../domain/tournament/CEETournamentRecord";
-import { readCEETournamentTally } from "../../domain/tournament/CEETournamentTally";
+import {
+  readCEETournamentTally,
+  type CEETournamentEarlier,
+  type CEETournamentTalliedStats,
+} from "../../domain/tournament/CEETournamentTally";
 import type { CEETournamentWallet } from "../../domain/tournament/CEETournamentWallets";
 import { AppError } from "../../domain/Errors";
 import type { CEEDataProvider } from "../../infrastructure/CEEData";
@@ -38,6 +42,7 @@ import type { EventLogger } from "../../infrastructure/EventLogger";
 import { ceeTournamentCrewOf } from "./CEETournamentAccess";
 import type { CEETournamentJournal } from "./CEETournamentJournal";
 import type { CEETournamentPresence } from "./CEETournamentPresence";
+import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
 import type { CEETournamentStore } from "./CEETournamentStore";
 
 /** 断线后等这么久才算离场：刷新页面、切换网络不该打断全场，也不该让合议少一票。 */
@@ -90,11 +95,13 @@ export interface CEETournamentMatchRuntime {
   summary: string;
 }
 export interface CEETournamentRuntime {
+  /** 仅练习房有，永远不进入赛事记录。 */
+  readonly practice?: CEETournamentPracticeRoom;
   record: CEETournamentRecord;
   /** 没打完的、与有人正在看的对局；打完又没人看的会移出去，再打开时重读。 */
   readonly matches: Map<string, CEETournamentMatchRuntime>;
   /** 打完的各场数据，键是对局编号；第一次有赛果时定下来，之后改判也不变。 */
-  readonly stats: Map<string, CEETournamentMatchStats>;
+  readonly stats: Map<string, CEETournamentTalliedStats>;
   /** 「立刻捡钱」里各人的钱包，键是账号编号。 */
   readonly wallets: Map<string, CEETournamentWallet>;
   /** 记录刚改过：名单、规则与赛果会影响别的对局，下次推送要全部推一遍。 */
@@ -136,13 +143,20 @@ export interface CEETournamentContext {
   advance(runtime: CEETournamentRuntime, matchId: string): void;
 }
 
+/** 推进与回放仅依赖对局日志。练习房提供自己的内存日志，拿不到赛事写入队列。 */
+export type CEETournamentMatchContext = Omit<CEETournamentContext, "store" | "journal" | "draw"> & {
+  readonly store: Pick<CEETournamentStore, "events">;
+  readonly journal: Pick<CEETournamentJournal, "append" | "saveStats" | "settled">;
+};
+
 /** 等数据库的这段时间里赛事可能已经删了：改它之前都要先核对还在不在。 */
 export function requireCEETournamentAlive(
   { runtimes }: Pick<CEETournamentContext, "runtimes">,
   runtime: CEETournamentRuntime
 ): void {
-  if (runtimes.get(runtime.record.id) !== runtime)
-    throw new AppError("TOURNAMENT_NOT_FOUND", "这个赛事已经删除");
+  if (runtimes.get(runtime.record.id) === runtime) return;
+  if (runtime.practice) throw new AppError("MATCH_CHANGED", "练习房已经关闭或从头再来");
+  throw new AppError("TOURNAMENT_NOT_FOUND", "这个赛事已经删除");
 }
 
 export function ceeTournamentMatchState(
@@ -178,7 +192,7 @@ export function ceeTournamentMatchState(
 export const countedCEETournamentStats = ({
   record,
   stats,
-}: CEETournamentRuntime): CEETournamentMatchStats[] =>
+}: CEETournamentRuntime): CEETournamentTalliedStats[] =>
   record.matches.flatMap(({ id, draft }) =>
     draft.contest.mode === "node" ? (stats.get(id) ?? []) : []
   );
@@ -187,16 +201,36 @@ export function ceeTournamentStatsOf(
   runtime: CEETournamentRuntime,
   { id, draft }: CEETournamentMatchRecord,
   play: CEETournamentPlay | null
-): CEETournamentMatchStats | null {
+): CEETournamentTalliedStats | null {
   const settled = runtime.stats.get(id);
-  if (settled || !play || play.tally.questions === 0) return settled ?? null;
+  if (settled || !play || play.tally.length === 0) return settled ?? null;
   const entrants = new Map(play.frozen.seats.map((seat) => [seat.memberId, seat.entrantId]));
-  const others = draft.contest.mode === "node" ? countedCEETournamentStats(runtime) : [];
-  return readCEETournamentTally(id, play.tally, (seatId) => entrants.get(seatId)!, others);
+  return readCEETournamentTally(
+    id,
+    play.tally,
+    (seatId) => entrants.get(seatId)!,
+    earlierStats(runtime, draft)
+  );
+}
+/** 赛事里此前打完的各场，按是不是与这一场同一阶段分开；表演赛不和它们比。 */
+function earlierStats(
+  { record, stats }: CEETournamentRuntime,
+  draft: CEETournamentMatchRecord["draft"]
+): CEETournamentEarlier {
+  const same: CEETournamentTalliedStats[] = [];
+  const rest: CEETournamentTalliedStats[] = [];
+  if (draft.contest.mode !== "node") return { same, rest };
+  const stage = ceeTournamentStageOf(record, draft);
+  for (const other of record.matches) {
+    const played = other.draft.contest.mode === "node" ? stats.get(other.id) : undefined;
+    if (played) (ceeTournamentStageOf(record, other.draft) === stage ? same : rest).push(played);
+  }
+  return { same, rest };
 }
 
 /** 一场对局此刻的全貌：安排、运行状态与到场的人。 */
 export interface CEETournamentScene {
+  readonly practice: CEETournamentPracticeRoom | null;
   readonly record: CEETournamentRecord;
   readonly match: CEETournamentMatchRecord;
   readonly state: CEETournamentMatchRuntime;
@@ -212,7 +246,15 @@ export function ceeTournamentSceneOf(
   const { record } = runtime;
   const match = requireCEETournamentMatch(record, matchId);
   const state = ceeTournamentMatchState(runtime, matchId);
-  return { record, match, state, online: presence.membersIn(record, match), now: now() };
+  const practice = runtime.practice ?? null;
+  return {
+    record,
+    match,
+    state,
+    practice,
+    online: presence.membersIn(record, match, practice),
+    now: now(),
+  };
 }
 
 /** 对局此刻处在开放时间的哪一段；到点时还在答的题最多再等一段收尾时间。 */
@@ -258,9 +300,14 @@ export function ceeTournamentAbsentees(scene: CEETournamentScene): CEETournament
             .map((seat) => seat.memberId);
     for (const seatId of seats) needed.add(seatId);
   }
-  if (lacksCEETournamentDirector(scene))
-    for (const { id } of ceeTournamentCrewOf(record, match, "director")) needed.add(id);
-  return record.members.filter(({ id }) => missing.has(id) && needed.has(id));
+  const absent = record.members.filter(({ id }) => missing.has(id) && needed.has(id));
+  if (lacksCEETournamentDirector(scene)) {
+    // 练习房可以中途换身份。最后一位导播一旦坐下就已不在工作人员名单里。
+    const last = scene.practice?.lastDirector;
+    const directors = last ? [last] : ceeTournamentCrewOf(record, match, "director");
+    absent.push(...directors.filter(({ id }) => missing.has(id)));
+  }
+  return absent;
 }
 
 /** 下一题要上场、却没有一个人在场的参赛方叫什么；都有人时为 null。 */
@@ -293,7 +340,7 @@ export function ceeTournamentHold(scene: CEETournamentScene): string | null {
 
 /**
  * 现在为什么不能开下一题；可以开为 null。打到一半有人离开不算在内，那由裁判决定等不等；
- * 第一题之前每一方都得有人到场，否则等于没通知就开打。
+ * 开启掉线暂停时，第一题之前每一方都得有人到场。
  */
 export function ceeTournamentStartProblem(scene: CEETournamentScene): string | null {
   const { record, match, state, now } = scene;
@@ -303,7 +350,7 @@ export function ceeTournamentStartProblem(scene: CEETournamentScene): string | n
   if (window === "before") return "还没到开赛时间";
   if (window !== "open") return "已过结束时间，请延长时间或裁定赛果";
   if (state.broken) return "对局记录读不出来，只能裁定赛果";
-  if (match.frozen && !play) return "对局记录还在读取，请稍后再试";
+  if (match.frozen && !play && !scene.practice) return "对局记录还在读取，请稍后再试";
   if (state.picking) return "正在抽题";
   if (play) return ceeTournamentPlayProblem(play, "start");
   const problem = ceeTournamentLineupProblem(record, match);

@@ -27,6 +27,11 @@ export const CEE_TOURNAMENT_LIMITS = {
   exhibitions: 64,
   /** 一名主办方同时留着的、还没开打的赛事数。 */
   owned: 50,
+  /** 练习房只存在内存里。总时长从建房算起，从头再来也不续期。 */
+  practicesPerTournament: 8,
+  practicesPerAccount: 3,
+  practiceIdleMs: 15 * 60_000,
+  practiceLifetimeMs: 6 * 3_600_000,
   stages: 32,
   /** 一个阶段的参赛方上限，也是一场对局最多几方。 */
   entrants: 64,

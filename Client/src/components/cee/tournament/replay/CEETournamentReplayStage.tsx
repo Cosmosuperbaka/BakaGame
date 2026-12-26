@@ -40,6 +40,7 @@ export function CEETournamentReplayStage({
   );
   // 附注写着这一题打完后的比分，开场时先不给。
   const sealed = revealed ? view : { ...view, chapter: { ...chapter, note: undefined } };
+  const baseTitle = matchNameText(matchViewName(log.match));
   return (
     <CEEDataSourceContext value={tournamentCEEDataSource}>
       <ReplayRoom
@@ -47,7 +48,7 @@ export function CEETournamentReplayStage({
         load={load}
         solo
         page
-        title={matchNameText(matchViewName(log.match))}
+        title={log.match.practice ? `练习房 · ${baseTitle}` : baseTitle}
         actions={
           <CEETournamentCopyLink
             path={tournamentReplayPath(log.match.tournamentId, log.match.id, number)}

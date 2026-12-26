@@ -2,7 +2,7 @@ import type { CEETournamentDuty } from "../../shared/CEETournament";
 import type { CEETournamentEvent } from "../../domain/tournament/CEETournamentEvents";
 import type { CEETournamentRecord } from "../../domain/tournament/CEETournamentRecord";
 import type { CEETournamentWallet } from "../../domain/tournament/CEETournamentWallets";
-import type { CEETournamentMatchStats } from "../../shared/CEETournament";
+import type { CEETournamentTalliedStats } from "../../domain/tournament/CEETournamentTally";
 import type { CEETournamentCard, CEETournamentRow } from "./CEETournamentListing";
 
 /** 读到了、但内容对不上：重试也没用。库连不上之类的一时故障不用它。 */
@@ -22,7 +22,7 @@ export interface CEETournamentAppend {
 /** 记录之外随赛事一起常驻内存的部分。 */
 export interface CEETournamentLedgers {
   /** 打完的各场数据。 */
-  readonly stats: readonly CEETournamentMatchStats[];
+  readonly stats: readonly CEETournamentTalliedStats[];
   /** 「立刻捡钱」里各人的钱包，键是账号编号。 */
   readonly wallets: ReadonlyMap<string, CEETournamentWallet>;
 }

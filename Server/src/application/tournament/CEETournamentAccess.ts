@@ -96,6 +96,12 @@ export const ceeTournamentGamblerOf = (
   manage: accessCEETournament(record, visitor).manage,
 });
 
+/** 练习不看某一场的指派，也不把只负责转播的人算作裁判。 */
+export const canCreateCEETournamentPractice = (
+  record: CEETournamentRecord,
+  { manage, duties }: CEETournamentAccess
+): boolean => !record.chronicle && (manage || duties.includes("referee"));
+
 // ---------- 一场对局 ----------
 
 /** 名单上的工作人员，连同各自的身份。 */

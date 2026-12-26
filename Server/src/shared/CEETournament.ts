@@ -247,6 +247,30 @@ export const CEETournamentPayloadSchemas = {
   ),
   "cee.tournament.matchExtend": t.Object({ ...match, endAt: CEETournamentTimestampSchema }, strict),
 
+  /** 只建房，凭回执里的对局编号用 matchOpen 进入。场次名不带阶段，已安排时以正式对局为准。 */
+  "cee.tournament.practiceCreate": t.Object(
+    {
+      ...tournament,
+      source: t.Union([
+        t.Object({ nodeId: id, title: CEETournamentMatchDraftSchema.properties.title }, strict),
+        t.Object({ matchId: id }, strict),
+      ]),
+    },
+    strict
+  ),
+  /** 关房与从头再来立即生效，不走合议。 */
+  "cee.tournament.practiceClose": t.Object(match, strict),
+  "cee.tournament.practiceRestart": t.Object(match, strict),
+  /** 只改正打开的练习房。自己坐下、离席；管理者可以腾空任意席位（含模拟选手）、放入模拟选手。 */
+  "cee.tournament.practiceSeat": t.Object(
+    {
+      matchId: id,
+      seatId: id,
+      action: t.Union([t.Literal("sit"), t.Literal("leave"), t.Literal("clear"), t.Literal("bot")]),
+    },
+    strict
+  ),
+
   /** 进入一场对局并订阅；以下命令都作用在这条连接当前进入的对局上。 */
   "cee.tournament.matchOpen": t.Object(match, strict),
   "cee.tournament.matchClose": empty,
@@ -298,6 +322,7 @@ interface CEETournamentResponses {
   "cee.tournament.inviteCheck": CEETournamentInviteOffer;
   "cee.tournament.inviteCreate": { codes: string[] };
   "cee.tournament.matchCreate": { matchIds: string[] };
+  "cee.tournament.practiceCreate": { matchId: string };
   /** 立即执行了，还是要等其他裁判同意。 */
   "cee.tournament.ruling": { pending: boolean };
   /** 一题都没结算过为 null。 */

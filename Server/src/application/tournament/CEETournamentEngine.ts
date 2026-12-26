@@ -20,6 +20,10 @@ import {
   type CEETournamentWallet,
 } from "../../domain/tournament/CEETournamentWallets";
 import { AppError } from "../../domain/Errors";
+import {
+  CEE_TOURNAMENT_LIMITS as LIMITS,
+  type CEETournamentPayload,
+} from "../../shared/CEETournament";
 import type { CEEDataProvider } from "../../infrastructure/CEEData";
 import { describeError, type EventLogger } from "../../infrastructure/EventLogger";
 import { ceeTournamentGamblerOf } from "./CEETournamentAccess";
@@ -29,6 +33,7 @@ import { ceeTournamentRowOf } from "./CEETournamentListing";
 import { CEETournamentMatches } from "./CEETournamentMatches";
 import { CEETournamentMotions } from "./CEETournamentMotions";
 import { CEETournamentPresence } from "./CEETournamentPresence";
+import { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
 import { CEETournamentPublisher } from "./CEETournamentPublisher";
 import {
   ceeTournamentWindowOf,
@@ -74,6 +79,8 @@ export class CEETournamentEngine {
   readonly publisher: CEETournamentPublisher;
   readonly matches: CEETournamentMatches;
   readonly motions: CEETournamentMotions;
+  /** 按练习房编号单独索引。正式赛事的检索、恢复、排名和写入都只遍历 ctx.runtimes。 */
+  private readonly practices = new Map<string, CEETournamentPracticeRoom>();
   private readonly timeline: CEETournamentTimeline;
   private readonly setTimer: CEETournamentTimer;
   private loaded = false;
@@ -109,7 +116,9 @@ export class CEETournamentEngine {
       changed: (runtime, matchId) => this.changed(runtime, matchId),
       advance: (runtime, matchId) => this.timeline.advance(runtime, matchId),
     };
-    this.publisher = new CEETournamentPublisher(this.ctx);
+    this.publisher = new CEETournamentPublisher(this.ctx, (parent) =>
+      this.roomsOf(parent).map((room) => room.entry())
+    );
     this.matches = new CEETournamentMatches(this.ctx);
     this.motions = new CEETournamentMotions(this.ctx, this.matches);
     this.timeline = new CEETournamentTimeline(this.ctx, this.matches, this.motions);
@@ -280,6 +289,7 @@ export class CEETournamentEngine {
     } finally {
       this.removing.delete(id);
     }
+    if (runtime) for (const room of this.roomsOf(runtime)) this.closePractice(room, false);
     for (const watch of presence.ofTournament(id)) this.publisher.dropTournament(watch);
     for (const watch of presence.inMatchesOf(id)) this.publisher.dropMatch(watch);
     this.lobbyChanged();
@@ -337,6 +347,63 @@ export class CEETournamentEngine {
     this.ctx.journal.saveWallet(record.id, accountId, wallet);
   }
 
+  // ==================== 练习房 ====================
+
+  private roomsOf(parent: CEETournamentRuntime): CEETournamentPracticeRoom[] {
+    return [...this.practices.values()].filter((room) => room.parent === parent);
+  }
+  practice(tournamentId: string, matchId: string): CEETournamentPracticeRoom | undefined {
+    const room = this.practices.get(matchId);
+    if (!room || room.parent !== this.ctx.runtimes.get(tournamentId)) return;
+    if (room.closesAt > this.ctx.now()) return room;
+    this.closePractice(room);
+  }
+  createPractice(
+    parent: CEETournamentRuntime,
+    accountId: string,
+    label: string,
+    source: CEETournamentPayload<"cee.tournament.practiceCreate">["source"]
+  ): string {
+    requireCEETournamentAlive(this.ctx, parent);
+    const { now, random, data, franchiseOf, presence, logger } = this.ctx;
+    // 清掉到期的再数；从核对名额到登记没有异步间隙。
+    for (const room of this.practices.values())
+      if (room.closesAt <= now()) this.closePractice(room);
+    if (this.roomsOf(parent).length >= LIMITS.practicesPerTournament)
+      throw new AppError("PRACTICE_LIMIT", "这个赛事的练习房已经开满了");
+    if (
+      [...this.practices.values()].filter((room) => room.creatorId === accountId).length >=
+      LIMITS.practicesPerAccount
+    )
+      throw new AppError("PRACTICE_LIMIT", "你开的练习房已经到上限，请先关掉用不上的");
+    const options = {
+      now,
+      random,
+      data,
+      franchiseOf,
+      presence,
+      logger,
+      publisher: this.publisher,
+      arm: () => this.arm(),
+    };
+    const room = new CEETournamentPracticeRoom(options, parent, accountId, label, source);
+    this.practices.set(room.id, room);
+    try {
+      room.sync();
+    } catch (error) {
+      this.closePractice(room, false);
+      throw error;
+    }
+    return room.id;
+  }
+  closePractice(room: CEETournamentPracticeRoom, publish = true): void {
+    this.practices.delete(room.id);
+    room.stop();
+    for (const watch of this.ctx.presence.ofMatch(room.id)) this.publisher.dropMatch(watch);
+    if (publish) this.publisher.practiceList(room.parent);
+    this.arm();
+  }
+
   // ==================== 推送 ====================
 
   /** 一场对局变了。赛事页只在它显示的比分与状态有变化时才跟着推。 */
@@ -354,6 +421,8 @@ export class CEETournamentEngine {
   private publish(runtime: CEETournamentRuntime): void {
     runtime.stale = false;
     this.refreshAll(runtime);
+    for (const room of this.roomsOf(runtime))
+      this.attempt(room.runtime, room.id, () => room.sync());
     this.publisher.all(runtime);
     this.predictionsChanged(runtime);
     this.lobbyChanged();
@@ -403,6 +472,8 @@ export class CEETournamentEngine {
     this.cancelWake = null;
     if (this.ctx.stopping) return;
     let next = Infinity;
+    for (const room of this.practices.values())
+      next = Math.min(next, room.closesAt, room.state.wakeAt ?? Infinity);
     for (const { drawAt, matches } of this.ctx.runtimes.values()) {
       next = Math.min(next, drawAt ?? Infinity);
       for (const { wakeAt } of matches.values()) next = Math.min(next, wakeAt ?? Infinity);
@@ -413,6 +484,13 @@ export class CEETournamentEngine {
   }
   private wake(): void {
     if (this.ctx.stopping) return;
+    for (const room of this.practices.values()) {
+      if (room.closesAt <= this.ctx.now()) this.closePractice(room);
+      else if ((room.state.wakeAt ?? Infinity) <= this.ctx.now()) {
+        const done = this.attempt(room.runtime, room.id, () => room.advance());
+        if (!done) room.state.wakeAt = room.state.retryAt = this.ctx.now() + RETRY_MS;
+      }
+    }
     for (const runtime of [...this.ctx.runtimes.values()]) {
       this.advanceDraws(runtime);
       for (const [matchId, state] of [...runtime.matches])
@@ -500,7 +578,13 @@ export class CEETournamentEngine {
       this.publisher.all(runtime);
       // 自定义预测到点就截止，没有别的事会引出推送。
       this.publisher.predictions(runtime);
-    } else if (finished && !journal.isPending(record.id) && now() - runtime.usedAt > IDLE_MS)
+      for (const room of this.roomsOf(runtime)) this.publisher.match(room.runtime, room.id);
+    } else if (
+      finished &&
+      !this.roomsOf(runtime).length &&
+      !journal.isPending(record.id) &&
+      now() - runtime.usedAt > IDLE_MS
+    )
       runtimes.delete(record.id);
   }
 
@@ -510,6 +594,8 @@ export class CEETournamentEngine {
     for (const runtime of this.ctx.runtimes.values())
       this.attempt(runtime, null, () => this.matches.suspend(runtime));
     this.ctx.stopping = true;
+    for (const room of this.practices.values()) room.stop();
+    this.practices.clear();
     this.arm();
     for (const cancel of this.merging.values()) cancel();
     this.merging.clear();

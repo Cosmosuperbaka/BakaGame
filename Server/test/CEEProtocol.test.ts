@@ -1,8 +1,48 @@
 import { describe, expect, test } from "bun:test";
 import { parseCEEMessage } from "../src/transport/CEEProtocol";
 import { createDefaultCEESettings, parseCEESettings } from "../src/shared/CEE";
+import { CEE_TOURNAMENT_LIMITS } from "../src/shared/CEETournament";
 
 describe("CEE 协议边界", () => {
+  test("练习房只接受一种来源，席位命令不能代传账号、身份或答案", () => {
+    const parse = (command: string, payload: unknown) =>
+      parseCEEMessage({ id: "practice", type: `cee.tournament.${command}`, payload }).payload;
+    const target = { tournamentId: "cup", matchId: "practice" };
+    const node = { nodeId: "a-u1-0", title: "胜者组第 1 轮第 1 场" };
+    const longest = "场".repeat(CEE_TOURNAMENT_LIMITS.titleLength);
+    for (const source of [node, { ...node, title: longest }, { matchId: "official" }]) {
+      const payload = { tournamentId: "cup", source };
+      expect(parse("practiceCreate", payload)).toEqual(payload);
+    }
+    for (const source of [
+      {},
+      { nodeId: "node" },
+      { ...node, title: "" },
+      { ...node, title: longest + "场" },
+      { ...node, matchId: "match" },
+      { ...node, rules: {} },
+      { matchId: "official", title: "改名" },
+    ])
+      expect(() => parse("practiceCreate", { tournamentId: "cup", source })).toThrow(
+        "消息校验失败"
+      );
+    for (const action of ["sit", "leave", "bot", "clear"]) {
+      const seat = { matchId: "practice", seatId: "seat-1", action };
+      expect(parse("practiceSeat", seat)).toEqual(seat);
+      for (const extra of [
+        { accountId: "guest" },
+        { admin: true },
+        { characterId: 1 },
+        { action: "add" },
+      ])
+        expect(() => parse("practiceSeat", { ...seat, ...extra })).toThrow("消息校验失败");
+    }
+    for (const command of ["practiceRestart", "practiceClose"]) {
+      expect(parse(command, target)).toEqual(target);
+      expect(() => parse(command, { matchId: "practice" })).toThrow("消息校验失败");
+    }
+  });
+
   test("设置文件与网络消息共用严格契约，原始字符串解析不接受损坏数据", () => {
     const settings = createDefaultCEESettings(2026);
     expect(parseCEESettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);

@@ -4,6 +4,7 @@ import { ArrowDown } from "lucide-react";
 import type { CEETournamentMetric, CEETournamentStarTitle } from "@bakagame/shared";
 import { RankMark } from "@/components/common/RankMark";
 import { Button } from "@/components/ui/Button";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import {
   Select,
   SelectContent,
@@ -13,15 +14,16 @@ import {
 } from "@/components/ui/Select";
 import { Hint } from "@/components/ui/Tooltip";
 import { playerRelayout } from "@/lib/motion/Choreography";
-import { readoutSwap } from "@/lib/motion/NamedMoves";
+import { fadeSwap, readoutSwap } from "@/lib/motion/NamedMoves";
 import {
   METRIC_HINT,
   METRIC_SHORT,
   METRIC_TEXT,
   metricOf,
-  metricUnit,
   rankFloor,
   rankRows,
+  type MetricBoard,
+  type MetricBoards,
   type Ranked,
   type StatRow,
 } from "@/lib/tournament/Stats";
@@ -33,14 +35,12 @@ import "../CEETournament.css";
 
 /** 先列这么多行，再多要点一下。 */
 const SHOWN = 30;
-/** 摆不下全部各项时留着的几项，手机上还要再少。 */
-const MEDIUM: readonly CEETournamentMetric[] = ["hits", "hitRate", "push", "firsts"];
 
 function Row({
   ranked: { row, rank },
   metrics,
   sort,
-  visibility,
+  nthOf,
   own,
   star,
   onOpen,
@@ -48,14 +48,15 @@ function Row({
   ranked: Ranked;
   metrics: readonly CEETournamentMetric[];
   sort: CEETournamentMetric;
-  visibility: (metric: CEETournamentMetric) => string | undefined;
+  nthOf: (metric: CEETournamentMetric) => number | undefined;
   own: boolean;
   star: CEETournamentStarTitle | undefined;
   onOpen?: (row: StatRow, event: MouseEvent) => void;
 }) {
   const name = (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span className="truncate font-serif text-base font-semibold">{row.name}</span>
+    // 窄处放不下时小牌换到下一行，先让名字写全。
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+      <span className="max-w-full truncate font-serif text-base font-semibold">{row.name}</span>
       {star ? <CEETournamentStarMark title={star} /> : null}
     </span>
   );
@@ -103,10 +104,10 @@ function Row({
       {metrics.map((metric) => (
         <td
           key={metric}
+          data-nth={nthOf(metric)}
           className={cn(
             "px-2 text-right",
-            metric === sort ? "text-base font-semibold" : "text-muted-foreground",
-            visibility(metric)
+            metric === sort ? "text-base font-semibold" : "text-muted-foreground"
           )}
         >
           <CEETournamentMetricValue metric={metric} value={metricOf(row, metric)} />
@@ -117,13 +118,13 @@ function Row({
 }
 
 /**
- * 数据榜：点表头按那一项从高到低排，行跟着换位置，表上方写着这一项是什么。
- * 手机摆不下十来列，留 Rating 与正在看的一项，用下拉换；再宽一些多几项常看的。
+ * 数据榜：平均与次数各一张，按哪一项排就在哪一张。点表头按那一项从高到低排，行跟着换位置，
+ * 表上方写着这一项是什么。窄处只留 Rating 与正在看的一项，用下拉换；宽一些依次多放几项。
  */
 export function CEETournamentStatTable({
   rows,
   unit,
-  metrics,
+  boards,
   sort: wanted,
   onSort,
   own,
@@ -132,8 +133,8 @@ export function CEETournamentStatTable({
 }: {
   rows: readonly StatRow[];
   unit: "选手" | "队伍";
-  metrics: readonly CEETournamentMetric[];
-  /** 按哪一项排；这张表没有的一项按 Rating 排。 */
+  boards: MetricBoards;
+  /** 按哪一项排；两张表都没有的一项按 Rating 排。 */
   sort: CEETournamentMetric;
   onSort: (metric: CEETournamentMetric) => void;
   own: ReadonlySet<string>;
@@ -141,18 +142,24 @@ export function CEETournamentStatTable({
   stars?: ReadonlyMap<string, CEETournamentStarTitle>;
   onOpen?: (row: StatRow, event: MouseEvent) => void;
 }) {
+  const [picked, setPicked] = useState<MetricBoard>("average");
+  const other = picked === "average" ? "count" : "average";
+  // Rating 两张都有，停在原来那张；别的项只在其中一张。
+  const board = !boards[picked].includes(wanted) && boards[other].includes(wanted) ? other : picked;
+  const metrics = boards[board];
   const sort = metrics.includes(wanted) ? wanted : "rating";
   const [all, setAll] = useState(false);
   const ranked = rankRows(rows, sort);
   const floor = rankFloor(rows, sort);
   const shown = all ? ranked : ranked.slice(0, SHOWN);
   const beside = sort === "rating" ? metrics.find((metric) => metric !== "rating") : sort;
-  const visibility = (metric: CEETournamentMetric) => {
+  /** 地方不够时第几个放出来；Rating 与正在看的一项总在。 */
+  const nthOf = (metric: CEETournamentMetric) => {
     if (metric === "rating" || metric === beside) return undefined;
-    return MEDIUM.includes(metric) ? "max-sm:hidden" : "cee-stat-extra";
+    return metrics.filter((each) => each !== "rating" && each !== beside).indexOf(metric) + 3;
   };
   return (
-    <div className="space-y-3 font-ui">
+    <div className="cee-stat-board space-y-3 font-ui">
       <div className="cee-stat-picker flex items-center gap-3">
         <span className="text-sm text-muted-foreground">排名看</span>
         <Select value={sort} onValueChange={(value) => onSort(value as CEETournamentMetric)}>
@@ -160,7 +167,7 @@ export function CEETournamentStatTable({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {metrics.map((metric) => (
+            {[...new Set([...boards.average, ...boards.count])].map((metric) => (
               <SelectItem key={metric} value={metric}>
                 {METRIC_TEXT[metric]}
               </SelectItem>
@@ -168,85 +175,113 @@ export function CEETournamentStatTable({
           </SelectContent>
         </Select>
       </div>
-      <table className="cee-stat-table w-full table-fixed text-sm tabular-nums">
-        <caption className="pb-3 text-left text-muted-foreground">
-          <AnimatePresence initial={false} mode="popLayout">
-            <motion.span key={sort} {...readoutSwap} className="block">
-              <span className="font-semibold text-foreground">{METRIC_TEXT[sort]}</span>：
-              {METRIC_HINT[sort]}
-            </motion.span>
-          </AnimatePresence>
-        </caption>
-        <thead>
-          <tr className="border-b text-xs text-muted-foreground">
-            <th scope="col" className="cee-stat-rank pb-2 text-center font-normal">
-              名次
-            </th>
-            <th scope="col" className="cee-stat-name px-2 pb-2 text-left font-normal">
-              {unit}
-            </th>
-            <th scope="col" className="w-14 px-2 pb-2 text-right font-normal max-sm:hidden">
-              场次
-            </th>
-            <th scope="col" className="cee-stat-count px-2 pb-2 text-right font-normal">
-              题数
-            </th>
-            {metrics.map((metric) => (
-              <th
-                key={metric}
-                scope="col"
-                aria-sort={metric === sort ? "descending" : undefined}
-                className={cn(
-                  "cee-stat-cell px-2 pb-2 text-right font-normal",
-                  (metric === "rating" || metricUnit(metric)) && "cee-stat-wide",
-                  visibility(metric)
-                )}
-              >
-                <Hint label={METRIC_HINT[metric]}>
-                  <button
-                    type="button"
-                    className={cn(
-                      "relative cursor-pointer text-balance transition-colors hover:text-foreground",
-                      metric === sort && "text-foreground"
-                    )}
-                    onClick={() => onSort(metric)}
-                  >
-                    {metric === sort ? (
-                      <ArrowDown aria-hidden="true" className="cee-stat-arrow size-3" />
-                    ) : null}
-                    {METRIC_SHORT[metric]}
-                  </button>
-                </Hint>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((entry, index) => (
-            <Fragment key={entry.row.id}>
-              {entry.rank === null && shown[index - 1]?.rank !== null ? (
-                <tr className="border-b">
-                  <th
-                    colSpan={3}
-                    className="px-2 pt-5 pb-2 text-left text-xs font-normal text-muted-foreground"
-                  >
-                    题数不到 {floor}，只作参考
+      <div className="cee-stat-boards">
+        <SegmentedControl
+          size="sm"
+          aria-label="看平均还是看次数"
+          value={board}
+          options={[
+            { value: "average", label: "平均每题" },
+            { value: "count", label: "累计次数" },
+          ]}
+          onValueChange={(value) => {
+            const next = value as MetricBoard;
+            setPicked(next);
+            onSort(next === "count" ? boards.count[1]! : "rating");
+          }}
+        />
+      </div>
+      <div className="relative">
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.div
+            key={board}
+            variants={fadeSwap}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            <table className="cee-stat-table w-full table-fixed text-sm tabular-nums">
+              <caption className="pb-3 text-left text-muted-foreground">
+                <AnimatePresence initial={false} mode="popLayout">
+                  <motion.span key={sort} {...readoutSwap} className="block">
+                    <span className="font-semibold text-foreground">{METRIC_TEXT[sort]}</span>：
+                    {METRIC_HINT[sort]}
+                  </motion.span>
+                </AnimatePresence>
+              </caption>
+              <thead>
+                <tr className="border-b text-xs text-muted-foreground">
+                  <th scope="col" className="cee-stat-rank pb-2 text-center font-normal">
+                    名次
                   </th>
+                  <th scope="col" className="cee-stat-name px-2 pb-2 text-left font-normal">
+                    {unit}
+                  </th>
+                  <th scope="col" className="w-14 px-2 pb-2 text-right font-normal max-sm:hidden">
+                    场次
+                  </th>
+                  <th scope="col" className="cee-stat-count px-2 pb-2 text-right font-normal">
+                    题数
+                  </th>
+                  {metrics.map((metric) => (
+                    <th
+                      key={metric}
+                      scope="col"
+                      aria-sort={metric === sort ? "descending" : undefined}
+                      data-nth={nthOf(metric)}
+                      className="cee-stat-cell px-2 pb-2 text-right font-normal"
+                    >
+                      <Hint label={METRIC_HINT[metric]}>
+                        <button
+                          type="button"
+                          className={cn(
+                            "relative cursor-pointer text-balance transition-colors hover:text-foreground",
+                            metric === sort && "text-foreground"
+                          )}
+                          onClick={() => {
+                            setPicked(board);
+                            onSort(metric);
+                          }}
+                        >
+                          {metric === sort ? (
+                            <ArrowDown aria-hidden="true" className="cee-stat-arrow size-3" />
+                          ) : null}
+                          {METRIC_SHORT[metric]}
+                        </button>
+                      </Hint>
+                    </th>
+                  ))}
                 </tr>
-              ) : null}
-              <Row
-                ranked={entry}
-                metrics={metrics}
-                sort={sort}
-                visibility={visibility}
-                own={own.has(entry.row.id)}
-                star={stars?.get(entry.row.id)}
-                onOpen={onOpen}
-              />
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
+              </thead>
+              <tbody>
+                {shown.map((entry, index) => (
+                  <Fragment key={entry.row.id}>
+                    {entry.rank === null && shown[index - 1]?.rank !== null ? (
+                      <tr className="border-b">
+                        <th
+                          colSpan={3}
+                          className="px-2 pt-5 pb-2 text-left text-xs font-normal text-muted-foreground"
+                        >
+                          题数不到 {floor}，只作参考
+                        </th>
+                      </tr>
+                    ) : null}
+                    <Row
+                      ranked={entry}
+                      metrics={metrics}
+                      sort={sort}
+                      nthOf={nthOf}
+                      own={own.has(entry.row.id)}
+                      star={stars?.get(entry.row.id)}
+                      onOpen={onOpen}
+                    />
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </motion.div>
+        </AnimatePresence>
+      </div>
       {ranked.length > shown.length ? (
         <Button variant="outline" className="w-full" onClick={() => setAll(true)}>
           显示全部 {ranked.length} 名

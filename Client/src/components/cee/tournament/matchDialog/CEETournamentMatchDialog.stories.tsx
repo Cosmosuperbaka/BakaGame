@@ -194,3 +194,29 @@ export const 混战改判: Story = {
   args: managed("finished", (view) => first(view, ({ entrantIds }) => entrantIds.length > 2)),
   play: press("改判"),
 };
+export const 裁判看未排期可开练习房: Story = {
+  tags: ["overlay"],
+  args: { moment: "signup", role: "referee", pick: node("p-f1-0") },
+};
+export const 裁判看进行中可开练习房: Story = {
+  tags: ["overlay"],
+  args: { moment: "playoffs", role: "referee", pick: live },
+};
+export const 裁判看表演赛可开练习房: Story = {
+  tags: ["overlay"],
+  args: {
+    moment: "finished",
+    role: "referee",
+    pick: ({ matches }) => ({
+      nodeId: null,
+      matchId: matches.find(({ exhibition }) => exhibition)!.id,
+    }),
+  },
+};
+export const 管理待安排可开练习房: Story = {
+  tags: ["overlay"],
+  args: managed("playoffs", ({ stages }) => ({
+    nodeId: stages.flatMap(({ nodes }) => nodes).find(({ status }) => status === "ready")!.id,
+    matchId: null,
+  })),
+};

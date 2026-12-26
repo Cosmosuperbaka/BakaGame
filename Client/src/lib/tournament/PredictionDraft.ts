@@ -1,7 +1,7 @@
 import type {
   CEETournamentBetSpec,
   CEETournamentMatchEntry,
-  CEETournamentMetric,
+  CEETournamentBetMetric,
   CEETournamentPredictionView,
   CEETournamentStageView,
 } from "@bakagame/shared";
@@ -26,7 +26,7 @@ export interface PredictionDraft {
   memberId: string | null;
   /** 选人的几种；没动过为 null，即能选的都在内。 */
   memberIds: string[] | null;
-  metric: CEETournamentMetric;
+  metric: CEETournamentBetMetric;
   line: string;
   margin: number;
   top: number;

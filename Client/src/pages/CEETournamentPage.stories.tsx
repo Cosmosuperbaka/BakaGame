@@ -2,7 +2,11 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { TournamentTab } from "@/lib/tournament/Labels";
 import { tournamentPageScene } from "@/stories/CEETournamentPageScene";
 import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
-import { tournamentScene, type TournamentRole } from "@/stories/fixtures/CEETournament";
+import {
+  practiceEntries,
+  tournamentScene,
+  type TournamentRole,
+} from "@/stories/fixtures/CEETournament";
 import { chronicleView, type ChronicleStory } from "@/stories/fixtures/CEETournamentChronicles";
 import { presetCEE, presetCEETournament, watched } from "@/stories/StorePresets";
 import CEETournamentPage from "./CEETournamentPage";
@@ -71,6 +75,13 @@ export const 主页小组赛选手: Story = scene("groups", { role: "player" });
 export const 主页淘汰赛: Story = scene("playoffs");
 export const 主页轮到选手: Story = scene("playoffs", { role: "player" });
 export const 主页裁判: Story = scene("playoffs", { role: "referee" });
+export const 主页带练习房列表: Story = scene("playoffs", {
+  role: "referee",
+  alter: ({ view, self }) => ({
+    view,
+    self: { ...self, practices: practiceEntries() },
+  }),
+});
 export const 主页已结束: Story = scene("finished", { role: "player" });
 export const 主页没查成邀请码: Story = scene("major", { query: "?invite=ABCD2345EFGH" });
 export const 主页邀请码抄漏了: Story = scene("major", { query: "?invite=ABCD-2345-EFG" });

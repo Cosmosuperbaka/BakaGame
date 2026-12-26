@@ -28,6 +28,7 @@ import { CEETournamentFact } from "../CEETournamentFact";
 import { CEETournamentMatchCard } from "../CEETournamentMatchCard";
 import { CEETournamentMore as More } from "./CEETournamentMore";
 import { CEETournamentOwnMatch } from "./CEETournamentOwnMatch";
+import { CEETournamentPracticeList } from "./CEETournamentPracticeList";
 import { CEETournamentPodium } from "../CEETournamentPodium";
 import { CEETournamentRoster } from "./CEETournamentRoster";
 import { CEETournamentRulesSheet } from "./CEETournamentRulesSheet";
@@ -248,6 +249,7 @@ export function CEETournamentHomeTab() {
       {phase === "running" ? (
         <Matches before={invited ? enroll : null} after={invited ? null : enroll} />
       ) : null}
+      <CEETournamentPracticeList />
       <Format />
       {phase === "upcoming" ? null : <About enroll={phase === "finished" ? enroll : null} />}
       <CEETournamentRoster />

@@ -13,7 +13,8 @@ import {
   rankFloor,
   rankRows,
   ratingParts,
-  ratingTone,
+  metricTone,
+  rivalRating,
   statLeaders,
   statMatches,
   teamRows,
@@ -93,18 +94,49 @@ describe("选手与队伍的数据", () => {
       lines.some(({ entrantId }) => entrantId === team!.id)
     );
     expect(team!.matches).toBe(played.length);
-    expect(team!.stats.questions).toBeLessThanOrEqual(
+    expect(team!.stats.questions).toBe(
       played.reduce((total, { questions }) => total + questions, 0)
     );
   });
 
+  it("两名队员各打了一局的，队伍的题数是整场的，不是打得多的那个人的", () => {
+    const [team] = view.teams;
+    const lines = matches
+      .map((match) => match.lines.filter(({ entrantId }) => entrantId === team!.id))
+      .find((own) => own.length === 2)!;
+    const [first, second] = lines;
+    const split = [
+      { ...first!, questions: 5 },
+      { ...second!, questions: 7 },
+    ];
+    const [row] = teamRows([{ questions: 12, lines: split }], view);
+    expect(row!.stats.questions).toBe(12);
+    expect(row!.stats.hits).toBe(first!.hits + second!.hits);
+  });
+
   it("五项各乘比重加起来就是 Rating", () => {
     for (const row of rows) {
-      const total = ratingParts(row, rows).reduce(
-        (sum, { weight, ratio }) => sum + weight * ratio,
-        0
-      );
-      expect(total).toBeCloseTo(row.rating, 1);
+      const total = ratingParts(row).reduce((sum, { weight, ratio }) => sum + weight * ratio, 0);
+      expect(total).toBeCloseTo(row.rating, 2);
+    }
+  });
+
+  it("总榜的 Rating 就是各场按题数平均，再补十题的 1.00", () => {
+    for (const row of rows) {
+      const own = playerMatches(row.id, matches).map(({ line }) => line);
+      const worth = own.reduce((sum, line) => sum + line.rating * line.questions, 10);
+      expect(row.rating).toBeCloseTo(worth / (row.stats.questions + 10), 1);
+    }
+  });
+
+  it("队伍的 Rating 落在队员之间，不因人多就高", () => {
+    for (const team of teamRows(matches, view)) {
+      const own = matches.map(({ lines }) => ({
+        lines: lines.filter(({ entrantId }) => entrantId === team.id),
+      }));
+      const ratings = playerRows(own, tournamentEntrants(view), view).map(({ rating }) => rating);
+      expect(team.rating).toBeGreaterThanOrEqual(Math.min(...ratings) - 0.1);
+      expect(team.rating).toBeLessThanOrEqual(Math.max(...ratings) + 0.1);
     }
   });
 
@@ -154,15 +186,36 @@ describe("选手与队伍的数据", () => {
     expect(bestReasons(won).at(-1)).toEqual({ name: "独中", value: "7" });
     expect(highlights(won).map(({ name }) => name)).toEqual(["独中", "残局"]);
     expect(bestReasons({ ...stats, ...none })).toEqual([
-      { name: "题均推进", value: metricValue("push", metricOf(rows[0]!, "push")) },
+      { name: "推进", value: metricValue("push", metricOf(rows[0]!, "push")) },
     ]);
   });
 
   it("Rating 的颜色按写出来的两位小数定，与 HLTV 的两道线一致", () => {
-    const tones = (...ratings: number[]) => ratings.map(ratingTone);
+    const tones = (...ratings: number[]) => ratings.map((rating) => metricTone("rating", rating));
     expect(tones(1.05, 1.2, 1.045_1)).toEqual(["good", "good", "good"]);
     expect(tones(1.04, 1, 0.96, 1.044_9, 0.955_1)).toEqual(Array(5).fill("even"));
     expect(tones(0.95, 0.4, 0, 0.954_9)).toEqual(Array(4).fill("poor"));
+  });
+
+  it("对手平均多强：按一起打的题数算，队友不算，没有对手的不写", () => {
+    const line = (memberId: string, entrantId: string, questions: number) => ({
+      ...matches[0]!.lines[0]!,
+      memberId,
+      entrantId,
+      questions,
+    });
+    const played = [
+      { lines: [line("a", "x", 30), line("mate", "x", 30), line("b", "y", 30)] },
+      { lines: [line("a", "x", 10), line("c", "z", 10)] },
+      { lines: [line("b", "y", 50), line("c", "z", 50)] },
+    ];
+    const strength = [
+      { id: "mate", rating: 9 },
+      { id: "b", rating: 1.2 },
+      { id: "c", rating: 0.8 },
+    ];
+    expect(rivalRating("a", played, strength)).toBeCloseTo(1.1);
+    expect(rivalRating("mate", [{ lines: [line("mate", "x", 5)] }], strength)).toBeNull();
   });
 
   it("各项按各自的写法显示", () => {
@@ -171,5 +224,10 @@ describe("选手与队伍的数据", () => {
     expect(metricValue("hitRate", 41.7)).toBe("41.7%");
     expect(metricValue("helpRate", 33)).toBe("33.0%");
     expect(metricValue("streak", 6)).toBe("6");
+    expect([12.5, 0, -3].map((value) => metricValue("swing", value))).toEqual([
+      "+12.5%",
+      "0.0%",
+      "−3.0%",
+    ]);
   });
 });

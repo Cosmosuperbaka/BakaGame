@@ -1,13 +1,13 @@
 import type { CEETournamentMetric } from "@bakagame/shared";
-import { metricValue, ratingTone, type RatingTone } from "@/lib/tournament/Stats";
+import { metricTone, metricValue, type MetricTone } from "@/lib/tournament/Stats";
 
-const TONE_CLASS: Record<RatingTone, string> = {
+const TONE_CLASS: Record<MetricTone, string> = {
   good: "text-success",
   even: "text-muted-foreground",
   poor: "text-destructive",
 };
 
-/** 一项数据的数字。只有 Rating 带颜色：打得好的绿，不好的红，平平的灰。 */
+/** 一项数据的数字。Rating 与摆动带颜色：好的绿，不好的红，平平的灰。 */
 export function CEETournamentMetricValue({
   metric,
   value,
@@ -16,5 +16,6 @@ export function CEETournamentMetricValue({
   value: number;
 }) {
   const text = metricValue(metric, value);
-  return metric === "rating" ? <span className={TONE_CLASS[ratingTone(value)]}>{text}</span> : text;
+  const tone = metricTone(metric, value);
+  return tone ? <span className={TONE_CLASS[tone]}>{text}</span> : text;
 }

@@ -7,6 +7,7 @@ import type {
   CEETournamentManualRound,
   CEETournamentMatchEntry,
   CEETournamentMemberView,
+  CEETournamentPracticeEntry,
   CEETournamentSelfView,
   CEETournamentStageView,
   CEETournamentView,
@@ -50,6 +51,7 @@ import {
   settleCEETournamentStars,
 } from "../../domain/tournament/CEETournamentStars";
 import {
+  canCreateCEETournamentPractice,
   ceeTournamentEntrancesOf,
   ceeTournamentMemberOf,
   type CEETournamentAccess,
@@ -279,8 +281,10 @@ export function ceeTournamentView(
 export function ceeTournamentSelfView(
   record: CEETournamentRecord,
   visitor: CEETournamentVisitor,
-  { duties, manage, own }: CEETournamentAccess
+  access: CEETournamentAccess,
+  practices: CEETournamentPracticeEntry[] = []
 ): CEETournamentSelfView {
+  const { duties, manage, own } = access;
   const member = ceeTournamentMemberOf(record, visitor);
   return {
     tournamentId: record.id,
@@ -288,6 +292,8 @@ export function ceeTournamentSelfView(
     manage,
     admin: visitor.admin,
     own,
+    canCreatePractice: canCreateCEETournamentPractice(record, access),
+    practices: duties.some((duty) => duty !== "applicant") ? practices : [],
     member: member ? memberView(record, member) : null,
     enter: manage
       ? record.matches.map(({ id }) => id)

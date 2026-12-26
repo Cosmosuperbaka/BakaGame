@@ -122,7 +122,7 @@ export function CEETournamentMatchNotes({
               sides={entrants}
               nameOf={(id) => seats.find((seat) => seat.id === id)?.label}
               finished={result !== null}
-              exhibition={match.exhibition}
+              exhibition={match.exhibition || Boolean(match.practice)}
             />
           ) : null}
         </div>

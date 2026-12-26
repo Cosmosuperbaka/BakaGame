@@ -192,6 +192,12 @@ export const CONTRIBUTING_MODELS: readonly ContributingCompany[] = [
         logo: "gemini",
         url: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/3-8-flash-and-3-8-flash-cyber/",
       },
+      {
+        name: "Gemini 4 Neon",
+        releasedAt: "2026-11-18",
+        logo: "gemini",
+        url: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/",
+      },
     ],
   },
   {
