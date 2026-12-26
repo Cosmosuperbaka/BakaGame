@@ -106,9 +106,9 @@ const jsString = (source: string, name: string): string => {
   return match[1];
 };
 const jsNumber = (source: string, name: string): number => {
-  const match = new RegExp(`var ${name} = ([\\d_]+);`).exec(source);
+  const match = new RegExp(`(?:var|const) ${name} = ([\\d_]+);`).exec(source);
   if (!match) throw new Error(`JS 源码里没有数值变量 ${name}`);
-  return Number(match[1]);
+  return Number(match[1].replaceAll("_", ""));
 };
 /**
  * 从锚点匹配文本里的第一个 `{` 起做括号匹配，取这一层对象字面量的正文：
@@ -417,6 +417,11 @@ describe("票据时间常量", () => {
   test("轮询间隔加余量必须小于票的有效期，否则壳补票总是慢一拍", () => {
     for (const interval of poll)
       expect(interval + CLIENT_TICKET_REFRESH_MARGIN_MS).toBeLessThan(CLIENT_TICKET_TTL_MS);
+  });
+  test("页面交接窗口短于壳交出票据时保留的到期余量", () => {
+    const handoff = jsNumber(read("Client/src/lib/BakaChannel.ts"), "TICKET_HANDOFF_MAX_AGE_MS");
+    expect(handoff).toBeGreaterThan(0);
+    expect(handoff).toBeLessThan(CLIENT_TICKET_REFRESH_MARGIN_MS);
   });
   test("壳对服务端给的有效期做的封顶不得低于真实有效期，两个壳取值相同", () => {
     const desktopCap =

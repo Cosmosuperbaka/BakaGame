@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applySurfaceAttribute,
   bakaChannelQuery,
@@ -25,6 +25,8 @@ function shellWithRotatingTicket() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   delete window.__BAKA_CHANNEL__;
   // 清掉上一个用例可能留下的「等票交接」，避免模块级状态跨用例串味。
   bakaChannelQuery();
@@ -92,6 +94,26 @@ describe("原生客户端通道探测", () => {
     expect(params(bakaChannelQuery()).get("ticket")).toBe("late-ticket");
     // 交接只有一次：下一次握手必须重新向壳要票，不能把同一张一次性票再发一遍。
     expect(bakaChannelQuery()).toBe("");
+  });
+  it("票据交接不能跨壳，也不会在页面恢复后交出过了保护余量的旧票", async () => {
+    shellWithRotatingTicket();
+    await expect(waitForChannelTicket(500)).resolves.toBe(true);
+    const current = shellWithRotatingTicket();
+    expect(params(bakaChannelQuery()).get("ticket")).toBe("ticket-1");
+    expect(current()).toBe(1);
+    vi.useFakeTimers();
+    await expect(waitForChannelTicket(500)).resolves.toBe(true);
+    vi.setSystemTime(Date.now() + 5_000);
+    expect(params(bakaChannelQuery()).get("ticket")).toBe("ticket-3");
+  });
+  it("等待握手期间墙钟回拨，不延长票据的交接窗口", async () => {
+    shellWithRotatingTicket();
+    const wall = vi.spyOn(Date, "now").mockReturnValue(60_000);
+    const mono = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    await expect(waitForChannelTicket(500)).resolves.toBe(true);
+    wall.mockReturnValue(10_000);
+    mono.mockReturnValue(30_000);
+    expect(params(bakaChannelQuery()).get("ticket")).toBe("ticket-2");
   });
   it("等票有上限：壳始终没有票时按超时返回，不拖住建连", async () => {
     window.__BAKA_CHANNEL__ = {

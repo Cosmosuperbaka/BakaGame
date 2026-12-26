@@ -62,11 +62,20 @@ export const setSecureScreen = (enabled: boolean): void => {
  * 等票时轮询壳的间隔：壳的票是同步 getter，读一次有票就又快又省，没有票也不该空转。
  */
 const TICKET_WAIT_POLL_MS = 50;
-/** 等到的票只交给紧接着的一次握手；拖过这个时间就重新向壳要，绝不把旧票当新票用。 */
-const TICKET_HANDOFF_MAX_AGE_MS = 20_000;
+/** 壳交出票时可能只剩到期余量。交接要短于该余量，慢重连改读壳已补好的下一张。 */
+const TICKET_HANDOFF_MAX_AGE_MS = 4_000;
 
-let handoffTicket = "";
-let handoffAt = 0;
+const stamp = () => ({ wall: Date.now(), mono: performance.now() });
+// 单调时钟防回拨，墙钟差值覆盖系统休眠期间暂停的单调时钟。
+const elapsed = (start: ReturnType<typeof stamp>) =>
+  Math.max(Date.now() - start.wall, performance.now() - start.mono, 0);
+
+let handoff:
+  { shell: BakaChannelIdentity; ticket: string; received: ReturnType<typeof stamp> } | undefined;
+const pendingTicket = (shell: BakaChannelIdentity) =>
+  handoff?.shell === shell && elapsed(handoff.received) < TICKET_HANDOFF_MAX_AGE_MS
+    ? handoff.ticket
+    : undefined;
 let handshakeTicketAttached = false;
 
 /** 最近一次握手是否真的带上了票——服务端只认「本连接验过票」，这是客户端唯一能自查的部分。 */
@@ -74,18 +83,9 @@ export const lastHandshakeHadTicket = (): boolean => handshakeTicketAttached;
 
 const takeChannelTicket = (): string => {
   const shell = bakaChannel();
-  if (!shell) {
-    handoffTicket = "";
-    handoffAt = 0;
-    return "";
-  }
-  if (handoffTicket && Date.now() - handoffAt < TICKET_HANDOFF_MAX_AGE_MS) {
-    const held = handoffTicket;
-    handoffTicket = "";
-    return held;
-  }
-  handoffTicket = "";
-  return shell.channelTicket ?? "";
+  const held = shell && pendingTicket(shell);
+  handoff = undefined;
+  return held ?? shell?.channelTicket ?? "";
 };
 
 /**
@@ -95,18 +95,19 @@ const takeChannelTicket = (): string => {
  * 超过时限仍没有票就返回 `false`，由调用方决定是延后建连还是给出可重试的错误。
  */
 export const waitForChannelTicket = async (timeoutMs: number): Promise<boolean> => {
-  if (!bakaChannel()) return false;
-  if (handoffTicket && Date.now() - handoffAt < TICKET_HANDOFF_MAX_AGE_MS) return true;
-  handoffTicket = "";
-  const deadline = Date.now() + Math.max(0, timeoutMs);
+  const shell = bakaChannel();
+  if (!shell) return false;
+  if (pendingTicket(shell)) return true;
+  handoff = undefined;
+  const started = stamp();
   for (;;) {
-    const ticket = bakaChannel()?.channelTicket ?? "";
+    if (bakaChannel() !== shell) return false;
+    const ticket = shell.channelTicket;
     if (ticket) {
-      handoffTicket = ticket;
-      handoffAt = Date.now();
+      handoff = { shell, ticket, received: stamp() };
       return true;
     }
-    if (Date.now() >= deadline) return false;
+    if (elapsed(started) >= timeoutMs) return false;
     await new Promise((resolve) => setTimeout(resolve, TICKET_WAIT_POLL_MS));
   }
 };

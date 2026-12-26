@@ -7,6 +7,9 @@ const CHANNEL_TICKET_WAIT_MS = 6_000;
 /** 换票重连的等待上限：要覆盖 1 秒退避加一次握手，不能用普通请求的 10 秒语义。 */
 const CHANNEL_RECONNECT_WAIT_MS = 8_000;
 
+type ProofClient = Pick<WebSocketClient, "refreshIdentity" | "waitForConnection">;
+const renewals = new WeakMap<ProofClient, Promise<ChannelFailure | undefined>>();
+
 /** 换票重连卡在哪一步；页面上看到的是同一句提示，只有日志分得开。 */
 export type ChannelFailure =
   /** 壳一直没签出票：自检没过、注册失败或离线，具体原因在服务端的完整性日志里。 */
@@ -40,12 +43,19 @@ export function reportChannelFailure(reason: ChannelFailure, command: string): v
  * 服务端的通道证明挂在**连接**上，同一连接上重发命令补不上证明；票是一次性的，
  * 所以只能重新建连。成功返回 `undefined`，不成返回卡在哪一步。
  */
-export async function renewChannelProof(
-  client: Pick<WebSocketClient, "refreshIdentity" | "waitForConnection">
-): Promise<ChannelFailure | undefined> {
+export function renewChannelProof(client: ProofClient): Promise<ChannelFailure | undefined> {
+  // 准入命令和赛事页共用连接。并发换票只重连一次，各调用方仍各自处理原命令。
+  const pending = renewals.get(client);
+  if (pending) return pending;
+  const renewal = renewOnce(client).finally(() => renewals.delete(client));
+  renewals.set(client, renewal);
+  return renewal;
+}
+
+async function renewOnce(client: ProofClient): Promise<ChannelFailure | undefined> {
   if (!(await waitForChannelTicket(CHANNEL_TICKET_WAIT_MS))) return "no_ticket";
-  client.refreshIdentity();
   try {
+    client.refreshIdentity();
     await client.waitForConnection(CHANNEL_RECONNECT_WAIT_MS);
   } catch {
     return "reconnect_failed";

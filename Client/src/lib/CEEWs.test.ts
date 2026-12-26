@@ -60,6 +60,40 @@ beforeEach(() => {
 });
 
 describe("CEE 客户端通道补偿", () => {
+  it("同一连接并发补证只换票重连一次，各自的业务命令仍只发一次", async () => {
+    state.lastHandshakeHadTicket
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    state.send.mockResolvedValue({});
+    await Promise.all([
+      ceeWsClient.send("cee.ranked.status", {}),
+      ceeWsClient.send("cee.ranked.queue", {}),
+    ]);
+    expect(state.waitForChannelTicket).toHaveBeenCalledTimes(1);
+    expect(state.refreshIdentity).toHaveBeenCalledTimes(1);
+    expect(state.waitForConnection).toHaveBeenCalledTimes(1);
+    expect(state.send.mock.calls.map(([type]) => type)).toEqual([
+      "cee.ranked.status",
+      "cee.ranked.queue",
+    ]);
+  });
+  it("并发补证失败后不留失败状态，下一次手动重试可以独立换票", async () => {
+    state.waitForChannelTicket.mockResolvedValue(false);
+    const attempts = await Promise.allSettled([
+      ceeWsClient.send("cee.ranked.status", {}),
+      ceeWsClient.send("cee.ranked.status", {}),
+    ]);
+    expect(attempts.every((result) => result.status === "rejected")).toBe(true);
+    expect(state.waitForChannelTicket).toHaveBeenCalledTimes(1);
+    expect(state.send).not.toHaveBeenCalled();
+    state.waitForChannelTicket.mockResolvedValue(true);
+    state.lastHandshakeHadTicket.mockReturnValueOnce(false).mockReturnValue(true);
+    state.send.mockResolvedValue({});
+    await ceeWsClient.send("cee.ranked.status", {});
+    expect(state.waitForChannelTicket).toHaveBeenCalledTimes(2);
+    expect(state.send).toHaveBeenCalledTimes(1);
+  });
   it("建连时没带上票：建房前先换票重连，再发建房命令", async () => {
     // 第一次判断没有票，换票重连后的复查有票。
     state.lastHandshakeHadTicket.mockReturnValueOnce(false).mockReturnValue(true);
