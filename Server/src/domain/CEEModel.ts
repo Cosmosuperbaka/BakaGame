@@ -78,7 +78,7 @@ export interface CEERoom {
   chat: ChatMessage[];
   /**
    * 反作弊房里等待房主批准的旁观请求：玩家 ID → 发起时刻。
-   * 只在开关为真时才会累积，超时与拒绝都由 housekeeping 收口。
+   * 申请随席位撤销，审批与巡检都按原申请时刻检查超时。
    */
   spectatorRequests: Map<string, number>;
   createdAt: number;

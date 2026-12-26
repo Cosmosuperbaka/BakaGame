@@ -41,17 +41,17 @@ export function requestSpectate(
   // 旁观本身要登录：游客身份没有可追溯性，而旁观能看到出题人视角与答案。
   if (!player.account) throw new AppError("LOGIN_REQUIRED", "该房间要求全部成员已登录");
   if (player.membership === "spectator") return false;
-  if (
-    !room.spectatorRequests.has(player.id) &&
-    room.spectatorRequests.size >= CEE_SPECTATE_QUEUE_MAX
-  )
+  const now = ctx.now();
+  expireSpectateRequests(room, now);
+  if (room.spectatorRequests.has(player.id)) return true;
+  if (room.spectatorRequests.size >= CEE_SPECTATE_QUEUE_MAX)
     throw new AppError("SPECTATE_QUEUE_FULL", "待房主批准的旁观请求已满");
-  room.spectatorRequests.set(player.id, ctx.now());
+  room.spectatorRequests.set(player.id, now);
   player.membership = "pendingSpectator";
   player.ready = false;
   return true;
 }
-/** 房主处理旁观请求。拒绝立即退回参与态，不等 120 秒超时；结果单独回给请求方以便提示。 */
+/** 房主处理旁观请求。审批时以当前时刻为准，不能在巡检间隙批准已经过期的申请。 */
 export function approveSpectate(
   ctx: SpectateContext,
   room: CEERoom,
@@ -60,6 +60,7 @@ export function approveSpectate(
 ): void {
   if (!isCEEAntiCheatRoom(room.settings))
     throw new AppError("SPECTATE_NOT_PENDING", "该房间不需要批准旁观");
+  expireSpectateRequests(room, ctx.now());
   if (!room.spectatorRequests.has(id))
     throw new AppError("SPECTATE_NOT_PENDING", "该旁观请求已经处理");
   const player = ctx.member(room, id);
@@ -73,12 +74,17 @@ export function approveSpectate(
 export function expireSpectateRequests(room: CEERoom, now: number): boolean {
   if (room.spectatorRequests.size === 0) return false;
   let changed = false;
-  for (const [playerId, requestedAt] of room.spectatorRequests)
-    if (now - requestedAt >= CEE_SPECTATE_APPROVAL_TIMEOUT_MS || !room.players.has(playerId)) {
-      room.spectatorRequests.delete(playerId);
-      const player = room.players.get(playerId);
-      if (player?.membership === "pendingSpectator") player.membership = "active";
-      changed = true;
-    }
+  for (const [playerId, requestedAt] of room.spectatorRequests) {
+    const player = room.players.get(playerId);
+    if (
+      room.allowSpectators &&
+      player?.membership === "pendingSpectator" &&
+      now - requestedAt < CEE_SPECTATE_APPROVAL_TIMEOUT_MS
+    )
+      continue;
+    room.spectatorRequests.delete(playerId);
+    if (player?.membership === "pendingSpectator") player.membership = "active";
+    changed = true;
+  }
   return changed;
 }

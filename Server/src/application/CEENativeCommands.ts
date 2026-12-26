@@ -49,7 +49,7 @@ const phaseRule = (
   code = "INVALID_PHASE"
 ): PhaseRule<CEEPhase> => ({ allow, code, message });
 
-/** 只在等待阶段允许：设置、准备、组队、旁观与目录导入共用这一条。 */
+/** 只在等待阶段允许：设置、准备、组队与目录导入共用这一条。 */
 const WAITING_ONLY = phaseRule(["waiting"], "请在等待阶段修改");
 
 /** 关闭作品搜索的那一局里，正在猜题的玩家不能靠搜索绕过题目线索。 */
@@ -136,8 +136,14 @@ export const createCEENativeCommands = (testRooms: TestRoomPolicy): CEENativeCom
   },
   "cee.player.spectate": {
     access: "seat",
-    phases: WAITING_ONLY,
+    // 待审者可以随时撤回申请，实际换位仍只允许在等待阶段。
+    phases: "any",
     run: (ctx, { room, seat }, message) => {
+      if (
+        room.phase !== "waiting" &&
+        (message.payload.spectator || seat.membership !== "pendingSpectator")
+      )
+        throw new AppError(WAITING_ONLY.code, WAITING_ONLY.message);
       const pending = requestSpectate(ctx.state, room, seat, message.payload.spectator);
       return { pending, membership: seat.membership };
     },

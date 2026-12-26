@@ -208,6 +208,12 @@ describe("CEE 反作弊房旁观审批", () => {
     await expect(h.send(extra, "cee.player.spectate", { spectator: true })).rejects.toMatchObject({
       code: "SPECTATE_QUEUE_FULL",
     });
+    h.passTime(CEE_SPECTATE_APPROVAL_TIMEOUT_MS);
+    await h.send(extra, "cee.player.spectate", { spectator: true });
+    expect(h.snapshot(host).spectateRequests.map((request) => request.playerId)).toEqual([
+      extra.id!,
+    ]);
+    expect(h.privateState(clients[0]).spectatePending).toBe(false);
   });
   test("重复批准同一请求可归因报错，不由房主误操作二次改身份", async () => {
     const { h, host } = await antiCheatRoom();
@@ -228,15 +234,81 @@ describe("CEE 反作弊房旁观审批", () => {
       h.send(host, "cee.player.approveSpectate", { playerId: "x", approved: true })
     ).rejects.toMatchObject({ code: "SPECTATE_NOT_PENDING" });
   });
-  test("待批准者退出后不留悬空请求：心跳把队列里的孤儿摘掉", async () => {
+  test("退房即撤销申请，同标签页重进也不能批准旧申请", async () => {
     const { h, host } = await antiCheatRoom();
-    const mate = await h.join("玩家二", trusted("u-two"));
+    const mate = h.connect("玩家二", trusted("u-two"));
+    mate.record.tabKey = "a".repeat(64);
+    await h.send(mate, "cee.room.join", { userName: "玩家二" });
+    const id = mate.id!;
     await h.send(mate, "cee.player.spectate", { spectator: true });
     expect(h.snapshot(host).spectateRequests).toHaveLength(1);
 
     await h.send(mate, "cee.room.leave", {});
-    h.advance(1);
+    await h.send(mate, "cee.room.join", { userName: "重进" });
+    expect(mate.id).toBe(id);
     expect(h.snapshot(host).spectateRequests).toEqual([]);
+    await expect(
+      h.send(host, "cee.player.approveSpectate", { playerId: id, approved: true })
+    ).rejects.toMatchObject({ code: "SPECTATE_NOT_PENDING" });
+    expect(h.snapshot(host).players.find((p) => p.id === id)?.membership).toBe("active");
+  });
+  test("断线回座保留原申请，重复申请不延长时限，截止时无须等巡检就拒绝审批", async () => {
+    const { h, host } = await antiCheatRoom();
+    const mate = await h.join("玩家二", trusted("u-two"));
+    const requestedAt = h.now();
+    await h.send(mate, "cee.player.spectate", { spectator: true });
+    h.service.unregisterConnection(mate.record.id);
+    h.passTime(CEE_SPECTATE_APPROVAL_TIMEOUT_MS - 1);
+    const back = h.connect("回座", trusted("u-two"));
+    await h.send(back, "cee.room.reconnect", { roomId: "1234", sessionToken: mate.token! });
+    expect(h.privateState(back).spectatePending).toBe(true);
+    await h.send(back, "cee.player.spectate", { spectator: true });
+    expect(h.snapshot(host).spectateRequests[0]?.requestedAt).toBe(requestedAt);
+    h.passTime(1);
+    await expect(
+      h.send(host, "cee.player.approveSpectate", { playerId: back.id!, approved: true })
+    ).rejects.toMatchObject({ code: "SPECTATE_NOT_PENDING" });
+    expect(h.snapshot(host).spectateRequests).toEqual([]);
+    expect(h.privateState(back).spectatePending).toBe(false);
+  });
+  test("开局后只能撤回待审申请，不会变成当局选手，也不能临时切换旁观", async () => {
+    const { h, host } = await antiCheatRoom();
+    const mate = await h.join("玩家二", trusted("u-two"));
+    const viewer = await h.join("观众", trusted("u-view"));
+    await h.send(viewer, "cee.player.spectate", { spectator: true });
+    await h.ready(mate);
+    await h.send(host, "cee.game.start", {});
+    await h.send(viewer, "cee.player.spectate", { spectator: false });
+    expect(h.snapshot(host).spectateRequests).toEqual([]);
+    expect(h.privateState(viewer)).toMatchObject({
+      spectatePending: false,
+      answer: null,
+      guesses: [],
+      canGuess: false,
+    });
+    await expect(h.guess(viewer, 1)).rejects.toMatchObject({ code: "CANNOT_GUESS" });
+    await expect(h.send(mate, "cee.player.spectate", { spectator: true })).rejects.toMatchObject({
+      code: "INVALID_PHASE",
+    });
+  });
+  test("关闭旁观后清理待批准申请，重新开放时必须重新申请", async () => {
+    const { h, host } = await antiCheatRoom();
+    const viewer = await h.join("观众", trusted("u-view"));
+    await h.send(viewer, "cee.player.spectate", { spectator: true });
+    for (const allowSpectators of [false, true]) {
+      await h.send(host, "cee.room.update", {
+        name: "房间",
+        visibility: "public",
+        allowSpectators,
+      });
+      expect(h.snapshot(host).spectateRequests).toEqual([]);
+      expect(h.privateState(viewer).spectatePending).toBe(false);
+    }
+    await expect(
+      h.send(host, "cee.player.approveSpectate", { playerId: viewer.id!, approved: true })
+    ).rejects.toMatchObject({ code: "SPECTATE_NOT_PENDING" });
+    await h.send(viewer, "cee.player.spectate", { spectator: true });
+    expect(h.privateState(viewer).spectatePending).toBe(true);
   });
   test("待批准者主动取消旁观即撤回请求", async () => {
     const { h, host } = await antiCheatRoom();

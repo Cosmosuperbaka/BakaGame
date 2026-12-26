@@ -318,6 +318,7 @@ export class CEERooms {
     player: CEEPlayerRecord
   ): CEERoomEnterResult {
     assertSeatResumable(player, connection);
+    expireSpectateRequests(room, this.now());
     this.attach(connection, room, player);
     const unit = getCEEUnit(room, player);
     if (
@@ -453,6 +454,7 @@ export class CEERooms {
     room.name = name;
     room.visibility = payload.visibility;
     room.allowSpectators = payload.allowSpectators;
+    if (!room.allowSpectators) expireSpectateRequests(room, this.now());
     if (passwordHash) room.passwordHash = passwordHash;
     else delete room.passwordHash;
   }
@@ -694,6 +696,7 @@ export class CEERooms {
     if (room.phase === "guessing" && unit && !unit.ended && !unitHasActor(room, unit, player.id))
       surrenderCEE(room, player, this.now());
     player.online = false;
+    room.spectatorRequests.delete(player.id);
     room.players.delete(player.id);
     if (
       (room.phase === "answering" || room.phase === "preparing") &&
