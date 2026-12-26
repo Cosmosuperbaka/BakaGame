@@ -112,8 +112,9 @@ if (values.verify) {
             .map((file) => "./" + file.slice("Client/".length))
         : lint;
     if (!reason && scoped?.length) {
+      const lintArgs = name === "server" ? ["lint"] : ["exec", "eslint"];
       for (const batch of fileBatches(scoped))
-        task(name, ["exec", "eslint", ...batch], name + " · 改动文件 lint");
+        task(name, [...lintArgs, ...batch], name + " · 改动文件 lint");
     } else task(name, ["lint"], name + " · 完整 lint");
   }
 }
