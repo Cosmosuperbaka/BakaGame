@@ -314,6 +314,33 @@ describe("原版房间对局代数", () => {
       ]);
     });
 
+    for (const known of [large, undefined]) {
+      test(`慢配图不阻塞${known ? "已有图" : "无图"}的猜测，迟到后不补发`, async () => {
+        const image = deferred<string>();
+        const h = await setup(
+          {
+            getCharacter: async (id) => ({ ...character(id), imageUrl: known }),
+            resolveCharacterImage: () => image.promise,
+          },
+          { imageBase }
+        );
+        h.upstream.broadcast(
+          "gameStart",
+          h.start(encodeOriginalCharacter(character(900), "round-key"))
+        );
+        const submitted = h.send("one", "cee.game.guess", { characterId: 901 });
+        // 让本机资料和模拟回执处理完，取图仍被闸门拦住，不靠计时阈值判断。
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const sent = h.upstream.sockets[0].sent.find((item) => item.event === "playerGuess");
+        image.resolve(grid);
+        await submitted;
+        expect(sent).toBeDefined();
+        const payload = sent!.payload as { guessResult: { guessData: { image?: string } } };
+        expect(payload.guessResult.guessData.image).toBe(known);
+        expect(h.guesses()).toHaveLength(1);
+      });
+    }
+
     // 资料上游抽风的两种样子：直接报错，或者连上了却一直不回话。
     const outages: Array<[string, () => Promise<undefined>]> = [
       ["取图失败", () => Promise.reject(new Error("取图失败"))],

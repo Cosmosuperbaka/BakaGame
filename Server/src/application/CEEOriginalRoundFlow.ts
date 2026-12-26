@@ -103,8 +103,7 @@ export function leaveChoosingSetter(session: CEEOriginalSession): void {
 }
 
 /**
- * 随题目与猜测一起发出去的图：本站页面缺图会自己再取，原版网页不会，所以发之前要取一次。
- * 图只是陪衬，取不到或迟迟没有回音就不带，不能拦下出题与猜测。
+ * 本站页面缺图会自己再取，原版网页不会。出题有界等待配图，猜测只带资料就绪前拿到的图。
  */
 const attachedImage = (
   ctx: CEEOriginalContext,
@@ -198,11 +197,13 @@ export async function submitGuess(
   const data = roundData(ctx, session);
   if (ctx.chats.get(session.roomId)!.round!.phase !== "guessing")
     throw new AppError("CEE_ROUND_CHANGED", "本局状态已变化");
-  const [answer, character, image] = await Promise.all([
+  // 取图可能回源。与必需资料并行，迟到的图只回填缓存，不再延长本次猜测或改写已发的消息。
+  const image = attachedImage(ctx, id);
+  const [answer, character] = await Promise.all([
     supplementAnswer(ctx, session),
     data.getCharacter(id, session.settings),
-    attachedImage(ctx, id),
   ]);
+  const imageUrl = character.imageUrl ?? (await Promise.race([image, Promise.resolve(undefined)]));
   if (
     !isCurrentRound(ctx, session, roundKey) ||
     session.syncRound !== syncRound ||
@@ -219,7 +220,7 @@ export async function submitGuess(
     guessResult: {
       isCorrect: id === answer.id,
       isPartialCorrect: feedback.sharedAppearances.length > 0,
-      guessData: toOriginalCharacter({ ...character, imageUrl: character.imageUrl ?? image }),
+      guessData: toOriginalCharacter({ ...character, imageUrl }),
     },
     sharedMetaTags: tags,
   });
