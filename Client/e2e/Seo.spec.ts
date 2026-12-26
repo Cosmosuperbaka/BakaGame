@@ -14,6 +14,26 @@ const ABOUTS_TAB_PAGES = [
 // 写入当前路由的 title/description/canonical/robots，真实浏览器同时验证没有重复标签。
 // 页面标题写页面是什么，不堆搜索词；toHaveTitle 用严格相等断言，防止被悄悄加长。
 test.describe("页面 SEO 元信息", () => {
+  test("客户端安全提示只保留在入口脚本注释里", async ({ page }) => {
+    const title = "BakaGame 客户端安全提示";
+    const messages: string[] = [];
+    page.on("console", (message) => {
+      if (message.text().includes(title)) messages.push(message.text());
+    });
+    await page.goto("/");
+    await expect(page.locator('#root a[href="/cee"]').first()).toBeVisible();
+    const src = await page.locator('script[type="module"][src]').getAttribute("src");
+    const entry = await getLoopback(page.request, src!);
+    expect(entry.ok()).toBe(true);
+    const code = await entry.text();
+    const notices = code.match(/\/\*!?\s*BakaGame 客户端安全提示[^*]*\*\//g) ?? [];
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatch(/反编译.*注入.*控制/);
+    expect(code.split(title).length).toBe(2);
+    await expect(page.locator("body")).not.toContainText(title);
+    expect(messages).toEqual([]);
+  });
+
   test("浏览器拒绝未登记的内联脚本", async ({ page, pageQuality }) => {
     await page.goto("/");
     const probe = 'document.documentElement.dataset.cspProbe = "executed"';

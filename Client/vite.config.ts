@@ -21,6 +21,12 @@ import {
 
 const BACKEND = "http://localhost:4850";
 
+// 给阅读入口脚本的人看的静态声明。压缩后再加，既不会被清理，也不需要运行时代码。
+const CLIENT_SECURITY_NOTICE = `/*! BakaGame 客户端安全提示
+请勿反编译、破解或篡改客户端。禁止绕过完整性校验、注入代码或未经玩家授权控制客户端。
+如发现安全问题，请联系项目维护者。
+*/`;
+
 // MCP 设置里的 Prompt 用页面 origin（5173），让本地 Agent 也能直连同一个远程 MCP；
 // 游戏 WS 一并转发，远程 MCP 端点回连游戏服务时才不会落到 Vite 的 HTML。
 // 发现文件 `/.well-known` 同理：没有后端时会退回 SPA 的 HTML，「JSON 可读」的断言会假绿。
@@ -77,6 +83,7 @@ export default defineConfig(({ command }) => {
           moduleSideEffects: [{ test: /node_modules\/@pixi\//, sideEffects: false }],
         },
         output: {
+          postBanner: (chunk) => (chunk.isEntry ? CLIENT_SECURITY_NOTICE : ""),
           // 稳定的第三方依赖单独成块：块名里的内容哈希只随依赖本身变，
           // 只改业务代码的部署不会让它们的文件名变化，老用户的缓存继续命中。
           // 只挑体积大、几乎不按页拆开的几组（Sentry 只在空闲时才加载）。动画库与 radix 一类
