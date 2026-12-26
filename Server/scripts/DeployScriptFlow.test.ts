@@ -65,7 +65,6 @@ interface Scenario {
   notify?: "fail";
   transitiveChange?: boolean;
   intent?: "fast" | "verified" | "rollback";
-  expected?: string;
   stale?: boolean;
   /** 挂载树当前所在的修订。 */
   head: string;
@@ -340,7 +339,6 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   const baseEnv = {
     ...process.env,
     DEPLOY_INTENT: scenario.intent ?? "manual",
-    EXPECTED_REV: scenario.expected ?? "",
     DEPLOY_POLICY_B64: Buffer.from(
       (await Bun.file(path.join(import.meta.dir, "DeploymentPolicy.sh")).text()).replaceAll(
         "\r",
@@ -454,30 +452,22 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
 const count = (calls: string[], call: string) => calls.filter((line) => line === call).length;
 
 describe.concurrent("部署脚本在沙箱里真正执行", () => {
-  test("延迟的依赖推送、后继推送与回滚裁决按已验收修订落地", async () => {
-    const middle = "c".repeat(40);
-    const base = { running: true, head: OLD_REV, pins: "ok", probes: [] } as const;
-    for (const [intent, expected, stale] of [
-      ["fast", middle, false],
-      ["verified", "", true],
-      ["rollback", middle, false],
+  test("拒绝旧的抢先发布和回滚指令，忽略过期或重复的获验修订", async () => {
+    const base = { running: true, head: OLD_REV, pins: "ok" } as const;
+    for (const [intent, head, stale] of [
+      ["fast", OLD_REV, false],
+      ["rollback", OLD_REV, false],
+      ["verified", OLD_REV, true],
+      ["verified", NEW_REV, false],
     ] as const) {
-      const skipped = await runDeploy({ ...base, probes: [], intent, expected, stale });
-      expect(skipped.code).toBe(intent === "fast" ? 1 : 0);
-      expect(skipped.accepted).toBe(OLD_REV);
-      expect(skipped.head).toBe(OLD_REV);
+      const skipped = await runDeploy({ ...base, probes: [], intent, head, stale });
+      expect(skipped.code).toBe(intent === "verified" ? 0 : 1);
+      expect(skipped.accepted).toBe(head);
+      expect(skipped.head).toBe(head);
       expect(count(skipped.calls, "docker exec // notify")).toBe(0);
     }
     const verified = await runDeploy({ ...base, probes: [], intent: "verified" });
     expect(verified.accepted).toBe(NEW_REV);
-    const fast = await runDeploy({
-      ...base,
-      probes: [],
-      head: middle,
-      intent: "fast",
-      expected: middle,
-    });
-    expect(fast.accepted).toBe(NEW_REV);
   }, 120_000);
 
   test("预通知失败恢复代码、锁与发布元数据，后续重试仍从已上线修订回滚", async () => {

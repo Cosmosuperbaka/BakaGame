@@ -1292,6 +1292,8 @@ jobs:
   e2e:
     name: End-to-End Tests
     runs-on: ubuntu-latest
+    # 主分支保留失败信号和诊断材料，PR 与手动验收仍严格拦截。
+    continue-on-error: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     # 不等 server/client 作业：E2E 自己构建客户端、自己起隔离服务端，不消费它们的产物。
     # 串在后面只会让整条链多等十分钟；单测先挂时 E2E 照跑，结论各自独立。
     needs: [changes]
@@ -1378,61 +1380,28 @@ jobs:
           path: Client/playwright-report/
           retention-days: 14
 
-  # 后端部署裁决：后端必过检查一结束就给本次推送的部署下结论（口径见 Server/scripts/DeploymentGate.mjs）。
-  # - 检查全过：推送时已快速部署的不重复部署；没走快速部署的（改了依赖或部署链路）此刻派发获验部署；
-  #   快速部署后曾因失败被回滚、重跑才过的，重新派发本次的获验部署。
-  # - 检查不过：快速部署过且之后没有更新的部署接手时，派发回滚到上一个获验修订；
-  #   之后已有新推送部署的，由那次推送的 CI 下结论。
-  # GITHUB_TOKEN 触发的事件不会再起工作流，workflow_dispatch 是官方留的例外，所以用它接力。
-  backend-deploy:
-    name: Backend Deploy Verdict
-    runs-on: ubuntu-latest
-    needs: [server, shutdown-smoke, e2e, docs, format, audit, knip]
-    timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: read
-    # Server CI 被路径过滤跳过 = 本次推送没触发后端部署，无需裁决。
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.server.result != 'skipped' }}
-    steps:
-      - name: Checkout the deployment gate
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-          sparse-checkout: Server/scripts/DeploymentGate.mjs
-          sparse-checkout-cone-mode: false
+      - name: Warn on browser regression
+        if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          echo "::warning::浏览器回归未通过，请检查失败步骤和 Playwright 报告。后端不会因此回滚。"
+          echo "### 浏览器回归未通过" >> "$GITHUB_STEP_SUMMARY"
+          echo "请检查失败步骤及已上传的 Playwright 报告。后端按独立检查发布。" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Decide deploy, keep or roll back
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            const gate = await import(`${process.env.GITHUB_WORKSPACE}/Server/scripts/DeploymentGate.mjs`);
-            const repo = context.repo;
-            const dispatch = (ciRunId, reason) =>
-              github.rest.actions.createWorkflowDispatch({ ...repo, workflow_id: 'deploy.yml', ref: 'main', inputs: { ci_run_id: String(ciRunId), reason } });
-            const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: context.runId });
-            const passed = Boolean(await gate.verifiedRevisionOfRun(github, repo, run));
-            const files = await gate.pushChangedFiles(github, repo, context.payload.before, context.sha);
-            const fast = gate.fastDeployEligible(files);
-            const { data: deploys } = await github.rest.actions.listWorkflowRuns({ ...repo, workflow_id: 'deploy.yml', per_page: 1 });
-            const latest = deploys.workflow_runs[0];
-            const rollbackTag = `rollback-of-${context.sha}`;
-            if (passed) {
-              if (fast && await gate.completedFastDeploy(github, repo, latest, context.sha)) {
-                core.info('本修订的快速部署已成功');
-              } else {
-                await dispatch(context.runId, 'verified');
-              }
-              return;
-            }
-            if (!fast) {
-              core.info('推送时未快速部署，检查没过，不部署');
-              return;
-            }
-            const target = await gate.previousVerifiedRun(github, repo, run);
-            if (!target) {
-              core.setFailed('后端检查没过，但找不到可回滚的获验修订，生产仍停在本次提交，请人工处理');
-              return;
-            }
-            await dispatch(target.id, rollbackTag);
-            core.warning(`后端检查没过，已派发回滚到 ${target.head_sha}（CI run ${target.id}）`);
+  # 只在同一修订通过所有后端检查后调用部署。浏览器、客户端与壳作业独立运行。
+  backend-deploy:
+    name: Backend Deploy
+    needs: [changes, server, shutdown-smoke, docs, format, audit, knip]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          needs.changes.result == 'success' && needs.changes.outputs.checks_only == 'false' &&
+          needs.server.result == 'success' && needs.shutdown-smoke.result == 'success' &&
+          needs.docs.result == 'success' && needs.format.result == 'success' &&
+          needs.audit.result == 'success' &&
+          (needs.knip.result == 'success' || needs.knip.result == 'skipped') }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      client_changed: ${{ needs.changes.outputs.client == 'true' }}
+    secrets: inherit

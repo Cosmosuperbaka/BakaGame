@@ -2,11 +2,6 @@
 ACCEPTED=$(git rev-parse --verify -q refs/deploy/accepted || true)
 CURRENT=$(git rev-parse HEAD)
 case "$DEPLOY_INTENT" in
-  fast)
-    if [ -z "$ACCEPTED" ] || [ "$ACCEPTED" != "$EXPECTED_REV" ] || [ "$CURRENT" != "$ACCEPTED" ]; then
-      echo "上次验收修订与本次推送基线不一致，等待获验部署"
-      exit 1
-    fi ;;
   verified)
     BASE=${ACCEPTED:-$CURRENT}
     if [ "$ACCEPTED" = "$DEPLOY_REV" ] && [ "$CURRENT" = "$ACCEPTED" ]; then
@@ -21,11 +16,6 @@ case "$DEPLOY_INTENT" in
     else
       echo "无法确定修订祖先关系" >&2
       exit 1
-    fi ;;
-  rollback)
-    if [ -z "$ACCEPTED" ] || [ "$ACCEPTED" != "$EXPECTED_REV" ]; then
-      echo "失败修订已不在线，跳过过期回滚"
-      exit 0
     fi ;;
   manual) ;;
   *) echo "未知的部署意图"; exit 1 ;;

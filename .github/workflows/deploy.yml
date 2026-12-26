@@ -1,38 +1,19 @@
 name: Deploy Backend
-run-name: ${{ github.event_name == 'push' && format('快速部署 {0}', github.sha) || format('获验部署 CI {0}（{1}）', inputs.ci_run_id, inputs.reason) }}
+run-name: 获验部署 CI ${{ inputs.ci_run_id || github.run_id }}
 
-# 部署不自带全量测试：服务端检查只在 CI 跑一次，这里消费 CI 的结论（判定口径见
-# Server/scripts/DeploymentGate.mjs 头注释）。两条触发：
-# - push：main 推送一到就快速部署，不等 CI；CI 同时跑完整检查，后端必过检查不过时由 CI 的
-#   裁决作业派发回滚。推送改了依赖清单或部署链路时门禁判为不可快速部署，本次直接跳过，
-#   等 CI 后端检查全绿后由裁决作业派发获验部署。push 的路径集合与 ci.yml 的 server 过滤一致
-#   （门禁测试核对），保证「部署了」与「Server CI 跑了」是同一件事，CI 才有结论可裁决。
-# - workflow_dispatch：获验部署、回滚与手动部署，显式选择 CI run，按同一份清单核验获验 SHA。
+# 自动部署由同一修订的 CI 在必过作业结束后调用。人工选择旧修订也要通过同一份检查。
 on:
-  push:
-    branches: [main]
-    paths:
-      - "Server/**"
-      - "Desktop/**"
-      - "Mobile/**"
-      - "Client/src/data/changelog.json"
-      - "Client/public/.well-known/**"
-      - "Client/public/llms.txt"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "package.json"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/deploy.yml"
+  workflow_call:
+    inputs:
+      client_changed:
+        description: 本次推送同时涉及客户端
+        required: true
+        type: boolean
   workflow_dispatch:
     inputs:
       ci_run_id:
-        description: "main push 的 CI run ID（Server CI 必须成功，其余后端必过检查不能失败）"
+        description: "已通过后端必过检查的 main push CI run ID"
         required: true
-        type: string
-      reason:
-        description: "派发原因，写进运行标题（CI 裁决作业据此认出回滚）"
-        required: false
-        default: manual
         type: string
 
 concurrency:
@@ -48,82 +29,45 @@ permissions:
 # 升级时同批改 SHA 与注释。
 
 jobs:
-  # 部署门禁：push 只判能否快速部署；dispatch 核验所选 CI run 的后端必过检查（含 E2E）全过。
-  # 超时也要写：这一步在等第三方 Action 与 GitHub API，卡住不等于失败，不写就会一直占 runner。
-  gate:
-    name: Deployment Gate
+  deploy:
+    name: Deploy to Server
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      deploy: ${{ steps.decide.outputs.deploy }}
-      mode: ${{ steps.decide.outputs.mode }}
-      revision: ${{ steps.decide.outputs.revision }}
-      run_id: ${{ steps.decide.outputs.run_id }}
-      intent: ${{ steps.decide.outputs.intent }}
-      expected: ${{ steps.decide.outputs.expected }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    # 核验与部署在同一作业，省去二次排队和检出。核验、依赖准备、部署各保留自己的超时预算。
+    timeout-minutes: 16
     steps:
-      # 只取门禁脚本，不检出整个仓库：这一步在推送到部署的关键路径上。
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check out the workflow revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: Server/scripts/DeploymentGate.mjs
-          sparse-checkout-cone-mode: false
-      - name: Decide whether to deploy
+
+      - name: Verify the backend checks for this revision
         id: decide
+        timeout-minutes: 5
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           SELECTED_RUN_ID: ${{ inputs.ci_run_id }}
-          DISPATCH_REASON: ${{ inputs.reason }}
+          CLIENT_CHANGED: ${{ inputs.client_changed }}
         with:
           script: |
             const gate = await import(`${process.env.GITHUB_WORKSPACE}/Server/scripts/DeploymentGate.mjs`);
-            if (context.eventName === 'push') {
-              const files = await gate.pushChangedFiles(github, context.repo, context.payload.before, context.sha);
-              if (!gate.fastDeployEligible(files)) {
-                core.setOutput('deploy', 'false');
-                core.notice('本次推送改了依赖清单或部署链路（或变更列表取不全），不快速部署；CI 后端检查全过后自动派发获验部署');
-                return;
-              }
-              core.setOutput('deploy', 'true');
-              core.setOutput('mode', 'fast');
-              core.setOutput('intent', 'fast');
-              core.setOutput('expected', context.payload.before);
-              core.setOutput('revision', context.sha);
-              core.setOutput('run_id', String(context.runId));
-              core.info(`快速部署 ${context.sha}，CI 结论由裁决作业跟进`);
-              return;
-            }
-            const raw = process.env.SELECTED_RUN_ID;
+            const automatic = context.eventName === 'push';
+            const raw = automatic ? String(context.runId) : process.env.SELECTED_RUN_ID;
             if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error('Invalid CI run ID');
             const { data: run } = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: Number(raw) });
             const revision = await gate.verifiedRevisionOfRun(github, context.repo, run);
-            core.setOutput('deploy', revision ? 'true' : 'false');
-            if (!revision) throw new Error('Selected CI run is not deployable');
-            const reason = process.env.DISPATCH_REASON;
-            const rollback = /^rollback-of-([0-9a-f]{40})$/.exec(reason);
-            core.setOutput('intent', rollback ? 'rollback' : reason === 'verified' ? 'verified' : 'manual');
-            core.setOutput('expected', rollback?.[1] ?? '');
-            core.setOutput('mode', 'verified');
+            if (!revision || (automatic && revision !== context.sha)) throw new Error('Selected CI run is not deployable');
+            const wait = gate.deploymentWaitMs(run.created_at, automatic && process.env.CLIENT_CHANGED === 'true');
+            if (wait > 0) {
+              core.info(`前后端同批变更，给前端构建再留 ${Math.ceil(wait / 1000)} 秒`);
+              await new Promise(resolve => setTimeout(resolve, wait));
+            }
+            core.setOutput('intent', automatic ? 'verified' : 'manual');
             core.setOutput('revision', revision);
             core.setOutput('run_id', raw);
             core.info(`Deploy verified CI run ${raw}, SHA ${revision}`);
 
-  deploy:
-    name: Deploy to Server
-    runs-on: ubuntu-latest
-    needs: [gate]
-    # 生产部署硬超时：与远端脚本「时间预算」块（script 内 BUDGET_* 常量）自洽。
-    # 远端最坏路径：单片（当前形态）= 同步 25 + 下载 115 + 落盘校验 20 + release 3
-    # + 单片 53 + 收尾 10 = 226s；重新拆片（两片）= 279s。
-    # 远端自限到 BUDGET_JOB_S=285s（按两片留，单片时余量更大）；外层 6 分钟 = 285s 远端
-    # + ≈45s runner 侧（检出、取制品、暂存、SSH 建连与退出回传）+ ≈30s 余量。
-    # 锁本体上传那一步平时一两秒，最坏（连接 10s + 执行 20s）恰好吃掉这 30s 余量。
-    # 依赖准备那一步（只在有获验锁时跑）另占 5 分钟：连接 10s + 执行 270s + 20s 余量。
-    # 合计 6 + 5 = 11 分钟（交付测试核对）。改预算任一项都要回来核对这里与各步的 command_timeout。
-    timeout-minutes: 11
-    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.deploy == 'true' }}
-    steps:
       # 数据分发为**可选**步骤：manifest 提供 dataset 条目时才下发数据 URL，
       # 缺失即跳过（生产机沿用现有数据库），不阻断代码部署。
       - name: Resolve bangumi data manifest
@@ -170,35 +114,19 @@ jobs:
       # 下面三步只**消费**它：取制品 → 校验口径并压成可经环境变量搬运的形态 → 落到挂载树，
       # 让入口的 npm 安装（以及任何后续 npm ci）只认这一份锁。部署侧不重新解析任何东西，
       # 获验部署必须拿到整份制品。
-      - name: Check out the workflow revision (for the staging script)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      # 快速部署没有 CI 制品可取：能走快速部署说明依赖清单没变，挂载树里那份锁仍是对的。
       - name: Fetch the verified npm runtime lock
-        id: npmlock
-        if: ${{ needs.gate.outputs.mode == 'verified' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: server-npm-lock
           path: npm-lock
-          run-id: ${{ needs.gate.outputs.run_id }}
+          run-id: ${{ steps.decide.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Stage the npm runtime lock for the container
-        id: stage
-        env:
-          DEPLOY_MODE: ${{ needs.gate.outputs.mode }}
         run: |
           set -euo pipefail
           echo "DEPLOY_POLICY_B64=$(base64 -w0 Server/scripts/DeploymentPolicy.sh)" >> "$GITHUB_ENV"
           LOCK=npm-lock/server-npm-lock.json
-          if [ ! -s "$LOCK" ] && [ "$DEPLOY_MODE" = "fast" ]; then
-            echo "快速部署：依赖清单未变，容器沿用挂载树里已有的 package-lock.json。"
-            exit 0
-          fi
           [ -s "$LOCK" ] || { echo "缺少本轮 CI 获验锁，停止部署"; exit 1; }
           SUMMARY=$(node Server/scripts/StageNpmLock.mjs "$LOCK" npm-lock-stage)
           echo "$SUMMARY"
@@ -214,7 +142,6 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Confirm the staged lock survived the environment handoff
-        if: ${{ env.NPM_LOCK_B64 != '' }}
         run: |
           set -euo pipefail
           WANT=$(wc -c < npm-lock-stage/npm-lock.b64 | tr -d '[:space:]')
@@ -230,7 +157,6 @@ jobs:
       # 连接与执行各自限时：这一步只写一个几十 KB 的文件，平时一两秒；
       # 卡住时最多吃掉作业信封里的 30s，不挤占远端部署脚本的预算。
       - name: Upload the npm runtime lock
-        if: ${{ env.NPM_LOCK_B64 != '' }}
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
           envs: NPM_LOCK_B64,NPM_LOCK_SHA
@@ -267,14 +193,12 @@ jobs:
       # 单独一步、自带预算：安装要几十秒到几分钟，不挤占部署脚本 285s 的远端预算；
       # 下面 BUDGET_PREP_* 之和必须落在 command_timeout 之内（交付测试核对），作业信封为它另留 5 分钟。
       - name: Prepare the runtime dependencies
-        if: ${{ env.NPM_LOCK_B64 != '' }}
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
-          DEPLOY_REV: ${{ needs.gate.outputs.revision }}
-          DEPLOY_INTENT: ${{ needs.gate.outputs.intent }}
-          EXPECTED_REV: ${{ needs.gate.outputs.expected }}
+          DEPLOY_REV: ${{ steps.decide.outputs.revision }}
+          DEPLOY_INTENT: ${{ steps.decide.outputs.intent }}
         with:
-          envs: DEPLOY_REV,NPM_LOCK_SHA,NPM_PINS,NPM_PIN_VERIFY_B64,DEPLOY_INTENT,EXPECTED_REV,DEPLOY_POLICY_B64
+          envs: DEPLOY_REV,NPM_LOCK_SHA,NPM_PINS,NPM_PIN_VERIFY_B64,DEPLOY_INTENT,DEPLOY_POLICY_B64
           host: ${{ secrets.DEPLOY_HOST }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
           username: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
@@ -560,18 +484,17 @@ jobs:
       - name: Deploy via SSH
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
-          DEPLOY_REV: ${{ needs.gate.outputs.revision }}
-          VERIFIED_RUN_ID: ${{ needs.gate.outputs.run_id }}
-          DEPLOY_INTENT: ${{ needs.gate.outputs.intent }}
-          EXPECTED_REV: ${{ needs.gate.outputs.expected }}
+          DEPLOY_REV: ${{ steps.decide.outputs.revision }}
+          VERIFIED_RUN_ID: ${{ steps.decide.outputs.run_id }}
+          DEPLOY_INTENT: ${{ steps.decide.outputs.intent }}
         with:
-          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_SHA,NPM_PINS,DEPLOY_INTENT,EXPECTED_REV,DEPLOY_POLICY_B64
+          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_SHA,NPM_PINS,DEPLOY_INTENT,DEPLOY_POLICY_B64
           host: ${{ secrets.DEPLOY_HOST }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
           username: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
           key: ${{ secrets.DEPLOY_KEY }}
           passphrase: ${{ secrets.DEPLOY_PASSPHRASE || secrets.DEPLOY_KEY_PASSPHRASE || '' }}
-          # 与作业 timeout-minutes 同一外层信封（测试断言两者分钟数一致）；
+          # 此步只使用部署预算，核验与依赖准备另计。
           # 远端脚本自己的预算见 script 内 BUDGET_JOB_S。
           command_timeout: 6m
           # 绝不能开 script_stop：drone-ssh 会对脚本逐行改写、在每条命令后注入
@@ -595,7 +518,7 @@ jobs:
             [[ "$DEPLOY_REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
             [[ "$VERIFIED_RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
             REF="$DEPLOY_REV"
-            echo "发布来源 run=$VERIFIED_RUN_ID SHA=$DEPLOY_REV（快速部署时为部署工作流自身的 run）"
+            echo "发布来源 run=$VERIFIED_RUN_ID SHA=$DEPLOY_REV"
             DB_FILES="Server/data/bangumi.sqlite"
             # 数据库实体文件中转目录：与仓库同盘，mv 为原子改名，不产生拷贝开销。
             STASH="/BakaGame/.deploy-stash"

@@ -15,8 +15,7 @@ import {
 // @ts-expect-error Node workflow helper intentionally remains native ESM JavaScript.
 import * as deploymentGate from "./DeploymentGate.mjs";
 
-const { deploymentRevision, fastDeployEligible, previousVerifiedRun, pushChangedFiles } =
-  deploymentGate;
+const { deploymentRevision, deploymentWaitMs } = deploymentGate;
 // @ts-expect-error Node helper intentionally remains native ESM JavaScript.
 import { stage as stageNpmLock, DEFAULT_MAX_B64_CHARS } from "./StageNpmLock.mjs";
 
@@ -64,30 +63,22 @@ test("门禁仅接受同仓 main push 的获验完整 SHA，手动选择不能�
   ]) {
     expect(deploymentRevision({ ...run, ...patch }, jobs, repository)).toBeNull();
   }
-  // Server CI 必须真跑过且成功，被路径过滤跳过也不部署。
-  for (const conclusion of ["skipped", "failure", "cancelled"])
-    expect(deploymentRevision(run, withJob("Server CI", { conclusion }), repository)).toBeNull();
-  // 其余必过项可以被路径过滤跳过，但不能失败、取消、仍在运行或缺席。
   for (const name of [
+    "Server CI",
     "Shutdown Smoke",
-    "End-to-End Tests",
     "Docs Check",
     "Format Check",
     "Dependency Audit",
     "Knip",
   ]) {
-    expect(deploymentRevision(run, withJob(name, { conclusion: "skipped" }), repository)).toBe(
-      run.head_sha
+    const skipped = withJob(name, { conclusion: "skipped" });
+    expect(deploymentRevision(run, skipped, repository)).toBe(
+      name === "Knip" ? run.head_sha : null
     );
-    for (const conclusion of ["failure", "cancelled"])
+    for (const conclusion of ["failure", "cancelled", "timed_out", "neutral", null])
       expect(deploymentRevision(run, withJob(name, { conclusion }), repository)).toBeNull();
-    expect(
-      deploymentRevision(
-        run,
-        withJob(name, { status: "in_progress", conclusion: null }),
-        repository
-      )
-    ).toBeNull();
+    for (const status of ["in_progress", "queued", "waiting", undefined])
+      expect(deploymentRevision(run, withJob(name, { status }), repository)).toBeNull();
     expect(
       deploymentRevision(
         run,
@@ -95,88 +86,36 @@ test("门禁仅接受同仓 main push 的获验完整 SHA，手动选择不能�
         repository
       )
     ).toBeNull();
+    expect(
+      deploymentRevision(run, [...jobs, jobs.find((job) => job.name === name)], repository)
+    ).toBeNull();
   }
   expect(deploymentRevision(run, [], repository)).toBeNull();
+  for (const conclusion of ["failure", "cancelled", "skipped", null])
+    expect(deploymentRevision(run, withJob("End-to-End Tests", { conclusion }), repository)).toBe(
+      run.head_sha
+    );
+  expect(
+    deploymentRevision(
+      run,
+      jobs.filter((job) => job.name !== "End-to-End Tests"),
+      repository
+    )
+  ).toBe(run.head_sha);
 });
 
-test("快速部署只放行不碰依赖清单与部署链路的推送", () => {
-  expect(fastDeployEligible(["Server/src/Index.ts", "Client/src/data/changelog.json"])).toBe(true);
-  for (const blocked of [
-    "package.json",
-    "pnpm-lock.yaml",
-    "pnpm-workspace.yaml",
-    "Server/package.json",
-    "Server/.npmrc",
-    ".github/workflows/deploy.yml",
-    "Server/scripts/DeploymentGate.mjs",
-    "Server/scripts/DeploymentProbe.ts",
-    "Server/scripts/StageNpmLock.mjs",
-  ])
-    expect(fastDeployEligible(["Server/src/Index.ts", blocked])).toBe(false);
-  // 取不到或列不全的变更清单一律不冒险。
-  expect(fastDeployEligible(null)).toBe(false);
-  expect(fastDeployEligible([])).toBe(false);
-});
-
-const repo = { owner: "Cosmosuperbaka", repo: "BakaGame" };
-const compareStub = (data: unknown) => ({
-  rest: { repos: { compareCommitsWithBasehead: async () => ({ data }) } },
-});
-test("推送变更清单：基线缺失、非前进或列到上限时返回 null", async () => {
-  const files = [{ filename: "Server/src/Index.ts" }];
-  const ok = compareStub({ status: "ahead", files });
-  expect(await pushChangedFiles(ok, repo, "b".repeat(40), "c".repeat(40))).toEqual([
-    "Server/src/Index.ts",
-  ]);
-  expect(await pushChangedFiles(ok, repo, "0".repeat(40), "c".repeat(40))).toBeNull();
-  expect(await pushChangedFiles(ok, repo, undefined, "c".repeat(40))).toBeNull();
-  const forced = compareStub({ status: "diverged", files });
-  expect(await pushChangedFiles(forced, repo, "b".repeat(40), "c".repeat(40))).toBeNull();
-  const full = compareStub({
-    status: "ahead",
-    files: Array.from({ length: 300 }, (_, index) => ({ filename: `Server/src/F${index}.ts` })),
-  });
-  expect(await pushChangedFiles(full, repo, "b".repeat(40), "c".repeat(40))).toBeNull();
-  const broken = {
-    rest: { repos: { compareCommitsWithBasehead: async () => Promise.reject(new Error("x")) } },
-  };
-  expect(await pushChangedFiles(broken, repo, "b".repeat(40), "c".repeat(40))).toBeNull();
-});
-
-test("回滚目标取比当前更早、后端必过检查全过的最近一次运行", async () => {
-  const at = (minute: number) => `2026-11-21T10:${String(minute).padStart(2, "0")}:00Z`;
-  const ciRun = (id: number, minute: number, sha: string) => ({
-    ...run,
-    id,
-    created_at: at(minute),
-    head_sha: sha.repeat(40),
-  });
-  const runs = [
-    ciRun(5, 50, "e"),
-    ciRun(4, 40, "d"),
-    ciRun(3, 30, "c"),
-    ciRun(2, 20, "b"),
-    ciRun(1, 10, "a"),
-  ];
-  const jobsOf: Record<number, unknown[]> = {
-    5: jobs, // 比当前更新：跳过
-    4: jobs, // 当前运行本身：跳过
-    3: withJob("End-to-End Tests", { conclusion: "failure" }), // 没过：跳过
-    2: jobs, // 目标
-    1: jobs,
-  };
-  const github = {
-    paginate: async (_: unknown, args: { run_id: number }) => jobsOf[args.run_id],
-    rest: {
-      actions: {
-        listJobsForWorkflowRun: {},
-        listWorkflowRuns: async () => ({ data: { workflow_runs: runs } }),
-      },
-    },
-  };
-  const target = await previousVerifiedRun(github, repo, runs[1]);
-  expect(target?.id).toBe(2);
-  expect(await previousVerifiedRun(github, repo, runs[4])).toBeNull();
+test("仅同批前后端推送补齐前端构建时间，慢检查、重跑与异常时钟不再等", () => {
+  const start = "2026-01-01T00:00:00Z";
+  const now = Date.parse(start);
+  const wait = deploymentWaitMs(start, true, now);
+  expect(wait).toBeGreaterThan(0);
+  expect(wait).toBeLessThan(120_000);
+  expect(deploymentWaitMs(start, false, now)).toBe(0);
+  expect(deploymentWaitMs(start, true, now + 10_000)).toBe(wait - 10_000);
+  expect(deploymentWaitMs(start, true, now + wait)).toBe(0);
+  expect(deploymentWaitMs(start, true, now + 300_000)).toBe(0);
+  expect(deploymentWaitMs(start, true, now - 1)).toBe(0);
+  expect(deploymentWaitMs("invalid", true, now)).toBe(0);
 });
 
 test("main 推进后仍 fetch/reset 获验 SHA，数据下载经 manifest 校验", async () => {
@@ -551,7 +490,12 @@ test("部署预算块的求和与作业硬超时自洽（审查 F59）", async (
     jobs: {
       deploy: {
         "timeout-minutes"?: number;
-        steps: { name?: string; with?: { script?: unknown; command_timeout?: string } }[];
+        steps: {
+          id?: string;
+          name?: string;
+          "timeout-minutes"?: number;
+          with?: { script?: unknown; command_timeout?: string };
+        }[];
       };
     };
   };
@@ -583,13 +527,17 @@ test("部署预算块的求和与作业硬超时自洽（审查 F59）", async (
   expect(timeoutMinutes, "deploy job 必须保留硬超时").toBeNumber();
   expect(worst, `最坏路径 ${worst}s 必须落在远端预算 ${jobS}s 内`).toBeLessThanOrEqual(jobS);
   // 部署那一步的 command_timeout 是作业信封里属于它的那一份（远端预算 + runner 侧开销），
-  // 依赖准备那一步另占固定 5 分钟；作业硬超时 = 两者之和，否则几处会各自漂移。
+  // 核验和依赖准备各有独立预算，不挤占部署脚本的运行时间。
   const deployMinutes = Number(/^(\d+)m$/.exec(deployStep?.with?.command_timeout ?? "")?.[1]);
   expect(deployMinutes, "SSH 部署步骤必须保留以分钟计的 command_timeout").toBeGreaterThan(0);
   expect(jobS, "远端预算必须落在部署那一步的信封内").toBeLessThanOrEqual(deployMinutes * 60);
   const PREPARE_ENVELOPE_MINUTES = 5;
-  expect(timeoutMinutes, "作业硬超时 = 部署信封 + 依赖准备信封").toBe(
-    deployMinutes + PREPARE_ENVELOPE_MINUTES
+  const gateMinutes = workflow.jobs.deploy.steps.find((step) => step.id === "decide")?.[
+    "timeout-minutes"
+  ];
+  expect(gateMinutes).toBeGreaterThan(0);
+  expect(timeoutMinutes, "作业硬超时应涵盖检查、依赖准备与部署").toBe(
+    deployMinutes + PREPARE_ENVELOPE_MINUTES + gateMinutes!
   );
   // 依赖准备：脚本内各段预算之和 ≤ command_timeout，连接超时与余量一起落在它那 5 分钟里。
   const prepare = workflow.jobs.deploy.steps.find((step) => step.name === PREPARE_STEP);
@@ -786,7 +734,7 @@ test("工作流 YAML 可解析且 E2E 数据取用与部署入口契约明确", 
       expect(deploy).not.toContain("X-Real-IP");
       expect(deploy).toContain("DeploymentNotify.ts");
       expect(deploy).toContain("DeploymentProbe.ts");
-      // 核验只看各作业最新一次尝试：查询放在门禁脚本里，部署与 CI 裁决共用。
+      // 自动和手动部署都只看各作业最近一次尝试。
       expect(deploy).toContain("gate.verifiedRevisionOfRun");
       expect(await Bun.file(path.join(root, "Server/scripts/DeploymentGate.mjs")).text()).toContain(
         'filter: "latest"'
