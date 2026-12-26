@@ -226,6 +226,11 @@ const cases = [
   ["server", "Client/public/llms.txt", true],
   ["server", "Server/test/ClientVersionConsistency.test.ts", true],
   ["server", "Server/src/Index.ts", true],
+  ...["server", "client", "android", "e2e", "knip"].map((job) => [
+    job,
+    "scripts/FontCacheKey.mjs",
+    true,
+  ]),
   // F56：只改依赖清单也要跑两端测试与部署门禁。
   ["server", "pnpm-lock.yaml", true],
   ["server", "pnpm-workspace.yaml", true],

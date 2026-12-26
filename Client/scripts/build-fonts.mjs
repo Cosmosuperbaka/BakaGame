@@ -59,7 +59,7 @@ function fail(message) {
  * 项目源码里出现了哪些字不参与分片（完整字符集已全部覆盖），所以不进键——
  * 否则每新增一个汉字都会触发全量重新子集化。
  */
-async function computeInputs() {
+export async function computeFontInputs() {
   const [scriptBuffers, licenseBuffers, packageJsonText] = await Promise.all([
     Promise.all(inputScriptPaths.map((file) => readFile(file))),
     Promise.all(licenses.map((file) => readFile(file))),
@@ -77,7 +77,7 @@ async function computeInputs() {
       toolVersions,
     })
   );
-  return { inputHash };
+  return { inputHash, toolVersions };
 }
 
 async function mapLimit(items, limit, mapper) {
@@ -308,7 +308,7 @@ async function subsetInWorkers(jobs) {
 }
 
 export async function ensureFonts({ force = false } = {}) {
-  const { inputHash } = await computeInputs();
+  const { inputHash } = await computeFontInputs();
   if (!force) {
     const cached = await validateGenerated(inputHash);
     if (cached) {
@@ -353,7 +353,7 @@ export async function ensureFonts({ force = false } = {}) {
 }
 
 export async function checkFonts() {
-  const { inputHash } = await computeInputs();
+  const { inputHash } = await computeFontInputs();
   const cached = await validateGenerated(inputHash);
   if (!cached) {
     fail("字体子集缺失或已过期，请运行 pnpm --filter client fonts:build 重新生成");
