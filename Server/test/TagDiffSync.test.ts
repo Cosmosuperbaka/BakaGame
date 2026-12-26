@@ -95,6 +95,31 @@ test("上游非 2xx 时抛错，不写状态文件", async () => {
   }
 });
 
+/** 请求自身也会设超时。只认本轮结束后排下的六小时定时器，不靠全局最后一次调用判断。 */
+async function runUntilRescheduled(options: Parameters<typeof scheduleTagDiffSync>[0]) {
+  const spy = spyOn(globalThis, "setTimeout");
+  try {
+    const stop = scheduleTagDiffSync(options);
+    try {
+      const first = spy.mock.calls.at(-1)!;
+      expect(first[1]).toBe(60_000);
+      // 手动触发前取消真实的首轮计时，避免它在其它测试运行时再次唤醒。
+      const timer = spy.mock.results.at(-1)!;
+      if (timer.type === "return") clearTimeout(timer.value);
+      const before = spy.mock.calls.length;
+      (first[0] as () => void)();
+      const next = () =>
+        spy.mock.calls.slice(before).filter(([, delay]) => delay === 6 * 60 * 60 * 1_000);
+      await until("本轮结束后没有排下六小时定时器", () => next().length > 0, { intervalMs: 1 });
+      expect(next()).toHaveLength(1);
+    } finally {
+      stop();
+    }
+  } finally {
+    spy.mockRestore();
+  }
+}
+
 test("定时同步：首跑延后一分钟，之后每 6 小时一轮，stop 后不再排程", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bakagame-tagdiff-"));
   try {
@@ -103,36 +128,20 @@ test("定时同步：首跑延后一分钟，之后每 6 小时一轮，stop 后
     const payload = { baseSha256: null, targetSha256: "v1", added: { "1": ["蓝发"] } };
     const fetcher = fakeFetch(async () => new Response(JSON.stringify(payload), { status: 200 }));
     const info: string[] = [];
-    const spy = spyOn(globalThis, "setTimeout");
-    try {
-      const stop = scheduleTagDiffSync({
-        repository: () => ({
-          applyTagChanges: async () => {
-            applied += 1;
-          },
-          replaceAllTags: async () => {},
-        }),
-        diffUrl: "https://example.invalid/diff.json",
-        statePath,
-        fetcher,
-        logger: { info: (message) => info.push(message) },
-      });
-      // 首跑延后：刚起来时索引在重建，别抢窗口。
-      expect(Number(spy.mock.calls.at(-1)![1])).toBe(60_000);
-      const ticksBeforeRun = spy.mock.calls.length;
-      (spy.mock.calls.at(-1)![0] as () => void)();
-      // 计时回调是同步外壳，本轮同步跑完才排下一次；等那条 6 小时排程出现再断言。
-      await until("下一轮排程没有出现", () => spy.mock.calls.length > ticksBeforeRun, {
-        timeoutMs: 50,
-        intervalMs: 1,
-      });
-      expect(applied).toBe(1);
-      expect(info[0]).toContain("角色标签增量已应用");
-      expect(Number(spy.mock.calls.at(-1)![1])).toBe(6 * 60 * 60 * 1_000);
-      stop();
-    } finally {
-      spy.mockRestore();
-    }
+    await runUntilRescheduled({
+      repository: () => ({
+        applyTagChanges: async () => {
+          applied += 1;
+        },
+        replaceAllTags: async () => {},
+      }),
+      diffUrl: "https://example.invalid/diff.json",
+      statePath,
+      fetcher,
+      logger: { info: (message) => info.push(message) },
+    });
+    expect(applied).toBe(1);
+    expect(info[0]).toContain("角色标签增量已应用");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -461,7 +470,6 @@ test("拉取 diff 与全量产物都带超时信号，挂起的上游不会让�
 test("某一轮拉取挂起被超时中止后，定时链仍会续排下一轮", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bakagame-tagdiff-"));
   const statePath = join(directory, "state.json");
-  const spy = spyOn(globalThis, "setTimeout");
   try {
     const results: Array<{ ok: boolean; summary: string; error: string | null }> = [];
     // 以「立刻被中止」代替真等 30 秒：fetcher 收到信号后马上以超时错误拒绝。
@@ -470,25 +478,15 @@ test("某一轮拉取挂起被超时中止后，定时链仍会续排下一轮",
       timeout.name = "TimeoutError";
       return init?.signal ? Promise.reject(timeout) : hangUntilAborted(init);
     });
-    const stop = scheduleTagDiffSync({
+    await runUntilRescheduled({
       repository: () => ({ applyTagChanges: async () => {}, replaceAllTags: async () => {} }),
       diffUrl: "https://example.invalid/diff.json",
       statePath,
       fetcher,
       onResult: (result) => results.push(result),
     });
-    const ticksBeforeRun = spy.mock.calls.length;
-    (spy.mock.calls.at(-1)![0] as () => void)();
-    await until("失败后下一轮排程没有出现", () => spy.mock.calls.length > ticksBeforeRun, {
-      timeoutMs: 50,
-      intervalMs: 1,
-    });
     expect(results[0]).toMatchObject({ ok: false, summary: "更新失败" });
-    // 失败之后必须仍排上了下一轮（6 小时）。
-    expect(Number(spy.mock.calls.at(-1)![1])).toBe(6 * 60 * 60 * 1_000);
-    stop();
   } finally {
-    spy.mockRestore();
     rmSync(directory, { recursive: true, force: true });
   }
 });
@@ -527,10 +525,9 @@ test("停止之后才到点的定时器不再发起同步", async () => {
 test("回调自身抛错也不会断掉定时链", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bakagame-tagdiff-"));
   const statePath = join(directory, "state.json");
-  const spy = spyOn(globalThis, "setTimeout");
   try {
     const fetcher = fakeFetch(async () => Response.json({ baseSha256: null, targetSha256: "v1" }));
-    const stop = scheduleTagDiffSync({
+    await runUntilRescheduled({
       repository: () => ({ applyTagChanges: async () => {}, replaceAllTags: async () => {} }),
       diffUrl: "https://example.invalid/diff.json",
       statePath,
@@ -540,16 +537,7 @@ test("回调自身抛错也不会断掉定时链", async () => {
         throw new Error("留痕失败");
       },
     });
-    const ticksBeforeRun = spy.mock.calls.length;
-    (spy.mock.calls.at(-1)![0] as () => void)();
-    await until("异常后下一轮排程没有出现", () => spy.mock.calls.length > ticksBeforeRun, {
-      timeoutMs: 50,
-      intervalMs: 1,
-    });
-    expect(Number(spy.mock.calls.at(-1)![1])).toBe(6 * 60 * 60 * 1_000);
-    stop();
   } finally {
-    spy.mockRestore();
     rmSync(directory, { recursive: true, force: true });
   }
 });
