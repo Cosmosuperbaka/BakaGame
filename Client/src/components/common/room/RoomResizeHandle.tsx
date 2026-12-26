@@ -9,7 +9,7 @@ const readRootFontSizePx = (): number => {
 
 /**
  * 三栏之间占据原 `md:gap-3`（0.75rem）间隙的虚拟分界线。
- * 静止态完全隐形，仅在悬停、聚焦或拖拽时显形一条细竖线；双击恢复默认宽度，支持方向键调整与收起。
+ * 静止态完全隐形，仅在悬停、聚焦或拖拽时显形一条淡灰圆头虚线；双击恢复默认宽度，支持方向键调整与收起。
  */
 export function RoomResizeHandle({
   side,
@@ -131,23 +131,35 @@ export function RoomResizeHandle({
       onDoubleClick={disabled ? undefined : onDoubleClick}
       onKeyDown={handleKeyDown}
       className={cn(
-        "group relative z-panel flex w-3 shrink-0 touch-none select-none items-center justify-center rounded-sm focus-visible:-outline-offset-2",
+        "group relative z-panel flex w-3 shrink-0 touch-none select-none items-center justify-center rounded-sm py-4 focus-visible:-outline-offset-2",
         disabled ? "pointer-events-none" : "cursor-col-resize"
       )}
     >
-      <span
+      <svg
         aria-hidden="true"
+        width={2}
         className={cn(
-          "pointer-events-none my-3 w-0 self-stretch border-l border-dashed transition-all duration-(--motion-duration-quick) ease-(--motion-ease-out)",
+          "pointer-events-none h-full shrink-0 overflow-visible transition-all duration-(--motion-duration-quick) ease-(--motion-ease-out)",
           dragging
             ? collapsingHint
-              ? "border-muted-foreground/25 opacity-100"
-              : "border-muted-foreground/55 opacity-100"
+              ? "text-muted-foreground/15 opacity-100"
+              : "text-muted-foreground/30 opacity-100"
             : disabled
-              ? "border-muted-foreground/30 opacity-0"
-              : "border-muted-foreground/30 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+              ? "text-muted-foreground/20 opacity-0"
+              : "text-muted-foreground/20 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
         )}
-      />
+      >
+        <line
+          x1="1"
+          y1="1"
+          x2="1"
+          y2="100%"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeDasharray="8 14"
+        />
+      </svg>
     </div>
   );
 }
