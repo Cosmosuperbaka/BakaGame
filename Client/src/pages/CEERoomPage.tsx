@@ -33,16 +33,20 @@ export default function CEERoomPage() {
       .sendCommand("cee.chat.send", sticker ? { text, sticker } : { text });
   };
   const ready = snapshot && privateState && snapshot.roomId === lifecycle.roomId;
-  // 只有已入局的猜测阶段需要保护。待审旁观、准备和结算时允许正常截图。
+  const seat = snapshot?.players.find((player) => player.id === privateState?.playerId);
+  // 保护本局参赛席位和已获准看到答案的视角。中途加入只看到保密占位时仍允许截图。
   useCEESecureScreen(
     Boolean(
       ready &&
       lifecycle.connected &&
       !lifecycle.joining &&
       seatActive &&
+      seat?.online &&
+      seat.membership !== "pendingSpectator" &&
       !privateState.spectatePending &&
       snapshot.bakaAntiCheat &&
-      snapshot.phase === "guessing"
+      snapshot.phase === "guessing" &&
+      (privateState.answer || (seat.status !== "observing" && seat.status !== "waiting"))
     )
   );
   // 聊天在宽屏常驻、窄屏收进抽屉；抽屉关着时攒下的未读数挂在入口上。

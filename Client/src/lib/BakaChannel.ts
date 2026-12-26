@@ -55,7 +55,11 @@ export const applySurfaceAttribute = (): void => {
  * 网页端没有壳对象，静默无操作；旧版壳没有该方法时同样跳过。
  */
 export const setSecureScreen = (enabled: boolean): void => {
-  bakaChannel()?.setSecureScreen?.(enabled);
+  try {
+    bakaChannel()?.setSecureScreen?.(enabled);
+  } catch {
+    // 旧壳或平台没有可用的窗口保护时，仍须允许玩家进房、结算与离开。
+  }
 };
 
 /**

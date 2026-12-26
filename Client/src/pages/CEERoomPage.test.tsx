@@ -7,6 +7,7 @@ import type { CEECommandMap } from "@/lib/CEEWs";
 import type { GameSendCommand } from "@/lib/GameWs";
 import {
   CEE_NATIVE_ROOM_ID,
+  ceeGuessingRoom,
   ceeOriginalRoom,
   ceePrivateState,
   ceeSnapshot,
@@ -56,7 +57,12 @@ const enterRoom = (
   useCEEStore.setState({
     connected: true,
     roomId,
-    snapshot: ceeSnapshot({ roomId, phase, bakaAntiCheat: antiCheat }),
+    snapshot: ceeSnapshot({
+      roomId,
+      phase,
+      bakaAntiCheat: antiCheat,
+      players: phase === "guessing" ? ceeGuessingRoom("player").snapshot.players : [],
+    }),
     privateState: ceePrivateState(),
   });
 };
@@ -107,6 +113,40 @@ describe("CEE 房间页的窗口级防截屏", () => {
     enterRoom(false, "1234", "guessing");
     mount();
     expect(setSecureScreen).not.toHaveBeenCalledWith(true);
+  });
+
+  it("中途加入只看到保密占位时不开启，实际获得对局视角才保护", () => {
+    const show = (viewer: "sealedSpectator" | "spectator" | "player") => {
+      const { snapshot, privateState } = ceeGuessingRoom(viewer);
+      useCEEStore.setState({
+        connected: true,
+        roomId: snapshot.roomId,
+        snapshot: { ...snapshot, bakaAntiCheat: true },
+        privateState,
+      });
+    };
+    show("sealedSpectator");
+    mount();
+    expect(setSecureScreen).not.toHaveBeenCalledWith(true);
+    act(() => show("spectator"));
+    expect(secureNow()).toBe(true);
+    act(() => show("sealedSpectator"));
+    expect(secureNow()).toBe(false);
+    act(() => show("player"));
+    expect(secureNow()).toBe(true);
+    act(() => useCEEStore.setState({ privateState: ceePrivateState({ playerId: "absent" }) }));
+    expect(secureNow()).toBe(false);
+  });
+
+  it("旧壳的窗口开关不可用时，进房、结算和离场照常进行", () => {
+    window.__BAKA_CHANNEL__!.setSecureScreen = () => {
+      throw new Error("当前平台不支持");
+    };
+    enterRoom(true);
+    const view = mount();
+    act(() => enterRoom(true, "1234", "settled"));
+    view.unmount();
+    expect(gameArea).toHaveBeenCalled();
   });
 
   it("从反作弊房换到普通房时关闭，换到另一间反作弊房时保持开启", async () => {
