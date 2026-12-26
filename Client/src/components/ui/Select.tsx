@@ -188,8 +188,6 @@ const SelectItem = React.forwardRef<
 });
 SelectItem.displayName = SelectPrimitive.Item.displayName;
 
-const SelectGroup = SelectPrimitive.Group;
-
 /** 分组标题：与选项同一缩进，比选项小一档、取次要文字色。 */
 const SelectLabel = React.forwardRef<
   React.ComponentRef<typeof SelectPrimitive.Label>,
@@ -221,7 +219,6 @@ export {
   SelectTrigger,
   SelectContent,
   SelectItem,
-  SelectGroup,
   SelectLabel,
   SelectSeparator,
   SelectScrollUpButton,
