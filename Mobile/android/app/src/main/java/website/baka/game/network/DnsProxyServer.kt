@@ -157,6 +157,8 @@ class DnsProxyServer private constructor(
                             "degraded=${resolution.degraded} took=${elapsed}ms",
                     )
                 }
+                // 上游和回环是两条 TCP 连接。状态推送后紧跟的小回执也要立即交给 WebView。
+                client.tcpNoDelay = true
                 write(client.getOutputStream(), "HTTP/1.1 200 Connection Established\r\n\r\n")
                 // 读头阶段结束：归还名额，隧道的寿命不占并发额度（前面连上游失败的路径提前返回，
                 // 由线程结束时的归还兜底，计数不会重复减）

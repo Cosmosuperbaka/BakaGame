@@ -8,6 +8,7 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 class DnsProxyServerTest {
@@ -110,6 +111,35 @@ class DnsProxyServerTest {
         } catch (_: java.net.SocketException) {
             "" // 服务端带着未读数据关闭时按 RST 处理，也算已断开
         }
+
+    @Test fun establishedTunnelDeliversConsecutiveShortRepliesWithOnlyOneLookup() {
+        val lookups = AtomicInteger()
+        val resolver = object : TunnelResolver by loopbackResolver {
+            override fun resolve(rawHost: String): HttpDns.Resolution {
+                lookups.incrementAndGet()
+                return loopbackResolver.resolve(rawHost)
+            }
+        }
+        val upstream = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        closers += { upstream.close() }
+        val proxy = DnsProxyServer.start(resolver)
+        closers += { proxy.close() }
+        val client = connectTunnel(proxy, upstream.localPort)
+        upstream.accept().use { peer ->
+            peer.soTimeout = 5000
+            peer.tcpNoDelay = true
+            // 每轮等到推送与回执都送达，才开始下一次；不能靠随后一次写入把上次回执带出来。
+            repeat(16) { index ->
+                client.getOutputStream().write(index)
+                assertEquals(index, peer.getInputStream().read())
+                peer.getOutputStream().write(0x70)
+                peer.getOutputStream().write(index)
+                assertEquals(0x70, client.getInputStream().read())
+                assertEquals(index, client.getInputStream().read())
+            }
+        }
+        assertEquals(1, lookups.get())
+    }
 
     @Test fun oversizedHeaderWithoutNewlineIsRejected() {
         val proxy = startProxy()
