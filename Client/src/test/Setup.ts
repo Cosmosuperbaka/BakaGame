@@ -1,8 +1,15 @@
 import "@testing-library/jest-dom/vitest";
 
+import { ReadableStream, TransformStream, WritableStream } from "node:stream/web";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
 import { clearQueries } from "@/lib/QueryCache";
+
+// jsdom 的 VM 没有继承 Node 的 Web Streams，oRPC 在加载与请求时都用到原生实现。
+for (const [name, stream] of Object.entries({ ReadableStream, TransformStream, WritableStream })) {
+  if (!(name in globalThis))
+    Object.defineProperty(globalThis, name, { value: stream, configurable: true, writable: true });
+}
 
 class MemoryStorage implements Storage {
   private store = new Map<string, string>();

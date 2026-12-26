@@ -1,10 +1,23 @@
 import path from "node:path";
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 import { latestVersionOf } from "./src/lib/Changelog.ts";
+
+// VM 内的 location 不可替换，宿主 structuredClone 返回的对象也不属于当前 realm。
+// 这些用例需要原生线程的全局对象与计时器语义；其余文件各用独立 VM 和 window。
+const nativeThreads = [
+  "src/AppRouter.test.tsx",
+  "src/lib/{ChunkRecovery,DomRecovery,Sentry}.test.ts",
+  "src/lib/ChunkRecoveryUi.test.tsx",
+  "src/components/cee/{CEEGameSettings,CEEWaiting}.test.tsx",
+  "src/components/songuessr/{SongClipLyricSheet,lyrics/SongLyricPlayer}.test.tsx",
+  "src/components/replay/SettledReplay.test.tsx",
+];
+const cores = availableParallelism();
 
 export default defineConfig({
   plugins: [
@@ -64,17 +77,30 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          include: ["src/**/*.{test,spec}.{ts,tsx}"],
+          exclude: nativeThreads,
+          pool: "vmThreads",
+        },
+      },
+      { extends: true, test: { name: "native", include: nativeThreads, pool: "threads" } },
+    ],
     environment: "jsdom",
     setupFiles: ["./src/test/Setup.ts"],
     clearMocks: true,
     restoreMocks: true,
-    // run 模式默认开「逻辑核数 − 1」个 jsdom 进程，32 线程的开发机上是 31 个，叠加覆盖率会把整机占满、前台卡顿；
-    // 留一半核心给桌面与并行的其他任务。
-    maxWorkers: "50%",
+    // 本地给桌面留资源。VM 的 ESM 模块会滞留到线程退出，回收上限须在根配置声明。
+    maxWorkers: process.env.CI ? Math.min(4, cores) : Math.min(10, Math.ceil(cores / 2)),
+    vmMemoryLimit: "220MB",
+    experimental: { recordDependencies: !process.env.CI },
     coverage: {
       provider: "v8",
-      reporter: ["text", "html", "lcov"],
+      // lcov 自带第二份 HTML；只生成一份可浏览报告和一份机器可读数据。
+      reporter: ["text-summary", "html", "lcovonly"],
       reportsDirectory: "./coverage",
       // 覆盖率棘轮：阈值 = 一次实测读数 − 0.5pp，只许跟着实测往上走，不许往下调。
       // 标定口径：vitest 5.1.2 + v8 provider，394 个测试文件全绿时
