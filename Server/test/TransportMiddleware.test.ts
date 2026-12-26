@@ -73,13 +73,21 @@ test("隧道成功和限流都各计一次操作总数和耗时", async () => {
       upstreamStatus = status;
       const response = await fetch(new URL("/api/monitoring/sentry", server.server!.url), {
         method: "POST",
+        headers: {
+          "user-agent": "Mozilla/5.0 BakaGame/1.0.0 (Android 14; arm64; mobile) Game/unknown",
+        },
         body: '{"dsn":"https://key@example.invalid/1"}\n{}\n{}',
       });
       expect(response.status).toBe(status);
     }
     await until("等待两次转发的操作指标", () => duration.mock.calls.length >= 2);
     for (const status of [200, 429]) {
-      const attributes = { status, operation: action };
+      const attributes = {
+        status,
+        operation: action,
+        surface: "mobile",
+        "surface.source": "user_agent",
+      };
       expect(count.mock.calls).toContainEqual(["bakagame.operations", 1, attributes]);
       expect(duration.mock.calls).toContainEqual([
         "bakagame.operation.duration",
@@ -121,6 +129,41 @@ const startServer = (
     stop: () => started.stop(true),
   };
 };
+
+test.each(["/api/ws", "/api/cee/ws"])(
+  "%s 游戏指令指标沿用握手的客户端分类，不带完整请求头",
+  async (path) => {
+    const server = startServer();
+    const duration = spyOn(telemetry, "recordServerMetric").mockImplementation(() => {});
+    // 运行时是 Bun 的带握手头重载，全局 DOM 声明只暴露协议列表。
+    const options: Bun.WebSocketOptions = {
+      headers: {
+        "user-agent": "Mozilla/5.0 BakaGame/1.0.0 (Windows 11; x64; desktop) Game/unknown",
+      },
+    };
+    const socket = new WebSocket(
+      server.url(path).replace(/^http/, "ws"),
+      options as unknown as string[]
+    );
+    try {
+      await until("等待本机连接就绪", () => socket.readyState === WebSocket.OPEN);
+      socket.send(JSON.stringify({ id: "fixture", type: "cee.lobby.subscribeRooms", payload: {} }));
+      const command = "WS cee.lobby.subscribeRooms";
+      await until("等待游戏操作耗时", () =>
+        duration.mock.calls.some(([, , fields]) => fields?.operation === command)
+      );
+      expect(duration.mock.calls).toContainEqual([
+        "bakagame.operation.duration",
+        expect.any(Number),
+        { operation: command, status: 200, surface: "desktop", "surface.source": "user_agent" },
+      ]);
+    } finally {
+      socket.close();
+      duration.mockRestore();
+      await server.stop();
+    }
+  }
+);
 
 const UPGRADE_HEADERS = {
   upgrade: "websocket",

@@ -172,11 +172,16 @@ test("OBS005 操作记录 traceId 与 OTLP span、Sentry 属性同值，成功�
       { sinks: [sink], operationLogging: "all" }
     );
     const traceIds = ["4bf92f3577b34da6a3ce929d0e0e4736", "f83c9b4a5b0248aa98d1563fa91a0212"];
+    const clients = [
+      { surface: "web", "surface.source": "browser" },
+      { surface: "mobile", "surface.source": "channel" },
+    ] as const;
     for (const [index, traceId] of traceIds.entries()) {
       logger.logOperation({
         status: 200,
         durationMs: 12,
-        identifier: `fixture-${index}`,
+        identifier: index ? "connection-1" : "203.0.113.7",
+        client: clients[index],
         action: index ? "WS room.requestSync" : "HTTP GET /readyz",
         traceId,
       });
@@ -210,7 +215,19 @@ test("OBS005 操作记录 traceId 与 OTLP span、Sentry 属性同值，成功�
           .stringValue
       ).toBe(traceId);
       expect(spans.mock.calls[index][0].attributes?.["trace.id"]).toBe(traceId);
+      const client = clients[index];
+      expect(records[index].attributes).toMatchObject(client);
+      expect(spans.mock.calls[index][0].attributes).toMatchObject(client);
+      expect(count.mock.calls[index][2]?.attributes).toMatchObject(client);
+      expect(distribution.mock.calls[index][2]?.attributes).toMatchObject(client);
+      for (const [key, value] of Object.entries(client)) {
+        expect(wireSpans[index].attributes).toContainEqual({ key, value: { stringValue: value } });
+      }
     }
+    expect(records[0].attributes["operation.identifier"]).toBe("203.0.113.7");
+    expect(spans.mock.calls[0][0].attributes?.["operation.identifier"]).toBeUndefined();
+    expect(spans.mock.calls[1][0].attributes?.["operation.identifier"]).toBe("connection-1");
+    expect(spans.mock.calls[2][0].attributes?.surface).toBeUndefined();
     expect(records[2]!.traceId).toBeUndefined();
     expect(spans.mock.calls[2][0].attributes).not.toHaveProperty("trace.id");
   } finally {

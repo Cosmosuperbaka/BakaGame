@@ -1,6 +1,7 @@
 import type { GameMessage } from "../GameEndpoints";
 import { connectionIdOf, type GameSocketLike } from "./ConnectionRecord";
 import type { CommandDeduplicator } from "./Dedup";
+import type { GameUpgradeContext } from "./Handshake";
 
 export interface GameSocketHandlers<TMessage extends GameMessage> {
   /** 只用于错误日志前缀，便于把异常定位到具体游戏。 */
@@ -26,6 +27,7 @@ export const handleGameMessage = async <TMessage extends GameMessage>(
   await dedup.run({
     ws,
     connectionId,
+    client: (ws.data as GameUpgradeContext).telemetryClient,
     parsed,
     startTime: performance.now(),
     execute: () => execute(connectionId, parsed),

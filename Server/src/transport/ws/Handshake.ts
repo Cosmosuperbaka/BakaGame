@@ -2,6 +2,7 @@ import { AppError } from "../../domain/Errors";
 import type { AppEnv } from "../../config/Env";
 import { describeError, type EventLogger } from "../../infrastructure/EventLogger";
 import type { ClientChannel } from "../../infrastructure/ClientChannel";
+import { clientSurface, type ClientSurface } from "../../infrastructure/logging/ClientSurface";
 import type { ClientChannelProof, PlayerAccount } from "../../shared/Index";
 import { resolveClientIp } from "../ClientIp";
 import type { AccountDependencies } from "../routes/Account";
@@ -111,6 +112,8 @@ export type GameUpgradeContext = {
   handshakeLease?: HandshakeLease;
   clientIp?: string;
   clientChannel?: ClientChannelProof;
+  /** 仅随操作遥测传递，不进入游戏连接的身份信息。 */
+  telemetryClient?: ClientSurface;
 };
 
 /**
@@ -139,6 +142,10 @@ export const applyHandshakeGates = async (
     // 查库放在占位之后：被配额拒绝的握手不该先打一次数据库。
     await resolveSocketAccount(context, account, logger);
     if (clientChannel) resolveSocketChannel(context, clientChannel);
+    context.telemetryClient = clientSurface(
+      context.isAgent ? null : context.request.headers.get("user-agent"),
+      context.clientChannel?.clientType
+    );
   } catch (error) {
     // 占位之后的步骤抛错，升级随之失败，open/close 都不会触发：当场归还。
     context.handshakeLease?.release();

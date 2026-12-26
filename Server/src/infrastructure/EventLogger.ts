@@ -2,6 +2,7 @@ import { isLogLevelEnabled, resolveLogLevel, type StructuredLogLevel } from "./S
 import { ConsoleLogSink, type LogOutputLike } from "./logging/ConsoleLog";
 import { createOtelLogRecord, type LogSink, type OtelLogRecord } from "./logging/OtelLog";
 import { acceptTraceId } from "./logging/TraceId";
+import type { ClientSurface } from "./logging/ClientSurface";
 import type { OtlpExporter } from "./OtlpExporter";
 import {
   redactData,
@@ -254,6 +255,7 @@ interface OperationEvent {
   status: number;
   durationMs: number;
   identifier: string;
+  client?: ClientSurface;
   action: string;
   level: LogLevel;
   createdAt: number;
@@ -299,6 +301,7 @@ const operationAttributes = ({
   status,
   durationMs,
   identifier,
+  client,
   scope,
   replay,
   errorCode,
@@ -307,6 +310,7 @@ const operationAttributes = ({
   status: number;
   durationMs: number;
   identifier: string;
+  client?: ClientSurface;
   scope: string;
   replay: boolean;
   errorCode?: string;
@@ -314,6 +318,7 @@ const operationAttributes = ({
   const { isHttp, isWs, target } = operationTarget(action);
   const command = replay ? target.slice(0, -" (replay)".length) : target;
   const attributes: Record<string, unknown> = {
+    ...client,
     "log.kind": "operation",
     "log.scope": scope,
     "operation.action": action,
@@ -462,6 +467,7 @@ export class EventLogger {
       status,
       durationMs,
       identifier,
+      client,
       level,
       createdAt,
       traceId,
@@ -486,6 +492,7 @@ export class EventLogger {
         status,
         durationMs,
         identifier,
+        client,
         scope,
         replay,
         errorCode,
@@ -523,6 +530,7 @@ export class EventLogger {
     status,
     durationMs,
     identifier,
+    client,
     action,
     level,
     createdAt,
@@ -534,15 +542,15 @@ export class EventLogger {
       status,
       startTime: createdAt - durationMs,
       attributes: {
-        "operation.identifier": identifier,
+        ...client,
+        // HTTP 的 identifier 是访问 IP。Sentry 只需要追踪号和类型，不能把 IP 当普通属性发出。
+        ...(!action.startsWith("HTTP ") ? { "operation.identifier": identifier } : {}),
         ...(traceId ? { "trace.id": traceId } : {}),
       },
     });
-    countServerMetric("bakagame.operations", 1, { status, operation: action });
-    recordServerMetric("bakagame.operation.duration", durationMs, {
-      status,
-      operation: action,
-    });
+    const dimensions = { status, operation: action, ...client };
+    countServerMetric("bakagame.operations", 1, dimensions);
+    recordServerMetric("bakagame.operation.duration", durationMs, dimensions);
 
     if (this.otlpExporter?.isEnabled && level !== "DEBUG") {
       this.otlpExporter.enqueueSpan({
@@ -553,6 +561,7 @@ export class EventLogger {
         // 入站 HTTP 请求是服务端跨度；WS 命令与其余操作是进程内跨度。
         kind: action.startsWith("HTTP ") ? "server" : "internal",
         attributes: {
+          ...client,
           "http.response.status_code": status,
           "operation.identifier": identifier,
           "operation.action": action,
@@ -641,6 +650,7 @@ export class EventLogger {
     status = 200,
     durationMs = 0,
     identifier = "system",
+    client,
     action,
     level,
     createdAt = this.now(),
@@ -650,6 +660,7 @@ export class EventLogger {
     status?: number;
     durationMs?: number;
     identifier?: string;
+    client?: ClientSurface;
     action: string;
     /** 缺省按状态码走 `levelForStatus`；只有口径之外的特例（如扫描探测降为 debug）才显式传入。 */
     level?: LogLevel;
@@ -662,6 +673,7 @@ export class EventLogger {
       status,
       durationMs,
       identifier: sanitizeLogText(identifier, 64),
+      client,
       action,
       level: level ?? levelForStatus(status),
       createdAt,

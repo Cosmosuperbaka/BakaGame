@@ -2,6 +2,7 @@ import { LRUCache } from "lru-cache";
 
 import { isAppError } from "../../domain/Errors";
 import { describeError, type EventLogger } from "../../infrastructure/EventLogger";
+import type { ClientSurface } from "../../infrastructure/logging/ClientSurface";
 import type { ServerMessage } from "../../shared/Protocol";
 import { createAck, createErrorPacket } from "../Packets";
 import { statusOfAppError } from "../routes/Account";
@@ -13,6 +14,7 @@ type InFlightOutcome = { success: true; payload: unknown } | { success: false; e
 export interface DedupRunInput {
   ws: { send: (data: ServerMessage) => unknown };
   connectionId: string;
+  client?: ClientSurface;
   parsed: { id: string; type: string; traceId?: string };
   startTime: number;
   execute: () => Promise<unknown>;
@@ -65,6 +67,7 @@ export const createCommandDeduplicator = ({
   const run = async ({
     ws,
     connectionId,
+    client,
     parsed,
     startTime,
     execute,
@@ -73,6 +76,7 @@ export const createCommandDeduplicator = ({
     const parsedId = parsed.id;
     const parsedType = parsed.type;
     const traceId = parsed.traceId;
+    const origin = { identifier: connectionId, traceId, client };
     const dedupKey = `${connectionId}:${parsedId}`;
 
     // 1. 已有完成缓存：直接回放 ACK
@@ -90,18 +94,16 @@ export const createCommandDeduplicator = ({
         logger.logOperation({
           status: 200,
           durationMs,
-          identifier: connectionId,
+          ...origin,
           action: `WS ${parsedType} (replay)`,
-          traceId,
         });
         sendPacket(ws, createAck(parsed, outcome.payload));
       } else if (isAppError(outcome.error)) {
         logger.logOperation({
           status: statusOfAppError(outcome.error.code),
           durationMs,
-          identifier: connectionId,
+          ...origin,
           action: `WS ${parsedType} (replay)`,
-          traceId,
           errorCode: outcome.error.code,
         });
         sendPacket(
@@ -118,9 +120,8 @@ export const createCommandDeduplicator = ({
         logger.logOperation({
           status: 500,
           durationMs,
-          identifier: connectionId,
+          ...origin,
           action: `WS ${parsedType} (replay)`,
-          traceId,
           errorCode: "INTERNAL_ERROR",
         });
         sendPacket(
@@ -155,9 +156,8 @@ export const createCommandDeduplicator = ({
       logger.logOperation({
         status: 200,
         durationMs,
-        identifier: connectionId,
+        ...origin,
         action: `WS ${parsedType}`,
-        traceId,
       });
       sendPacket(ws, createAck(parsed, outcome.payload));
     } else {
@@ -166,9 +166,8 @@ export const createCommandDeduplicator = ({
         logger.logOperation({
           status: statusOfAppError(error.code),
           durationMs,
-          identifier: connectionId,
+          ...origin,
           action: `WS ${parsedType}`,
-          traceId,
           errorCode: error.code,
         });
         sendPacket(
@@ -181,6 +180,7 @@ export const createCommandDeduplicator = ({
       const logPrefix = serviceName ? `${serviceName} ` : "";
       logger.error(`${logPrefix}WS 内部异常 [${parsedType}]`, {
         ...describeError(error),
+        ...client,
         connectionId,
         traceId,
         parsedId,
@@ -189,9 +189,8 @@ export const createCommandDeduplicator = ({
       logger.logOperation({
         status: 500,
         durationMs,
-        identifier: connectionId,
+        ...origin,
         action: `WS ${parsedType}`,
-        traceId,
         errorCode: "INTERNAL_ERROR",
       });
       sendPacket(

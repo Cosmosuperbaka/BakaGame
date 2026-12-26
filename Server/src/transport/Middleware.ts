@@ -5,6 +5,7 @@ import type { AppEnv } from "../config/Env";
 import { AppError, isAppError } from "../domain/Errors";
 import { isDatabaseUnavailable } from "../infrastructure/db/StatementGuard";
 import { describeError, type EventLogger, sanitizeLogText } from "../infrastructure/EventLogger";
+import { clientSurface } from "../infrastructure/logging/ClientSurface";
 import { countServerMetric } from "../infrastructure/Sentry";
 import { resolveClientIp } from "./ClientIp";
 import { errorResponse, httpError, responseErrorCode, traceIdOf } from "./HttpErrorEnvelope";
@@ -138,6 +139,7 @@ export const globalMiddleware = ({
           durationMs: performance.now() - context.startedAt,
           identifier: context.clientIp,
           action,
+          client: clientSurface(request.headers.get("user-agent")),
           traceId: context.traceId,
           ...(context.errorCode ? { errorCode: context.errorCode } : {}),
           // 级别由状态码口径决定；互联网扫描命中的未注册路径是背景噪音，只留指标计数。

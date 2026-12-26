@@ -13,6 +13,7 @@ import {
   type GameUpgradeContext,
 } from "../src/transport/ws/Handshake";
 import { createConnectionRecord } from "../src/transport/ws/ConnectionRecord";
+import { clientSurface } from "../src/infrastructure/logging/ClientSurface";
 
 const quota = (ipMaxConnections = 2) =>
   new WsHandshakeQuota({
@@ -33,6 +34,35 @@ const upgradeContext = (url: string, headers: Record<string, string> = {}): Game
 
 const accountDeps = (socketAccount: () => Promise<unknown>) =>
   ({ service: { socketAccount } }) as unknown as AccountDependencies;
+
+const desktopUa = "Mozilla/5.0 BakaGame/1.0.0 (Windows 11; x64; desktop) Game/unknown";
+
+test("遥测只摘取类型和来源，区分壳自报、浏览器与缺失或不完整的标识", () => {
+  expect(clientSurface(desktopUa)).toEqual({ surface: "desktop", "surface.source": "user_agent" });
+  expect(clientSurface("BakaGame/1.0.0 (Android 14; arm64; mobile) Game/unknown")).toEqual({
+    surface: "mobile",
+    "surface.source": "user_agent",
+  });
+  expect(clientSurface("Mozilla/5.0")).toEqual({ surface: "web", "surface.source": "browser" });
+  for (const ua of [null, "custom-script", "Mozilla/5.0 BakaGame/broken"]) {
+    expect(clientSurface(ua)).toEqual({ surface: "unknown", "surface.source": "unknown" });
+  }
+});
+
+test("连接的统计类型优先用已有通道证明；UA 不产生证明，也不透传原始信息", async () => {
+  const context = upgradeContext("https://example.com/ws", { "user-agent": desktopUa });
+  const deps = { env: env(true), logger, account: undefined, handshakeQuota: quota() };
+  await applyHandshakeGates(context, deps);
+  expect(context.telemetryClient).toEqual({ surface: "desktop", "surface.source": "user_agent" });
+  expect(context.clientChannel).toBeUndefined();
+
+  const verified = upgradeContext("https://example.com/ws", { "user-agent": desktopUa });
+  const channel = {
+    consume: () => ({ clientType: "mobile", clientId: "private-id", clientVersion: "1.0.0" }),
+  } as unknown as ClientChannel;
+  await applyHandshakeGates(verified, { ...deps, clientChannel: channel });
+  expect(verified.telemetryClient).toEqual({ surface: "mobile", "surface.source": "channel" });
+});
 
 test("握手头校验：key 须为 16 字节 base64，版本须为 13", () => {
   const ok = new Headers({
