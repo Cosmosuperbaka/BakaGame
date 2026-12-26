@@ -156,7 +156,7 @@ export function useCEERoomLifecycle() {
       controller.abort();
       attempted.current = "";
     };
-  }, [roomId, connected, lobbyReady, closed, seatLostAt, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [roomId, connected, lobbyReady, closed, seatLostAt, navigate]); // eslint-disable-line react-hooks-js/exhaustive-deps -- 表单更新不能中断进房或重启回座
 
   /** 手动确认（密码步提交）：用表单里的名字与密码重试。 */
   const join = async () => {

@@ -9,7 +9,7 @@
     "build": "npm run check && vite build",
     "check": "tsc -b",
     "check:bundle": "node scripts/first-screen-budget.mjs",
-    "lint": "eslint .",
+    "lint": "oxlint --threads=4 --no-ignore=vcs --tsconfig=./tsconfig.app.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -63,7 +63,6 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
     "@sentry/vite-plugin": "^11.20.0",
     "@storybook/react-vite": "10.6.9",
@@ -82,9 +81,10 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "eslint-plugin-sonarjs": "4.2.3",
     "fontkit": "3.0.0",
-    "globals": "^17.14.0",
     "jsdom": "^31.0.1",
     "node-webpmux": "^3.2.1",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
     "sharp": "^0.35.4",
     "storybook": "10.6.9",
     "subset-font": "2.9.0",

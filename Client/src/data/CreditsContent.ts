@@ -504,7 +504,7 @@ export const CORE_TECH_STACK: readonly CoreTechEntry[] = [
   },
   {
     name: "ESLint",
-    role: "静态检查",
+    role: "为 Oxlint 提供检查规则与插件",
     icon: "eslint",
     category: "operations",
     url: "https://eslint.org",
