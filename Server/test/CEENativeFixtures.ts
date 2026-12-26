@@ -2,6 +2,7 @@ import type { GameRecorder } from "../src/domain/GameRecord";
 import type { TestRoomPolicy } from "../src/domain/TestRooms";
 import { TEST_ROOMS_ON } from "./TestRoomPolicy";
 import { CEENativeService } from "../src/application/CEENativeService";
+import type { CEERoomsOptions } from "../src/application/CEERooms";
 import type { CEENativeMessage } from "../src/application/CEENativeCommands";
 import {
   CEESearchProvenance,
@@ -81,6 +82,7 @@ export function ceeTestHarness(
   imageHints?: CEEImageHints,
   {
     roomId: defaultRoomId = "1234",
+    passwordHasher,
     gameRecorder,
     reviewQueue,
     testRooms = TEST_ROOMS_ON,
@@ -88,6 +90,7 @@ export function ceeTestHarness(
     setTimer,
   }: {
     roomId?: string;
+    passwordHasher?: CEERoomsOptions["passwordHasher"];
     gameRecorder?: GameRecorder;
     reviewQueue?: CEEAntiCheatReviewQueue;
     testRooms?: TestRoomPolicy;
@@ -133,6 +136,7 @@ export function ceeTestHarness(
   const provenance = new CEESearchProvenance(() => clock);
   const service = new CEENativeService({
     data,
+    passwordHasher,
     now: () => clock,
     random: () => 0,
     imageHints,

@@ -4,6 +4,19 @@ import type { RoomCore, RoomShape, SeatCore } from "../../src/application/room/R
 import { isAppError } from "../../src/domain/Errors";
 import type { ConnectionRecord } from "../../src/shared/Model";
 
+/** 只给限流计数测试用。每个用例单独记录调用，超限后不能再进入口令比对。 */
+export const countingHasher = () => {
+  const calls = { verify: 0 };
+  return {
+    calls,
+    hash: async (password: string) => `h:${password}`,
+    verify: async (password: string, digest: string) => {
+      calls.verify += 1;
+      return digest === `h:${password}`;
+    },
+  };
+};
+
 /** 断言同步调用抛出指定业务错误码。 */
 export const expectAppError = (run: () => unknown, code: string): void => {
   let thrown: unknown;

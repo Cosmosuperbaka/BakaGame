@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { countingHasher } from "../room/RoomKernelFixtures";
 import { type JoinedPlayer, createRoom, joinPlayers } from "./Fixtures";
 import { LOBBY_MERGE_WINDOW_MS } from "../../src/application/LobbyFanout";
 import { WhoIsFakerService } from "../../src/application/WhoIsFakerService";
@@ -207,7 +208,8 @@ describe("大厅与房间", () => {
   });
 
   test("同一房间的密码尝试有聚合额度：多开连接换不来更多爆破次数", async () => {
-    const { service, advanceTime } = createTestContext();
+    const passwordHasher = countingHasher();
+    const { service, advanceTime } = createTestContext({ passwordHasher });
     const host = createConnection(service, "burst-host");
     await execute(service, host, {
       id: "burst-create",
@@ -258,8 +260,10 @@ describe("大厅与房间", () => {
       code: "TOO_MANY_ATTEMPTS",
     });
 
+    expect(passwordHasher.calls.verify).toBe(JOIN_PASSWORD_ROOM_MAX_ATTEMPTS);
     advanceTime(JOIN_PASSWORD_WINDOW_MS + 1);
     await attempt(overflow, "溢出者", "secret");
+    expect(passwordHasher.calls.verify).toBe(JOIN_PASSWORD_ROOM_MAX_ATTEMPTS + 1);
     expect(
       getLastEventPayload<WhoIsFakerRoomSnapshot>(host, "room.snapshot")?.players.map(
         (player) => player.name

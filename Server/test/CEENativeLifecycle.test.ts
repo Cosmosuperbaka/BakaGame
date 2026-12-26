@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ceeTestHarness, character } from "./CEENativeFixtures";
+import { countingHasher } from "./room/RoomKernelFixtures";
 import { deferred } from "./support/Deferred";
 import { ROOM_ID_TEST_MODE, type CEECharacterView } from "../src/shared/Index";
 import type { CEEDataProvider } from "../src/infrastructure/CEEData";
@@ -7,14 +8,18 @@ import {
   HOST_RECONNECT_TIMEOUT_MS,
   JOIN_PASSWORD_MAX_ATTEMPTS,
   JOIN_PASSWORD_ROOM_MAX_ATTEMPTS,
+  JOIN_PASSWORD_WINDOW_MS,
   PLAYER_OFFLINE_CLEANUP_TIMEOUT_MS,
   ROOM_EMPTY_GRACE_PERIOD_MS,
   ROOM_IDLE_TIMEOUT_MS,
 } from "../src/config/Constants";
 
 const active: ReturnType<typeof ceeTestHarness>[] = [];
-const harness = (data: Partial<CEEDataProvider> = {}) => {
-  const result = ceeTestHarness(data);
+const harness = (
+  data: Partial<CEEDataProvider> = {},
+  options?: Parameters<typeof ceeTestHarness>[2]
+) => {
+  const result = ceeTestHarness(data, undefined, options);
   active.push(result);
   return result;
 };
@@ -444,7 +449,8 @@ describe("CEE 会话与异步边界", () => {
   });
 
   test("同一房间的密码尝试有聚合额度：多开连接换不来更多爆破次数", async () => {
-    const h = harness();
+    const passwordHasher = countingHasher();
+    const h = harness({}, { passwordHasher });
     const host = h.connect("房主");
     await h.send(host, "cee.room.create", {
       source: "native",
@@ -478,8 +484,10 @@ describe("CEE 会话与异步边界", () => {
       h.send(overflow, "cee.room.join", { userName: "溢出者", password: "正确密码" })
     ).rejects.toMatchObject({ code: "TOO_MANY_ATTEMPTS" });
 
-    h.advance(60_001);
+    expect(passwordHasher.calls.verify).toBe(JOIN_PASSWORD_ROOM_MAX_ATTEMPTS);
+    h.advance(JOIN_PASSWORD_WINDOW_MS + 1);
     await h.send(overflow, "cee.room.join", { userName: "溢出者", password: "正确密码" });
+    expect(passwordHasher.calls.verify).toBe(JOIN_PASSWORD_ROOM_MAX_ATTEMPTS + 1);
     expect(h.snapshot(host).players.map((player) => player.name)).toEqual(["房主", "溢出者"]);
   });
 

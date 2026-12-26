@@ -11,6 +11,7 @@ import {
   provider,
 } from "./Fixtures";
 import { SonGuessrService } from "../../src/application/SonGuessrService";
+import { countingHasher } from "../room/RoomKernelFixtures";
 import { type SonGuessrPrivateState, type SonGuessrRoomSnapshot } from "../../src/shared/Index";
 import {
   HOST_RECONNECT_TIMEOUT_MS,
@@ -196,7 +197,12 @@ describe("SonGuessrService", () => {
 
   test("同一房间的密码尝试有聚合额度：多开连接换不来更多爆破次数", async () => {
     let now = 1_000_000;
-    const service = new SonGuessrService({ musicProvider: provider, now: () => now });
+    const passwordHasher = countingHasher();
+    const service = new SonGuessrService({
+      musicProvider: provider,
+      now: () => now,
+      passwordHasher,
+    });
     await createRoom(service, connection(service, "host"), {
       visibility: "private",
       password: "secret",
@@ -232,8 +238,10 @@ describe("SonGuessrService", () => {
       code: "TOO_MANY_ATTEMPTS",
     });
 
+    expect(passwordHasher.calls.verify).toBe(JOIN_PASSWORD_ROOM_MAX_ATTEMPTS);
     now += JOIN_PASSWORD_WINDOW_MS + 1;
     await attempt(overflow, "溢出者", "secret");
+    expect(passwordHasher.calls.verify).toBe(JOIN_PASSWORD_ROOM_MAX_ATTEMPTS + 1);
     expect(
       lastEvent<SonGuessrRoomSnapshot>(overflow, "song.room.snapshot").players.map(
         (player) => player.name

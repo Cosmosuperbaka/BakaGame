@@ -32,7 +32,7 @@ import { NOOP_ANTI_CHEAT_REVIEW_QUEUE, type CEEAntiCheatReviewQueue } from "./CE
 import { ceePrivateState, ceeSnapshot, ceeRoomSummary } from "./CEEViews";
 import { RoomIdReservations } from "./room/RoomIdReservations";
 import type { CommandAt } from "./room/CommandTable";
-import { RoomPasswordGate } from "./room/RoomPasswordGate";
+import { RoomPasswordGate, type RoomPasswordGateOptions } from "./room/RoomPasswordGate";
 import { RoomTimers, type TimerSeam } from "./room/RoomTimers";
 import type { RoomShape } from "./room/RoomCore";
 import { reassignHost, resolveHostGrace, transferHost as handOverHost } from "./room/HostPolicy";
@@ -96,6 +96,8 @@ const CEE_ROOM_SHAPE: RoomShape<CEERoom, CEEPlayerRecord> = {
 };
 
 export interface CEERoomsOptions {
+  /** 与猜歌、卧底共用口令门的测试注入点；缺省走真实摘要。 */
+  passwordHasher?: RoomPasswordGateOptions["hasher"];
   now: () => number;
   /** 统一房号目录的判定：该号已分配给原版房时增强房必须避让；缺省不避让。 */
   isRoomIdReserved?: (roomId: string) => boolean;
@@ -135,18 +137,20 @@ export class CEERooms {
    * 私密房带锁出现在大厅，房间号又只有 9000 个，密码尝试必须封顶：
    * 口令门在校验之前计数，超限后正确密码同样被拒。
    */
-  private readonly passwords = new RoomPasswordGate({
-    now: () => this.now(),
-    normalize: normalizePassword,
-    missingOnCreate: { code: "PASSWORD_REQUIRED", message: "私密房间需要密码" },
-    missingOnJoin: { code: "PASSWORD_REQUIRED", message: "该房间需要密码" },
-  });
+  private readonly passwords: RoomPasswordGate;
   readonly now: () => number;
   /** 由统一房号目录提供：该号已分配给原版房时增强房不能占用。 */
   private readonly isRoomIdReserved: (roomId: string) => boolean;
   private readonly gameRecorder: GameRecorder;
   constructor(options: CEERoomsOptions) {
     this.now = options.now;
+    this.passwords = new RoomPasswordGate({
+      now: this.now,
+      normalize: normalizePassword,
+      missingOnCreate: { code: "PASSWORD_REQUIRED", message: "私密房间需要密码" },
+      missingOnJoin: { code: "PASSWORD_REQUIRED", message: "该房间需要密码" },
+      hasher: options.passwordHasher,
+    });
     this.isRoomIdReserved = options.isRoomIdReserved ?? (() => false);
     this.gameRecorder = options.gameRecorder ?? NOOP_GAME_RECORDER;
     this.recording = new CEERoomRecording(

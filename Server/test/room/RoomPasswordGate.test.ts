@@ -7,20 +7,7 @@ import {
   JOIN_PASSWORD_WINDOW_MS,
 } from "../../src/config/Constants";
 import { normalizeWord } from "../../src/domain/Rules";
-import { expectAppError, expectAppErrorAsync } from "./RoomKernelFixtures";
-
-/** 可数的假哈希：摘要就是 `h:` 前缀加明文，校验次数记下来。 */
-const countingHasher = () => {
-  const calls = { verify: 0 };
-  return {
-    calls,
-    hash: async (password: string) => `h:${password}`,
-    verify: async (password: string, digest: string) => {
-      calls.verify += 1;
-      return digest === `h:${password}`;
-    },
-  };
-};
+import { countingHasher, expectAppError, expectAppErrorAsync } from "./RoomKernelFixtures";
 
 const createGate = (clock: { now: number }, hasher = countingHasher()) =>
   new RoomPasswordGate({

@@ -19,7 +19,7 @@ import {
 } from "./CEENativeCommands";
 import type { CEENativeContext } from "./CEENativeRoundActions";
 import { dispatchCommand } from "./room/CommandTable";
-import { CEERooms } from "./CEERooms";
+import { CEERooms, type CEERoomsOptions } from "./CEERooms";
 import type { TimerSeam } from "./room/RoomTimers";
 
 /** 每间房唯一的定时器名：到最近一个截止时刻时推进回合并重发快照。 */
@@ -31,6 +31,7 @@ export class CEENativeService {
   private readonly dispatcher: CEENativeDispatcher;
   constructor(options: {
     data: CEEDataProvider;
+    passwordHasher?: CEERoomsOptions["passwordHasher"];
     now?: () => number;
     random?: () => number;
     imageHints?: CEEImageHints;
@@ -46,6 +47,7 @@ export class CEENativeService {
     this.now = options.now ?? Date.now;
     this.state = new CEERooms({
       now: this.now,
+      passwordHasher: options.passwordHasher,
       isRoomIdReserved: options.isRoomIdReserved,
       gameRecorder: options.gameRecorder,
       reviewQueue: options.reviewQueue,
