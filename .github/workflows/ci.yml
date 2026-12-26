@@ -360,6 +360,11 @@ jobs:
         if: ${{ needs.changes.outputs.server != 'true' }}
         run: pnpm --filter server test ./test/ShellContract.test.ts
 
+      # 浏览器入口来自客户端清单。只改清单同样要核对本地与 CI 执行范围。
+      - name: Verify browser commands without Server CI
+        if: ${{ needs.changes.outputs.server != 'true' }}
+        run: node --test Server/test/ci/ParallelSteps.mjs
+
       - name: Lint client
         run: pnpm --filter client lint
 
@@ -1293,8 +1298,16 @@ jobs:
         run: node --test Server/test/ci/TestImpact.mjs
 
   e2e:
-    name: End-to-End Tests
+    name: End-to-End Tests (${{ matrix.suite }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: rooms
+            select: --grep
+          - suite: pages
+            select: --grep-invert
     # 主分支保留失败信号和诊断材料，PR 与手动验收仍严格拦截。
     continue-on-error: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     # 不等 server/client 作业：E2E 自己构建客户端、自己起隔离服务端，不消费它们的产物。
@@ -1308,8 +1321,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # E2E 要起真实服务端（角色检索/出题走真实 SQLite），从公开分发址取基线数据集并校验。
+      # 角色检索和出题用真实 SQLite；房间联机用例不查询角色库。
       - name: Download bangumi data
+        if: ${{ matrix.suite == 'pages' }}
         run: |
           set -euo pipefail
           mkdir -p Server/data
@@ -1380,21 +1394,24 @@ jobs:
 
       - name: Run Playwright E2E tests
         working-directory: Client
-        run: pnpm exec playwright test --config e2e/All.config.ts
+        # 按实测耗时分组。两组使用同一条表达式取正集和补集，新增文件默认进 pages。
+        env:
+          ROOM_SPECS: '^\S+ (AgentTakeover|App|TabIdentity)\.spec\.ts\b'
+        run: pnpm exec playwright test --config e2e/All.config.ts "${{ matrix.select }}" "$ROOM_SPECS"
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.suite }}
           path: Client/playwright-report/
           retention-days: 14
 
       - name: Warn on browser regression
         if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
-          echo "::warning::浏览器回归未通过，请检查失败步骤和 Playwright 报告。后端不会因此回滚。"
-          echo "### 浏览器回归未通过" >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::浏览器回归（${{ matrix.suite }}）未通过，请检查失败步骤和 Playwright 报告。后端不会因此回滚。"
+          echo "### 浏览器回归（${{ matrix.suite }}）未通过" >> "$GITHUB_STEP_SUMMARY"
           echo "请检查失败步骤及已上传的 Playwright 报告。后端按独立检查发布。" >> "$GITHUB_STEP_SUMMARY"
 
   # 只在同一修订通过所有后端检查后调用部署。浏览器、客户端与壳作业独立运行。

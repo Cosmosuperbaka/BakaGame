@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
-import { readRepoFile, stepsOf } from "./support/Workflow.mjs";
+import { conditionOf, evaluate, job, readRepoFile, stepsOf } from "./support/Workflow.mjs";
 
 const chromium = "pnpm exec playwright install --with-deps --only-shell chromium";
 const groups = [
@@ -54,7 +54,7 @@ for (const [job, name, commands] of groups) {
   });
 }
 
-test("端到端回归先等构建和浏览器安装，再用同一本地配置运行一次", () => {
+test("端到端回归先等构建和浏览器安装，再用同一份配置跑互补的两组", () => {
   const steps = stepsOf("e2e");
   const build = steps.findIndex(
     (step) => step.name === "Build isolated client and install Chromium"
@@ -66,5 +66,23 @@ test("端到端回归先等构建和浏览器安装，再用同一本地配置�
   const script = JSON.parse(readRepoFile("Client/package.json")).scripts["test:e2e"];
   const [compile, regression] = script.split(" && ");
   assert.ok(steps[build].run.includes(compile));
-  assert.equal(run.run, `pnpm exec ${regression}`);
+  assert.equal(run.run, `pnpm exec ${regression}` + ' "${{ matrix.select }}" "$ROOM_SPECS"');
+  const strategy = job("e2e").strategy;
+  assert.equal(strategy["fail-fast"], false);
+  assert.deepEqual(strategy.matrix, {
+    include: [
+      { suite: "rooms", select: "--grep" },
+      { suite: "pages", select: "--grep-invert" },
+    ],
+  });
+  const rooms = new RegExp(run.env.ROOM_SPECS);
+  assert.ok(rooms.test("chromium App.spec.ts 多人房间"));
+  assert.ok(!rooms.test("chromium CEE.spec.ts 角色检索"));
+  assert.ok(!rooms.test("chromium New.spec.ts 新文件提到 App.spec.ts 也不能误选"));
+  const dataset = steps.find((step) => step.name === "Download bangumi data");
+  const report = steps.find((step) => step.name === "Upload Playwright report");
+  assert.ok(report.with.name.includes("${{ matrix.suite }}"));
+  for (const { suite } of strategy.matrix.include) {
+    assert.equal(evaluate(conditionOf(dataset), { "matrix.suite": suite }), suite === "pages");
+  }
 });
