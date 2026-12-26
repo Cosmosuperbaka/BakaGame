@@ -4,11 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { StateWatchView } from "@/lib/StateWatch";
-import { tournamentScreenPath } from "@/lib/tournament/Labels";
+import { tournamentMatchPath, tournamentPath, tournamentScreenPath } from "@/lib/tournament/Labels";
+import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
 import {
   crowded,
   freshQuestion,
   matchScene,
+  practiceMatchScene,
   type MatchMoment,
 } from "@/stories/fixtures/CEETournament";
 import { dropped, presetCEE, presetCEETournament, watched } from "@/stories/StorePresets";
@@ -113,4 +115,84 @@ it("连着却没能重新打开的，不说成断线", () => {
 it("打完的对局不会再变，断线了比分板也不说停住", () => {
   open("finished", { state: dropped, connected: false });
   expect(screen.getByRole("region", { name: "比分" })).not.toHaveAttribute("data-lost");
+});
+
+it("练习房的直播画面在标题旁标明练习房与不计入赛事", () => {
+  const match = practiceMatchScene("director");
+  presetCEE({ connected: true });
+  presetCEETournament({ match: watched(match) });
+  render(
+    <MemoryRouter initialEntries={[tournamentScreenPath(match.tournamentId, match.id)]}>
+      <Routes>
+        <Route
+          path={tournamentScreenPath(":tournamentId", ":matchId")}
+          element={<CEETournamentScreenPage />}
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.getByText("练习房 · 不计入赛事")).toBeInTheDocument();
+});
+
+it("练习房在直播画面打开期间被关闭时提示已关闭，并回到赛事页而不是死对局页", async () => {
+  const match = practiceMatchScene("director");
+  presetAccount({ status: "signedIn", profile: STORY_PROFILE });
+  presetCEE({ connected: true });
+  presetCEETournament({ match: watched(match) });
+  const { rerender } = render(
+    <MemoryRouter initialEntries={[tournamentScreenPath(match.tournamentId, match.id)]}>
+      <Routes>
+        <Route
+          path={tournamentScreenPath(":tournamentId", ":matchId")}
+          element={<CEETournamentScreenPage />}
+        />
+        <Route path={tournamentMatchPath(":tournamentId", ":matchId")} element={<p>死对局页</p>} />
+        <Route path={tournamentPath(":tournamentId", "bracket")} element={<p>赛事对阵图</p>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  presetCEETournament({ match: watched<CEETournamentMatchView>(null, { gone: true }) });
+  rerender(
+    <MemoryRouter initialEntries={[tournamentScreenPath(match.tournamentId, match.id)]}>
+      <Routes>
+        <Route
+          path={tournamentScreenPath(":tournamentId", ":matchId")}
+          element={<CEETournamentScreenPage />}
+        />
+        <Route path={tournamentMatchPath(":tournamentId", ":matchId")} element={<p>死对局页</p>} />
+        <Route path={tournamentPath(":tournamentId", "bracket")} element={<p>赛事对阵图</p>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.getByText("这间练习房已经关闭或过期。")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "返回赛事" }));
+  expect(await screen.findByText("赛事对阵图")).toBeInTheDocument();
+});
+
+it("练习房直播画面按单/多阶段与表演赛口径显示副标题，不重复阶段名", () => {
+  const match = practiceMatchScene("director", {
+    source: {
+      nodeId: null,
+      matchId: "ex-1",
+      title: "开幕赛",
+      stageName: "淘汰赛",
+      exhibition: true,
+    },
+    patch: { stages: 1, stageName: "淘汰赛", title: "开幕赛", exhibition: true },
+  });
+  presetCEE({ connected: true });
+  presetCEETournament({ match: watched(match) });
+  render(
+    <MemoryRouter initialEntries={[tournamentScreenPath(match.tournamentId, match.id)]}>
+      <Routes>
+        <Route
+          path={tournamentScreenPath(":tournamentId", ":matchId")}
+          element={<CEETournamentScreenPage />}
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+  const header = screen.getByRole("banner");
+  expect(header).toHaveTextContent("表演赛 · 开幕赛");
+  expect(header).not.toHaveTextContent("淘汰赛");
 });

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { X } from "lucide-react";
+import { FlaskConical, LogIn, X } from "lucide-react";
 import { useParams } from "react-router";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
@@ -9,18 +9,24 @@ import { CEETournamentGuessTable } from "@/components/cee/tournament/match/CEETo
 import { CEETournamentMatchRules } from "@/components/cee/tournament/match/CEETournamentMatchNotes";
 import { CEETournamentScoreboard } from "@/components/cee/tournament/match/CEETournamentScoreboard";
 import { CEETournamentStandby } from "@/components/cee/tournament/match/CEETournamentStandby";
+import { CEETournamentEmpty } from "@/components/cee/tournament/CEETournamentShell";
 import { CEETournamentStaleNotice } from "@/components/cee/tournament/CEETournamentStaleNotice";
 import { CEETournamentSync } from "@/components/cee/tournament/CEETournamentSync";
 import { useCEETournamentMatch } from "@/components/cee/tournament/UseCEETournamentSync";
 import { Seo } from "@/components/common/Seo";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { useScrollFade } from "@/hooks/UseScrollFade";
 import { fadeSwap } from "@/lib/motion/NamedMoves";
-import { tournamentMatchPath, tournamentScreenPath } from "@/lib/tournament/Labels";
+import { tournamentMatchPath, tournamentPath, tournamentScreenPath } from "@/lib/tournament/Labels";
 import type { LiveLoss } from "@/lib/tournament/Live";
+import { matchNameText } from "@/lib/tournament/Locate";
+import { practiceSourceName } from "@/lib/tournament/Practice";
+import { useAccountStore } from "@/stores/UseAccountStore";
+import { useCEEStore } from "@/stores/UseCEEStore";
 import "@/components/cee/tournament/CEETournamentLive.css";
 
 /** 鼠标停下这么久就把操作收起来：投出去的画面里不留按钮。 */
@@ -181,6 +187,7 @@ function Screen({ match, loss }: { match: CEETournamentMatchView; loss: LiveLoss
 export default function CEETournamentScreenPage() {
   const { tournamentId = "", matchId = "" } = useParams();
   const navigate = usePageNavigate();
+  const accountStatus = useAccountStore((store) => store.status);
   const {
     view: match,
     loss,
@@ -189,7 +196,20 @@ export default function CEETournamentScreenPage() {
     gone,
     retry,
   } = useCEETournamentMatch(tournamentId, matchId);
-  const back = { label: "退出直播画面", to: tournamentMatchPath(tournamentId, matchId) };
+  const [knownPractice, setKnownPractice] = useState<string | null>(null);
+  if (match?.practice && knownPractice !== match.id) setKnownPractice(match.id);
+  const wasPractice = knownPractice === matchId;
+  const tournamentBack = { label: "返回赛事", to: tournamentPath(tournamentId, "bracket") };
+  const back =
+    wasPractice && gone
+      ? tournamentBack
+      : { label: "退出直播画面", to: tournamentMatchPath(tournamentId, matchId) };
+  const needsLogin =
+    error?.code === "LOGIN_REQUIRED" ||
+    (gone && error?.code === "MATCH_NOT_FOUND" && accountStatus === "guest");
+  const subtitle = match?.practice
+    ? matchNameText(practiceSourceName(match.practice.source, match.stages))
+    : [match?.stageName, match?.title].filter(Boolean).join(" · ");
   return (
     <main className="cee-screen relative flex h-full min-h-0 flex-col gap-4 overflow-hidden px-8 py-6">
       <Seo
@@ -205,20 +225,43 @@ export default function CEETournamentScreenPage() {
             <h1 className="min-w-0 truncate font-serif text-3xl font-semibold">
               {match.tournamentTitle}
             </h1>
-            <p className="shrink-0 font-serif text-xl text-muted-foreground">
-              {[match.stageName, match.title].filter(Boolean).join(" · ")}
-            </p>
+            <p className="shrink-0 font-serif text-xl text-muted-foreground">{subtitle}</p>
+            {match.practice ? (
+              <Badge variant="restricted" className="shrink-0 font-ui">
+                <FlaskConical aria-hidden="true" className="size-3.5" />
+                练习房 · 不计入赛事
+              </Badge>
+            ) : null}
             <div className="ml-auto flex shrink-0 items-center">
               <CEETournamentStaleNotice stale={!live} failure={error} onRetry={retry} />
             </div>
           </header>
           <Screen match={match} loss={loss} />
         </CEEDataSourceContext.Provider>
+      ) : needsLogin ? (
+        <CEETournamentEmpty
+          icon={LogIn}
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button onClick={() => useCEEStore.getState().promptLogin()}>登录</Button>
+              <Button
+                variant="outline"
+                onClick={() => void navigate(tournamentBack.to, { replace: true })}
+              >
+                {tournamentBack.label}
+              </Button>
+            </div>
+          }
+        >
+          {error?.code === "LOGIN_REQUIRED"
+            ? "请先登录后再打开练习房直播画面。"
+            : "找不到这场对局，或者需要先登录才能查看。如果是练习房链接，请先登录。"}
+        </CEETournamentEmpty>
       ) : (
         <CEETournamentSync
           error={error}
           gone={gone}
-          goneText="这场对局已经被主办方撤掉。"
+          goneText={wasPractice ? "这间练习房已经关闭或过期。" : "这场对局已经被主办方撤掉。"}
           connectingText="正在打开直播画面"
           back={back}
           onRetry={retry}

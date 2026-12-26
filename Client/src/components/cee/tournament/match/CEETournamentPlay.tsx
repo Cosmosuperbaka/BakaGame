@@ -201,7 +201,9 @@ export function CEETournamentPlay({
   match: CEETournamentMatchView;
   loss?: LiveLoss | null;
 }) {
-  const { clientIssue, result, entrants, question, phase } = match;
+  const { result, entrants, question, phase } = match;
+  // 练习房允许网页作答，不弹出正式比赛的客户端拦截。
+  const clientIssue = match.practice ? null : match.clientIssue;
   const own = entrants.find(({ id }) => id === ownSideId(match))!;
   const lost = loss !== null;
   const opening = !question && !result && phase !== "closed";

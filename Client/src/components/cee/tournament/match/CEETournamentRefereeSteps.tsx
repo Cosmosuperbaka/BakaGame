@@ -147,7 +147,11 @@ export function CEETournamentRulingAwardStep({
   return (
     <CEETournamentStepFrame
       title="裁定赛果"
-      description="这场马上按这个结果结束，正在打的也停下。"
+      description={
+        match.practice
+          ? "仅结束本间练习房，不计入正式赛事。"
+          : "这场马上按这个结果结束，正在打的也停下。"
+      }
       problem={awardProblem(draft)}
       error={form.error}
       busy={form.busy}

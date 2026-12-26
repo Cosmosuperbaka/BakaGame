@@ -6,7 +6,8 @@ import type {
   CEETournamentPayload,
 } from "@bakagame/shared";
 import { protocolErrorCode } from "@bakagame/shared/values";
-import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
+import { tournamentErrorMessage } from "@/lib/tournament/Practice";
+import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentAction } from "./UseCEETournamentAction";
 
 export interface CEETournamentForm {
@@ -50,7 +51,11 @@ export function useCEETournamentForm(
           setFailure(
             code === "FORCE_REQUIRED"
               ? { ...NO_FAILURE, loss: (cause as { details: CEETournamentLoss }).details }
-              : { ...NO_FAILURE, error: ceeErrorMessage(cause), blocking: blockingMatch(cause) }
+              : {
+                  ...NO_FAILURE,
+                  error: tournamentErrorMessage(cause),
+                  blocking: blockingMatch(cause),
+                }
           );
           onRefused?.(code);
           if (code === "LOGIN_REQUIRED") useCEEStore.getState().promptLogin();
@@ -73,7 +78,8 @@ export function useCEETournamentConfirm() {
     let failure: string | null = null;
     await run(type, payload as never, {
       onError: (cause) => {
-        failure = ceeErrorMessage(cause);
+        failure = tournamentErrorMessage(cause);
+        if (protocolErrorCode(cause) === "LOGIN_REQUIRED") useCEEStore.getState().promptLogin();
       },
     });
     return failure;

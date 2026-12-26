@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Hint } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/Utils";
 import { TOURNAMENT_MANAGE_STATUS_TEXT } from "@/lib/tournament/Labels";
 import { matchupLabel, type Matchup, type MatchupRow } from "@/lib/tournament/Matchup";
@@ -82,11 +84,16 @@ export function CEETournamentProgramRow({
   row,
   check,
   onOpen,
+  onPractice,
+  practicing = false,
 }: {
   row: ProgramRow;
   /** 待安排的行首能勾选。 */
   check?: ReactNode;
   onOpen: (event: { currentTarget: EventTarget | null }) => void;
+  /** 有开练习房资格时，直接从管理列表开一间。 */
+  onPractice?: () => void;
+  practicing?: boolean;
 }) {
   const { state, matchup, title } = row;
   const { caption, special, awarded } = matchup;
@@ -130,6 +137,22 @@ export function CEETournamentProgramRow({
           </Button>
         ) : null}
       </button>
+      {onPractice ? (
+        <div className="pr-2">
+          <Hint label="开练习房">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              loading={practicing}
+              aria-label={`为「${title}」开练习房`}
+              className="text-muted-foreground"
+              onClick={onPractice}
+            >
+              {practicing ? null : <FlaskConical aria-hidden="true" />}
+            </Button>
+          </Hint>
+        </div>
+      ) : null}
     </li>
   );
 }

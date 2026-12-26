@@ -5,7 +5,7 @@ import type { ReplayStart } from "@/hooks/UseReplayPlayer";
 import { replayLoadOf, useReplayRounds } from "@/hooks/UseReplayRounds";
 import { arrangeTournamentQuestion, tournamentChapters } from "@/lib/replay/TournamentReplay";
 import { formatTournamentClock } from "@/lib/tournament/Time";
-import { ceeErrorMessage } from "@/stores/UseCEEStore";
+import { tournamentErrorMessage } from "@/lib/tournament/Practice";
 import { CEETournamentReplayStage } from "./CEETournamentReplayStage";
 
 const MARKS = { hit: "猜中", reveal: "揭晓", out: "不计分" };
@@ -31,7 +31,7 @@ export function CEETournamentReplayTheater({
     async (number: number) => arrangeTournamentQuestion(log, await read(number)),
     [log, read]
   );
-  const { entries, visit, reload } = useReplayRounds(questions, arrange, ceeErrorMessage);
+  const { entries, visit, reload } = useReplayRounds(questions, arrange, tournamentErrorMessage);
   const chapters = useMemo(
     () =>
       tournamentChapters(log, (number) => {

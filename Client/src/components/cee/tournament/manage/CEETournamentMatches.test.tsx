@@ -416,4 +416,27 @@ describe("对局列表", () => {
     await userEvent.click(screen.getByRole("link", { name: "去排赛制" }));
     expect(await screen.findByText("都不合适，自己从头搭")).toBeInTheDocument();
   });
+
+  it("管理列表从待安排场次开练习房，传该行的场次名，不带阶段或整组的标题", async () => {
+    const view = await manage("signup", "matches", locked);
+    send.mockResolvedValueOnce({ matchId: "PRAC7776" });
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "为「第 1 轮第 1 场」开练习房" })[0]!
+    );
+    expect(sent("cee.tournament.practiceCreate")).toEqual([
+      { tournamentId: view.id, source: { nodeId: "a-r1-0", title: "第 1 轮第 1 场" } },
+    ]);
+  });
+
+  it("对局列表里的表演赛只传对局编号就能开练习房", async () => {
+    const view = await manage("playoffs", "matches");
+    send.mockResolvedValueOnce({ matchId: "PRAC7777" });
+    const exhibition = view.matches.find((match) => match.exhibition)!;
+    await userEvent.click(
+      screen.getByRole("button", { name: `为「${exhibition.title}」开练习房` })
+    );
+    expect(sent("cee.tournament.practiceCreate")).toEqual([
+      { tournamentId: view.id, source: { matchId: exhibition.id } },
+    ]);
+  });
 });

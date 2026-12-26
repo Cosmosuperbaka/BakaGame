@@ -16,6 +16,7 @@ export function CEETournamentStepFrame({
   notice = null,
   error,
   remedy = null,
+  extra = null,
   busy,
   submitLabel,
   onBack,
@@ -32,6 +33,8 @@ export function CEETournamentStepFrame({
   error: string | null;
   /** 没成时接下来能去做的事，紧跟在原因后面。 */
   remedy?: ReactNode;
+  /** 页脚里额外的次要操作（如开练习房）。 */
+  extra?: ReactNode;
   busy: boolean;
   submitLabel: string;
   onBack: (() => void) | null;
@@ -67,6 +70,7 @@ export function CEETournamentStepFrame({
             {hint}
           </p>
         ) : null}
+        {extra}
         {onBack ? (
           <Button variant="outline" disabled={busy} onClick={onBack}>
             <ArrowLeft aria-hidden="true" />

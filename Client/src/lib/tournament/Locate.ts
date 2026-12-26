@@ -17,7 +17,7 @@ export const matchTitle = (
 ): string => match?.title ?? nodeTitle(node, stage);
 
 /** 有几个真正比赛的阶段，只分组的不算。 */
-const contested = (stages: readonly Pick<CEETournamentStageView, "format">[]) =>
+export const contestedStageCount = (stages: readonly Pick<CEETournamentStageView, "format">[]) =>
   stages.filter(({ format }) => format.kind !== "split").length;
 
 /** 一场对局怎么叫：`tag` 是所在的阶段或「表演赛」，画成标签；标题里本来就写着的不再重复，为 null。 */
@@ -109,7 +109,7 @@ export function locateMatch(
       // 点开时还没安排、弹窗开着时排好了的，也找得到。
       const arranged = match ?? matches.find((entry) => entry.nodeId === node.id);
       const title = matchTitle(node, stage, arranged);
-      const name = matchName(title, stage.name, contested(stages));
+      const name = matchName(title, stage.name, contestedStageCount(stages));
       return {
         title,
         name,

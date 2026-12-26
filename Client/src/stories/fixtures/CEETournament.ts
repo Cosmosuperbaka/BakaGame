@@ -6,6 +6,8 @@ import type {
   CEETournamentMatchLog,
   CEETournamentMatchView,
   CEETournamentPackedStats,
+  CEETournamentPracticeEntry,
+  CEETournamentPracticeView,
   CEETournamentPredictionsView,
   CEETournamentQuestionLog,
   CEETournamentSelfView,
@@ -13,6 +15,7 @@ import type {
   CEETournamentView,
   CEETournamentWalletView,
 } from "@bakagame/shared";
+import { locateMatch } from "@/lib/tournament/Locate";
 import cupJson from "./tournament/cup.json?raw";
 import formatsJson from "./tournament/formats.json?raw";
 import lobbyJson from "./tournament/lobby.json?raw";
@@ -160,7 +163,15 @@ export function tournamentScene(
   now = Date.now()
 ): { view: CEETournamentView; self: CEETournamentSelfView } {
   const { view, self } = arrive(tournaments[moment], now);
-  if (role === "manager") return { view, self };
+  if (role === "manager")
+    return {
+      view,
+      self: {
+        ...self,
+        canCreatePractice: self.canCreatePractice ?? !view.chronicle,
+        practices: self.practices ?? [],
+      },
+    };
   const member = view.members.find(({ label }) => label === MEMBERS[role]) ?? null;
   // 选手能进自己这一方的对局，工作人员能进每一场。
   const enter = view.matches
@@ -194,8 +205,10 @@ export function tournamentScene(
     },
   };
 }
-export const matchScene = (moment: MatchMoment, now = Date.now()): CEETournamentMatchView =>
-  arrive(matches[moment], now).view;
+export const matchScene = (moment: MatchMoment, now = Date.now()): CEETournamentMatchView => {
+  const view = arrive(matches[moment], now).view;
+  return { ...view, practice: view.practice ?? null };
+};
 /** 工作人员看到的裁判记录：每一条都写着是谁裁的。 */
 export const signedRulings = (match: CEETournamentMatchView): CEETournamentMatchView => ({
   ...match,
@@ -353,3 +366,153 @@ interface ReplayScene {
 export const replayScene = (kind: "duel" | "brawl"): ReplayScene =>
   (JSON.parse(replaysJson) as Record<typeof kind, ReplayScene>)[kind];
 export const lobbyScene = (now = Date.now()): LobbyScene => arrive(lobby, now);
+
+/** 赛事主页上正在开着的几间练习房：等待开题、答题中与已打完的表演赛。 */
+export function practiceEntries(now = Date.now()): CEETournamentPracticeEntry[] {
+  const target = { nodeId: "p-f1-0", matchId: null };
+  const final = locateMatch(tournaments.playoffs.view, target)!;
+  return [
+    {
+      matchId: "PRAC0001",
+      source: {
+        ...target,
+        title: final.title,
+        stageName: final.stage!.name,
+        exhibition: false,
+      },
+      createdBy: "小岚",
+      createdAt: now - 12 * 60_000,
+      expiresAt: now + 5 * 3_600_000,
+      occupied: 2,
+      capacity: 4,
+      status: "waiting",
+      game: 1,
+      question: null,
+    },
+    {
+      matchId: "PRAC0002",
+      source: {
+        nodeId: "p-u1-0",
+        matchId: "match-live",
+        title: "胜者组第 1 轮第 1 场",
+        stageName: "淘汰赛",
+        exhibition: false,
+      },
+      createdBy: "周末",
+      createdAt: now - 35 * 60_000,
+      expiresAt: now + 5 * 3_600_000,
+      occupied: 4,
+      capacity: 4,
+      status: "playing",
+      game: 2,
+      question: 4,
+    },
+    {
+      matchId: "PRAC0003",
+      source: {
+        nodeId: null,
+        matchId: "match-exh",
+        title: "全明星表演赛",
+        stageName: null,
+        exhibition: true,
+      },
+      createdBy: "小岚",
+      createdAt: now - 90 * 60_000,
+      expiresAt: now + 4 * 3_600_000,
+      occupied: 4,
+      capacity: 4,
+      status: "done",
+      game: 1,
+      question: 6,
+    },
+  ];
+}
+
+export interface PracticeSceneOptions {
+  id?: string;
+  source?: CEETournamentPracticeEntry["source"];
+  createdBy?: string;
+  manage?: boolean;
+  sit?: boolean;
+  leave?: boolean;
+  occupants?: CEETournamentPracticeView["occupants"];
+  status?: CEETournamentPracticeEntry["status"];
+  clientNotice?: string;
+  patch?: Partial<CEETournamentMatchView>;
+}
+
+/** 把任意一场对局夹具改造成练习房视图，供故事与测试复用。 */
+export function practiceMatchScene(
+  moment: MatchMoment,
+  {
+    id = "PRAC0001",
+    source,
+    createdBy = "小岚",
+    manage = true,
+    sit,
+    leave,
+    occupants,
+    status,
+    clientNotice = "练习房可以用网页作答，正式比赛须使用官方客户端。",
+    patch = {},
+  }: PracticeSceneOptions = {},
+  now = Date.now()
+): CEETournamentMatchView {
+  const base = { ...matchScene(moment, now), ...patch };
+  const resolvedOccupants: CEETournamentPracticeView["occupants"] =
+    occupants ??
+    base.seats.map((seat) =>
+      seat.id === base.seatId
+        ? { seatId: seat.id, kind: "account" as const, label: seat.label }
+        : { seatId: seat.id, kind: "bot" as const }
+    );
+  const occupied = resolvedOccupants.filter(({ kind }) => kind !== "empty").length;
+  const derivedStatus: CEETournamentPracticeEntry["status"] =
+    status ??
+    (base.result
+      ? "done"
+      : !base.question
+        ? "waiting"
+        : base.pause
+          ? "paused"
+          : base.board.betweenGames
+            ? "betweenGames"
+            : "playing");
+  const practice: CEETournamentPracticeView = {
+    matchId: id,
+    source: source ?? {
+      nodeId: base.exhibition ? null : "p-u1-0",
+      matchId: base.id,
+      title: base.title,
+      stageName: base.stageName,
+      exhibition: base.exhibition,
+    },
+    createdBy,
+    createdAt: now - 15 * 60_000,
+    expiresAt: now + 5 * 3_600_000,
+    occupied,
+    capacity: base.seats.length,
+    status: derivedStatus,
+    game: base.board.game,
+    question: base.question?.number ?? null,
+    occupants: resolvedOccupants,
+    actions: {
+      sit: sit ?? (base.seatId === null && occupied < base.seats.length),
+      leave: leave ?? base.seatId !== null,
+      manage,
+    },
+    clientNotice,
+  };
+  return {
+    ...base,
+    id,
+    title: practice.source.title,
+    stageName: practice.source.stageName,
+    exhibition: practice.source.exhibition,
+    practice,
+    clientIssue: null,
+    crew: null,
+    staff: [],
+    actions: { ...base.actions, crew: false },
+  };
+}

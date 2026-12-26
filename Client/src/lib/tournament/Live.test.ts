@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CEETournamentMatchView } from "@bakagame/shared";
-import { crowded, matchScene } from "@/stories/fixtures/CEETournament";
+import { crowded, matchScene, practiceMatchScene } from "@/stories/fixtures/CEETournament";
 import {
   absenceText,
   clueColumns,
@@ -135,6 +135,31 @@ describe("比分板的每一行", () => {
         ({ absent }) => absent
       )
     ).toEqual([]);
+  });
+
+  it("练习房的空席位不算不在场，坐着的人掉线才点名", () => {
+    const base = duel();
+    const seats = base.seats.map((seat) => ({ ...seat, online: false }));
+    const held = seats[0]!;
+    const practice = (kept: string | null) =>
+      practiceMatchScene(
+        "settled",
+        {
+          patch: { seats },
+          occupants: seats.map(({ id, label }) =>
+            id === kept ? { seatId: id, kind: "account", label } : { seatId: id, kind: "empty" }
+          ),
+        },
+        NOW
+      );
+    const absentOf = (match: CEETournamentMatchView) =>
+      liveSides(match).flatMap(({ absent }) => absent);
+
+    expect(absentOf(practice(null))).toEqual([]);
+    expect(liveSides(practice(null)).map(({ present }) => present)).toEqual([0, 0]);
+    expect(absenceText(practice(null))).toBeNull();
+    expect(absentOf(practice(held.id))).toEqual([held.label]);
+    expect(absenceText(practice(held.id))).not.toBeNull();
   });
 
   it("个人参赛的不把自己再列成成员；自己那一方标出来", () => {
@@ -607,6 +632,7 @@ it("不等没回来的人：限时的说计时照走、照样扣次数，不限�
     absenceText({
       seats,
       rules: { ...match.rules, settings: { ...match.rules.settings, timeLimit } },
+      practice: null,
     });
   const [first, second] = match.entrants;
   const seat = (entrantId: string, online: boolean) => ({ ...match.seats[0]!, entrantId, online });

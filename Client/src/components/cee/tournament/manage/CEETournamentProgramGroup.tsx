@@ -1,4 +1,6 @@
 import { Button } from "@/components/ui/Button";
+import { useCreatePractice } from "@/hooks/UseCEEPracticeCreate";
+import { practiceSourceOf } from "@/lib/tournament/Practice";
 import type { ProgramRound } from "@/lib/tournament/Program";
 import { CEETournamentProgramRow } from "./CEETournamentProgramRow";
 import { useCEETournamentScope } from "../CEETournamentScope";
@@ -35,7 +37,9 @@ export function CEETournamentProgramGroup({
   chosen: ReadonlySet<string>;
   onChoose: (keys: readonly string[], on: boolean) => void;
 }) {
-  const { openMatch } = useCEETournamentScope();
+  const { view, self, openMatch } = useCEETournamentScope();
+  const practice = useCreatePractice(view.id);
+  const canPractice = self?.canCreatePractice ?? false;
   const ready = rows.filter(({ state }) => state === "ready").map(({ key }) => key);
   const all = ready.length > 0 && ready.every((key) => chosen.has(key));
   return (
@@ -55,24 +59,29 @@ export function CEETournamentProgramGroup({
         ) : null}
       </div>
       <ul>
-        {rows.map((row) => (
-          <CEETournamentProgramRow
-            key={row.key}
-            row={row}
-            check={
-              row.state === "ready" ? (
-                <CheckBox
-                  label={`选上「${row.title}」`}
-                  checked={chosen.has(row.key)}
-                  onChange={(on) => onChoose([row.key], on)}
-                />
-              ) : null
-            }
-            onOpen={(event) =>
-              openMatch({ nodeId: row.nodeId, matchId: row.match?.id ?? null }, event)
-            }
-          />
-        ))}
+        {rows.map((row) => {
+          const source = canPractice ? practiceSourceOf(row) : null;
+          return (
+            <CEETournamentProgramRow
+              key={row.key}
+              row={row}
+              check={
+                row.state === "ready" ? (
+                  <CheckBox
+                    label={`选上「${row.title}」`}
+                    checked={chosen.has(row.key)}
+                    onChange={(on) => onChoose([row.key], on)}
+                  />
+                ) : null
+              }
+              onOpen={(event) =>
+                openMatch({ nodeId: row.nodeId, matchId: row.match?.id ?? null }, event)
+              }
+              onPractice={source ? () => void practice.create(source) : undefined}
+              practicing={source ? practice.isPending(source) : false}
+            />
+          );
+        })}
       </ul>
     </section>
   );

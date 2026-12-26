@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,8 +6,15 @@ import type { CEETournamentMatchView } from "@bakagame/shared";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import type { StateWatchView } from "@/lib/StateWatch";
 import { tournamentMatchPath } from "@/lib/tournament/Labels";
-import { matchScene, type MatchMoment } from "@/stories/fixtures/CEETournament";
+import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
+import {
+  matchScene,
+  practiceEntries,
+  practiceMatchScene,
+  type MatchMoment,
+} from "@/stories/fixtures/CEETournament";
 import { presetCEE, presetCEETournament, watched } from "@/stories/StorePresets";
+import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
 import CEETournamentMatchPage from "./CEETournamentMatchPage";
 
@@ -117,5 +124,136 @@ describe("进不去与被撤掉", () => {
     expect(screen.getByText("这场对局已经被主办方撤掉。")).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("button", { name: "返回赛事" }).at(-1)!);
     await waitFor(() => expect(screen.getByText("赛事页")).toBeInTheDocument());
+  });
+});
+
+describe("练习房与正式对局隔离", () => {
+  it("未排期的总决赛与赛程弹窗同名，阶段只在页首标签出现一次", () => {
+    const { source } = practiceEntries()[0]!;
+    expect(source.matchId).toBeNull();
+    open("beforeReferee", () => practiceMatchScene("beforeReferee", { source }));
+    const heading = screen.getByRole("heading", { level: 1, name: /总决赛/ });
+    const banner = heading.closest("header")!;
+    expect(heading).toHaveTextContent("总决赛");
+    expect(heading).not.toHaveTextContent("淘汰赛");
+    expect(within(banner).getByText("淘汰赛")).toBeInTheDocument();
+    expect(banner.textContent?.match(/淘汰赛/g)).toHaveLength(1);
+  });
+
+  it("正式对局不出现任何练习房控件与标识", () => {
+    open("referee");
+    expect(screen.queryByRole("region", { name: "练习房" })).toBeNull();
+    expect(screen.queryByText("练习房")).toBeNull();
+    expect(screen.queryByText("不计入赛事")).toBeNull();
+    expect(screen.queryByRole("button", { name: "从头再来" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "关闭练习房" })).toBeNull();
+  });
+
+  it("练习房在页首标明练习房与不计入赛事，坐下后不开启防截屏、不弹客户端拦截，并显示网页提示", () => {
+    const match = practiceMatchScene("player", {
+      manage: true,
+      patch: { clientIssue: "required" },
+    });
+    presetAccount({ status: "signedIn", profile: STORY_PROFILE });
+    presetCEETournament({ match: watched(match) });
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[tournamentMatchPath(match.tournamentId, match.id)]}>
+          <Routes>
+            <Route
+              path={tournamentMatchPath(":tournamentId", ":matchId")}
+              element={<CEETournamentMatchPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    );
+    expect(screen.getByRole("banner")).toHaveTextContent("练习房");
+    expect(screen.getByRole("banner")).toHaveTextContent("不计入赛事");
+    expect(screen.getByRole("region", { name: "练习房" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "我方的猜测" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "要用客户端作答" })).toBeNull();
+    expect(screen.getByText(match.practice!.clientNotice)).toBeInTheDocument();
+    expect(secure).toHaveBeenLastCalledWith(false);
+  });
+
+  it("练习房被关闭或过期时提示练习房已关闭，不写成被主办方撤掉", () => {
+    const match = practiceMatchScene("referee", { manage: true });
+    presetAccount({ status: "signedIn", profile: STORY_PROFILE });
+    presetCEETournament({ match: watched(match) });
+    const { rerender } = render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[tournamentMatchPath(match.tournamentId, match.id)]}>
+          <Routes>
+            <Route
+              path={tournamentMatchPath(":tournamentId", ":matchId")}
+              element={<CEETournamentMatchPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    );
+    presetCEETournament({ match: watched<CEETournamentMatchView>(null, { gone: true }) });
+    rerender(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[tournamentMatchPath(match.tournamentId, match.id)]}>
+          <Routes>
+            <Route
+              path={tournamentMatchPath(":tournamentId", ":matchId")}
+              element={<CEETournamentMatchPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    );
+    expect(screen.getByText("这间练习房已经关闭或过期。")).toBeInTheDocument();
+    expect(screen.queryByText(/主办方撤掉/)).toBeNull();
+  });
+
+  it("没登录的人凭链接打开时提示先登录并可唤起登录弹窗", async () => {
+    const promptLogin = vi.fn();
+    useCEEStore.setState({ promptLogin });
+    presetAccount({ status: "guest", profile: null });
+    open(
+      "live",
+      undefined,
+      watched<CEETournamentMatchView>(null, {
+        gone: true,
+        error: { code: "MATCH_NOT_FOUND", message: "对局不存在，或者你没有观看权限" },
+      })
+    );
+    expect(screen.getByText(/请先登录/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "登录" }));
+    expect(promptLogin).toHaveBeenCalledOnce();
+  });
+
+  it("练习房打完后可看本场数据与回放，并隐藏换裁判与导播", async () => {
+    const match = practiceMatchScene("finished", {
+      manage: true,
+      patch: { duties: ["referee", "director"] },
+    });
+    presetAccount({ status: "signedIn", profile: STORY_PROFILE });
+    presetCEETournament({ match: watched(match) });
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[tournamentMatchPath(match.tournamentId, match.id)]}>
+          <Routes>
+            <Route
+              path={tournamentMatchPath(":tournamentId", ":matchId")}
+              element={<CEETournamentMatchPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    );
+    expect(screen.getByRole("button", { name: "本场数据" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "看回放" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "换裁判与导播" })).toBeNull();
+    send.mockResolvedValueOnce({ match, questions: [] });
+    await userEvent.click(screen.getByRole("button", { name: "看回放" }));
+    expect(send).toHaveBeenCalledWith("cee.tournament.matchLog", {
+      tournamentId: match.tournamentId,
+      matchId: match.id,
+    });
   });
 });

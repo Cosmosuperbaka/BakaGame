@@ -1,5 +1,5 @@
 import { CEE_COMMAND_POLICY, send, type CEECommandMap } from "@/lib/CEEWs";
-import { useCEEStore } from "@/stores/UseCEEStore";
+import { reportTournamentError } from "@/lib/tournament/Practice";
 import { useCommandRunner } from "./UseCommandRunner";
 
 /**
@@ -10,7 +10,7 @@ export function useCEETournamentAction() {
   return useCommandRunner<CEECommandMap>({
     send: (type, payload, options) => send(type, payload as never, options),
     policy: CEE_COMMAND_POLICY,
-    onError: (error) => useCEEStore.getState().reportError(error),
+    onError: reportTournamentError,
     lock: "key",
   });
 }
