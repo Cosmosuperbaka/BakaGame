@@ -8,6 +8,9 @@ export default defineConfig({
   outputDir: "../test-results/lyrics",
   reporter: [["list"], ["html", { open: "never", outputFolder: "../playwright-report/lyrics" }]],
   workers: 1,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 2 : 0,
+  failOnFlakyTests: Boolean(process.env.CI),
   use: {
     baseURL: "http://127.0.0.1:5177",
     channel: process.platform === "win32" ? "msedge" : undefined,
