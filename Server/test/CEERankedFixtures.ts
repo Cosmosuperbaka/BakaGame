@@ -262,10 +262,8 @@ export interface RankedHarnessOptions {
   resolveName?: (userId: string) => Promise<string | null>;
 }
 
-/** 让出事件循环并把已排队的微任务全部跑完：`await` 链在假时钟里靠它继续。 */
-const drain = async (): Promise<void> => {
-  for (let round = 0; round < 32; round += 1) await new Promise((resolve) => setImmediate(resolve));
-};
+/** 假时钟自己推进定时器。让出一轮事件循环即可排空本次回调派生的 Promise 链。 */
+const drain = (): Promise<void> => Bun.sleep(0);
 
 export function rankedHarness(options: RankedHarnessOptions = {}) {
   const pool =
