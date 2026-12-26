@@ -42,16 +42,16 @@ export function CollapsedSidebarRail({
           aria-label={expandLabel}
           aria-describedby={unread > 0 ? descriptionId : undefined}
           aria-expanded={false}
-          className="flex min-h-0 w-full flex-1 cursor-pointer flex-col items-center gap-2.5 pt-3 pb-3 text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground focus-visible:-outline-offset-2"
+          className="flex min-h-0 w-full flex-1 cursor-pointer flex-col items-center gap-1.5 pt-2.5 pb-3 text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground focus-visible:-outline-offset-2"
         >
           <Arrow className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="relative inline-flex shrink-0 items-center justify-center">
+          <span className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center">
             <Icon className="h-5 w-5" aria-hidden="true" />
             {badge === undefined ? null : (
               <UnreadBadge
                 count={unread}
                 ringClass="ring-panel"
-                className="-right-2.5 -top-2"
+                className="right-0.5 top-0.5"
               />
             )}
           </span>
