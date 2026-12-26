@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { StateWatchView } from "@/lib/StateWatch";
-import { tournamentScreenPath } from "@/lib/tournament/Labels";
+import { tournamentMatchPath, tournamentScreenPath } from "@/lib/tournament/Labels";
 import {
   crowded,
   freshQuestion,
@@ -45,6 +45,10 @@ function open(
     <MemoryRouter initialEntries={[tournamentScreenPath(match.tournamentId, match.id)]}>
       <Routes>
         <Route
+          path={tournamentMatchPath(":tournamentId", ":matchId")}
+          element={<p>回到选手对局</p>}
+        />
+        <Route
           path={tournamentScreenPath(":tournamentId", ":matchId")}
           element={<CEETournamentScreenPage />}
         />
@@ -54,6 +58,48 @@ function open(
   return match;
 }
 const xray = () => send.mock.calls.filter(([type]) => type === "cee.tournament.xray");
+
+it("选手直达投屏地址时不渲染自己的反馈，直接回到对局", async () => {
+  open("player");
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.queryByRole("region", { name: "比分" })).toBeNull();
+  expect(await screen.findByText("回到选手对局")).toBeInTheDocument();
+});
+
+it("观众在后续推送中变成在场选手，立即撤掉投屏内容", async () => {
+  const match = open("live");
+  expect(screen.getByRole("region", { name: "比分" })).toBeInTheDocument();
+  act(() =>
+    useCEETournamentStore.setState({
+      match: watched({ ...match, seatId: match.seats[0]!.id }),
+    })
+  );
+  expect(screen.queryByRole("region", { name: "比分" })).toBeNull();
+  expect(await screen.findByText("回到选手对局")).toBeInTheDocument();
+});
+
+it.each(["finished", "brawl"] as const)(
+  "已有赛果或已按观众观看加赛的选手可以投屏，局面 %s",
+  (moment) => {
+    open(moment, {
+      state: (scene) => {
+        const match = scene(Date.now());
+        const seat = match.seats[0]!;
+        return watched({
+          ...match,
+          seatId: seat.id,
+          board: {
+            ...match.board,
+            rows: match.board.rows.map((row) =>
+              row.entrantId === seat.entrantId && !match.result ? { ...row, benched: true } : row
+            ),
+          },
+        });
+      },
+    });
+    expect(screen.getByRole("region", { name: "比分" })).toBeInTheDocument();
+  }
+);
 
 it("导播按 X 键开 X 光，不用把鼠标移进画面", async () => {
   open("director");

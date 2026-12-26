@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
-import { useParams } from "react-router";
+import { Navigate, useParams } from "react-router";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
 import { CEETournamentAnswerStrip } from "@/components/cee/tournament/match/CEETournamentAnswer";
@@ -20,7 +20,7 @@ import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { useScrollFade } from "@/hooks/UseScrollFade";
 import { fadeSwap } from "@/lib/motion/NamedMoves";
 import { tournamentMatchPath, tournamentScreenPath } from "@/lib/tournament/Labels";
-import type { LiveLoss } from "@/lib/tournament/Live";
+import { hasPlayerView, type LiveLoss } from "@/lib/tournament/Live";
 import "@/components/cee/tournament/CEETournamentLive.css";
 
 /** 鼠标停下这么久就把操作收起来：投出去的画面里不留按钮。 */
@@ -190,6 +190,8 @@ export default function CEETournamentScreenPage() {
     retry,
   } = useCEETournamentMatch(tournamentId, matchId);
   const back = { label: "退出直播画面", to: tournamentMatchPath(tournamentId, matchId) };
+  // 直播页没有窗口保护。选手在比赛结束前拿到的是我方反馈，不能渲染进投屏画面。
+  if (match && !match.result && hasPlayerView(match)) return <Navigate to={back.to} replace />;
   return (
     <main className="cee-screen relative flex h-full min-h-0 flex-col gap-4 overflow-hidden px-8 py-6">
       <Seo
