@@ -1,5 +1,6 @@
 import { AppError } from "../../domain/Errors";
 import { MAX_SONGUESSR_COOKIE_LENGTH, type ConnectionRecord } from "../../shared/Index";
+import { withNeteaseOwnerIp } from "../../infrastructure/music/MusicIpScope";
 import type { MusicLoginSession } from "../../infrastructure/music/MusicProvider";
 import { createEvent } from "../../transport/Packets";
 import {
@@ -13,7 +14,13 @@ import {
   roomRuntime,
 } from "./Records";
 import type { SonGuessrContext } from "./Context";
-import { isCoolingDown, markEntryInvalidated, musicPool, wakeMusicPoolWaiters } from "./MusicPool";
+import {
+  isCoolingDown,
+  markEntryInvalidated,
+  musicPool,
+  neteaseOwnerIpOf,
+  wakeMusicPoolWaiters,
+} from "./MusicPool";
 import type { SongCommandAt } from "./RoomAccess";
 
 /** 猜歌音乐账号的登录、凭据装载与共享开关：写池条目的入口，取号与租约在 MusicPool。 */
@@ -38,7 +45,9 @@ export const createMusicQrLogin = async (
   const createQrLogin = provider.createQrLogin?.bind(provider);
   if (!createQrLogin) throw new AppError("MUSIC_AUTH_UNAVAILABLE", "音乐登录功能不可用");
   requireAuthQuota(ctx, at.connection);
-  return createQrLogin(platform, type);
+  return withNeteaseOwnerIp(platform === "netease" ? at.connection.clientIp : undefined, () =>
+    createQrLogin(platform, type)
+  );
 };
 
 export const checkMusicQrLogin = async (
@@ -56,7 +65,10 @@ export const checkMusicQrLogin = async (
   if (!checkQrLogin) throw new AppError("MUSIC_AUTH_UNAVAILABLE", "音乐登录功能不可用");
   requireAuthQuota(ctx, connection);
   const verify = beginMusicAuthentication(ctx, room, player, connection, platform);
-  const result = await checkQrLogin(key, platform, type);
+  const result = await withNeteaseOwnerIp(
+    platform === "netease" ? connection.clientIp : undefined,
+    () => checkQrLogin(key, platform, type)
+  );
   verify();
   if (result.status !== "authorized" || !result.session) {
     return { status: result.status, message: result.message };
@@ -87,7 +99,10 @@ export const useMusicCookie = async (
   const verify = beginMusicAuthentication(ctx, room, player, connection, platform);
   let result: Awaited<ReturnType<typeof getLoginStatus>>;
   try {
-    result = await getLoginStatus(cookie, platform);
+    result = await withNeteaseOwnerIp(
+      platform === "netease" ? connection.clientIp : undefined,
+      () => getLoginStatus(cookie, platform)
+    );
   } catch (error) {
     // 凭据过期、上游限流与上游故障在日志里都只是一条 400；留下错误码才分得清
     // 是玩家本机凭据失效（预期）还是上游出了问题。凭据内容不进日志。
@@ -314,9 +329,9 @@ export const refreshMusicSessionAccount = async (
   const sentCookie = entry.cookie;
   try {
     // QQ 的 key 寿命短：开局复核顺便强制换新，避免「还能用就不续期、过期后才救」。
-    const result = await getLoginStatus(sentCookie, platform, {
-      forceRefresh: platform === "qq",
-    });
+    const result = await withNeteaseOwnerIp(neteaseOwnerIpOf(room, entry), () =>
+      getLoginStatus(sentCookie, platform, { forceRefresh: platform === "qq" })
+    );
     verifySession(platform);
     if (entry.cookie !== sentCookie) return;
     const cookieChanged = result.cookie !== entry.cookie;

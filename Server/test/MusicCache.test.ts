@@ -283,6 +283,32 @@ describe("MusicCache peek 与维护", () => {
     expect(cache.peek("k")).toEqual({ v: 2 });
   });
 
+  test("需要号主上下文的加载器不会在维护定时器里重放，下一次访问仍能按需刷新", async () => {
+    let now = 0;
+    const { cache, maintenance } = createCache({
+      now: () => now,
+      isUpstreamBusy: () => false,
+      canKeepRefresher: () => false,
+    });
+    let oldCalls = 0;
+    let newCalls = 0;
+    await cache.cached("private", 100, async () => {
+      oldCalls++;
+      return "第一条";
+    });
+    now = 90;
+    await maintenance();
+    expect(oldCalls).toBe(1);
+    expect(cache.peek("private")).toBe("第一条");
+    await cache.cached("private", 100, async () => {
+      newCalls++;
+      return "第二条";
+    });
+    await flush();
+    expect(newCalls).toBe(1);
+    expect(cache.peek("private")).toBe("第二条");
+  });
+
   test("后台刷新失败经 onRefreshFailure 告警，不影响旧值", async () => {
     let now = 0;
     let calls = 0;

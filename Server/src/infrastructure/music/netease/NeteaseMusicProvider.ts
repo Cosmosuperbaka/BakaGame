@@ -10,6 +10,7 @@ import type {
   MusicQrLoginCheck,
 } from "../MusicProvider";
 import { readLyricSources } from "./NeteaseLyricParse";
+import { currentNeteaseOwnerIp } from "../MusicIpScope";
 import { isPlaylistTruncated, MusicCache, PLAYLIST_TRUNCATED_CACHE_TTL_MS } from "../MusicCache";
 import {
   PLAYLIST_PAGE_SIZE,
@@ -106,6 +107,8 @@ export class NeteaseMusicProvider implements MusicProvider {
       maxBytes: options.cacheMaxBytes,
       now: this.now,
       isUpstreamBusy: () => this.gateway.isBusy(),
+      // 维护定时器没有号主访问上下文，账号请求只允许在下次访问时用新的归属刷新。
+      canKeepRefresher: () => currentNeteaseOwnerIp() === undefined,
       onRefreshFailure: (key, error) => {
         this.logger?.warn("网易云缓存预刷新失败", { key, error: describeError(error) });
       },
@@ -530,8 +533,9 @@ export class NeteaseMusicProvider implements MusicProvider {
     return this.login.uploadDeviceInfo(cookieValue, deviceName, loginScope);
   }
 
-  async getLoginStatus(cookieValue: string, loginScope?: string): Promise<MusicLoginSession> {
-    return this.login.getLoginStatus(cookieValue, loginScope);
+  // MusicProvider 的第二个参数是平台名。只有登录模块内部才会传递扫码会话标识。
+  async getLoginStatus(cookieValue: string): Promise<MusicLoginSession> {
+    return this.login.getLoginStatus(cookieValue);
   }
 
   /** 预热上游：加载接口包并注册匿名令牌，细节见网关。 */

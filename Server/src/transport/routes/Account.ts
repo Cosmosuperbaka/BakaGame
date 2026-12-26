@@ -10,6 +10,7 @@ import type { UserDataService } from "../../application/UserDataService";
 import { isAppError } from "../../domain/Errors";
 import { isDatabaseUnavailable } from "../../infrastructure/db/StatementGuard";
 import { describeError, type EventLogger } from "../../infrastructure/EventLogger";
+import { withNeteaseOwnerIp } from "../../infrastructure/music/MusicIpScope";
 import { AUTH_HTTP_PATHS, type Auth } from "../../infrastructure/auth/Auth";
 import { requestContext } from "../RequestContext";
 import {
@@ -161,10 +162,14 @@ const createRpcRouter = (
         replays.get(context.userId, input.id)
       ),
       round: signedIn.replays.round.handler(({ context, input }) =>
-        replays.round(context.userId, input.id, input.number)
+        withNeteaseOwnerIp(context.clientIp, () =>
+          replays.round(context.userId, input.id, input.number)
+        )
       ),
       songAudio: signedIn.replays.songAudio.handler(({ context, input }) =>
-        replays.songAudio(context.userId, input.id, input.number, input.fresh)
+        withNeteaseOwnerIp(context.clientIp, () =>
+          replays.songAudio(context.userId, input.id, input.number, input.fresh)
+        )
       ),
       ranked: signedIn.replays.ranked.handler(({ context, input }) =>
         replays.ranked(context.userId, input.seriesId)

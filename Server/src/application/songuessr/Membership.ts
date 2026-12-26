@@ -16,7 +16,7 @@ import {
 import { tabSeatId } from "../TabSeat";
 import type { SonGuessrContext } from "./Context";
 import { clearMusicSession } from "./MusicAuth";
-import { withSongAccount } from "./MusicPool";
+import { rememberMusicOwnerIp, withSongAccount } from "./MusicPool";
 import {
   DEFAULT_SETTINGS,
   cloneSettings,
@@ -366,6 +366,7 @@ function attachConnection(
 ) {
   const previousHostId = room.hostPlayerId;
   bindSeat(ctx.kernel, room, player, connection);
+  rememberMusicOwnerIp(player, connection.clientIp);
   settleHostChange(room, previousHostId);
 }
 

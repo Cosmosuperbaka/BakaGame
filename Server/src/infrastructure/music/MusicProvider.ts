@@ -51,7 +51,8 @@ export interface SongFailoverHint {
  * `anonymous` 出口、和所有同样无域的请求挤在同一份配额里（一人打满、全服 405）。
  * 这条降级现在是可观测的：每次调用计数，并按固定间隔补一条告警。
  * 有意使用共享出口的后台任务（预热、缓存维护）用 `runWithAnonymousMusicIpScope` 显式声明，
- * 那是设计如此而不是配置错误，不该混进告警。带房主凭证的请求不受影响：scope 由凭证决定。
+ * 那是设计如此而不是配置错误，不该混进告警。网易云登录与凭据请求通过 `withNeteaseOwnerIp`
+ * 传入号主的访问地址，凭据只用于区分配额，触发操作的玩家可能并非贡献该账号的人。
  */
 export interface MusicProvider {
   search(

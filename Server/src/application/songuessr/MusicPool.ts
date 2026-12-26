@@ -1,4 +1,5 @@
 import { AppError } from "../../domain/Errors";
+import { withNeteaseOwnerIp } from "../../infrastructure/music/MusicIpScope";
 import type {
   MusicCookieInput,
   MusicPlatform,
@@ -14,6 +15,7 @@ import {
   MusicAccountLease,
   MusicAuthPlatform,
   SonGuessrMusicPoolEntry,
+  SonGuessrPlayerRecord,
   SonGuessrRoomRecord,
 } from "./Records";
 import type { SonGuessrContext } from "./Context";
@@ -22,6 +24,19 @@ import type { SonGuessrContext } from "./Context";
  * 房间里的音乐账号池：可用性判定、取号与租约、等号队列、凭据判死与聚合租约。
  * 池条目与等号表只有这里读写，其余模块经这里的函数取号、还号。
  */
+
+// 断线宽限期内账号仍可用，保留最后一次成功绑定席位时的访问地址。
+// 地址只与内存中的席位一同存活，不放进房间记录、公开视图或持久化快照。
+const ownerAddresses = new WeakMap<SonGuessrPlayerRecord, string>();
+export function rememberMusicOwnerIp(player: SonGuessrPlayerRecord, clientIp?: string) {
+  if (clientIp) ownerAddresses.set(player, clientIp);
+  else ownerAddresses.delete(player);
+}
+
+export function neteaseOwnerIpOf(room: SonGuessrRoomRecord, entry: SonGuessrMusicPoolEntry) {
+  const player = room.players[entry.playerId];
+  return entry.platform === "netease" && player ? ownerAddresses.get(player) : undefined;
+}
 
 /** 池内所有条目；房间记录里没有池时按空池建一个，调用方不必各自判空。 */
 export const musicPool = (room: SonGuessrRoomRecord): SonGuessrMusicPoolEntry[] => {
@@ -174,6 +189,7 @@ export const leaseMusicPoolEntry = (
     cookie: entry.cookie,
     platform,
     playerId: entry.playerId,
+    neteaseOwnerIp: neteaseOwnerIpOf(room, entry),
     release: (result) => releaseMusicAccount(ctx, room.id, entry, result),
   };
 };
@@ -296,11 +312,15 @@ const errorPlatforms = new WeakMap<object, MusicAuthPlatform>();
  * 平台归属只有聚合租约会读：单平台租约只有一个号，失败记在谁身上没有歧义。
  */
 const runLeased = async <T, TCookie>(
-  lease: { cookie: TCookie; release: (result: LeaseReleaseResult) => void },
+  lease: {
+    cookie: TCookie;
+    neteaseOwnerIp?: string;
+    release: (result: LeaseReleaseResult) => void;
+  },
   run: (cookie: TCookie) => Promise<T>
 ): Promise<T> => {
   try {
-    const value = await run(lease.cookie);
+    const value = await withNeteaseOwnerIp(lease.neteaseOwnerIp, () => run(lease.cookie));
     lease.release({ ok: true });
     return value;
   } catch (error) {
@@ -364,6 +384,7 @@ export const acquireAggregatedAccounts = async (
   room: SonGuessrRoomRecord
 ): Promise<{
   cookie: MusicCookieInput | undefined;
+  neteaseOwnerIp?: string;
   release: (result: LeaseReleaseResult) => void;
 }> => {
   const [netease, qq] = await Promise.all([
@@ -371,6 +392,7 @@ export const acquireAggregatedAccounts = async (
     acquireMusicAccount(ctx, room, "qq"),
   ]);
   return {
+    neteaseOwnerIp: netease?.neteaseOwnerIp,
     cookie:
       netease || qq
         ? { ...(netease ? { netease: netease.cookie } : {}), ...(qq ? { qq: qq.cookie } : {}) }

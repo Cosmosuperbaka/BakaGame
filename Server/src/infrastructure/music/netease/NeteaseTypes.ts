@@ -11,7 +11,7 @@ export interface NeteaseMusicProviderOptions {
   random?: { nextFloat?: () => number };
   /** 网易云登录设备展示名称，默认 BakaGame。 */
   deviceName?: string;
-  /** 通过 Enhanced API 的随机中国出口降低网易云安全风控误判。默认开启。 */
+  /** 匿名访问按作用域分配随机出口。扫码及带账号凭据的请求不使用此设置。 */
   randomCNIP?: boolean;
   /** 单个 provider 允许同时访问网易云的请求数。 */
   maxConcurrentRequests?: number;

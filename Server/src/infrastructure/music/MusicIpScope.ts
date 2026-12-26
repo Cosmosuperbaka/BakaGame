@@ -1,10 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isIP } from "node:net";
 import { LRUCache } from "lru-cache";
 import type { EventLogger } from "../EventLogger";
 import { countServerMetric } from "../Sentry";
 import { stableStringify } from "../JsonReaders";
 import { randomChineseIp, type ChinaIpRange } from "./ChinaIpRanges";
 import { fingerprintCookie } from "./MusicCredential";
+import { resolvePlatformCookie } from "./MusicCookieResolver";
+import type { MusicPlatform } from "./MusicProvider";
 
 /** 把凭据窄化成组合包形态；裸字符串与非对象凭据都走 `false` 分支。 */
 const isCookieRecord = (cookie: unknown): cookie is Record<string, unknown> =>
@@ -20,8 +23,23 @@ const isCookieRecord = (cookie: unknown): cookie is Record<string, unknown> =>
  */
 export const musicIpScope = new AsyncLocalStorage<string>();
 
+/**
+ * 账号所属访问与发起操作的玩家可能不同。真实地址只沿当前账号的异步调用传播，
+ * 不拼进作用域、缓存键或日志；每次租约、每次换号都重新建立归属。
+ */
+const neteaseOwnerIp = new AsyncLocalStorage<string | undefined>();
+export const currentNeteaseOwnerIp = () => neteaseOwnerIp.getStore();
+
+export const withNeteaseOwnerIp = <T>(clientIp: string | undefined, task: () => T): T => {
+  const ip = clientIp?.trim();
+  return neteaseOwnerIp.run(ip && isIP(ip) ? ip : undefined, task);
+};
+
 /** 匿名（无 cookie、且不在玩家作用域内）请求的 IP 归属，主要覆盖预热与后台任务。 */
 export const IP_SCOPE_ANONYMOUS = "anonymous";
+
+export const isAnonymousMusicScope = (scope: string) =>
+  scope === IP_SCOPE_ANONYMOUS || scope.startsWith("player:");
 
 /**
  * 显式声明「本次调用属于后台任务，按共享匿名出口工作」。
@@ -30,14 +48,12 @@ export const IP_SCOPE_ANONYMOUS = "anonymous";
  * 前者是设计如此（预热、缓存维护没有玩家上下文），不该占用同一条告警的额度。
  */
 export const runWithAnonymousMusicIpScope = <T>(task: () => Promise<T>): Promise<T> =>
-  musicIpScope.run(IP_SCOPE_ANONYMOUS, task);
+  withNeteaseOwnerIp(undefined, () => musicIpScope.run(IP_SCOPE_ANONYMOUS, task));
 
 /**
  * 伪装出口 IP 的缓存上限。
  *
- * 每个连接一个 scope，重连与扫码都会产生新条目；超限按最近使用淘汰最久没用的。
- * 房主凭证的 scope 持续被请求命中，不会因新连接涌入而被挤掉；被淘汰的玩家下次请求
- * 重新分配一个 IP 即可（无正确性影响）。
+ * 只有匿名连接的地址会进入这张表，账号主人的地址不在这里缓存。
  */
 const IP_SCOPE_MAX_ENTRIES = 4096;
 
@@ -61,26 +77,23 @@ interface MusicIpScopeRegistryOptions {
   /** CN IP 段数据，由调用方读出后注入。 */
   chinaIpRanges: readonly ChinaIpRange[];
   /** 组合凭据（`{ netease, qq }` 形态）里属于本平台的键名。 */
-  platformKey: string;
+  platformKey: MusicPlatform;
   /** 作用域缺失降级的告警出口。 */
   logger?: EventLogger;
 }
 
-/**
- * 音乐上游共用的伪装出口 IP 作用域登记：按玩家 / 凭证 / 登录会话分配并复用 IP，
- * 限流后按 scope 轮换。provider 持有一个实例并委托；平台差异（组合凭据里属于
- * 本平台的那份键名）通过构造参数注入，这里不出现任何平台专有概念。
- */
+/** 凭据和扫码会话各自限流。随机地址仅保留给匿名访问。 */
 export class MusicIpScopeRegistry {
   private readonly ipByScope = new LRUCache<string, string>({ max: IP_SCOPE_MAX_ENTRIES });
   private readonly chinaIpRanges: readonly ChinaIpRange[];
-  // 扫码登录是一次多条请求的会话：创建、轮询、设备上报、状态校验必须共用同一个出口 IP，
-  // 中途换 IP 会让刚拿到的凭证失效。必须按「二维码 unikey」分桶，不能是单个字段：
-  // 两个房主在相近时间扫码时，单值会被后发起者覆盖，先完成的那位永久错绑到别人的会话 IP。
-  private readonly qrLoginScopes = new Map<string, { scope: string; createdAt: number }>();
+  // 按二维码分开保存握手地址，避免同时扫码的玩家互相覆盖。
+  private readonly qrLoginScopes = new Map<
+    string,
+    { scope: string; ownerIp?: string; createdAt: number }
+  >();
   private readonly now: () => number;
   private readonly random: { nextFloat?: () => number };
-  private readonly platformKey: string;
+  private readonly platformKey: MusicPlatform;
   private readonly logger?: EventLogger;
   // 首条「缺少玩家作用域」告警必须在第一次降级时就发出，所以初值设为「早就过期的间隔之前」。
   private lastIpScopeFallbackWarnAt = Number.NEGATIVE_INFINITY;
@@ -100,7 +113,7 @@ export class MusicIpScopeRegistry {
    *    必须共用同一个 IP，否则登录态一建立就漂移。只有**显式属于某个扫码会话**的请求才走它：
    *    若无条件优先，任意一人处于扫码等待期时，全进程所有房间、所有凭证的请求都会被带上
    *    那个会话的 IP，凭证与出口 IP 的绑定被整体破坏。
-   * 2. `host:<cookie 摘要>` —— 带房主凭证的请求，沿用登录时固化的那个 IP。
+   * 2. `host:<cookie 摘要>` —— 带凭据的请求单独计限流，访问地址由当前号主决定。
    * 3. `player:<连接标识>` —— 匿名请求按玩家分桶，互不占用对方的限流配额。
    * 4. `anonymous` —— 没有玩家上下文的兜底。走到这一层说明整条调用链没被 `musicIpScope.run`
    *    包住，按降级上报（见 `reportMissingIpScope`），不再静默。
@@ -111,7 +124,8 @@ export class MusicIpScopeRegistry {
     endpoints?: readonly string[]
   ) {
     if (loginScope) return loginScope;
-    if (this.hasCookie(cookie)) return this.cookieScope(cookie);
+    const credential = this.cookieScope(cookie);
+    if (credential !== IP_SCOPE_ANONYMOUS) return credential;
     const scope = musicIpScope.getStore();
     if (scope) return scope;
     this.reportMissingIpScope(endpoints);
@@ -134,34 +148,23 @@ export class MusicIpScopeRegistry {
     });
   }
 
-  /** cookie 参数是否真的带了凭证；空串与空对象一律按匿名处理，避免落进房主那一桶。 */
-  private hasCookie(cookie?: string | Record<string, unknown>) {
-    if (typeof cookie === "string") return cookie.trim().length > 0;
-    if (cookie && typeof cookie === "object") {
-      const platformCookie = cookie[this.platformKey];
-      if (typeof platformCookie === "string") return platformCookie.trim().length > 0;
-      return Object.keys(cookie).length > 0;
-    }
-    return false;
+  /** 发送、限流和缓存按同一份凭据判断。保留扫码时的设备信息对象，只有另一平台的组合包按匿名处理。 */
+  platformCookie(cookie: unknown) {
+    if (typeof cookie === "string")
+      return resolvePlatformCookie(cookie, this.platformKey)?.trim() || undefined;
+    if (!isCookieRecord(cookie) || !Object.keys(cookie).length) return undefined;
+    if (!("netease" in cookie || "qq" in cookie)) return cookie;
+    const value = cookie[this.platformKey];
+    return typeof value === "string" ? value.trim() || undefined : undefined;
   }
 
-  /**
-   * 刷新一个 scope 的伪装 IP。
-   *
-   * 只删缓存、不在这里生成新 IP：下一次请求会按 scope 重新分配，退避期间就不必空转，
-   * 没被再次用到的 scope 也不会留下无效条目。
-   *
-   * 注意这里**不做房主/玩家的区分**：刷新只发生在限流之后，此时该 scope 的配额已经被计满，
-   * 继续用同一个 IP 只会持续 405。房主凭证的 IP 由 `bindSessionIp` 固化的语义在限流兜底时
-   * 让位给可用性（变更缘由见 `Server/docs/NeteaseMusicApi.md`）。
-   */
+  /** 只有匿名作用域有随机地址。账号与扫码会话遇限流只退避。 */
   rotateScopeIp(scope?: string) {
-    if (!scope) return;
+    if (!scope || !isAnonymousMusicScope(scope)) return;
     this.ipByScope.delete(scope);
   }
 
-  // 同一份 cookie 原文必须映射到同一个 IP：Enhanced API 会把 cookie 对象补上随机的
-  // _ntes_nuid / NMTID，因此这里对字符串做哈希、对对象做稳定序列化，避免逐请求漂移。
+  // 凭据只决定配额归属。对象做稳定序列化，不把真实 IP 放入可记录的作用域。
   cookieScope(cookie?: string | Record<string, unknown>) {
     const fingerprint = this.cookieFingerprint(cookie);
     return fingerprint ? `host:${fingerprint}` : IP_SCOPE_ANONYMOUS;
@@ -169,17 +172,9 @@ export class MusicIpScopeRegistry {
 
   /** 凭据原文的稳定指纹（sha256 前 16 位）；无凭据时返回空串，供缓存键等场景复用。 */
   cookieFingerprint(cookie: unknown): string {
-    const cookieStr = this.platformCookieString(cookie);
-    return cookieStr ? fingerprintCookie(cookieStr) : "";
-  }
-
-  private platformCookieString(cookie: unknown): string {
-    if (typeof cookie === "string") return cookie.trim();
-    if (isCookieRecord(cookie)) {
-      const platformCookie = cookie[this.platformKey];
-      return typeof platformCookie === "string" ? platformCookie.trim() : stableStringify(cookie);
-    }
-    return "";
+    const value = this.platformCookie(cookie);
+    if (!value) return "";
+    return fingerprintCookie(typeof value === "string" ? value : stableStringify(value));
   }
 
   // 每个 scope 只分配一次 IP、之后持续复用；命中即刷新最近使用，超限淘汰最久没用的。
@@ -192,29 +187,21 @@ export class MusicIpScopeRegistry {
     return ip;
   }
 
-  // 将登录会话使用的 IP 固化到登录后凭证的 scope 上，随后同一凭证稳定复用该 IP。
-  bindSessionIp(cookieValue: string, scope?: string) {
-    if (!scope) return;
-    const ip = this.ipByScope.get(scope);
-    const cookie = cookieValue.trim();
-    if (ip && cookie) this.ipByScope.set(this.cookieScope(cookie), ip);
-  }
-
   /** 登记一个扫码登录会话的出口归属（先清理过期会话，避免分桶无限堆积）。 */
   setLoginScope(key: string, scope: string) {
     this.pruneLoginScopes();
-    this.qrLoginScopes.set(key, { scope, createdAt: this.now() });
+    this.qrLoginScopes.set(key, { scope, ownerIp: currentNeteaseOwnerIp(), createdAt: this.now() });
   }
 
   /** 读取二维码会话对应的出口归属；会话不存在或已过期返回 undefined。 */
-  getLoginScope(key: string): string | undefined {
+  getLoginScope(key: string) {
     const entry = this.qrLoginScopes.get(key);
     if (!entry) return undefined;
     if (entry.createdAt < this.now() - QR_LOGIN_SCOPE_TTL_MS) {
       this.qrLoginScopes.delete(key);
       return undefined;
     }
-    return entry.scope;
+    return entry;
   }
 
   /** 会话结束（授权成功或失败）后丢弃对应分桶。 */

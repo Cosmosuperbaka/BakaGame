@@ -8,6 +8,7 @@ import {
 import {
   musicIpScope,
   runWithAnonymousMusicIpScope,
+  withNeteaseOwnerIp,
 } from "../../src/infrastructure/music/MusicIpScope";
 import { fakeFetch } from "../support/Fetch";
 
@@ -66,7 +67,7 @@ describe("IP 作用域与限流", () => {
     expect(calls).toBe(3);
   });
 
-  test("同一登录态复用稳定的随机中国 IP", async () => {
+  test("排队的各账号分别用号主访问地址，重连跟随新地址，缺失时不编造地址", async () => {
     const requests: Array<Record<string, unknown>> = [];
     const provider = new NeteaseMusicProvider({
       minRequestIntervalMs: 0,
@@ -78,24 +79,43 @@ describe("IP 作用域与限流", () => {
       }),
     });
 
-    await provider.search("歌曲甲", 20, "MUSIC_U=user-a");
-    await provider.search("歌曲乙", 20, "MUSIC_U=user-a");
-    await provider.search("歌曲丙", 20, "MUSIC_U=user-b");
+    await Promise.all([
+      withNeteaseOwnerIp("192.0.2.10", () => provider.search("歌曲甲", 20, "MUSIC_U=user-a")),
+      withNeteaseOwnerIp("2001:db8::12", () => provider.search("歌曲乙", 20, "MUSIC_U=user-b")),
+    ]);
+    await withNeteaseOwnerIp("198.51.100.10", () =>
+      provider.search("歌曲丙", 20, "MUSIC_U=user-a")
+    );
+    await provider.search("歌曲丁", 20, "MUSIC_U=user-a");
+    expect(Object.fromEntries(requests.map(({ keywords, realIP }) => [keywords, realIP]))).toEqual({
+      歌曲甲: "192.0.2.10",
+      歌曲乙: "2001:db8::12",
+      歌曲丙: "198.51.100.10",
+      歌曲丁: undefined,
+    });
+    expect(requests.every(({ randomCNIP }) => randomCNIP === false)).toBe(true);
+  });
 
-    const ranges = readChinaIpRanges();
-    const inChina = (ip: unknown) => {
-      const value =
-        String(ip)
-          .split(".")
-          .reduce((acc, octet) => (acc << 8) + Number(octet), 0) >>> 0;
-      return ranges.some((range) => value >= range.start && value <= range.end);
-    };
-
-    expect(requests[0]?.realIP).toBe(requests[1]?.realIP);
-    expect(inChina(requests[0]?.realIP)).toBe(true);
-    expect(inChina(requests[2]?.realIP)).toBe(true);
-    expect(requests[0]?.realIP).not.toBe(requests[2]?.realIP);
-    expect(requests.every((params) => params.randomCNIP === true)).toBe(true);
+  test("组合凭据没有网易云账号时，不能带走另一平台的凭据或访问地址", async () => {
+    const requests: Array<Record<string, unknown>> = [];
+    const provider = new NeteaseMusicProvider({
+      minRequestIntervalMs: 0,
+      randomCNIP: false,
+      loadApi: async () => ({
+        cloudsearch: async (params: Record<string, unknown>) => {
+          requests.push(params);
+          return { body: { result: { songs: [] } } };
+        },
+      }),
+    });
+    await musicIpScope.run("player:listener", () =>
+      withNeteaseOwnerIp("192.0.2.5", () =>
+        provider.search("匿名检索", 20, { qq: "qm_keyst=other" })
+      )
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.cookie).toEqual({});
+    expect(requests[0]?.realIP).toBeUndefined();
   });
 
   test("匿名请求按玩家作用域各持一个 IP，同一玩家在作用域内稳定复用", async () => {
@@ -134,12 +154,15 @@ describe("IP 作用域与限流", () => {
       }),
     });
 
-    // 凭证与出口 IP 绑定：同一份房主 cookie 无论从哪个玩家的作用域发出都必须用同一个 IP，
-    // 否则登录态会按异地登录判定失效。
-    await musicIpScope.run("player:conn-a", () => provider.search("凭证甲", 20, "MUSIC_U=host-a"));
-    await musicIpScope.run("player:conn-b", () => provider.search("凭证乙", 20, "MUSIC_U=host-a"));
-
-    expect(requests[0]?.realIP).toBe(requests[1]?.realIP);
+    await withNeteaseOwnerIp("192.0.2.20", async () => {
+      await musicIpScope.run("player:conn-a", () =>
+        provider.search("凭证甲", 20, "MUSIC_U=host-a")
+      );
+      await musicIpScope.run("player:conn-b", () =>
+        provider.search("凭证乙", 20, "MUSIC_U=host-a")
+      );
+    });
+    expect(requests.map(({ realIP }) => realIP)).toEqual(["192.0.2.20", "192.0.2.20"]);
   });
 
   for (const upstreamCode of [406, 429, 503]) {
@@ -365,7 +388,7 @@ describe("IP 作用域与限流", () => {
     }
   });
 
-  test("支持注入 random 生成确定性伪装中国 IP", async () => {
+  test("匿名请求仍支持注入 random 生成确定性中国 IP", async () => {
     const requests: Array<Record<string, unknown>> = [];
     const provider = new NeteaseMusicProvider({
       minRequestIntervalMs: 0,
@@ -378,7 +401,11 @@ describe("IP 作用域与限流", () => {
       }),
     });
 
-    await provider.search("测试歌曲", 20, "MUSIC_U=user-deterministic");
+    await withNeteaseOwnerIp("192.0.2.20", () =>
+      musicIpScope.run("player:deterministic", () => provider.search("测试歌曲", 20))
+    );
+    expect(requests[0]?.randomCNIP).toBe(true);
+    expect(requests[0]?.realIP).not.toBe("192.0.2.20");
     // 同一随机源必然产出同一 IP；具体取值由 CN 网段权重决定，这里只锁定确定性与合法网段。
     const ip = String(requests[0]?.realIP);
     expect(ip).toMatch(/^\d{1,3}(\.\d{1,3}){3}$/);

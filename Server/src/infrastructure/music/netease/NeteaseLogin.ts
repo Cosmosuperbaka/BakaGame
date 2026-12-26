@@ -4,6 +4,7 @@ import { describeError, type EventLogger } from "../../EventLogger";
 import { asRecord, readNumber, readString } from "../../JsonReaders";
 import type { MusicLoginSession, MusicQrLogin, MusicQrLoginCheck } from "../MusicProvider";
 import type { SonGuessrMusicAccount } from "../../../shared/Index";
+import { currentNeteaseOwnerIp, withNeteaseOwnerIp } from "../MusicIpScope";
 import { LoginStatusCache } from "../MusicCredential";
 import type { NeteaseApiGateway } from "./NeteaseApiGateway";
 import {
@@ -71,8 +72,7 @@ export class NeteaseLogin {
   async createQrLogin(): Promise<MusicQrLogin> {
     const loginCookie = this.loginCookie();
     const loginUa = this.loginUserAgent();
-    // 每次扫码开启一个新的登录会话，并在会话内固定同一个 CN 出口 IP。
-    // 沿用上一轮会话的旧 IP 会让「同设备同 IP」的设备指纹失去意义。
+    // 每轮扫码独立计限流，取码时的号主地址在整个握手期内保持不变。
     const scope = `qr-login:${randomUUID()}`;
     // 取 unikey 这一步还没有可用于分桶的 key，先把 scope 显式传进去；
     // 拿到 key 后登记到同一个 scope 上，保证整轮握手始终是同一个出口 IP。
@@ -111,7 +111,13 @@ export class NeteaseLogin {
     const key = keyValue.trim();
     if (!key) throw new AppError("INVALID_LOGIN", "二维码登录密钥不能为空");
     // 本次轮询只认自己那个二维码对应的会话 IP，别人同时扫码不会串到这里。
-    const scope = this.gateway.ipScopes.getLoginScope(key);
+    const session = this.gateway.ipScopes.getLoginScope(key);
+    return withNeteaseOwnerIp(session ? session.ownerIp : currentNeteaseOwnerIp(), () =>
+      this.pollQr(key, session?.scope)
+    );
+  }
+
+  private async pollQr(key: string, scope?: string): Promise<MusicQrLoginCheck> {
     const response = await this.gateway.call(
       ["login_qr_check"],
       { key, ua: this.loginUserAgent() },
@@ -120,18 +126,22 @@ export class NeteaseLogin {
     );
     const body = responseBody(response);
     const code = responseCode(body);
-    if (code === 8810 || code === 10004) throw musicLoginError(body, "扫码登录失败");
+    if (code === 8810 || code === 10004) {
+      this.gateway.ipScopes.deleteLoginScope(key);
+      throw musicLoginError(body, "扫码登录失败");
+    }
     const message = responseMessage(body, "等待扫码");
-    if (code === 800) return { status: "expired", message };
+    if (code === 800) {
+      this.gateway.ipScopes.deleteLoginScope(key);
+      return { status: "expired", message };
+    }
     if (code === 802) return { status: "scanned", message };
     if (code !== 803) return { status: "waiting", message };
 
-    const cookie = responseCookie(response);
-    if (!cookie) throw new AppError("MUSIC_LOGIN_FAILED", "扫码成功但未取得登录 Cookie");
-    // 先固化会话 IP 再发后续请求：否则设备上报与状态校验会按 cookie 另起一个 IP，
-    // 等会话 IP 回填时又切一次 —— 凭证刚建立就漂移，正是登录态反复失效的成因。
-    this.gateway.ipScopes.bindSessionIp(cookie, scope);
+    // 设备上报、登录校验和会员查询仍在本次扫码的号主上下文中。
     try {
+      const cookie = responseCookie(response);
+      if (!cookie) throw new AppError("MUSIC_LOGIN_FAILED", "扫码成功但未取得登录 Cookie");
       await this.uploadDeviceInfo(cookie, this.deviceName, scope);
       const session = await this.getLoginStatus(cookie, scope);
       return { status: "authorized", message, session };
@@ -177,8 +187,7 @@ export class NeteaseLogin {
   }
 
   private async verifyLoginStatus(cookie: string, loginScope?: string): Promise<MusicLoginSession> {
-    // 该校验请求必须携带与登录同源的 IP：历史实现显式关闭 randomCNIP 导致校验请求无 realIP，
-    // 网易云按出口 IP 比对后判定为异地调用，正是「设备还在但凭证反复失效」的直接触发点。
+    // 扫码期间由登录会话决定归属，房间内复核则使用当前账号的访问地址。
     const response = await this.gateway.call(["login_status"], {}, cookie, {
       preserveErrorResponse: true,
       includeAnonymousCookie: false,

@@ -252,6 +252,8 @@ export interface SonGuessrMusicPoolEntry {
 
 /** 一次取号的租约：用完必须 `release`，否则该号的在途数会漏记、并发上限形同虚设。 */
 export interface MusicAccountLease {
+  /** 仅当前租约使用，不写入房间或账号池记录。 */
+  neteaseOwnerIp?: string;
   roomId: string;
   cookie: string;
   platform: MusicAuthPlatform;

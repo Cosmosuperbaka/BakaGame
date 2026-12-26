@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { CEERankedSeriesAudit } from "../src/application/CEERankedStore";
 import { EventLogger } from "../src/infrastructure/EventLogger";
+import { currentNeteaseOwnerIp } from "../src/infrastructure/music/MusicIpScope";
 import type { GameReplayRepository } from "../src/infrastructure/db/GameRecordRepository";
 import type { StoredGameRecordRound } from "../src/infrastructure/db/GameRecordRepository";
 import type {
@@ -133,6 +134,7 @@ test("回放先验证会话，逐回合核对身份并剔除内部字段", async
 test("回放放歌：只给在场的人，用他存在云端的账号去取，取不到时可以再要一条新的", async () => {
   const asked: unknown[][] = [];
   const looked: unknown[][] = [];
+  const ownerIps: Array<string | undefined> = [];
   let failing = false;
   const seats = [{ playerId: "seat", userId: "", name: "梨", score: 0 }];
   const summary = { song: { id: "netease:7", title: "晚风", artist: "小溪" } };
@@ -160,12 +162,14 @@ test("回放放歌：只给在场的人，用他存在云端的账号去取，�
       songs: {
         source: {
           getSongAudio: async (...input) => {
+            ownerIps.push(currentNeteaseOwnerIp());
             asked.push(input);
             if (failing) throw new Error("上游断了");
             return "https://audio.example/a.mp3";
           },
           getSongChorus: async () => undefined,
           getSongMetadata: async (id, cookie) => {
+            ownerIps.push(currentNeteaseOwnerIp());
             looked.push([id, cookie]);
             return { pictureUrl: "https://img.example/a.jpg" } as SongDetails;
           },
@@ -185,7 +189,10 @@ test("回放放歌：只给在场的人，用他存在云端的账号去取，�
     cookie
   );
 
-  const first = await rpc("replays/songAudio", { id: "record", number: 1 }, cookie);
+  const first = await rpc("replays/songAudio", { id: "record", number: 1 }, cookie, {
+    "x-real-ip": "192.0.2.10",
+    "x-forwarded-for": "192.0.2.99",
+  });
   expect(first).toEqual({
     status: 200,
     body: { url: "https://audio.example/a.mp3", clip: span, chorus: null },
@@ -194,15 +201,19 @@ test("回放放歌：只给在场的人，用他存在云端的账号去取，�
   expect(asked[0][2]).toMatchObject({ fresh: false, hint: { title: "晚风", artist: "小溪" } });
 
   // 这份记录没存封面，取详情时用同一个账号补上。
-  const detail = await rpc("replays/round", { id: "record", number: 1 }, cookie);
+  const detail = await rpc("replays/round", { id: "record", number: 1 }, cookie, {
+    "x-real-ip": "2001:db8::a",
+  });
   expect(detail.body).toMatchObject({
     song: { title: "晚风", pictureUrl: "https://img.example/a.jpg" },
   });
   expect(looked).toEqual([["netease:7", { netease: "MUSIC_U=mine", qq: undefined }]]);
+  expect(ownerIps).toEqual(["192.0.2.10", "2001:db8::a"]);
 
   failing = true;
   const again = await rpc("replays/songAudio", { id: "record", number: 1, fresh: true }, cookie);
   expect(again.status).toBe(503);
+  expect(ownerIps.at(-1)).toBeUndefined();
   expect(asked[1][2]).toMatchObject({ fresh: true });
 
   // 别的游戏的回合没有歌，不在场的人看不到，答复都与没有这份记录一样。

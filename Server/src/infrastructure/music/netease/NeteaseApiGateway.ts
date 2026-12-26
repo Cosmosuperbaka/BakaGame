@@ -1,7 +1,12 @@
 import { AppError } from "../../../domain/Errors";
 import { describeError, type EventLogger } from "../../EventLogger";
 import { readChinaIpRanges } from "../ChinaIpRanges";
-import { IP_SCOPE_ANONYMOUS, MusicIpScopeRegistry } from "../MusicIpScope";
+import {
+  currentNeteaseOwnerIp,
+  IP_SCOPE_ANONYMOUS,
+  isAnonymousMusicScope,
+  MusicIpScopeRegistry,
+} from "../MusicIpScope";
 import type { UpstreamRequestQueue } from "../UpstreamRequestQueue";
 import { createMusicQueue } from "../UpstreamQueueFactory";
 import { asRecord, readNumber } from "../../JsonReaders";
@@ -42,7 +47,7 @@ export const NON_RETRYABLE_API_ERROR_CODES: ReadonlySet<string> = new Set([
 
 /** 单次出站调用的选项：原先是一串位置参数，布尔值挤在一起很难读对。 */
 export interface NeteaseCallOptions {
-  /** 覆写是否伪装随机中国出口 IP；缺省取网关设置。 */
+  /** 覆写匿名访问是否分配随机 IP；缺省取网关设置。 */
   randomCNIP?: boolean;
   /** 全部端点失败时返回最后一个带 body 的错误响应而不是抛错（扫码轮询要读业务码）。 */
   preserveErrorResponse?: boolean;
@@ -56,8 +61,8 @@ export interface NeteaseCallOptions {
 interface EndpointRoute {
   randomCNIP: boolean;
   includeAnonymousCookie: boolean;
-  loginScope: string | undefined;
-  ipScope: string | undefined;
+  realIP: string | undefined;
+  ipScope: string;
 }
 
 /**
@@ -108,14 +113,14 @@ export class NeteaseApiGateway {
         droppedQueuedRequests,
         reason,
       }) => {
-        // 限流后顺手刷新该 scope 的伪装 IP，退避结束的请求换一个出口（见 Registry.rotateScopeIp）。
+        // 已登录和扫码请求只退避，不改写号主访问地址。
         this.ipScopes.rotateScopeIp(scope);
         this.logger?.warn("网易云接口触发限流退避", {
           strikes,
           cooldownDurationMs,
           cooldownUntil: new Date(cooldownUntil).toISOString(),
           droppedQueuedRequests,
-          rotatedScope: scope,
+          scope,
           reason,
         });
       },
@@ -193,8 +198,11 @@ export class NeteaseApiGateway {
       loginScope,
     } = options;
     const api = await this.loadApi();
-    // 在调度前定好 IP 归属：限流发生时要按同一个 scope 刷新 IP，两处必须一致。
+    // 限流按扫码会话、凭据或匿名玩家分别记账。
     const ipScope = this.ipScopes.resolveIpScope(cookie, loginScope, names);
+    // 队列会跨连接调度。地址在入队前随本次取号确定，不从唤醒队列的请求上读取。
+    const anonymous = isAnonymousMusicScope(ipScope);
+    const realIP = anonymous ? undefined : currentNeteaseOwnerIp();
     let hasEndpoint = false;
     let lastErrorResponse: ApiResponse | undefined;
     let lastError: unknown;
@@ -204,9 +212,9 @@ export class NeteaseApiGateway {
       hasEndpoint = true;
       try {
         return await this.invokeApiEndpoint(fn as ApiFunction, params, cookie, {
-          randomCNIP,
+          randomCNIP: anonymous && randomCNIP,
           includeAnonymousCookie,
-          loginScope,
+          realIP,
           ipScope,
         });
       } catch (error) {
@@ -325,21 +333,16 @@ export class NeteaseApiGateway {
     cookie: string | Record<string, unknown> | undefined,
     route: EndpointRoute
   ): Record<string, unknown> {
-    const { randomCNIP, includeAnonymousCookie, loginScope, ipScope } = route;
-    const rawCookie =
-      typeof cookie === "object" && cookie !== null && "netease" in cookie
-        ? cookie.netease
-        : cookie;
+    const { randomCNIP, includeAnonymousCookie, ipScope } = route;
+    const rawCookie = this.ipScopes.platformCookie(cookie);
     const requestCookie = rawCookie ?? (includeAnonymousCookie ? this.anonymousCookie : undefined);
-    // scope 由调用方在调度前算好并透传：限流发生时要按同一个 scope 刷新 IP，两处必须一致。
-    const scope = ipScope ?? this.ipScopes.resolveIpScope(cookie, loginScope);
+    const realIP = randomCNIP ? this.ipScopes.ensureScopeIp(ipScope) : route.realIP;
     return {
       ...params,
       // 始终显式传入 cookie，阻止 Enhanced API 从进程环境变量 NETEASE_COOKIE 偷读旧凭据。
       cookie: requestCookie ?? {},
-      // 伪装 IP 按 scope 稳定：同一玩家、同一凭证在各自作用域内复用同一个 IP，不同玩家各持一个，
-      // 避免全部请求把配额挤在同一个出口上。
-      ...(randomCNIP ? { realIP: this.ipScopes.ensureScopeIp(scope) } : {}),
+      // 没有可信的号主地址时不声称来源，尤其不能使用触发这次点歌的听众地址。
+      ...(realIP ? { realIP } : {}),
       randomCNIP,
     };
   }

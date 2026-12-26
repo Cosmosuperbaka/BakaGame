@@ -278,7 +278,8 @@ describe("网易云检索与歌单", () => {
       loadApi: async () => ({
         cloudsearch: async (params: Record<string, unknown>) => {
           expect(params.cookie).toBe("MUSIC_U=test");
-          expect(params.randomCNIP).toBe(true);
+          expect(params.randomCNIP).toBe(false);
+          expect(params.realIP).toBeUndefined();
           calls.push("cloudsearch");
           return {
             body: {

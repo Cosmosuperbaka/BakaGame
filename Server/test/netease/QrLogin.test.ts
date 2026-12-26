@@ -1,5 +1,6 @@
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { NeteaseMusicProvider } from "../../src/infrastructure/music/netease/NeteaseMusicProvider";
+import { withNeteaseOwnerIp } from "../../src/infrastructure/music/MusicIpScope";
 import { fakeFetch } from "../support/Fetch";
 
 describe("扫码登录", () => {
@@ -120,7 +121,7 @@ describe("扫码登录", () => {
     ]);
   });
 
-  test("扫码登录全链路共用同一 CN 出口 IP 且登录后凭证继续复用", async () => {
+  test("扫码全链路固定建码人的地址，登录后跟随该账号当前访问地址", async () => {
     const requests: Array<{ endpoint: string; cookie: unknown; realIP: unknown }> = [];
     const record = (endpoint: string, params: Record<string, unknown>) => {
       requests.push({ endpoint, cookie: params.cookie, realIP: params.realIP });
@@ -165,23 +166,27 @@ describe("扫码登录", () => {
       }),
     });
 
-    await provider.createQrLogin();
-    await provider.checkQrLogin("session-key");
-    // 登录后使用同一凭证的普通请求
-    await provider.search("登录后请求", 20, "MUSIC_U=session-cookie");
+    await withNeteaseOwnerIp("192.0.2.10", () => provider.createQrLogin());
+    await withNeteaseOwnerIp("192.0.2.20", () => provider.checkQrLogin("session-key"));
+    await withNeteaseOwnerIp("192.0.2.20", () =>
+      provider.search("登录后请求", 20, "MUSIC_U=session-cookie")
+    );
 
     const loginChain = requests.filter((entry) => entry.endpoint !== "cloudsearch");
-    const ips = new Set(loginChain.map((entry) => String(entry.realIP)));
-    // 二维码创建、轮询、设备上报、状态校验必须共用同一个出口 IP：
-    // 历史实现里 login_status 显式关闭 realIP，导致登录态一建立就与登录 IP 脱钩而失效。
-    expect(ips.size).toBe(1);
-    expect(loginChain.every((entry) => entry.realIP !== undefined)).toBe(true);
-
-    const postLogin = requests.find((entry) => entry.endpoint === "cloudsearch");
-    expect(String(postLogin?.realIP)).toBe([...ips][0]);
+    expect(loginChain.map(({ endpoint }) => endpoint)).toEqual(
+      expect.arrayContaining([
+        "login_qr_key",
+        "login_qr_create",
+        "login_qr_check",
+        "deviceinfo_center_upload",
+        "login_status",
+      ])
+    );
+    expect(loginChain.every((entry) => entry.realIP === "192.0.2.10")).toBe(true);
+    expect(requests.find((entry) => entry.endpoint === "cloudsearch")?.realIP).toBe("192.0.2.20");
   });
 
-  test("不同登录凭证使用互不相同的稳定 IP", async () => {
+  test("不同账号各用本人的 IP", async () => {
     const byCookie = new Map<string, string[]>();
     const provider = new NeteaseMusicProvider({
       minRequestIntervalMs: 0,
@@ -196,16 +201,13 @@ describe("扫码登录", () => {
       }),
     });
 
-    await provider.search("甲一", 20, "MUSIC_U=alpha");
-    await provider.search("甲二", 20, "MUSIC_U=alpha");
-    await provider.search("乙一", 20, "MUSIC_U=beta");
-
-    const alpha = byCookie.get("MUSIC_U=alpha") ?? [];
-    const beta = byCookie.get("MUSIC_U=beta") ?? [];
-    expect(alpha).toHaveLength(2);
-    expect(alpha[0]).toBe(alpha[1]);
-    expect(beta).toHaveLength(1);
-    expect(alpha[0]).not.toBe(beta[0]);
+    await withNeteaseOwnerIp("192.0.2.1", async () => {
+      await provider.search("甲一", 20, "MUSIC_U=alpha");
+      await provider.search("甲二", 20, "MUSIC_U=alpha");
+    });
+    await withNeteaseOwnerIp("192.0.2.2", () => provider.search("乙一", 20, "MUSIC_U=beta"));
+    expect(byCookie.get("MUSIC_U=alpha")).toEqual(["192.0.2.1", "192.0.2.1"]);
+    expect(byCookie.get("MUSIC_U=beta")).toEqual(["192.0.2.2"]);
   });
 
   test("支持自定义登录设备名称并在扫码登录成功时自动上报", async () => {
@@ -410,9 +412,9 @@ describe("扫码登录", () => {
       }),
     });
 
-    const qrA = await provider.createQrLogin();
+    const qrA = await withNeteaseOwnerIp("192.0.2.11", () => provider.createQrLogin());
     // 后发起者：旧实现在这一步就把 A 的会话 scope 覆盖掉
-    const qrB = await provider.createQrLogin();
+    const qrB = await withNeteaseOwnerIp("192.0.2.22", () => provider.createQrLogin());
     const resultA = await provider.checkQrLogin(qrA.key);
     const resultB = await provider.checkQrLogin(qrB.key);
 
@@ -431,11 +433,15 @@ describe("扫码登录", () => {
     expect(ipOf("create", qrA.key)[0]).toBe(ipA);
     expect(ipOf("create", qrB.key)[0]).toBe(ipB);
     // 两轮会话互不串号
-    expect(ipA).not.toBe(ipB);
+    expect([ipA, ipB]).toEqual(["192.0.2.11", "192.0.2.22"]);
 
     // 登录完成后用各自凭证发起普通请求，应继续复用自己登录时的那个 IP
-    await provider.search("歌曲甲", 20, `MUSIC_U=session-${qrA.key}`);
-    await provider.search("歌曲乙", 20, `MUSIC_U=session-${qrB.key}`);
+    await withNeteaseOwnerIp("192.0.2.11", () =>
+      provider.search("歌曲甲", 20, `MUSIC_U=session-${qrA.key}`)
+    );
+    await withNeteaseOwnerIp("192.0.2.22", () =>
+      provider.search("歌曲乙", 20, `MUSIC_U=session-${qrB.key}`)
+    );
     const searches = calls.filter((call) => call.endpoint === "search");
     expect(searches[0]?.realIP).toBe(ipA);
     expect(searches[1]?.realIP).toBe(ipB);

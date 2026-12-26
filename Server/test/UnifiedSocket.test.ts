@@ -13,6 +13,7 @@ import {
 import { WhoIsFakerService } from "../src/application/WhoIsFakerService";
 import type { AppEnv } from "../src/config/Env";
 import { EventLogger } from "../src/infrastructure/EventLogger";
+import { currentNeteaseOwnerIp } from "../src/infrastructure/music/MusicIpScope";
 import { CEEPayloadSchemas } from "../src/shared/CEE";
 import { SonGuessrPayloadSchemas } from "../src/shared/SonGuessr";
 import { WhoIsFakerPayloadSchemas } from "../src/shared/WhoIsFaker";
@@ -44,9 +45,13 @@ const start = (overrides: Partial<AppEnv> = {}) => {
   return { port, stop: () => started.stop(true) };
 };
 
-const openSocket = (port: number, path = "/api/ws") =>
+const openSocket = (port: number, path = "/api/ws", headers?: Record<string, string>) =>
   new Promise<WebSocket>((resolve, reject) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+    const url = `ws://127.0.0.1:${port}${path}`;
+    // Bun 可给握手附加请求头，浏览器版 WebSocket 的声明只列出子协议参数。
+    const socket = headers
+      ? new WebSocket(url, { headers } as unknown as string[])
+      : new WebSocket(url);
     socket.addEventListener("open", () => resolve(socket));
     socket.addEventListener("error", () => reject(new Error("连接失败")));
   });
@@ -121,6 +126,63 @@ const request = async (socket: WebSocket, type: string, payload: object, roomId?
   send(socket, { id, type, payload, ...(roomId ? { roomId } : {}) });
   return reply;
 };
+
+test("猜歌从握手取得账号主人的地址，其他连接点歌不改写归属", async () => {
+  const seen: Array<string | undefined> = [];
+  const song = new SonGuessrService({
+    musicProvider: {
+      ...provider,
+      getLoginStatus: async (cookie) => {
+        seen.push(currentNeteaseOwnerIp());
+        return { cookie, account: { nickname: "号主" } };
+      },
+      search: async () => {
+        seen.push(currentNeteaseOwnerIp());
+        return [];
+      },
+    },
+  });
+  const logger = new EventLogger(() => {});
+  const { app } = createTestApp({
+    env: baseEnv(),
+    logger,
+    games: { song, faker: new WhoIsFakerService({ eventLogger: logger }) },
+  });
+  const started = app.listen({ hostname: "127.0.0.1", port: 0 });
+  try {
+    const port = started.server!.port!;
+    const owner = await openSocket(port, "/api/ws", {
+      "x-real-ip": "2001:db8::22",
+      "x-forwarded-for": "192.0.2.99",
+    });
+    const listener = await openSocket(port, "/api/ws", { "x-real-ip": "192.0.2.10" });
+    expect(
+      (
+        await request(owner, "song.room.create", {
+          roomId: "1234",
+          name: "测试",
+          visibility: "public",
+          allowSpectators: true,
+          userName: "号主",
+        })
+      ).type
+    ).toBe("ack");
+    expect(
+      (await request(owner, "song.auth.useCookie", { cookie: "MUSIC_U=example" }, "1234")).type
+    ).toBe("ack");
+    expect((await request(listener, "song.room.join", { userName: "听众" }, "1234")).type).toBe(
+      "ack"
+    );
+    expect((await request(listener, "song.music.search", { keyword: "检索" }, "1234")).type).toBe(
+      "ack"
+    );
+    expect(seen).toEqual(["2001:db8::22", "2001:db8::22"]);
+    listener.close();
+    owner.close();
+  } finally {
+    await started.stop(true);
+  }
+});
 
 test("猜歌局内通过统一连接换档，回执交给听众的是可跳转的实际文件票据", async () => {
   const song = new SonGuessrService({

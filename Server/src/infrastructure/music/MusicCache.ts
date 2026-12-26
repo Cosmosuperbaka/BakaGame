@@ -28,6 +28,8 @@ interface MusicCacheOptions {
   now: () => number;
   /** 上游忙态（限流冷却 / 本地排队拥塞）时跳过主动刷新与维护，避免雪崩。 */
   isUpstreamBusy: () => boolean;
+  /** 依赖当前访问身份的加载器不能脱离请求在定时器中重放。按需软刷新仍使用本次调用的加载器。 */
+  canKeepRefresher?: () => boolean;
   /** 后台刷新失败的告警出口；文案由调用方注入，保持各平台自己的日志口径。 */
   onRefreshFailure?: (key: string, error: unknown) => void;
 }
@@ -45,6 +47,7 @@ export class MusicCache {
   private readonly inFlight = new Map<string, Promise<unknown>>();
   private readonly now: () => number;
   private readonly isUpstreamBusy: () => boolean;
+  private readonly canKeepRefresher?: () => boolean;
   private readonly onRefreshFailure?: (key: string, error: unknown) => void;
   private lastUserRequestAt: number;
 
@@ -56,6 +59,7 @@ export class MusicCache {
     });
     this.now = options.now;
     this.isUpstreamBusy = options.isUpstreamBusy;
+    this.canKeepRefresher = options.canKeepRefresher;
     this.onRefreshFailure = options.onRefreshFailure;
     this.lastUserRequestAt = this.now();
     setInterval(() => {
@@ -103,11 +107,15 @@ export class MusicCache {
     if (existing) return cloneMusicPayload(await existing);
 
     const allowNegative = options.cacheNegative !== false;
-    this.refreshers.set(key, {
-      ttlMs,
-      loader,
-      ttlForResult: options.ttlForResult as ((value: unknown) => number) | undefined,
-    });
+    if (this.canKeepRefresher?.() === false) {
+      this.refreshers.delete(key);
+    } else {
+      this.refreshers.set(key, {
+        ttlMs,
+        loader,
+        ttlForResult: options.ttlForResult as ((value: unknown) => number) | undefined,
+      });
+    }
     const request = loader()
       .then((value) => {
         // 负结果不写缓存：上游抖动可能返回空地址 / 空值，一旦落缓存就会被钉死整个 TTL，
@@ -183,7 +191,7 @@ export class MusicCache {
       return;
     }
     const candidates = [...this.cache.entries()]
-      .filter(([, entry]) => now >= entry.softExpireAt)
+      .filter(([key, entry]) => now >= entry.softExpireAt && this.refreshers.has(key))
       .sort(([, left], [, right]) => right.priority + right.hits - (left.priority + left.hits))
       .slice(0, 4);
     await this.refreshExpiredEntries(now, candidates);
@@ -204,10 +212,7 @@ export class MusicCache {
     return runWithAnonymousMusicIpScope(async () => {
       for (const [key, entry] of candidates) {
         const refresher = this.refreshers.get(key);
-        if (!refresher) {
-          this.cache.delete(key);
-          continue;
-        }
+        if (!refresher) continue;
         if (now >= entry.hardExpireAt) this.cache.delete(key);
         await this.refreshCacheEntry(
           key,
