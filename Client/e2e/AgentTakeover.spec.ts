@@ -253,11 +253,14 @@ test.describe("标签页接管", () => {
     await expect(page.locator(".agent-focus-box")).toBeVisible();
     const focused = (await page.locator(".agent-focus-box").boundingBox())!;
     expect(focused.width).toBeGreaterThanOrEqual(box.width);
-    const lobby = (await entering).view;
+    expect((await entering).ok).toBe(true);
     await expect(page).toHaveURL(/\/whoisfaker$/);
-    expect(lobby.path).toBe("/whoisfaker");
 
-    // 大厅：逐字输入与建房都走页面控件。
+    // 点击回执可能早于懒加载完成，拍到的仍是首页。等真实输入框出现后，
+    // 再从 Agent 的视角读取控件，输入与建房仍然只能用它看到的 id。
+    await expect(page.getByPlaceholder("用户名")).toBeVisible();
+    const lobby = (await view(agent)).view;
+    expect(lobby.path).toBe("/whoisfaker");
     const name = requireControl(lobby, /用户名/);
     await act(agent, [{ action: "type", control: name.id, text: "接管玩家", replace: true }]);
     await expect(page.getByPlaceholder("用户名")).toHaveValue("接管玩家");
