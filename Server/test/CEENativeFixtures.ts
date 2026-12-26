@@ -5,7 +5,6 @@ import { CEENativeService } from "../src/application/CEENativeService";
 import type { CEENativeMessage } from "../src/application/CEENativeCommands";
 import {
   CEESearchProvenance,
-  ceeCharacterIdsOf,
   type CEEAntiCheatReviewQueue,
 } from "../src/application/CEEAntiCheatSignals";
 import { AppError } from "../src/domain/Errors";
@@ -175,9 +174,6 @@ export function ceeTestHarness(
       sessionToken: client.token,
       payload,
     } as CEENativeMessage);
-    // 与生产入口同构：检索结果由入口层记进台账，猜测时据此判断「有没有先搜再猜」。
-    if (type === "cee.character.search")
-      provenance.note(client.record.id, ceeCharacterIdsOf(result));
     if (type === "cee.room.create" || type === "cee.room.join" || type === "cee.room.reconnect") {
       const entry = result as CEERoomEnterResult;
       client.token = entry.sessionToken;

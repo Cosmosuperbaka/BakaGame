@@ -28,11 +28,7 @@ import { SlidingWindowRateLimiter } from "../infrastructure/RateLimiter";
 import { CommandQuota } from "./room/CommandTable";
 import { createEvent } from "../transport/Packets";
 import { CEENativeService } from "./CEENativeService";
-import {
-  CEESearchProvenance,
-  ceeCharacterIdsOf,
-  type CEEAntiCheatReviewQueue,
-} from "./CEEAntiCheatSignals";
+import { CEESearchProvenance, type CEEAntiCheatReviewQueue } from "./CEEAntiCheatSignals";
 import { CEERankedService } from "./CEERankedService";
 import type { CEERankedPoolProvider } from "./CEERankedPool";
 import type { CEERankedStore } from "./CEERankedStore";
@@ -136,7 +132,6 @@ export class CEEService implements GameService<CEEClientMessage> {
     maxRequests: CEE_ORIGINAL_ENTER_MAX_PER_WINDOW,
   });
   private readonly searchQuota: CEESearchQuota;
-  private readonly provenance: CEESearchProvenance;
   private readonly entering = new Set<string>();
   private readonly lobbyFanout: LobbyFanout;
   private readonly now: () => number;
@@ -173,11 +168,11 @@ export class CEEService implements GameService<CEEClientMessage> {
   ) {
     this.now = options.now ?? Date.now;
     this.searchQuota = new CEESearchQuota(this.now);
-    this.provenance = new CEESearchProvenance(this.now);
+    const provenance = new CEESearchProvenance(this.now);
     this.directory = new CEERoomDirectory((roomId) => this.native.state.isRoomIdTaken(roomId));
     this.native = new CEENativeService({
       ...options,
-      provenance: this.provenance,
+      provenance,
       isRoomIdReserved: (roomId) => this.directory.isAliasTaken(roomId),
     });
     this.original =
@@ -185,7 +180,7 @@ export class CEEService implements GameService<CEEClientMessage> {
       new CEEOriginalService({ ...options, logger: options.eventLogger });
     this.ranked = new CEERankedService({
       data: options.data,
-      provenance: this.provenance,
+      provenance,
       store: options.rankedStore,
       pool: options.rankedPool,
       resolveName: options.resolveRankedName,
@@ -234,7 +229,6 @@ export class CEEService implements GameService<CEEClientMessage> {
     this.native.unregisterConnection(id);
     this.ranked.unregisterConnection(id);
     this.tournament?.unregisterConnection(id);
-    this.provenance.forget(id);
     this.connections.delete(id);
   }
   async execute(id: string, message: CEEClientMessage): Promise<unknown> {
@@ -264,13 +258,7 @@ export class CEEService implements GameService<CEEClientMessage> {
     connection: ConnectionRecord,
     message: CEEClientMessage
   ): Promise<unknown> {
-    if (isCEERankedMessage(message)) {
-      const result = await this.ranked.execute(connection, message);
-      // 排位检索与增强房共用台账：猜测时的「先搜后猜」判据要能查到这次检索。
-      if (message.type === "cee.ranked.characterSearch")
-        this.provenance.note(connection.id, ceeCharacterIdsOf(result));
-      return result;
-    }
+    if (isCEERankedMessage(message)) return this.ranked.execute(connection, message);
     if (isCEETournamentMessage(message)) {
       if (!this.tournament) throw new AppError("TOURNAMENT_DISABLED", "锦标赛没有开启");
       return this.tournament.execute(connection, message);
@@ -309,11 +297,7 @@ export class CEEService implements GameService<CEEClientMessage> {
       }
     }
     try {
-      const result = await this.native.execute(id, message);
-      // 检索台账只在增强房登记：原版房的答案与猜测在上游，本端拿不到可判定的对局。
-      if (message.type === "cee.character.search")
-        this.provenance.note(connection.id, ceeCharacterIdsOf(result));
-      return result;
+      return await this.native.execute(id, message);
     } finally {
       this.broadcastLobby();
     }

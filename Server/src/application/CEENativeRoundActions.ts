@@ -1,4 +1,3 @@
-import type { CEEGuess, ConnectionRecord } from "../shared/Index";
 import { AppError } from "../domain/Errors";
 import type { CEEPlayerRecord, CEERoom } from "../domain/CEEModel";
 import {
@@ -26,7 +25,7 @@ export interface CEENativeContext {
   readonly imageHints: CEEImageHints;
   readonly now: () => number;
   readonly random: () => number;
-  /** 检索台账由入口层持有，这里只读。 */
+  /** 同一连接按席位取最近命中的检索结果。 */
   readonly provenance?: CEESearchProvenance;
   /** 同局同一动作由发起时的席位与连接占位，旧请求不能挡住回座者。 */
   readonly inFlight: Map<string, CEENativeSeat>;
@@ -140,6 +139,10 @@ export async function submitCEEGuess(
   const key = `guess:${round.id}:${unit.id}:${syncRound}:${attempts}`;
   const release = holdAction(ctx, key, at, "队伍猜测正在提交");
   try {
+    // 取资料时仍可能有检索返回或身份变化，受理后不能倒填这次猜测的来源。
+    const source = ctx.provenance?.match(connection.id, id, player);
+    const userId = connection.account?.userId ?? null;
+    const clientType = ceeClientTypeOf(connection.clientChannel);
     const loaded = round.characters.get(id) ?? (await ctx.data.getCharacter(id, round.settings));
     if (!ctx.state.isCurrentSeat(at) || room.round !== round)
       throw new AppError("ROUND_CANCELLED", "本局已经结束");
@@ -151,35 +154,21 @@ export async function submitCEEGuess(
     const character = round.characters.get(id) ?? structuredClone(loaded);
     const guess = applyCEEGuess(room, player, character, ctx.now());
     round.characters.set(id, character);
-    noteGuessSignal(ctx, connection, room, guess, unit.attempts, id);
+    if (source)
+      ctx.state.recording.noteGuessSignal(room.id, {
+        guessId: guess.id,
+        playerId: guess.playerId,
+        userId,
+        attempts: unit.attempts,
+        clientType,
+        searchedAt: source.at,
+        searchMatched: source.matched,
+        correct: guess.correct,
+        createdAt: guess.createdAt,
+      });
   } finally {
     release();
   }
-}
-/**
- * 登记本条猜测的服务端可观测切片：谁在猜、第几次、从哪个平台、猜之前有没有检索过。
- * 检索台账按连接记，同一玩家换连接后旧台账不跟着走——那是「同一个人」的判定，不是本特征要问的。
- */
-function noteGuessSignal(
-  ctx: CEENativeContext,
-  connection: ConnectionRecord,
-  room: CEERoom,
-  guess: CEEGuess,
-  attempts: number,
-  characterId: number
-): void {
-  if (!ctx.provenance) return;
-  const { at, matched } = ctx.provenance.match(connection.id, characterId);
-  ctx.state.recording.noteGuessSignal(room.id, {
-    guessId: guess.id,
-    playerId: guess.playerId,
-    attempts,
-    clientType: ceeClientTypeOf(connection.clientChannel),
-    searchedAt: at,
-    searchMatched: matched,
-    correct: guess.correct,
-    createdAt: guess.createdAt,
-  });
 }
 export async function requestCEEImageHint(
   ctx: CEENativeContext,

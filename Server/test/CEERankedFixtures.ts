@@ -1,7 +1,7 @@
 // ==================== 排位应用服务测试夹具 ====================
 // 假时钟 + 手动计时器：所有时间驱动的规则（读秒、局间、人机出手、离线判负、写库重试）
 // 都由 `advance` 推进，测试里不出现真实的 sleep。
-import { CEESearchProvenance, ceeCharacterIdsOf } from "../src/application/CEEAntiCheatSignals";
+import { CEESearchProvenance } from "../src/application/CEEAntiCheatSignals";
 import { CEERankedService } from "../src/application/CEERankedService";
 import type { CEERankedBotSample } from "../src/application/CEERankedHandicap";
 import {
@@ -364,15 +364,11 @@ export function rankedHarness(options: RankedHarnessOptions = {}) {
     type: T,
     payload: CEERankedPayload<T>
   ): Promise<CEERankedResponse<T>> => {
-    const result = await service.execute(client.record, {
+    return service.execute(client.record, {
       id: crypto.randomUUID(),
       type,
       payload,
     });
-    // 与统一入口同构：排位检索的结果由入口层记进台账，猜测时据此判断「有没有先搜再猜」。
-    if (type === "cee.ranked.characterSearch")
-      provenance.note(client.record.id, ceeCharacterIdsOf(result));
-    return result;
   };
 
   const states = (client: RankedClient): CEERankedState[] =>

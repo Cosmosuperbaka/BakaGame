@@ -33,6 +33,7 @@ const trusted = (id: string): CEETestIdentity => ({
 const signal = (patch: Partial<CEEGuessSignal> & Pick<CEEGuessSignal, "guessId" | "createdAt">) =>
   ({
     playerId: "p-1",
+    userId: "u-1",
     attempts: 1,
     clientType: "desktop",
     searchedAt: 0,

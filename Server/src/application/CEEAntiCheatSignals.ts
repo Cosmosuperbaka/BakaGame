@@ -14,10 +14,12 @@ export type CEEGuessClientType = "web" | "desktop" | "mobile";
 export interface CEEGuessSignal {
   guessId: string;
   playerId: string;
+  /** 受理猜测时连接上的登录身份，仅供服务端归属复核。 */
+  userId: string | null;
   /** 本局第几次猜测（队伍共享的次数，取提交时的值）。 */
   attempts: number;
   clientType: CEEGuessClientType;
-  /** 该次猜测前同一连接最近一次角色检索的时刻；从未检索为 `null`。 */
+  /** 受理时最近一次命中该候选的检索时间。未命中取最近一次角色查询，窗口内无查询为 null。 */
   searchedAt: number | null;
   /** 那次检索返回的候选里是否包含本次猜的角色 ID。 */
   searchMatched: boolean;
@@ -27,46 +29,75 @@ export interface CEEGuessSignal {
 
 /** 检索过的连接上限：超出后淘汰最久没有检索的连接，防止按需扩张内存。 */
 export const CEE_SEARCH_PROVENANCE_MAX = 20_000;
-/** 每次检索只保留有限个候选 ID；检索一页最多几十条，留足余量。 */
+/** 每条连接在所有来源合计保留的候选数。 */
 export const CEE_SEARCH_RESULT_IDS_MAX = 256;
+/** 与客户端只读查询的复用时长一致。空列表也按页封顶。 */
+export const CEE_SEARCH_REUSE_MS = 5 * 60_000;
+const CEE_SEARCH_PAGES_MAX = 16;
+
+interface SearchPage {
+  owner: symbol;
+  at: number;
+  ids: number[];
+}
 
 /**
- * 按连接记「最近一次角色检索」的台账。
- *
- * 「无搜索直接猜」是最硬的一条特征：客户端 UI 只能从搜索下拉里选人，正常路径必然是
- * `search → select → guess`。脚本可以伪造一次 search，但要多一次往返，而且关键词与最终
- * `characterId` 常常对不上——所以这里连「结果里有没有这个 ID」一起记。
+ * 同一连接按增强房席位或排位系列赛隔离。客户端可能复用较早的候选，查询也会乱序返回，
+ * 因此只保留最近几页的编号和返回时刻。弱映射避免台账延长房间、账号或系列赛的生命周期。
  */
 export class CEESearchProvenance {
-  private readonly last = new Map<string, { at: number; ids: Set<number> }>();
+  private readonly recent = new Map<string, SearchPage[]>();
+  private readonly owners = new WeakMap<object, symbol>();
   constructor(
     private readonly now: () => number = Date.now,
     private readonly maxKeys: number = CEE_SEARCH_PROVENANCE_MAX
   ) {}
-  note(connectionId: string, ids: readonly number[]): void {
-    // 先摘掉旧条目：更新不占新名额，且 Map 的迭代序随之刷新为「最近一次检索」，淘汰的才是最久没动的。
-    this.last.delete(connectionId);
-    while (this.last.size >= this.maxKeys) {
-      const oldest = this.last.keys().next().value;
-      if (oldest === undefined) break;
-      this.last.delete(oldest);
+  note(connectionId: string, ids: readonly number[], scope: object = this): void {
+    const at = this.now();
+    const owner = this.owners.get(scope) ?? Symbol();
+    this.owners.set(scope, owner);
+    const pages = this.recent.get(connectionId) ?? [];
+    pages.unshift({ owner, at, ids: ids.slice(0, CEE_SEARCH_RESULT_IDS_MAX) });
+    let remaining = CEE_SEARCH_RESULT_IDS_MAX;
+    let kept = 0;
+    for (const page of pages) {
+      if (at - page.at > CEE_SEARCH_REUSE_MS || !remaining || kept >= CEE_SEARCH_PAGES_MAX) break;
+      if (page.ids.length > remaining) page.ids.length = remaining;
+      remaining -= page.ids.length;
+      kept++;
     }
-    this.last.set(connectionId, {
-      at: this.now(),
-      ids: new Set(ids.slice(0, CEE_SEARCH_RESULT_IDS_MAX)),
-    });
+    pages.length = kept;
+    // 先摘掉旧条目：更新不占新名额，且 Map 的迭代序随之刷新为「最近一次检索」，淘汰的才是最久没动的。
+    this.recent.delete(connectionId);
+    while (this.recent.size >= this.maxKeys) {
+      const oldest = this.recent.keys().next().value;
+      if (oldest === undefined) break;
+      this.recent.delete(oldest);
+    }
+    this.recent.set(connectionId, pages);
   }
   /** 只读，不消费：一次检索后连猜几个候选是正常玩法，不该被当成绕过。 */
-  match(connectionId: string, characterId: number): { at: number | null; matched: boolean } {
-    const held = this.last.get(connectionId);
-    if (!held) return { at: null, matched: false };
-    return { at: held.at, matched: held.ids.has(characterId) };
+  match(
+    connectionId: string,
+    characterId: number,
+    scope: object = this
+  ): { at: number | null; matched: boolean } {
+    const owner = this.owners.get(scope);
+    const now = this.now();
+    let latest: number | null = null;
+    for (const page of this.recent.get(connectionId) ?? []) {
+      if (now - page.at > CEE_SEARCH_REUSE_MS) break;
+      if (page.owner !== owner) continue;
+      latest ??= page.at;
+      if (page.ids.includes(characterId)) return { at: page.at, matched: true };
+    }
+    return { at: latest, matched: false };
   }
   forget(connectionId: string): void {
-    this.last.delete(connectionId);
+    this.recent.delete(connectionId);
   }
   get trackedConnections(): number {
-    return this.last.size;
+    return this.recent.size;
   }
 }
 
@@ -89,7 +120,7 @@ export const ceeClientTypeOf = (proof?: ClientChannelProof): CEEGuessClientType 
 export const CEE_CV_SUSPICIOUS = 0.1;
 /** 至少几条猜测才谈得上节奏；两条以下的 CV 没有统计意义。 */
 export const CEE_CV_MIN_SAMPLES = 4;
-/** 无检索猜测占比达到该值即加分（正常玩家必然是先搜再猜）。 */
+/** 无检索猜测占比达到该值即加分。记录有窗口与容量上限，不能单凭缺失判定作弊。 */
 export const CEE_NO_SEARCH_RATIO_SUSPICIOUS = 0.8;
 /** 至少几条猜测才谈得上「全部落空」；一两次可能只是翻了上一页的结果。 */
 export const CEE_UNMATCHED_MIN_GUESSES = 3;
@@ -100,7 +131,7 @@ export interface CEEUnitFeatures {
   /** 间隔变异系数，样本不足为 `null`。 */
   cv: number | null;
   noSearchGuesses: number;
-  /** 检索过、但那次检索的候选里没有本次角色 ID 的次数（伪造检索）。 */
+  /** 有检索记录、但留存候选中未找到本次角色 ID 的次数。 */
   unmatchedSearches: number;
   guesses: number;
   /** 首猜即中：人类极低，跨局偏高的脚本会命中这一条。 */

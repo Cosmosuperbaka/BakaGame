@@ -21,7 +21,11 @@ import type { CEERankedGame, CEERankedSeatIndex } from "../domain/CEERankedGame"
 import type { CEEDataProvider } from "../infrastructure/CEEData";
 import type { EventLogger } from "../infrastructure/EventLogger";
 import { createEvent } from "../transport/Packets";
-import { ceeClientTypeOf, type CEESearchProvenance } from "./CEEAntiCheatSignals";
+import {
+  ceeCharacterIdsOf,
+  ceeClientTypeOf,
+  type CEESearchProvenance,
+} from "./CEEAntiCheatSignals";
 import { requireCEEClientAdmission } from "./CEEClientAdmission";
 import { CEERankedHandicap } from "./CEERankedHandicap";
 import { CEE_RANKED_REMATCH_COOLDOWN_MS } from "./CEERankedQueue";
@@ -111,8 +115,8 @@ export class CEERankedService {
   private readonly settler: CEERankedSettler;
   private readonly matchmaker: CEERankedMatchmaker;
 
-  /** 连接 → 账号：断开时据此解绑。 */
-  private readonly attachedBy = new Map<string, string>();
+  /** 连接 → 本次绑定。换端后再切回也不能恢复旧绑定尚未返回的查询。 */
+  private readonly attachedBy = new Map<string, { userId: string }>();
   /** 每局同一账号只受理一手在途猜测。连接失去绑定时撤销占位，新连接无需等旧请求返回。 */
   private readonly guessing = new Map<string, { game: CEERankedGame }>();
   private closed = false;
@@ -175,7 +179,8 @@ export class CEERankedService {
 
   unregisterConnection(connectionId: string): void {
     this.ctx.connections.delete(connectionId);
-    const userId = this.attachedBy.get(connectionId);
+    this.provenance.forget(connectionId);
+    const userId = this.attachedBy.get(connectionId)?.userId;
     if (userId === undefined) return;
     if (this.ctx.attachment.get(userId) !== connectionId) return;
     this.ctx.attachment.delete(userId);
@@ -269,17 +274,12 @@ export class CEERankedService {
         return this.profiles.history(userId, message.payload.before);
       case "cee.ranked.leaderboard":
         return this.profiles.leaderboard(userId);
-      case "cee.ranked.characterSearch": {
-        this.requireInSeries(userId);
-        return runCEEDataCommand(this.data, "cee.character.search", message.payload);
-      }
+      case "cee.ranked.characterSearch":
+      case "cee.ranked.subjectCharacters":
+        return this.searchCandidates(userId, connection, message);
       case "cee.ranked.subjectSearch": {
         this.requireInSeries(userId);
         return runCEEDataCommand(this.data, "cee.subject.search", message.payload);
-      }
-      case "cee.ranked.subjectCharacters": {
-        this.requireInSeries(userId);
-        return runCEEDataCommand(this.data, "cee.subject.characters", message.payload);
       }
       case "cee.ranked.characterImage": {
         // 结果页逐局回看答案与双方猜测也要取图：结算后的那场仍算在内，检索命令则不放行。
@@ -294,6 +294,32 @@ export class CEERankedService {
         );
       }
     }
+  }
+
+  private async searchCandidates(
+    userId: string,
+    connection: ConnectionRecord,
+    message: Extract<
+      CEERankedMessage,
+      { type: "cee.ranked.characterSearch" | "cee.ranked.subjectCharacters" }
+    >
+  ) {
+    const runtime = this.requireInSeries(userId);
+    const binding = this.attachedBy.get(connection.id);
+    const result =
+      message.type === "cee.ranked.characterSearch"
+        ? await runCEEDataCommand(this.data, "cee.character.search", message.payload)
+        : await runCEEDataCommand(this.data, "cee.subject.characters", message.payload);
+    if (
+      !this.closed &&
+      binding &&
+      this.attachedBy.get(connection.id) === binding &&
+      this.ctx.connections.get(connection.id) === connection &&
+      this.ctx.seriesByUser.get(userId) === runtime &&
+      runtime.series.phase !== "settled"
+    )
+      this.provenance.note(connection.id, ceeCharacterIdsOf(result), runtime);
+    return result;
   }
 
   // ==================== 绑定与视图 ====================
@@ -331,7 +357,7 @@ export class CEERankedService {
       this.guessing.delete(userId);
     }
     this.ctx.attachment.set(userId, connection.id);
-    this.attachedBy.set(connection.id, userId);
+    if (previous !== connection.id) this.attachedBy.set(connection.id, { userId });
     const runtime = this.ctx.seriesByUser.get(userId);
     if (!runtime || runtime.series.phase === "settled") return;
     const seat = this.seatOf(runtime, userId);
@@ -350,9 +376,9 @@ export class CEERankedService {
   }
 
   /** 命令要求账号正在打一场未结束的系列赛。 */
-  private requireInSeries(userId: string): void {
+  private requireInSeries(userId: string): CEERankedSeriesRuntime {
     const runtime = this.ctx.seriesByUser.get(userId);
-    if (runtime && runtime.series.phase !== "settled") return;
+    if (runtime && runtime.series.phase !== "settled") return runtime;
     throw new AppError("INVALID_PHASE", "排位搜索只在系列赛进行中可用");
   }
 
@@ -495,7 +521,8 @@ export class CEERankedService {
     const clientType = ceeClientTypeOf(connection.clientChannel);
     const { at: searchedAt, matched: searchMatched } = this.provenance.match(
       connection.id,
-      characterId
+      characterId,
+      runtime
     );
     const claim = { game };
     this.guessing.set(userId, claim);

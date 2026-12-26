@@ -7,7 +7,11 @@ import type { CEERoom } from "../domain/CEEModel";
 import { tickCEERound } from "../domain/CEERound";
 import type { CEEDataProvider } from "../infrastructure/CEEData";
 import { CEEImageHints } from "../infrastructure/CEEImageHints";
-import type { CEEAntiCheatReviewQueue, CEESearchProvenance } from "./CEEAntiCheatSignals";
+import {
+  ceeCharacterIdsOf,
+  type CEEAntiCheatReviewQueue,
+  type CEESearchProvenance,
+} from "./CEEAntiCheatSignals";
 import {
   createCEENativeCommands,
   type CEENativeDispatcher,
@@ -75,6 +79,7 @@ export class CEENativeService {
     this.state.registerConnection(connection);
   }
   unregisterConnection(connectionId: string) {
+    this.dispatcher.deps.provenance?.forget(connectionId);
     this.state.unregisterConnection(connectionId);
     this.rescheduleAll();
   }
@@ -118,21 +123,28 @@ export class CEENativeService {
     const connection = this.state.connections.getConnection(connectionId);
     // 命令是否进了房间要到身份确认之后才知道：确认失败的请求不发布、不重排，
     // 确认之后无论成功、被守卫拒绝还是处理中抛错，都要发布并重排定时器。
-    let seated: CEERoom | undefined;
+    let seated: ReturnType<CEENativeService["resolveSeat"]> | undefined;
     const dispatcher: CEENativeDispatcher = {
       ...this.dispatcher,
       resolveSeat: (target, command) => {
         const resolved = this.resolveSeat(target, command);
-        seated = resolved.room;
+        seated = resolved;
         return resolved;
       },
     };
     try {
-      return (await dispatchCommand(dispatcher, connection, message)) ?? {};
+      const result = (await dispatchCommand(dispatcher, connection, message)) ?? {};
+      if (
+        seated &&
+        (message.type === "cee.character.search" || message.type === "cee.subject.characters") &&
+        this.state.isCurrentSeat({ ...seated, connection })
+      )
+        dispatcher.deps.provenance?.note(connectionId, ceeCharacterIdsOf(result), seated.seat);
+      return result;
     } finally {
       if (seated) {
-        this.state.publishRoom(seated);
-        this.schedule(seated);
+        this.state.publishRoom(seated.room);
+        this.schedule(seated.room);
       }
     }
   }
