@@ -57,7 +57,12 @@ function RoomShellDemo({ chatBadge }: { chatBadge?: number }) {
       }
       chat={
         <ChatColumn>
-          <ChatPanel messages={SAMPLE_MESSAGES} players={SAMPLE_PLAYERS} myPlayerId="p1" onSendMessage={() => {}} />
+          <ChatPanel
+            messages={SAMPLE_MESSAGES}
+            players={SAMPLE_PLAYERS}
+            myPlayerId="p1"
+            onSendMessage={() => {}}
+          />
         </ChatColumn>
       }
       drawers={[
@@ -78,7 +83,14 @@ function RoomShellDemo({ chatBadge }: { chatBadge?: number }) {
           title: "聊天",
           closeFrom: "xl",
           badge: chatBadge,
-          content: <ChatPanel messages={SAMPLE_MESSAGES} players={SAMPLE_PLAYERS} myPlayerId="p1" onSendMessage={() => {}} />,
+          content: (
+            <ChatPanel
+              messages={SAMPLE_MESSAGES}
+              players={SAMPLE_PLAYERS}
+              myPlayerId="p1"
+              onSendMessage={() => {}}
+            />
+          ),
         },
       ]}
     />

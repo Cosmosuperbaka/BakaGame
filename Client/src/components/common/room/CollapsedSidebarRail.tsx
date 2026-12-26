@@ -48,11 +48,7 @@ export function CollapsedSidebarRail({
           <span className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center">
             <Icon className="h-5 w-5" aria-hidden="true" />
             {badge === undefined ? null : (
-              <UnreadBadge
-                count={unread}
-                ringClass="ring-panel"
-                className="right-0.5 top-0.5"
-              />
+              <UnreadBadge count={unread} ringClass="ring-panel" className="right-0.5 top-0.5" />
             )}
           </span>
           <span className="font-ui text-xs font-medium" style={{ writingMode: "vertical-rl" }}>

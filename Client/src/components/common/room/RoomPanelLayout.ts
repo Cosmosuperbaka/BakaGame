@@ -240,10 +240,14 @@ export function resolveEffectiveWidths(
     [playerRem, chatRem] = shrinkExpandedPair(playerRem, chatRem, available);
   } else if (playerOpen) {
     const other = mounted.chat ? COLLAPSED_RAIL_REM : 0;
-    playerRem = roundRem(clamp(playerRem, playerSpec.minRem, Math.max(playerSpec.minRem, available - other)));
+    playerRem = roundRem(
+      clamp(playerRem, playerSpec.minRem, Math.max(playerSpec.minRem, available - other))
+    );
   } else if (chatOpen) {
     const other = mounted.player ? COLLAPSED_RAIL_REM : 0;
-    chatRem = roundRem(clamp(chatRem, chatSpec.minRem, Math.max(chatSpec.minRem, available - other)));
+    chatRem = roundRem(
+      clamp(chatRem, chatSpec.minRem, Math.max(chatSpec.minRem, available - other))
+    );
   }
 
   const chatOccupied = mounted.chat ? chatRem : 0;
@@ -251,9 +255,7 @@ export function resolveEffectiveWidths(
   return {
     playerRem,
     chatRem,
-    maxPlayerRem: roundRem(
-      clamp(available - chatOccupied, playerSpec.minRem, playerSpec.maxRem)
-    ),
+    maxPlayerRem: roundRem(clamp(available - chatOccupied, playerSpec.minRem, playerSpec.maxRem)),
     maxChatRem: roundRem(clamp(available - playerOccupied, chatSpec.minRem, chatSpec.maxRem)),
   };
 }
@@ -394,9 +396,15 @@ export function stepKeyboardSide(
   }
   if (key === growKey) {
     if (slot.collapsed) {
-      return { widthRem: roundRem(clamp(slot.widthRem, spec.minRem, effectiveMax)), collapsed: false };
+      return {
+        widthRem: roundRem(clamp(slot.widthRem, spec.minRem, effectiveMax)),
+        collapsed: false,
+      };
     }
-    return { widthRem: roundRem(clamp(slot.widthRem + step, spec.minRem, effectiveMax)), collapsed: false };
+    return {
+      widthRem: roundRem(clamp(slot.widthRem + step, spec.minRem, effectiveMax)),
+      collapsed: false,
+    };
   }
   if (key === shrinkKey) {
     if (slot.collapsed) return null;

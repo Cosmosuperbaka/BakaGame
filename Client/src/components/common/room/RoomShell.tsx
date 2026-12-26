@@ -83,11 +83,7 @@ export function PlayerColumn({
   const ctx = useContext(RoomSidebarContext);
   const slot = useRoomSidebarSlot("player");
   const reducedMotion = Boolean(useReducedMotion());
-  const targetWidth = ctx
-    ? slot.collapsed
-      ? COLLAPSED_RAIL_WIDTH
-      : slot.width
-    : width;
+  const targetWidth = ctx ? (slot.collapsed ? COLLAPSED_RAIL_WIDTH : slot.width) : width;
 
   return (
     <motion.aside
@@ -174,7 +170,9 @@ interface DragSession {
 const readContainerWidthRem = (element: HTMLElement): number => {
   const widthPx = element.getBoundingClientRect().width;
   if (widthPx <= 0) return 0;
-  const rootFontSize = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize);
+  const rootFontSize = Number.parseFloat(
+    window.getComputedStyle(document.documentElement).fontSize
+  );
   const pxPerRem = Number.isFinite(rootFontSize) && rootFontSize > 0 ? rootFontSize : 19.2;
   return widthPx / pxPerRem;
 };
@@ -314,7 +312,8 @@ export function RoomShell({
   );
 
   const effective = useMemo(
-    () => resolveEffectiveWidths(displayState, containerWidthRem, { player: hasPlayer, chat: hasChat }),
+    () =>
+      resolveEffectiveWidths(displayState, containerWidthRem, { player: hasPlayer, chat: hasChat }),
     [displayState, containerWidthRem, hasPlayer, hasChat]
   );
 
@@ -337,7 +336,13 @@ export function RoomShell({
       dragRef.current = session;
       setDragSession(session);
     },
-    [effective.chatRem, effective.maxChatRem, effective.maxPlayerRem, effective.playerRem, savedLayout]
+    [
+      effective.chatRem,
+      effective.maxChatRem,
+      effective.maxPlayerRem,
+      effective.playerRem,
+      savedLayout,
+    ]
   );
 
   const moveDrag = useCallback((side: RoomSidebarSide, deltaRem: number) => {
@@ -422,9 +427,7 @@ export function RoomShell({
         : effective.playerRem
     );
     const chatExpandedWidth = formatRem(
-      chatCollapsed
-        ? Math.min(savedLayout.chat.widthRem, effective.maxChatRem)
-        : effective.chatRem
+      chatCollapsed ? Math.min(savedLayout.chat.widthRem, effective.maxChatRem) : effective.chatRem
     );
     return {
       player: {
@@ -555,9 +558,7 @@ export function RoomShell({
                 }
                 collapsed={displayState.chat.collapsed}
                 dragging={dragSession?.side === "chat"}
-                collapsingHint={
-                  dragSession?.side === "chat" && dragSession.current.collapsingHint
-                }
+                collapsingHint={dragSession?.side === "chat" && dragSession.current.collapsingHint}
                 onDragStart={() => startDrag("chat")}
                 onDragMove={(delta) => moveDrag("chat", delta)}
                 onDragEnd={() => endDrag("chat")}
