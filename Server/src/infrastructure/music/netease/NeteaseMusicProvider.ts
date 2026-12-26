@@ -89,7 +89,7 @@ export class NeteaseMusicProvider implements MusicProvider {
   private readonly now: () => number;
   private readonly random: { nextFloat?: () => number };
 
-  constructor(private readonly options: NeteaseMusicProviderOptions = {}) {
+  constructor(options: NeteaseMusicProviderOptions = {}) {
     this.deviceName = options.deviceName?.trim() || "BakaGame";
     this.logger = options.logger;
     this.now = options.now ?? (() => Date.now());

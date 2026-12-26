@@ -35,7 +35,7 @@ describe("Better Stack 外部监测探针", () => {
     let seenAuth = "";
     const fetcher = fakeFetch(async (input: RequestInfo | URL, init?: RequestInit) => {
       seenUrl = requestUrlText(input);
-      seenAuth = String((init?.headers as Record<string, string>).Authorization);
+      seenAuth = new Headers(init?.headers).get("Authorization") ?? "";
       return json([
         monitor("up", false, 132.4, "111"),
         monitor("down", false, 900, "222"),

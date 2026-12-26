@@ -483,8 +483,8 @@ test("角色图请求只触发一次索引同步：图片命中的重复请求�
     await repository.resolveCharacterImage(1);
     await repository.resolveCharacterImage(2);
     expect(update).toHaveBeenCalledTimes(2);
-    expect((update.mock.calls[0]?.[0] as { id: number }).id).toBe(1);
-    expect((update.mock.calls[1]?.[0] as { id: number }).id).toBe(2);
+    expect(update.mock.calls[0]?.[0]).toMatchObject({ id: 1 });
+    expect(update.mock.calls[1]?.[0]).toMatchObject({ id: 2 });
   } finally {
     initialize.mockRestore();
     update.mockRestore();

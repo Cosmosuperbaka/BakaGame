@@ -303,7 +303,6 @@ export class FakerRoom extends BaseRoom {
   private host!: Actor;
   private questioner!: Actor;
   private participants: Actor[] = [];
-  private readySeats: Actor[] = [];
 
   protected async connect(): Promise<void> {
     for (let index = 0; index < this.options.seats; index += 1) {
@@ -347,8 +346,6 @@ export class FakerRoom extends BaseRoom {
     this.host = this.actors[0]!;
     this.questioner = this.actors[this.actors.length - 1]!;
     this.participants = this.actors.slice(0, -1);
-    // 房主不需要准备，但出题人也是房间成员：漏掉他会让 advancePhase 一直 NOT_ALL_READY。
-    this.readySeats = [...this.participants.slice(1), this.questioner];
     await this.run("lobby.subscribeRooms", {}, this.host);
   }
 
@@ -930,10 +927,6 @@ export class CeeRoom extends BaseRoom {
 
   protected rawPhase(): string {
     return (this.snapshot()?.phase as string | undefined) ?? "";
-  }
-
-  private roundNumber(): number {
-    return (this.snapshot()?.roundNumber as number | undefined) ?? 0;
   }
 
   private setterId(): string {

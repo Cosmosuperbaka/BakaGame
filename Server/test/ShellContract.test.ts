@@ -166,6 +166,7 @@ const unwrapCalls = (fragment: string): Array<{ source: string; field: string }>
 
 type Schema = {
   properties?: Record<string, Schema>;
+  items?: Schema;
   required?: string[];
   anyOf?: Schema[];
   const?: string;
@@ -312,7 +313,7 @@ describe("取值与词表", () => {
     expect(new Set(mobilePlatforms).size).toBe(1);
     expect(keyAlgorithms).toContain(rustString(rust.device, "KEY_ALGORITHM"));
     expect(keyAlgorithms).toContain(jsObjectValue(mobileBridge, mobileRegister, "keyAlgorithm"));
-    const platformLimit = (registerBody.properties?.platform as Schema).maxLength ?? 0;
+    const platformLimit = registerBody.properties?.platform?.maxLength ?? 0;
     // 桌面平台按编译目标取值（Windows / macOS 各一个 cfg 分支），每个分支都要在长度限制内
     const desktopPlatforms = rustCfgStrings(rust.device, "PLATFORM");
     expect(sorted(desktopPlatforms)).toEqual(["macos", "windows"]);
@@ -337,7 +338,7 @@ describe("取值与词表", () => {
   });
   test("自检 id 长度上限：壳截断的长度不超过服务端 schema 的限制", () => {
     for (const key of ["hardFail", "softFail"]) {
-      const item = (selfCheckSchema.properties?.[key] as Schema & { items?: Schema }).items;
+      const item = selfCheckSchema.properties?.[key]?.items;
       expect(item?.maxLength).toBe(CLIENT_SELF_CHECK_ID_MAX_LENGTH);
     }
     expect(jsNumber(mobileBridge, "ID_MAX_LENGTH")).toBe(CLIENT_SELF_CHECK_ID_MAX_LENGTH);

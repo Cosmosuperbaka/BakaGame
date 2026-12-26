@@ -675,7 +675,9 @@ describe("客户端通道换票", () => {
         selfCheck: { ...clean, hardFail: Array<string>(500).fill("debug_port") },
       })
     ).rejects.toMatchObject({ code: "CLIENT_UNTRUSTED" });
-    expect((warnDetails[0]?.hits as string[]).length).toBeLessThan(20);
+    const hits = warnDetails[0]?.hits;
+    expect(hits).toBeArray();
+    expect((hits as string[]).length).toBeLessThan(20);
   });
   test("低于最低版本只标记不拦普通接入：拦不拦由反作弊房准入决定", async () => {
     const { channel } = harness({ minimum: "2.0.0" });
