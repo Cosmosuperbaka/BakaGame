@@ -125,7 +125,7 @@ describe("useSongAudioQuality", () => {
       reason: "failed",
     },
   ])("$label时回到默认地址", async ({ settle, reason }) => {
-    window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "dolby");
+    window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "spatial");
     const { sendCommand, pending } = deferredCommand();
     const { result } = mount(sendCommand);
     await act(async () => {
@@ -133,7 +133,7 @@ describe("useSongAudioQuality", () => {
     });
     expect(result.current.audioUrl).toBe(TICKET);
     expect(result.current.pending).toBe(false);
-    expect(result.current.state).toEqual({ kind: "fallback", requested: "dolby", reason });
+    expect(result.current.state).toEqual({ kind: "fallback", requested: "spatial", reason });
   });
 
   it("回执迟迟不来时先用默认地址开播，迟到的回执不再换档", async () => {
@@ -158,37 +158,84 @@ describe("useSongAudioQuality", () => {
     expect(result.current.audioUrl).toBe(TICKET);
   });
 
-  it("这台设备解不了的档不去要；回执里的格式解不了也回到默认档，之后的回合不再要", async () => {
+  it("开局前选母带，本曲只到 Hi-Res 仍保存母带，下一首重试原档", async () => {
+    const { sendCommand, pending } = deferredCommand();
+    const { result, rerender } = mount(sendCommand, {});
+    act(() => result.current.setPreference("master"));
+    expect(pending).toHaveLength(0);
+    rerender({ roundNumber: 1, ticketUrl: TICKET });
+    expect(pending[0]!.payload).toEqual({ roundNumber: 1, quality: "master" });
+    await act(async () => pending[0]!.resolve({ quality: "hires", audioUrl: `${TICKET}?q=hires` }));
+    expect(result.current.preference).toBe("master");
+    expect(result.current.audioUrl).toBe(`${TICKET}?q=hires`);
+    expect(window.localStorage.getItem(SONG_AUDIO_QUALITY_KEY)).toBe("master");
+    const next = "/api/songuessr/audio/1234/ticket-round-2";
+    rerender({ roundNumber: 2, ticketUrl: next });
+    expect(pending[1]!.payload).toEqual({ roundNumber: 2, quality: "master" });
+    await act(async () => pending[1]!.resolve({ quality: "master", audioUrl: `${next}?q=master` }));
+    expect(result.current.audioUrl).toBe(`${next}?q=master`);
+  });
+
+  it("空间音频跳过设备不支持的格式，回执的实际文件解不了就继续找可播档", async () => {
     vi.mocked(canDecodeQuality).mockImplementation((quality) => quality !== "dolby");
-    window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "dolby");
-    const first = deferredCommand();
-    const dolby = mount(first.sendCommand);
-    expect(first.calls).not.toHaveBeenCalled();
-    expect(dolby.result.current.audioUrl).toBe(TICKET);
-    expect(dolby.result.current.state).toEqual({
+    vi.mocked(canDecodeFormat).mockImplementation((_, format) => format !== "ec3");
+    window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "spatial");
+    const { sendCommand, pending } = deferredCommand();
+    const { result } = mount(sendCommand);
+    expect(pending[0]!.payload).toEqual({ roundNumber: 1, quality: "spatial", exclude: ["dolby"] });
+    await act(async () =>
+      pending[0]!.resolve({
+        quality: "vivid",
+        format: "ec3",
+        audioUrl: `${TICKET}?q=vivid`,
+      })
+    );
+    expect(pending[1]!.payload).toEqual({
+      roundNumber: 1,
+      quality: "spatial",
+      exclude: ["dolby", "vivid"],
+    });
+    expect(result.current.pending).toBe(true);
+    await act(async () =>
+      pending[1]!.resolve({ quality: "surround", audioUrl: `${TICKET}?q=surround` })
+    );
+    expect(result.current.state).toMatchObject({
+      kind: "ready",
+      requested: "spatial",
+      actual: "surround",
+    });
+    expect(result.current.preference).toBe("spatial");
+  });
+
+  it("全部档位都无法解码时不发请求，保留偏好", () => {
+    vi.mocked(canDecodeQuality).mockReturnValue(false);
+    window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "master");
+    const { sendCommand, calls } = deferredCommand();
+    const { result } = mount(sendCommand);
+    expect(calls).not.toHaveBeenCalled();
+    expect(result.current.audioUrl).toBe(TICKET);
+    expect(result.current.state).toEqual({
       kind: "fallback",
-      requested: "dolby",
+      requested: "master",
       reason: "unsupported",
     });
-    dolby.unmount();
+  });
 
-    vi.mocked(canDecodeFormat).mockReturnValue(false);
-    window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "vivid");
-    const second = deferredCommand();
-    const vivid = mount(second.sendCommand);
-    await act(async () => {
-      second.pending[0]!.resolve({
-        quality: "vivid",
-        audioUrl: `${TICKET}?q=vivid`,
-        format: "ogg",
-      });
-    });
-    expect(vivid.result.current.audioUrl).toBe(TICKET);
-    expect(vivid.result.current.state).toMatchObject({ kind: "fallback", reason: "unsupported" });
-
-    vivid.rerender({ roundNumber: 2, ticketUrl: "/api/songuessr/audio/1234/ticket-round-2" });
-    expect(second.calls).toHaveBeenCalledTimes(1);
-    expect(vivid.result.current.state).toMatchObject({ kind: "fallback", reason: "unsupported" });
+  it("快速换档只采用最后一份回执，切回自动后迟到的回执不接管播放", async () => {
+    const { sendCommand, pending } = deferredCommand();
+    const { result } = mount(sendCommand);
+    act(() => result.current.setPreference("master"));
+    act(() => result.current.setPreference("lossless"));
+    await act(async () => pending[1]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
+    await act(async () =>
+      pending[0]!.resolve({ quality: "master", audioUrl: `${TICKET}?q=master` })
+    );
+    expect(result.current.audioUrl).toBe(LOSSLESS);
+    act(() => result.current.setPreference("spatial"));
+    expect(result.current.audioUrl).toBe(LOSSLESS);
+    act(() => result.current.setPreference("auto"));
+    await act(async () => pending[2]!.resolve({ quality: "vivid", audioUrl: `${TICKET}?q=vivid` }));
+    expect(result.current.audioUrl).toBe(TICKET);
   });
 
   it("回合中途换档：新档到手之前接着放手上这一档，不停下来", async () => {
@@ -211,6 +258,19 @@ describe("useSongAudioQuality", () => {
     act(() => result.current.setPreference("auto"));
     expect(result.current.audioUrl).toBe(TICKET);
     expect(pending).toHaveLength(1);
+  });
+
+  it("切回自动后再选原档，不复用上一次失败的回执", async () => {
+    const { sendCommand, pending } = deferredCommand();
+    const { result } = mount(sendCommand);
+    act(() => result.current.setPreference("lossless"));
+    await act(async () => pending[0]!.reject());
+    act(() => result.current.setPreference("auto"));
+    act(() => result.current.setPreference("lossless"));
+    expect(result.current.state).toEqual({ kind: "resolving", requested: "lossless" });
+    expect(result.current.audioUrl).toBe(TICKET);
+    await act(async () => pending[1]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
+    expect(result.current.audioUrl).toBe(LOSSLESS);
   });
 
   it("云同步换档与手动换档一样，回执返回前保留正在播放的地址", async () => {
@@ -249,43 +309,37 @@ describe("useSongAudioQuality", () => {
     expect(result.current.state).toEqual({ kind: "default" });
   });
 
-  it("换上的那一档放不出来就回到默认地址；默认地址自己的失败不归它管", async () => {
-    window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "lossless");
-    const { sendCommand, calls, pending } = deferredCommand();
+  it("播放失败只在本曲排除实际档，不把自选档故障上报为默认地址失效", async () => {
+    window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "spatial");
+    const { sendCommand, pending } = deferredCommand();
     const { result, rerender } = mount(sendCommand);
-    await act(async () => {
-      pending[0]!.resolve({ quality: "lossless", audioUrl: LOSSLESS });
-    });
-
+    await act(async () => pending[0]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
     expect(result.current.reportSourceError(TICKET)).toBe(false);
-    let handled = false;
     act(() => {
-      handled = result.current.reportSourceError(LOSSLESS);
+      expect(result.current.reportSourceError(LOSSLESS)).toBe(true);
     });
-    expect(handled).toBe(true);
+    expect(result.current.reportSourceError(LOSSLESS)).toBe(true);
+    expect(pending[1]!.payload).toEqual({
+      roundNumber: 1,
+      quality: "spatial",
+      exclude: ["lossless"],
+    });
+    const lower = `${TICKET}?q=exhigh`;
+    await act(async () => pending[1]!.resolve({ quality: "exhigh", audioUrl: lower }));
+    expect(result.current.audioUrl).toBe(lower);
+    expect(result.current.reportSourceError(LOSSLESS)).toBe(false);
+    act(() => {
+      expect(result.current.reportSourceError(lower)).toBe(true);
+    });
+    expect(pending[2]!.payload).toEqual({
+      roundNumber: 1,
+      quality: "spatial",
+      exclude: ["lossless", "exhigh"],
+    });
+    await act(async () => pending[2]!.resolve({ unavailable: true }));
     expect(result.current.audioUrl).toBe(TICKET);
-    expect(result.current.state).toEqual({
-      kind: "fallback",
-      requested: "lossless",
-      reason: "failed",
-    });
-
-    // 只是这一次没放出来（网络、过期）：下一回合照样再要。
-    const round2 = "/api/songuessr/audio/1234/ticket-round-2";
-    rerender({ roundNumber: 2, ticketUrl: round2 });
-    expect(calls).toHaveBeenCalledTimes(2);
-    await act(async () => {
-      pending[1]!.resolve({ quality: "lossless", audioUrl: `${round2}?q=lossless` });
-    });
-
-    // 解码失败：当场标成这台设备解不了，本次打开页面内不再请求。
-    act(() => {
-      handled = result.current.reportSourceError(`${round2}?q=lossless`, true);
-    });
-    expect(handled).toBe(true);
-    expect(result.current.audioUrl).toBe(round2);
-    expect(result.current.state).toMatchObject({ kind: "fallback", reason: "unsupported" });
-    rerender({ roundNumber: 3, ticketUrl: "/api/songuessr/audio/1234/ticket-round-3" });
-    expect(calls).toHaveBeenCalledTimes(2);
+    expect(result.current.preference).toBe("spatial");
+    rerender({ roundNumber: 2, ticketUrl: "/api/songuessr/audio/1234/ticket-round-2" });
+    expect(pending[3]!.payload).toEqual({ roundNumber: 2, quality: "spatial" });
   });
 });

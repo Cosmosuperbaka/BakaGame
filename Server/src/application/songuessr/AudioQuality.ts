@@ -1,6 +1,11 @@
 import { AppError } from "../../domain/Errors";
 import type { SongAudioVariant } from "../../infrastructure/music/AudioQuality";
-import type { SonGuessrAudioQualityAck, SongAudioQuality } from "../../shared/Index";
+import type {
+  SonGuessrAudioQualityAck,
+  SonGuessrPayload,
+  SongAudioQuality,
+} from "../../shared/Index";
+import { songAudioCandidates } from "../../shared/SonGuessrValues";
 import { audioTicketUrl } from "./AudioTicket";
 import type { SonGuessrContext } from "./Context";
 import { withSongAccount } from "./MusicPool";
@@ -19,10 +24,10 @@ import type { SongCommandAt } from "./RoomAccess";
  * 拿不到也记下，本回合不再为它打上游。
  */
 interface RoundAudioVariants {
-  /** 按请求的档位记结果；null 表示这首歌在本房拿不到这一档（含退路）。 */
-  readonly byRequest: Map<SongAudioQuality, SongAudioVariant | null>;
+  /** 请求过的档位，包括缺档和被上游降档的请求。瞬态错误不在这里记。 */
+  readonly attempted: Set<SongAudioQuality>;
   /** 同一档的并发请求合并成一次上游调用。 */
-  readonly inFlight: Map<SongAudioQuality, Promise<SongAudioVariant | null>>;
+  readonly inFlight: Map<SongAudioQuality, Promise<void>>;
   /**
    * 按实际档位记：站内地址按它跳转（请求无损、实际拿到极高时，跳转键是极高）；
    * 之后有人直接要这一档也直接复用，不再打上游。
@@ -35,7 +40,7 @@ const roundVariants = new WeakMap<SonGuessrRoundRecord, RoundAudioVariants>();
 const variantsOf = (round: SonGuessrRoundRecord): RoundAudioVariants => {
   let variants = roundVariants.get(round);
   if (!variants) {
-    variants = { byRequest: new Map(), inFlight: new Map(), byActual: new Map() };
+    variants = { attempted: new Set(), inFlight: new Map(), byActual: new Map() };
     roundVariants.set(round, variants);
   }
   return variants;
@@ -60,14 +65,11 @@ const loadVariant = async (
   room: SonGuessrRoomRecord,
   round: SonGuessrRoundRecord,
   quality: SongAudioQuality
-): Promise<SongAudioVariant | null> => {
+): Promise<void> => {
   const provider = ctx.options.musicProvider;
   const load = provider.getSongAudioVariant?.bind(provider);
+  if (!load) return;
   const variants = variantsOf(round);
-  if (!load) {
-    variants.byRequest.set(quality, null);
-    return null;
-  }
   const songId = round.song.id;
   try {
     const variant = await withSongAccount(
@@ -77,33 +79,43 @@ const loadVariant = async (
       (cookie) => load(songId, quality, cookie),
       {
         requireVip: songId.startsWith("qq:") && round.song.requiresVip === true,
-        // 高音质档要看账号权限：池里有更高会员档的号就先用它，免得被上游降档。
         preferHigherTier: true,
       }
     );
-    variants.byRequest.set(quality, variant);
     variants.byActual.set(variant.quality, variant);
-    return variant;
   } catch (error) {
-    // 「这首歌没有这一档」本回合记住；限流、超时这类瞬态失败不记，原样报给客户端，
-    // 客户端先用默认地址播，下一回合再要。
-    if (error instanceof AppError && error.code === "SONG_UNAVAILABLE") {
-      variants.byRequest.set(quality, null);
-      return null;
-    }
-    throw error;
+    // 限流、超时等瞬态错误不代表曲目缺档，也不能让一次失败触发整条链的重试。
+    if (!(error instanceof AppError && error.code === "SONG_UNAVAILABLE")) throw error;
   }
+  variants.attempted.add(quality);
 };
+
+/** 同一回合按文件复用在途请求，发起方才占用一次换档额度。 */
+function ensureVariant(
+  ctx: SonGuessrContext,
+  room: SonGuessrRoomRecord,
+  round: SonGuessrRoundRecord,
+  candidate: SongAudioQuality,
+  charge: () => void
+) {
+  const variants = variantsOf(round);
+  if (variants.byActual.has(candidate) || variants.attempted.has(candidate)) return;
+  const pending = variants.inFlight.get(candidate);
+  if (pending) return pending;
+  charge();
+  const task = loadVariant(ctx, room, round, candidate).finally(() => {
+    variants.inFlight.delete(candidate);
+  });
+  variants.inFlight.set(candidate, task);
+  return task;
+}
 
 export async function audioQuality(
   ctx: SonGuessrContext,
-  at: SongCommandAt,
-  roundNumber: number,
-  quality: SongAudioQuality
+  { room, connection }: SongCommandAt,
+  { roundNumber, quality, exclude }: SonGuessrPayload<"song.game.audioQuality">
 ): Promise<SonGuessrAudioQualityAck> {
-  const { room, connection } = at;
   const round = room.currentRound;
-  // 猜题与结算放的是同一个回合的音频：两段都能换档。
   if (
     !round ||
     round.number !== roundNumber ||
@@ -111,32 +123,32 @@ export async function audioQuality(
   ) {
     return { ignored: true };
   }
+  if (!ctx.options.musicProvider.getSongAudioVariant) return { unavailable: true };
+
   const variants = variantsOf(round);
-  // 本档地址优先。此前要它时可能被降档或拿不到，别的请求后来却拿到了本档。
-  let variant: SongAudioVariant | null | undefined =
-    variants.byActual.get(quality) ?? variants.byRequest.get(quality);
-  if (variant === undefined) {
-    let pending = variants.inFlight.get(quality);
-    if (!pending) {
-      // 只有真要打上游时才扣额度：命中本回合已有的结果、搭上别人在途的请求都不花。
-      if (!ctx.musicLimiter.allow(connection.id, ctx.now())) {
-        throw new AppError("RATE_LIMITED", "音乐请求过于频繁，请稍后再试");
-      }
-      pending = loadVariant(ctx, room, round, quality);
-      variants.inFlight.set(quality, pending);
-      const settle = () => {
-        variants.inFlight.delete(quality);
-      };
-      pending.then(settle, settle);
+  let charged = false;
+  const charge = () => {
+    if (charged) return;
+    if (!ctx.musicLimiter.allow(connection.id, ctx.now())) {
+      throw new AppError("RATE_LIMITED", "音乐请求过于频繁，请稍后再试");
     }
-    const result = await pending;
-    variant = variants.byActual.get(quality) ?? result;
-  }
-  if (room.currentRound !== round) return { ignored: true };
-  if (!variant) return { unavailable: true };
-  return {
-    quality: variant.quality,
-    audioUrl: variantTicketUrl(ctx, room, round, variant.quality),
-    ...(variant.format ? { format: variant.format } : {}),
+    charged = true;
   };
+  for (const candidate of songAudioCandidates(quality)) {
+    if (exclude?.includes(candidate)) continue;
+    const task = ensureVariant(ctx, room, round, candidate, charge);
+    if (task) await task;
+    if (room.currentRound !== round) return { ignored: true };
+
+    // 上游可能直接给一档很低的普通音质。先存好它，排在它前面的空间制式和中间档仍要试。
+    const variant = variants.byActual.get(candidate);
+    if (variant) {
+      return {
+        quality: variant.quality,
+        audioUrl: variantTicketUrl(ctx, room, round, variant.quality),
+        ...(variant.format ? { format: variant.format } : {}),
+      };
+    }
+  }
+  return { unavailable: true };
 }

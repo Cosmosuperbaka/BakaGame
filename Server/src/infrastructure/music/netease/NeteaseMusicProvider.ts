@@ -1,7 +1,7 @@
 import { AppError } from "../../../domain/Errors";
 import { describeError, type EventLogger } from "../../EventLogger";
 import { AmllLyricClient } from "../lyrics/AmllLyricClient";
-import { AUDIO_QUALITY_ATTEMPTS, readAudioFormat, type SongAudioVariant } from "../AudioQuality";
+import { readAudioFormat, type SongAudioVariant } from "../AudioQuality";
 import type {
   MusicCookieInput,
   MusicLoginSession,
@@ -188,11 +188,9 @@ export class NeteaseMusicProvider implements MusicProvider {
   ): Promise<SongAudioVariant> {
     const id = songId.trim();
     if (!id) throw new AppError("INVALID_SONG", "歌曲 ID 不能为空");
-    for (const attempt of AUDIO_QUALITY_ATTEMPTS[quality]) {
-      const variant = await this.loadAudioVariant(id, attempt, cookie);
-      if (variant) return variant;
-    }
-    throw new AppError("SONG_UNAVAILABLE", "这首歌没有可用的该档音质");
+    const variant = await this.loadAudioVariant(id, quality, cookie);
+    if (!variant) throw new AppError("SONG_UNAVAILABLE", "这首歌没有可用的该档音质");
+    return variant;
   }
 
   async getSongMetadata(songId: string, cookie?: MusicCookieInput): Promise<SongDetails> {

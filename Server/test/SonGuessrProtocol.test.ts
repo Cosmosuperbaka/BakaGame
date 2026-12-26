@@ -48,6 +48,25 @@ test("SonGuessr 协议解析房间设置与游戏命令", () => {
   });
 });
 
+test("音质命令只接受可请求的偏好，可按听众排除具体文件档位", () => {
+  const parse = (quality: string, exclude?: string[]) =>
+    parseSonGuessrMessage({
+      id: "quality",
+      type: "song.game.audioQuality",
+      payload: { roundNumber: 1, quality, exclude },
+    });
+  expect(parse("spatial", ["dolby", "vivid"])).toMatchObject({
+    payload: { quality: "spatial", exclude: ["dolby", "vivid"] },
+  });
+  const invalid = expect.objectContaining({ code: "INVALID_MESSAGE" });
+  for (const value of ["auto", "effect", "surround", "dolby", "vivid", "unknown"]) {
+    expect(() => parse(value)).toThrow(invalid);
+  }
+  for (const exclude of [["spatial"], ["lossless", "lossless"], ["unknown"]]) {
+    expect(() => parse("spatial", exclude)).toThrow(invalid);
+  }
+});
+
 test("SonGuessr 协议解析题目设置与自动筛选", () => {
   expect(
     parseSonGuessrMessage({

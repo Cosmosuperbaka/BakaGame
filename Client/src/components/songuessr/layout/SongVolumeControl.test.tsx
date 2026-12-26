@@ -144,15 +144,20 @@ it("键盘提交或放弃读数输入后，焦点回到读数按钮；点到别�
 
 describe("音质选择", () => {
   const openMenu = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
-    screen.getByRole("combobox", { name }).focus();
+    screen.getByRole("button", { name }).focus();
     await user.keyboard("{Enter}");
-    return screen.findByRole("listbox");
+    const toggle = await screen.findByRole("button", { name: /^查看全部音质/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    return screen.findByRole("radiogroup");
   };
 
-  it("胶囊右端写着当前档位，选单里挑一档就交给调用方；解不了的档不能选", async () => {
-    vi.mocked(canDecodeQuality).mockImplementation((quality) => quality !== "dolby");
+  it("从滑杆展开全部八个档位、规格和整曲大小", async () => {
     const user = userEvent.setup();
     const onQualityChange = vi.fn();
+    vi.mocked(canDecodeQuality).mockImplementation(
+      (quality) => quality !== "hires" && quality !== "dolby"
+    );
     render(
       <SongVolumeControl
         volume={0.5}
@@ -161,67 +166,100 @@ describe("音质选择", () => {
       />
     );
     const listbox = await openMenu(user, /^播放音质：自动$/);
-    expect(listbox).toHaveAccessibleName("播放音质");
-    expect(within(listbox).getByText("用出题时取好的默认档")).toBeInTheDocument();
-    expect(listbox).toHaveAccessibleDescription("用出题时取好的默认档");
-    expect(within(listbox).getByRole("group", { name: "立体声" })).toBeInTheDocument();
-    expect(within(listbox).getByRole("group", { name: "空间音频" })).toBeInTheDocument();
-    expect(within(listbox).getByRole("option", { name: /杜比全景声/ })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    );
-    expect(within(listbox).getByRole("option", { name: /杜比全景声/ })).toHaveTextContent(
-      "此设备不支持"
-    );
-    expect(within(listbox).getByRole("option", { name: "杜比全景声" })).toHaveAccessibleDescription(
-      "此设备不支持"
-    );
-
-    await user.click(within(listbox).getByRole("option", { name: /无损/ }));
-    expect(onQualityChange).toHaveBeenCalledWith("lossless");
+    const panel = screen.getByRole("dialog", { name: "播放音质" });
+    expect(panel).toHaveTextContent("按 4 分钟估算");
+    expect(panel).not.toHaveTextContent(/用出题时取好的默认档|档位越高|杜比全景声|臻音全景声/);
+    const menu = within(listbox);
+    const options = menu.getAllByRole("radio");
+    expect(options).toHaveLength(8);
+    for (const [name, spec] of [
+      ["自动", "默认档"],
+      ["标准", "128 kbps"],
+      ["较高", "192 kbps"],
+      ["极高", "320 kbps · HQ"],
+      ["无损", "FLAC · SQ"],
+      ["Hi-Res", "此设备不支持"],
+      ["母带", "超清 · 臻品"],
+      ["空间音频", "自动择优"],
+    ] as const) {
+      const item = menu.getByRole("radio", { name });
+      expect(item).toHaveAccessibleDescription(new RegExp(`${spec}.*MB`));
+      expect(item.closest("label")).toHaveTextContent(/MB/);
+    }
+    expect(menu.getByRole("radio", { name: "Hi-Res" })).toBeDisabled();
+    await user.click(menu.getByRole("radio", { name: "空间音频" }));
+    expect(onQualityChange).toHaveBeenCalledWith("spatial");
   });
 
-  it("上游降档时胶囊写实际在放的档，选单顶部说明原因", async () => {
+  it.each([
+    { state: { kind: "ready", requested: "master", actual: "hires" }, playing: "Hi-Res" },
+    { state: { kind: "fallback", requested: "master", reason: "unavailable" }, playing: "自动" },
+    { state: { kind: "fallback", requested: "master", reason: "failed" }, playing: "自动" },
+  ] as const)("临时播放 $playing 时保留母带偏好和勾选", async ({ state, playing }) => {
+    const user = userEvent.setup();
+    render(
+      <SongVolumeControl
+        volume={0.5}
+        onVolumeChange={vi.fn()}
+        audioQuality={{ quality: "master", onQualityChange: vi.fn(), qualityState: state }}
+      />
+    );
+    const name = /^播放音质：母带$/;
+    expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(`本曲播放${playing}`);
+    const menu = within(await openMenu(user, name));
+    expect(menu.getByRole("radio", { name: playing })).toHaveAccessibleDescription(/本曲播放/);
+    expect(menu.getByRole("radio", { name: "母带" })).toBeChecked();
+  });
+
+  it("滑杆支持键盘换档、独立空间音频和首档自动，读数随档位改变", async () => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    const renderVolume = (quality: "hires" | "master" | "spatial") => (
+      <SongVolumeControl
+        volume={0.5}
+        onVolumeChange={vi.fn()}
+        audioQuality={{ quality, onQualityChange: change }}
+      />
+    );
+    const view = render(renderVolume("hires"));
+    await user.click(screen.getByRole("button", { name: "播放音质：Hi-Res" }));
+    const slider = await screen.findByRole("slider", { name: "音质档位" });
+    expect(slider).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringMatching(/Hi-Res.*24 bit.*45–80 MB/)
+    );
+    slider.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(change).toHaveBeenLastCalledWith("master");
+    view.rerender(renderVolume("master"));
+    await user.click(screen.getByRole("button", { name: "空间音频" }));
+    expect(change).toHaveBeenLastCalledWith("spatial");
+    view.rerender(renderVolume("spatial"));
+    expect(screen.getByRole("button", { name: "空间音频" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    slider.focus();
+    await user.keyboard("{Home}");
+    expect(change).toHaveBeenLastCalledWith("auto");
+    expect(screen.queryByRole("button", { name: /撤销/ })).not.toBeInTheDocument();
+  });
+
+  it("实际空间制式仍对应唯一的空间音频偏好", async () => {
     const user = userEvent.setup();
     render(
       <SongVolumeControl
         volume={0.5}
         onVolumeChange={vi.fn()}
         audioQuality={{
-          quality: "master",
+          quality: "spatial",
           onQualityChange: vi.fn(),
-          qualityState: { kind: "ready", requested: "master", actual: "exhigh", format: "mp3" },
+          qualityState: { kind: "ready", requested: "spatial", actual: "vivid" },
         }}
       />
     );
-    const listbox = await openMenu(user, /^播放音质：极高$/);
-    expect(within(listbox).getByText("这首歌在本房最高到「极高」")).toBeInTheDocument();
-  });
-
-  it.each([
-    {
-      state: { kind: "fallback", requested: "dolby", reason: "unsupported" },
-      text: "这台设备解不了「杜比全景声」，正在放默认档",
-    },
-    {
-      state: { kind: "fallback", requested: "surround", reason: "unavailable" },
-      text: "这首歌在本房拿不到「沉浸环绕声」，正在放默认档",
-    },
-    {
-      state: { kind: "fallback", requested: "hires", reason: "failed" },
-      text: "「Hi-Res」加载失败，正在放默认档",
-    },
-  ] as const)("回到默认档时胶囊写「自动」：$text", async ({ state, text }) => {
-    const user = userEvent.setup();
-    render(
-      <SongVolumeControl
-        volume={0.5}
-        onVolumeChange={vi.fn()}
-        audioQuality={{ quality: state.requested, onQualityChange: vi.fn(), qualityState: state }}
-      />
-    );
-    const listbox = await openMenu(user, /^播放音质：自动$/);
-    expect(within(listbox).getByText(text)).toBeInTheDocument();
+    const menu = within(await openMenu(user, /^播放音质：空间音频$/));
+    expect(menu.getByRole("radio", { name: "空间音频" })).toBeChecked();
   });
 
   it("换档途中胶囊标成忙碌，读屏读到要换去的档", () => {
@@ -236,7 +274,7 @@ describe("音质选择", () => {
         }}
       />
     );
-    expect(screen.getByRole("combobox", { name: "播放音质：正在换到Hi-Res" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "播放音质：正在换到Hi-Res" })).toHaveAttribute(
       "aria-busy",
       "true"
     );
@@ -254,6 +292,6 @@ describe("音质选择", () => {
     );
     await user.click(screen.getByRole("button", { name: "调节音量与音质" }));
     const panel = await screen.findByRole("dialog", { name: "播放音量与音质" });
-    expect(within(panel).getByRole("combobox", { name: "播放音质：极高" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "播放音质：极高" })).toBeInTheDocument();
   });
 });

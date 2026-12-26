@@ -17,7 +17,7 @@ export interface QqAudioFile {
 
 const sizeNewAt = (sizeNew: unknown[], index: number) => readNumber(sizeNew[index]);
 
-/** QQ 音乐没有单列的 Hi-Res 与臻音全景声档，这两档按退路回到无损。 */
+/** QQ 音乐没有单列的 Hi-Res 与臻音全景声档，由回合在剩余候选里继续选。 */
 export const QQ_AUDIO_FILES: Partial<Record<SongAudioQuality, QqAudioFile>> = {
   standard: {
     libraryType: "128",
@@ -48,7 +48,7 @@ export const QQ_AUDIO_FILES: Partial<Record<SongAudioQuality, QqAudioFile>> = {
 };
 
 /**
- * 从歌曲详情的 `file` 读出这首歌有哪些档：大小为正才算有。详情里没有 `file` 时返回 undefined，
+ * 从歌曲详情的 `file` 读出这首歌有哪些档：大小为正才算有。详情里没有任何可识别的大小数据时返回 undefined，
  * 表示「不知道」，调用方照常逐档去试，而不是当成一档都没有。
  */
 export const readQqAudioQualities = (file: unknown): Set<SongAudioQuality> | undefined => {
@@ -56,11 +56,14 @@ export const readQqAudioQualities = (file: unknown): Set<SongAudioQuality> | und
   if (Object.keys(record).length === 0) return undefined;
   const sizeNew = asArray(record.size_new);
   const qualities = new Set<SongAudioQuality>();
+  let hasSizeInfo = false;
   for (const [quality, entry] of Object.entries(QQ_AUDIO_FILES)) {
     const size = entry.size(record, sizeNew);
-    if (size !== undefined && size > 0) qualities.add(quality as SongAudioQuality);
+    if (size === undefined) continue;
+    hasSizeInfo = true;
+    if (size > 0) qualities.add(quality as SongAudioQuality);
   }
-  return qualities;
+  return hasSizeInfo ? qualities : undefined;
 };
 
 /**

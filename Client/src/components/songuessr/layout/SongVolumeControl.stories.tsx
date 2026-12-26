@@ -49,8 +49,12 @@ const withQuality = (
 
 /** 点开胶囊右端的音质选单，等选项出来再截图。 */
 const openQualityMenu = async (canvasElement: HTMLElement) => {
-  await userEvent.click(within(canvasElement).getByRole("combobox", { name: /^播放音质/ }));
-  await screen.findByRole("listbox");
+  const mobile = within(canvasElement).queryByRole("button", { name: "调节音量与音质" });
+  if (mobile) await userEvent.click(mobile);
+  await userEvent.click(await screen.findByRole("button", { name: /^播放音质/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /^查看全部音质/ }));
+  await screen.findByRole("radiogroup");
+  dropFocus();
 };
 
 // 取景为房间页顶栏右侧：顶栏高 h-14，控件右对齐；手机宽度下收窄到视口内。
@@ -122,24 +126,32 @@ export const WithQuality: Story = {
   args: { audioQuality: withQuality("auto") },
 };
 
-/** 选单按「立体声 / 空间音频」分组，右侧是规格；这台设备解不了的档置灰并注明。 */
+/** 点开滑杆上方的读数，查看所有档位、规格和大小估算。 */
 export const QualityMenu: Story = {
-  name: "音质选单 · 展开",
+  name: "音质选单 · 展开全部",
   tags: ["overlay"],
   args: {
-    audioQuality: withQuality("lossless", {
-      kind: "ready",
-      requested: "lossless",
-      actual: "lossless",
-      format: "flac",
-    }),
+    audioQuality: withQuality("hires"),
   },
   play: async ({ canvasElement }) => {
     await openQualityMenu(canvasElement);
   },
 };
 
-/** 上游降档：选的是母带，本房拿到的最高是极高，胶囊上写实际在放的档，选单顶部说明原因。 */
+export const QualityLevels: Story = {
+  name: "音质选单 · 默认滑杆",
+  tags: ["overlay"],
+  args: { audioQuality: withQuality("hires") },
+  play: async ({ canvasElement }) => {
+    const mobile = within(canvasElement).queryByRole("button", { name: "调节音量与音质" });
+    if (mobile) await userEvent.click(mobile);
+    await userEvent.click(await screen.findByRole("button", { name: /^播放音质/ }));
+    await screen.findByRole("slider", { name: "音质档位" });
+    dropFocus();
+  },
+};
+
+/** 这首歌只有较低的档位。保留偏好，声波标在本曲使用的档位上。 */
 export const QualityDowngraded: Story = {
   name: "音质选单 · 上游降档",
   tags: ["overlay"],
@@ -153,7 +165,9 @@ export const QualityDowngraded: Story = {
   },
   play: async ({ canvasElement }) => {
     await openQualityMenu(canvasElement);
-    await expect(screen.getByText("这首歌在本房最高到「极高」")).toBeVisible();
+    await expect(screen.getByRole("radio", { name: "极高" })).toHaveAccessibleDescription(
+      /本曲播放/
+    );
   },
 };
 
@@ -163,14 +177,14 @@ export const QualityResolving: Story = {
   args: { audioQuality: withQuality("hires", { kind: "resolving", requested: "hires" }) },
 };
 
-/** 这一档本回合用不上：胶囊回到「自动」，选单顶部说清楚是拿不到还是放不出来。 */
+/** 本曲只拿到了默认地址，下一首先找空间音频。 */
 export const QualityFallback: Story = {
   name: "音质选单 · 回到默认档",
   tags: ["overlay"],
   args: {
-    audioQuality: withQuality("surround", {
+    audioQuality: withQuality("spatial", {
       kind: "fallback",
-      requested: "surround",
+      requested: "spatial",
       reason: "unavailable",
     }),
   },
@@ -188,7 +202,7 @@ export const MobilePopoverWithQuality: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "调节音量与音质" }));
     const panel = await screen.findByRole("dialog", { name: "播放音量与音质" });
-    await expect(within(panel).getByRole("combobox", { name: /^播放音质/ })).toBeVisible();
+    await expect(within(panel).getByRole("button", { name: /^播放音质/ })).toBeVisible();
     dropFocus();
   },
 };

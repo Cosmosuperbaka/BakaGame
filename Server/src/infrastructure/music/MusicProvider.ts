@@ -76,8 +76,8 @@ export interface MusicProvider {
   /** 绕过地址缓存重取一条，上一条放不出来时用。 */
   refreshSongAudio?(songId: string, cookie?: MusicCookieInput): Promise<string>;
   /**
-   * 按玩家选的音质取播放地址，拿不到时按 `AUDIO_QUALITY_ATTEMPTS` 往下退，回报实际档位；
-   * 都拿不到抛 `SONG_UNAVAILABLE`。只取本 ID 所属平台，不做跨平台兜底：换了平台就不是同一档音质了。
+   * 只取本 ID 所属平台的一个档位，回报实际档位，不可用时抛 `SONG_UNAVAILABLE`。
+   * 回合按实际档位共享地址、合并并发，在同一处决定是否还要试下一档。
    * 试听片段与第三方解灰地址都不算这一档的地址，调用方回退到回合的默认地址。
    */
   getSongAudioVariant?(

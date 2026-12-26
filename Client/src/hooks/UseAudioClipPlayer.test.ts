@@ -882,7 +882,7 @@ describe("useAudioClipPlayer · 自选音质", () => {
   type Props = {
     url?: string;
     pending?: boolean;
-    onSourceError?: (url: string, decode: boolean) => boolean;
+    onSourceError?: (url: string) => boolean;
   };
 
   const mount = (sendCommand = vi.fn().mockResolvedValue(undefined)) => {
@@ -932,7 +932,7 @@ describe("useAudioClipPlayer · 自选音质", () => {
     await act(async () => {
       audio.dispatchEvent(new Event("error"));
     });
-    expect(onSourceError).toHaveBeenCalledWith(LOSSLESS_URL, false);
+    expect(onSourceError).toHaveBeenCalledWith(LOSSLESS_URL);
     expect(result.current.audioStatus).toBe("loading");
     expect(sendCommand).not.toHaveBeenCalledWith("song.game.audioFailed", expect.anything());
 
@@ -946,10 +946,7 @@ describe("useAudioClipPlayer · 自选音质", () => {
     expect(sendCommand).toHaveBeenCalledWith("song.game.audioFailed", { roundNumber: 1 });
   });
 
-  it.each([
-    { code: 3, decode: true },
-    { code: 4, decode: false },
-  ])("只有解码错误才算设备解不了：错误码 $code", async ({ code, decode }) => {
+  it.each([3, 4])("解码失败和资源不可用都交给调用方换档，错误码 %s", async (code) => {
     const onSourceError = vi.fn(() => true);
     const { rerender } = mount();
     rerender({ url: LOSSLESS_URL, onSourceError });
@@ -957,7 +954,7 @@ describe("useAudioClipPlayer · 自选音质", () => {
     await act(async () => {
       audio.dispatchEvent(new Event("error"));
     });
-    expect(onSourceError).toHaveBeenCalledWith(LOSSLESS_URL, decode);
+    expect(onSourceError).toHaveBeenCalledWith(LOSSLESS_URL);
   });
 
   it("换上的那一档放到一半出错也交给调用方回退，并从出错前的进度接着放", async () => {
@@ -971,7 +968,7 @@ describe("useAudioClipPlayer · 自选音质", () => {
     await act(async () => {
       audio.dispatchEvent(new Event("error"));
     });
-    expect(onSourceError).toHaveBeenCalledWith(LOSSLESS_URL, false);
+    expect(onSourceError).toHaveBeenCalledWith(LOSSLESS_URL);
     expect(result.current.audioStatus).toBe("ready");
 
     rerender({ url: DEFAULT_URL, onSourceError });
@@ -1024,7 +1021,7 @@ describe("useAudioClipPlayer · 自选音质", () => {
         if (failure === "error") audio.dispatchEvent(new Event("error"));
         else vi.advanceTimersByTime(15_000);
       });
-      expect(onSourceError).toHaveBeenCalledWith(LOSSLESS_URL, false);
+      expect(onSourceError).toHaveBeenCalledWith(LOSSLESS_URL);
       rerender({ url: DEFAULT_URL, onSourceError });
       act(canPlay);
       expect(audio.currentTime).toBe(17.5);

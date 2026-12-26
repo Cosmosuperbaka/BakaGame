@@ -307,8 +307,7 @@ export const createSonGuessrCommands = (ctx: SonGuessrContext): SonGuessrCommand
   "song.game.audioQuality": {
     access: "seat",
     phases: "any",
-    run: (deps, at, m) =>
-      asResult(audioQuality(deps.ctx, at, m.payload.roundNumber, m.payload.quality)),
+    run: (deps, at, m) => asResult(audioQuality(deps.ctx, at, m.payload)),
   },
   "song.game.guess": {
     access: "seat",

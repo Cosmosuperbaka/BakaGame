@@ -79,7 +79,7 @@ describe("网易云按音质取播放地址", () => {
     });
   });
 
-  test("试听片段与空地址都算拿不到，按退路往下试；全部拿不到报不可用且不走解灰", async () => {
+  test("每次只查指定档，试听片段与空地址都报缺档且不走解灰", async () => {
     const { provider, calls } = providerWith(async ({ level }) =>
       level === "lossless"
         ? { body: { data: [{ url: "https://m701.music.example.net/sq.flac", level: "lossless" }] } }
@@ -94,7 +94,10 @@ describe("网易云按音质取播放地址", () => {
             },
           }
     );
-    await expect(provider.getSongAudioVariant("8", "hires")).resolves.toMatchObject({
+    await expect(provider.getSongAudioVariant("8", "hires")).rejects.toMatchObject({
+      code: "SONG_UNAVAILABLE",
+    });
+    await expect(provider.getSongAudioVariant("8", "lossless")).resolves.toMatchObject({
       quality: "lossless",
       url: "https://m701.music.example.net/sq.flac",
     });
@@ -104,7 +107,7 @@ describe("网易云按音质取播放地址", () => {
     await expect(empty.provider.getSongAudioVariant("9", "master")).rejects.toMatchObject({
       code: "SONG_UNAVAILABLE",
     });
-    expect(empty.calls.v1.map((call) => call.level)).toEqual(["jymaster", "hires", "lossless"]);
+    expect(empty.calls.v1.map((call) => call.level)).toEqual(["jymaster"]);
     expect(empty.calls.legacy).toBe(0);
   });
 

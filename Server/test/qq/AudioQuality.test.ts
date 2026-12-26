@@ -72,7 +72,7 @@ describe("QQ 音乐按音质取播放地址", () => {
     expect(libraryTypes).toEqual(["flac"]);
   });
 
-  it("跳过这首歌没有的档：没有全景声文件时直接退到 SQ，不为它白打上游", async () => {
+  it("没有全景声文件时直接报缺档，不为它白打上游，SQ 仍可用", async () => {
     const provider = new QQMusicProvider(offlineAmll);
     qqmusic.song_detail = detailWithFiles({ size_128mp3: 100, size_320mp3: 200, size_flac: 300 });
     qqmusic.lyric = qqStub.lyric(mock(async () => ({ status: 200, body: { lyric: LRC } })));
@@ -85,13 +85,27 @@ describe("QQ 音乐按音质取播放地址", () => {
       }))
     );
     await provider.getSongMetadata("qq:mid1");
-    await expect(provider.getSongAudioVariant("qq:mid1", "surround")).resolves.toMatchObject({
+    await expect(provider.getSongAudioVariant("qq:mid1", "surround")).rejects.toMatchObject({
+      code: "SONG_UNAVAILABLE",
+    });
+    await expect(provider.getSongAudioVariant("qq:mid1", "lossless")).resolves.toMatchObject({
       quality: "lossless",
     });
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("没权限（空直链）与试听前缀都算拿不到，往下退；全部拿不到报不可用", async () => {
+  it("详情只有文件标识时可继续取址，不能误判所有档都缺失", async () => {
+    const provider = new QQMusicProvider(offlineAmll);
+    qqmusic.song_detail = detailWithFiles({ media_mid: "mid1" });
+    qqmusic.lyric = qqStub.lyric(mock(async () => ({ status: 200, body: { lyric: LRC } })));
+    qqmusic.request = mock(async () => vkeyResponse("Q001mid1mid1.flac"));
+    await provider.getSongMetadata("qq:mid1");
+    await expect(provider.getSongAudioVariant("qq:mid1", "surround")).resolves.toMatchObject({
+      quality: "surround",
+    });
+  });
+
+  it("没权限（空直链）与试听前缀都算拿不到，不把它们当作整曲", async () => {
     const provider = new QQMusicProvider(offlineAmll);
     qqmusic.request = mock(async () => vkeyResponse(""));
     const types: string[] = [];
@@ -106,10 +120,11 @@ describe("QQ 音乐按音质取播放地址", () => {
         };
       })
     );
-    // 没读过详情：不知道有哪些档，就按退路逐档去试。
-    await expect(provider.getSongAudioVariant("qq:mid2", "dolby")).rejects.toMatchObject({
-      code: "SONG_UNAVAILABLE",
-    });
+    for (const quality of ["dolby", "lossless", "exhigh"] as const) {
+      await expect(provider.getSongAudioVariant("qq:mid2", quality)).rejects.toMatchObject({
+        code: "SONG_UNAVAILABLE",
+      });
+    }
     expect(types).toEqual(["flac", "320"]);
   });
 });

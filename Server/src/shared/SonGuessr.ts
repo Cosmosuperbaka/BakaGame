@@ -19,6 +19,7 @@ import { password, playerId, positiveInt, roomId, sessionToken, userName } from 
 import {
   ALL_BANGUMI_TRACK_KINDS,
   SONG_AUDIO_QUALITIES,
+  SONG_AUDIO_QUALITY_REQUESTS,
   type SongAudioQuality,
 } from "./SonGuessrValues";
 import { SONG_SUBJECT_LIMIT_BOUNDS, SONG_TEAM_BOUNDS, SUBJECT_YEAR_BOUNDS } from "./SettingBounds";
@@ -762,7 +763,17 @@ export const SonGuessrPayloadSchemas = {
    * 按本人的音质偏好取本回合另一档的播放地址。音质是每个人自己的事，不改公共快照：
    * 回合内同一档只向上游取一次、全房共用，拿不到这一档时按退路往下取，回执报实际档位。
    */
-  "song.game.audioQuality": t.Object({ roundNumber: positiveInt, quality: audioQuality }, strict),
+  "song.game.audioQuality": t.Object(
+    {
+      roundNumber: positiveInt,
+      quality: t.Union(SONG_AUDIO_QUALITY_REQUESTS.map((value) => t.Literal(value))),
+      /** 仅排除这个听众无法解码或这首歌已经播放失败的文件，不影响同房其他听众。 */
+      exclude: t.Optional(
+        t.Array(audioQuality, { maxItems: SONG_AUDIO_QUALITIES.length, uniqueItems: true })
+      ),
+    },
+    strict
+  ),
   "song.game.guess": t.Object({ songId }, strict),
   "song.game.guessAnime": t.Object({ subjectId }, strict),
   "song.game.giveUp": emptyPayload,

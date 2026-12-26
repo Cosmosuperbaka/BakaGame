@@ -23,7 +23,7 @@ import {
   withAnonymousTimeout,
   type SearchSettlementNotes,
 } from "./QQAnonymousCircuit";
-import { AUDIO_QUALITY_ATTEMPTS, type SongAudioVariant } from "../AudioQuality";
+import type { SongAudioVariant } from "../AudioQuality";
 import {
   QQ_AUDIO_FILES,
   readQqAudioQualities,
@@ -307,11 +307,10 @@ export class QQMusicProvider implements MusicProvider {
     const cookie = extractQqCookie(rawCookie);
     const mid = this.resolveMid(songId);
     const known = this.audioQualities.get(mid);
-    for (const attempt of AUDIO_QUALITY_ATTEMPTS[quality]) {
-      const entry = QQ_AUDIO_FILES[attempt];
-      if (!entry || (known && !known.has(attempt))) continue;
-      const url = await this.loadAudioVariantUrl(mid, attempt, entry, cookie);
-      if (url) return { url, quality: attempt, format: entry.ext.slice(1) };
+    const entry = QQ_AUDIO_FILES[quality];
+    if (entry && (!known || known.has(quality))) {
+      const url = await this.loadAudioVariantUrl(mid, quality, entry, cookie);
+      if (url) return { url, quality, format: entry.ext.slice(1) };
     }
     throw new AppError("SONG_UNAVAILABLE", `这首歌没有可用的该档音质: ${mid}`);
   }

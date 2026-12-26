@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
-  SonGuessrAudioQualityAck,
   SongAudioQuality,
   SongAudioQualityPreference,
+  SongAudioQualityRequest,
 } from "@bakagame/shared";
+import { songAudioCandidates } from "@bakagame/shared/values";
 import type { GameSendCommand } from "@/lib/GameWs";
 import { onPreferencesApplied } from "@/lib/PreferenceBus";
 import type { SonGuessrCommandMap } from "@/lib/SonGuessrWs";
@@ -27,13 +28,15 @@ export const AUDIO_QUALITY_ACK_TIMEOUT_MS = 6_000;
  */
 export type SongAudioQualityState =
   | { kind: "default" }
-  | { kind: "resolving"; requested: SongAudioQuality }
-  | { kind: "ready"; requested: SongAudioQuality; actual: SongAudioQuality; format?: string }
+  | { kind: "resolving"; requested: SongAudioQualityRequest }
+  | { kind: "ready"; requested: SongAudioQualityRequest; actual: SongAudioQuality; format?: string }
   | {
       kind: "fallback";
-      requested: SongAudioQuality;
+      requested: SongAudioQualityRequest;
       reason: "unavailable" | "unsupported" | "failed";
     };
+
+const NO_EXCLUSIONS: readonly SongAudioQuality[] = [];
 
 type Resolution =
   | { key: string; kind: "ready"; url: string; actual: SongAudioQuality; format?: string }
@@ -53,9 +56,9 @@ export interface SongAudioQualityOptions {
  * 交给播放器的是「现在该加载的地址」。
  *
  * - 回合开头还没有任何地址时，等回执再加载（`pending`），免得先下一遍默认档再换；回执超时、
- *   失败或这首歌没有这一档，都回到默认档，不让播放卡住。
+ *   失败或所有候选都不可用，才回到默认档，不让播放卡住。
  * - 回合中途换档时，新档到手之前继续放当前那一档，不停下来。
- * - 这一档放不出来（`reportSourceError`）就回到默认档；格式解不了的档本次打开页面内不再请求。
+ * - 实际文件不能播放时，只为本回合排除这个文件。下一首歌重新从原偏好开始选。
  */
 export function useSongAudioQuality({
   roomId,
@@ -65,17 +68,23 @@ export function useSongAudioQuality({
 }: SongAudioQualityOptions) {
   const [preference, setPreferenceState] = useState(readSavedAudioQuality);
   const [resolution, setResolution] = useState<Resolution | null>(null);
-  const [unsupported, setUnsupported] = useState<ReadonlySet<SongAudioQuality>>(() => new Set());
-  const [holdover, setHoldover] = useState<{ roundKey: string; url: string } | null>(null);
+  const [failed, setFailed] = useState<{
+    roundKey: string;
+    qualities: readonly SongAudioQuality[];
+  } | null>(null);
+  const [holdover, setHoldover] = useState<{
+    roundKey: string;
+    url: string;
+    actual?: SongAudioQuality;
+  } | null>(null);
 
   const roundKey =
     ticketUrl && roundNumber !== undefined ? `${roomId}:${roundNumber}:${ticketUrl}` : null;
   const requested = preference === "auto" ? undefined : preference;
-  const deviceUnsupported =
-    requested !== undefined && (unsupported.has(requested) || !canDecodeQuality(requested));
+  const rejected = failed && failed.roundKey === roundKey ? failed.qualities : NO_EXCLUSIONS;
   const requestKey =
-    roundKey && requested && !deviceUnsupported ? `${roundKey}:${requested}` : null;
-  const result = resolution && resolution.key === requestKey ? resolution : undefined;
+    roundKey && requested ? `${roundKey}:${requested}:${rejected.join(",")}` : null;
+  const result = resolution?.key === requestKey ? resolution : undefined;
 
   useEffect(() => {
     if (!requestKey || !requested || roundNumber === undefined) return;
@@ -90,19 +99,31 @@ export function useSongAudioQuality({
       () => settle({ key: requestKey, kind: "fallback", reason: "failed" }),
       AUDIO_QUALITY_ACK_TIMEOUT_MS
     );
-    Promise.resolve(
-      sendCommand("song.game.audioQuality", { roundNumber, quality: requested })
-    ).then(
-      (ack: SonGuessrAudioQualityAck | undefined) => {
+
+    // 浏览器只能在收到回执后识别部分编码。每次重选至少排除一个具体档位，所有请求共用一个时限。
+    const resolve = async () => {
+      const candidates = songAudioCandidates(requested);
+      const excluded = new Set(
+        candidates.filter((q) => rejected.includes(q) || !canDecodeQuality(q))
+      );
+      while (excluded.size < candidates.length) {
+        const ack = await sendCommand("song.game.audioQuality", {
+          roundNumber,
+          quality: requested,
+          ...(excluded.size ? { exclude: [...excluded] } : {}),
+        });
+        if (settled) return;
         if (!ack?.audioUrl || !ack.quality) {
           settle({ key: requestKey, kind: "fallback", reason: "unavailable" });
           return;
         }
-        if (!canDecodeFormat(ack.quality, ack.format)) {
-          if (settled) return;
-          settle({ key: requestKey, kind: "fallback", reason: "unsupported" });
-          setUnsupported((current) => new Set(current).add(requested));
+        if (!candidates.includes(ack.quality) || excluded.has(ack.quality)) {
+          settle({ key: requestKey, kind: "fallback", reason: "failed" });
           return;
+        }
+        if (!canDecodeFormat(ack.quality, ack.format)) {
+          excluded.add(ack.quality);
+          continue;
         }
         settle({
           key: requestKey,
@@ -111,22 +132,26 @@ export function useSongAudioQuality({
           actual: ack.quality,
           ...(ack.format ? { format: ack.format } : {}),
         });
-      },
-      () => settle({ key: requestKey, kind: "fallback", reason: "failed" })
-    );
+        return;
+      }
+      settle({
+        key: requestKey,
+        kind: "fallback",
+        reason: rejected.length ? "failed" : "unsupported",
+      });
+    };
+    void resolve().catch(() => settle({ key: requestKey, kind: "fallback", reason: "failed" }));
     return () => {
       settled = true;
       window.clearTimeout(timer);
     };
-  }, [requestKey, requested, roundNumber, sendCommand]);
+  }, [requestKey, requested, roundNumber, sendCommand, rejected]);
 
   let audioUrl: string | undefined = ticketUrl;
   let pending = false;
   let state: SongAudioQualityState = { kind: "default" };
   if (requested && roundKey) {
-    if (deviceUnsupported) {
-      state = { kind: "fallback", requested, reason: "unsupported" };
-    } else if (!result) {
+    if (!result) {
       state = { kind: "resolving", requested };
       // 回合中途换档：新档到手之前接着放手上这一档；回合开头没有可放的就等回执。
       audioUrl = holdover?.roundKey === roundKey ? holdover.url : undefined;
@@ -142,10 +167,19 @@ export function useSongAudioQuality({
   const applyPreference = useCallback(
     (value: SongAudioQualityPreference) => {
       if (value === preference) return;
-      if (roundKey && audioUrl) setHoldover({ roundKey, url: audioUrl });
+      if (roundKey && audioUrl) {
+        // 连续切两次时，保留真正还在播放的那一档。
+        const actual = result?.kind === "ready" ? result.actual : holdover?.actual;
+        setHoldover({
+          roundKey,
+          url: audioUrl,
+          actual: audioUrl === ticketUrl ? undefined : actual,
+        });
+      }
+      setResolution(null);
       setPreferenceState(value);
     },
-    [audioUrl, preference, roundKey]
+    [audioUrl, preference, roundKey, ticketUrl, result, holdover]
   );
   useEffect(
     () => onPreferencesApplied(() => applyPreference(readSavedAudioQuality())),
@@ -159,20 +193,19 @@ export function useSongAudioQuality({
     [applyPreference]
   );
 
-  /**
-   * 播放器报告某个地址放不出来。是本回合换上的那一档就回到默认档并返回 true，
-   * 播放器据此不把它当成默认地址失效去上报；`decode` 为真时这一档本次打开页面内不再请求。
-   */
+  // 排除的是实际出错的文件，不能把「空间音频」或被降档前的偏好封掉。保留旧地址直到
+  // 新回执到达，播放器据此延续片段进度；重复的媒体错误也不应上报成默认票据失效。
   const reportSourceError = useCallback(
-    (url: string, decode = false): boolean => {
-      if (!requestKey || !requested || result?.kind !== "ready" || result.url !== url) {
-        return false;
-      }
-      setResolution({ key: requestKey, kind: "fallback", reason: "failed" });
-      if (decode) setUnsupported((current) => new Set(current).add(requested));
+    (url: string): boolean => {
+      if (!roundKey || !requested || url === ticketUrl || url !== audioUrl) return false;
+      const actual = result?.kind === "ready" ? result.actual : holdover?.actual;
+      if (!actual) return false;
+      if (rejected.includes(actual)) return true;
+      setHoldover({ roundKey, url, actual });
+      setFailed({ roundKey, qualities: [...rejected, actual] });
       return true;
     },
-    [requestKey, requested, result]
+    [roundKey, requested, ticketUrl, audioUrl, result, holdover, rejected]
   );
 
   return { preference, setPreference, state, audioUrl, pending, reportSourceError };

@@ -19,6 +19,7 @@ import type {
   SonGuessrPrivateState,
   SonGuessrRoomSnapshot,
   SongAudioQuality,
+  SongAudioQualityRequest,
 } from "../../src/shared/Index";
 
 const SONG_ID = "netease:2468013579";
@@ -50,17 +51,137 @@ const setup = async (musicProvider: MusicProvider) => {
 const requestQuality = (
   service: SonGuessrService,
   client: TestConnection,
-  quality: SongAudioQuality,
-  roundNumber = 1
+  quality: SongAudioQualityRequest,
+  roundNumber = 1,
+  exclude?: SongAudioQuality[]
 ) =>
   execute<SonGuessrAudioQualityAck>(service, client, {
     id: `quality-${client.record.id}-${quality}-${roundNumber}`,
     type: "song.game.audioQuality",
     roomId: "1234",
-    payload: { roundNumber, quality },
+    payload: { roundNumber, quality, exclude },
   });
 
 describe("猜歌自选音质", () => {
+  test("空间音频优先试完整的空间制式，跳过个人不能解码的档位，不会被上游的普通档抢先截断", async () => {
+    const calls: SongAudioQuality[] = [];
+    const { service, guest, host, ticket } = await setup(
+      qualityProvider(async (_id, quality) => {
+        calls.push(quality);
+        const actual = quality === "vivid" ? "standard" : quality;
+        return { quality: actual, url: `https://music.example.com/${actual}` };
+      })
+    );
+    const first = await requestQuality(service, guest, "spatial", 1, ["dolby"]);
+    expect(first).toEqual({
+      quality: "surround",
+      audioUrl: `/api/songuessr/audio/1234/${ticket}?q=surround`,
+    });
+    expect(calls).toEqual(["vivid", "surround"]);
+    await expect(requestQuality(service, host, "spatial")).resolves.toMatchObject({
+      quality: "dolby",
+    });
+    expect(calls).toEqual(["vivid", "surround", "dolby"]);
+    // 该设备连这个文件也放不出来时，可以继续找下一档，另一位听众的地址不受影响。
+    await expect(
+      requestQuality(service, guest, "spatial", 1, ["dolby", "surround"])
+    ).resolves.toMatchObject({
+      quality: "effect",
+    });
+    expect(service.resolveAudioRedirect("1234", ticket, "dolby")).toBe(
+      "https://music.example.com/dolby"
+    );
+  });
+
+  test("缺少空间音频时从母带开始逐档回落，整条链最多检查每档一次", async () => {
+    const calls: SongAudioQuality[] = [];
+    const { service, guest, host } = await setup(
+      qualityProvider(async (_id, quality) => {
+        calls.push(quality);
+        if (quality !== "standard") throw new AppError("SONG_UNAVAILABLE", "缺档");
+        return { quality, url: "https://music.example.com/standard.mp3" };
+      })
+    );
+    await expect(requestQuality(service, guest, "spatial")).resolves.toMatchObject({
+      quality: "standard",
+    });
+    expect(calls).toEqual([
+      "vivid",
+      "dolby",
+      "surround",
+      "effect",
+      "master",
+      "hires",
+      "lossless",
+      "exhigh",
+      "higher",
+      "standard",
+    ]);
+    await expect(requestQuality(service, host, "master")).resolves.toMatchObject({
+      quality: "standard",
+    });
+    expect(calls).toHaveLength(10);
+  });
+
+  test("母带返回了低档文件时先找中间档，下一首重新尝试母带", async () => {
+    const calls: SongAudioQuality[] = [];
+    const { service, guest, host } = await setup(
+      qualityProvider(async (id, quality) => {
+        calls.push(quality);
+        const actual = id === SONG_ID && quality === "master" ? "exhigh" : quality;
+        return { quality: actual, url: `https://music.example.com/${actual}` };
+      })
+    );
+    await expect(requestQuality(service, guest, "master")).resolves.toMatchObject({
+      quality: "hires",
+    });
+    expect(calls).toEqual(["master", "hires"]);
+    const { playerId } = lastEvent<SonGuessrPrivateState>(host, "song.game.privateState");
+    await execute(service, host, {
+      id: "skip",
+      type: "song.game.skipRound",
+      roomId: "1234",
+      payload: {},
+    });
+    await execute(service, host, {
+      id: "next",
+      type: "song.game.nextRound",
+      roomId: "1234",
+      payload: {},
+    });
+    await execute(service, host, {
+      id: "choose2",
+      type: "song.game.chooseSubmitter",
+      roomId: "1234",
+      payload: { playerId },
+    });
+    await execute(service, host, {
+      id: "submit2",
+      type: "song.game.submitSong",
+      roomId: "1234",
+      payload: { songId: "netease:777" },
+    });
+    await expect(requestQuality(service, guest, "master", 2)).resolves.toMatchObject({
+      quality: "master",
+    });
+    expect(calls).toEqual(["master", "hires", "master"]);
+  });
+
+  test("普通档位只向下找，不可用时不擅自请求更大的文件", async () => {
+    const calls: SongAudioQuality[] = [];
+    const { service, guest } = await setup(
+      qualityProvider(async (_id, quality) => {
+        calls.push(quality);
+        if (quality === "exhigh") throw new AppError("SONG_UNAVAILABLE", "缺档");
+        return { quality, url: `https://music.example.com/${quality}` };
+      })
+    );
+    await expect(requestQuality(service, guest, "exhigh")).resolves.toMatchObject({
+      quality: "higher",
+    });
+    expect(calls).toEqual(["exhigh", "higher"]);
+  });
+
   test("本档曾降档，随后其他请求取到本档时使用已取得的实际档位", async () => {
     const calls: SongAudioQuality[] = [];
     const { service, guest, host } = await setup(
@@ -79,7 +200,7 @@ describe("猜歌自选音质", () => {
     await expect(requestQuality(service, host, "lossless")).resolves.toMatchObject({
       quality: "lossless",
     });
-    expect(calls).toEqual(["lossless", "master"]);
+    expect(calls).toEqual(["lossless", "master", "hires"]);
   });
 
   test("取到的档位走同一张票据、带档位参数，跳转到那一档；默认地址不受影响", async () => {
@@ -146,7 +267,7 @@ describe("猜歌自选音质", () => {
       audioUrl: expect.stringMatching(/\?q=exhigh$/),
       format: "mp3",
     });
-    expect(calls).toEqual(["master"]);
+    expect(calls).toEqual(["master", "hires", "lossless"]);
   });
 
   test("同一回合同一档全房只打一次上游：并发合并、之后直接复用，复用不扣额度", async () => {
@@ -180,7 +301,7 @@ describe("猜歌自选音质", () => {
     let flakyCalls = 0;
     const { service, guest } = await setup(
       qualityProvider(async (_songId, quality) => {
-        if (quality === "dolby") {
+        if (quality === "standard") {
           unavailableCalls += 1;
           throw new AppError("SONG_UNAVAILABLE", "这首歌没有可用的该档音质");
         }
@@ -189,8 +310,12 @@ describe("猜歌自选音质", () => {
         return { url: "https://m801.music.example.net/lossless.flac", quality };
       })
     );
-    await expect(requestQuality(service, guest, "dolby")).resolves.toEqual({ unavailable: true });
-    await expect(requestQuality(service, guest, "dolby")).resolves.toEqual({ unavailable: true });
+    await expect(requestQuality(service, guest, "standard")).resolves.toEqual({
+      unavailable: true,
+    });
+    await expect(requestQuality(service, guest, "standard")).resolves.toEqual({
+      unavailable: true,
+    });
     expect(unavailableCalls).toBe(1);
 
     await expect(requestQuality(service, guest, "lossless")).rejects.toMatchObject({

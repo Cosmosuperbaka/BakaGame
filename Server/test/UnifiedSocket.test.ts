@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
 
+import { SonGuessrService } from "../src/application/SonGuessrService";
+import type { SonGuessrPrivateState } from "../src/shared/Index";
+import {
+  connection,
+  createRoom,
+  joinRoom,
+  lastEvent,
+  provider,
+  startRound,
+} from "./songuessr/Fixtures";
 import { WhoIsFakerService } from "../src/application/WhoIsFakerService";
 import type { AppEnv } from "../src/config/Env";
 import { EventLogger } from "../src/infrastructure/EventLogger";
@@ -111,6 +121,55 @@ const request = async (socket: WebSocket, type: string, payload: object, roomId?
   send(socket, { id, type, payload, ...(roomId ? { roomId } : {}) });
   return reply;
 };
+
+test("猜歌局内通过统一连接换档，回执交给听众的是可跳转的实际文件票据", async () => {
+  const song = new SonGuessrService({
+    musicProvider: {
+      ...provider,
+      getSongAudioVariant: async (_id, quality) => ({
+        quality,
+        url: `https://audio.example.com/${quality}`,
+      }),
+    },
+  });
+  const host = connection(song, "quality-ws-host");
+  const guest = connection(song, "quality-ws-guest");
+  await createRoom(song, host);
+  await joinRoom(song, guest, "听众");
+  const { playerId } = lastEvent<SonGuessrPrivateState>(host, "song.game.privateState");
+  const { sessionToken } = lastEvent<SonGuessrPrivateState>(guest, "song.game.privateState");
+  await startRound(song, host, guest, playerId);
+  const logger = new EventLogger(() => {});
+  const { app } = createTestApp({
+    env: baseEnv(),
+    logger,
+    games: { song, faker: new WhoIsFakerService({ eventLogger: logger }) },
+  });
+  const started = app.listen({ hostname: "127.0.0.1", port: 0 });
+  try {
+    const socket = await openSocket(started.server!.port!);
+    const joined = await request(socket, "song.room.reconnect", { roomId: "1234", sessionToken });
+    expect(joined.type).toBe("ack");
+    const reply = await request(
+      socket,
+      "song.game.audioQuality",
+      {
+        roundNumber: 1,
+        quality: "spatial",
+        exclude: ["vivid", "dolby"],
+      },
+      "1234"
+    );
+    expect(reply.payload).toMatchObject({ quality: "surround" });
+    const url = new URL(String(reply.payload?.audioUrl), "http://localhost");
+    expect(url.searchParams.get("q")).toBe("surround");
+    const response = await app.handle(new Request(url, { redirect: "manual" }));
+    expect(response.headers.get("location")).toBe("https://audio.example.com/surround");
+    socket.close();
+  } finally {
+    await started.stop(true);
+  }
+});
 
 const claimTab = async (socket: WebSocket, token?: string) => {
   const reply = await request(socket, "site.session.claim", token ? { token } : {});

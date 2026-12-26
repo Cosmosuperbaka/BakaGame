@@ -26,9 +26,6 @@ const playableAtClipStart = (audio: HTMLAudioElement) =>
     (audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
       audio.networkState === HTMLMediaElement.NETWORK_IDLE));
 
-/** `MediaError` 的规范定值，单独写出是因为测试环境没有 `MediaError` 全局。 */
-const MEDIA_ERR_DECODE = 3;
-
 export interface AudioClipPlayerOptions {
   roomId: string;
   phase?: string;
@@ -41,10 +38,10 @@ export interface AudioClipPlayerOptions {
   /** 播放地址还在路上（等自选音质的回执）：先停在加载态，什么都不加载。 */
   sourcePending?: boolean;
   /**
-   * 当前地址放不出来时先问调用方：返回 true 表示它会换一个地址（自选音质回退到默认档），
-   * 这次失败不进入失败态，也不当成默认地址失效去上报。`decode` 为真表示是格式解不了。
+   * 当前地址放不出来时先问调用方：返回 true 表示它会换一个地址（继续寻找本曲可用档位），
+   * 这次失败不进入失败态，也不当成默认地址失效去上报。
    */
-  onSourceError?: (url: string, decode: boolean) => boolean;
+  onSourceError?: (url: string) => boolean;
 }
 
 /**
@@ -278,14 +275,11 @@ export function useAudioClipPlayer({
       // 就绪之后的出错同样作数：拉后续数据失败或解码出错时元素已经停摆，不转失败态就一直停在
       // 「播放中」，既不上报刷新地址，也不给重试按钮。这一段已经缓冲齐、照常能播完的除外。
       if (readyState && survivesError(audio, { startSeconds, endSeconds })) return;
-      // 放到一半出错时记下当时在不在放：自选音质那一档换回默认档后，从出错前的进度接着放。
+      // 放到一半出错时记下当时在不在放：换到可播档位后，从出错前的进度接着放。
       if (readyState) failedWhilePlaying = playbackStateRef.current === "playing";
       stopFadeLoop();
-      // 自选音质那一档放不出来（开播前后都算）：调用方换回默认档，这次不算默认地址失效。
-      // 只有解码错误才算这台设备解不了；SRC_NOT_SUPPORTED 也可能只是地址过期或被拒，
-      // 不能据此把这一档整页拉黑。
-      const decode = audio.error?.code === MEDIA_ERR_DECODE;
-      if (onSourceErrorRef.current?.(currentAudioUrl, decode)) return;
+      // 换档只针对本曲，解码或加载失败都交给调用方继续向下选。
+      if (onSourceErrorRef.current?.(currentAudioUrl)) return;
       audio.pause();
       setAudioPlaybackState("idle");
       setAudioStatus("error");

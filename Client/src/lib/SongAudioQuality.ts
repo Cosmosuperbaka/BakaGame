@@ -1,53 +1,43 @@
-import { isSongAudioQuality } from "@bakagame/shared/values";
+import { isSongAudioQualityPreference } from "@bakagame/shared/values";
 import type { SongAudioQuality, SongAudioQualityPreference } from "@bakagame/shared";
 import { notifyPreferencesChanged } from "@/lib/PreferenceBus";
 import { localStore } from "@/lib/SafeStorage";
 import { SONG_AUDIO_QUALITY_KEY } from "@/lib/Storage";
 
-/**
- * 音质选单上的一项。`label` 是选单里的名字，`short` 是音量条上那颗小胶囊的字，`spec` 是右侧的
- * 一句规格。回合的歌来自哪个平台对猜题的人是保密的，所以名字取两家都认得的叫法：
- * 同一档两家叫法不同时，规格里补上另一家的名字。
- */
+/** 大小按四分钟整曲估算。可变码率、压缩比和声道配置各不相同，不代表本回合实际下载量。 */
 export interface SongAudioQualityOption {
   value: SongAudioQualityPreference;
   label: string;
-  short: string;
   spec: string;
+  size: string;
 }
 
-/** 立体声按从低到高排，「自动」放最前。 */
-export const STEREO_QUALITY_OPTIONS: readonly SongAudioQualityOption[] = [
-  { value: "auto", label: "自动", short: "自动", spec: "默认档" },
-  { value: "standard", label: "标准", short: "标准", spec: "128k" },
-  { value: "higher", label: "较高", short: "较高", spec: "192k" },
-  { value: "exhigh", label: "极高", short: "极高", spec: "320k · HQ" },
-  { value: "lossless", label: "无损", short: "无损", spec: "FLAC · SQ" },
-  { value: "hires", label: "Hi-Res", short: "Hi-Res", spec: "24bit" },
-  { value: "master", label: "母带", short: "母带", spec: "超清 · 臻品" },
-];
-
-/** 空间音频各档没有上下级，按两家共有的在前排。 */
-export const SPATIAL_QUALITY_OPTIONS: readonly SongAudioQualityOption[] = [
-  { value: "effect", label: "高清臻音", short: "臻音", spec: "QQ 臻品音质" },
-  { value: "surround", label: "沉浸环绕声", short: "环绕", spec: "QQ 全景声" },
-  { value: "dolby", label: "杜比全景声", short: "杜比", spec: "Dolby Atmos" },
-  { value: "vivid", label: "臻音全景声", short: "全景声", spec: "Audio Vivid" },
-];
-
-const OPTIONS = new Map(
-  [...STEREO_QUALITY_OPTIONS, ...SPATIAL_QUALITY_OPTIONS].map((option) => [option.value, option])
-);
+export const AUDIO_QUALITY_OPTIONS = [
+  { value: "auto", label: "自动", spec: "默认档", size: "4–10 MB" },
+  { value: "standard", label: "标准", spec: "128 kbps", size: "3.8 MB" },
+  { value: "higher", label: "较高", spec: "192 kbps", size: "5.8 MB" },
+  { value: "exhigh", label: "极高", spec: "320 kbps · HQ", size: "9.6 MB" },
+  { value: "lossless", label: "无损", spec: "FLAC · SQ", size: "25–35 MB" },
+  { value: "hires", label: "Hi-Res", spec: "24 bit", size: "45–80 MB" },
+  { value: "master", label: "母带", spec: "超清 · 臻品", size: "70–120 MB" },
+  { value: "spatial", label: "空间音频", spec: "自动择优", size: "20–80 MB" },
+] as const satisfies readonly SongAudioQualityOption[];
 
 export const qualityOption = (value: SongAudioQualityPreference): SongAudioQualityOption =>
-  OPTIONS.get(value) ?? STEREO_QUALITY_OPTIONS[0]!;
+  AUDIO_QUALITY_OPTIONS.find((option) => option.value === value)!;
+
+/** 具体空间制式归在同一偏好下，菜单不泄露出题平台。 */
+export const qualityGroup = (actual: SongAudioQuality): SongAudioQualityPreference =>
+  isSongAudioQualityPreference(actual) ? actual : "spatial";
 
 export const DEFAULT_AUDIO_QUALITY: SongAudioQualityPreference = "auto";
 
 /** 只采用认得的存档；缺失、被改坏或来自旧版本的值一律回到「自动」。 */
 export function readSavedAudioQuality(): SongAudioQualityPreference {
   const saved = localStore.get(SONG_AUDIO_QUALITY_KEY);
-  return saved === "auto" || isSongAudioQuality(saved) ? saved : DEFAULT_AUDIO_QUALITY;
+  if (isSongAudioQualityPreference(saved)) return saved;
+  if (saved !== null) localStore.remove(SONG_AUDIO_QUALITY_KEY);
+  return DEFAULT_AUDIO_QUALITY;
 }
 
 export function saveAudioQuality(value: SongAudioQualityPreference): void {
