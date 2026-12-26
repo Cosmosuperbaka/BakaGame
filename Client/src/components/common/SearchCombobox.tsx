@@ -223,6 +223,8 @@ export function SearchCombobox<T>({
               enterKeyHint="search"
               onChange={(event) => {
                 setEngaged(true);
+                // 旧结果会保留到新搜索返回。换词后回车应查新词，不能继续选中旧高亮。
+                highlight(-1, false);
                 onValueChange(event.target.value);
               }}
               onKeyDown={onKeyDown}

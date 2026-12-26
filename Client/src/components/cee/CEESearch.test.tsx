@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CEECharacterSummary, CEESubjectSummary } from "@bakagame/shared";
 import { useCEEStore } from "@/stores/UseCEEStore";
+import { deferred } from "@/test/Deferred";
 import { CEESearch, CEESubjectSearch } from "./CEESearch";
 
 // 带图片地址时角色图不走懒加载的 IntersectionObserver（jsdom 没有）。
@@ -120,6 +121,57 @@ describe("CEE 角色搜索", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("option", { name: /伊地知虹夏/ })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "搜索角色" })).toHaveValue("虹夏");
+  });
+
+  it.each(["成功", "失败"])(
+    "上一猜迟到的%s回包不覆盖新输入，也不提前放行重复提交",
+    async (result) => {
+      const user = userEvent.setup();
+      const { searchCharacters } = stubSearch();
+      const ack = deferred<boolean>();
+      const onSelect = vi.fn(() => ack.promise);
+      render(<CEESearch allowSubjects onSelect={onSelect} />);
+      const input = screen.getByRole("combobox");
+      await user.type(input, "虹夏{Enter}");
+      await user.click(await screen.findByRole("option", { name: /伊地知虹夏/ }));
+      await user.clear(input);
+      await user.type(input, "后藤{Enter}");
+      await waitFor(() => expect(searchCharacters).toHaveBeenCalledWith("后藤"));
+      const next = await screen.findByRole("option", { name: /後藤ひとり/ });
+      expect(next).toHaveAttribute("aria-disabled", "true");
+      await user.click(next);
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        if (result === "成功") ack.resolve(true);
+        else ack.reject(new Error("上一猜出错"));
+      });
+      expect(input).toHaveValue("后藤");
+      expect(screen.queryByText("上一猜出错")).not.toBeInTheDocument();
+      const ready = screen.getByRole("option", { name: /後藤ひとり/ });
+      expect(ready).not.toHaveAttribute("aria-disabled", "true");
+      await user.click(ready);
+      expect(onSelect).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it("切到新作品查询后丢弃旧作品迟到的角色列表", async () => {
+    const user = userEvent.setup();
+    stubSearch();
+    const cast = deferred<CEECharacterSummary[]>();
+    useCEEStore.setState({ loadSubjectCharacters: () => cast.promise });
+    render(<CEESearch allowSubjects defaultMode="subject" onSelect={() => true} />);
+    const input = screen.getByRole("combobox");
+    await user.type(input, "孤独摇滚{Enter}");
+    await user.click(await screen.findByRole("option", { name: /孤独摇滚！/ }));
+    await user.clear(input);
+    await user.type(input, "轻音{Enter}");
+    await act(async () => cast.resolve([BOCCHI]));
+    expect(input).toHaveValue("轻音");
+    expect(screen.queryByRole("option", { name: /返回作品/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: /孤独摇滚！/ })).not.toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
   });
 
   it("默认搜作品：点作品进入角色列表，返回行回到作品结果；切到角色用同一关键词立即重查", async () => {

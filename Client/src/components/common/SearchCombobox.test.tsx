@@ -151,6 +151,22 @@ describe("SearchCombobox", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it("换词后旧列表尚在，回车搜索新词，主动重新高亮才选择", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onSubmit = vi.fn();
+    render(<Harness onSelect={onSelect} onSubmit={onSubmit} />);
+    const input = screen.getByRole("combobox");
+    await user.type(input, "虹夏{ArrowDown}");
+    expect(input).toHaveAttribute("aria-activedescendant");
+    await user.keyboard("新{Enter}");
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onSelect).toHaveBeenCalledWith(ITEMS[0]);
+  });
+
   it("不可选的候选点了不触发选中", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();

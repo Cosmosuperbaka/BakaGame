@@ -202,8 +202,9 @@ export function CEESearch({
   const mode: CEESearchMode = allowSubjects ? chosenMode : "character";
   const [cast, setCast] = useState<Cast | null>(null);
   const [actionError, setActionError] = useState("");
-  const [pendingKey, setPendingKey] = useState<string | null>(null);
-  // 进作品、提交角色都是异步的：只认最近一次，期间改了关键词或离开列表的话晚到的结果丢弃。
+  const [pendingSubject, setPendingSubject] = useState<string | null>(null);
+  const [pendingCharacter, setPendingCharacter] = useState<string | null>(null);
+  // 换词或离开列表可以丢弃旧作品查询，但已发出的猜测必须等确认才能再提交。
   const generation = useRef(0);
   useEffect(
     () => () => {
@@ -225,7 +226,7 @@ export function CEESearch({
   const leaveCast = () => {
     generation.current++;
     setCast(null);
-    setPendingKey(null);
+    setPendingSubject(null);
     setActionError("");
   };
 
@@ -240,8 +241,7 @@ export function CEESearch({
 
   const openSubject = async (subject: CEESubjectSummary) => {
     const request = ++generation.current;
-    const key = `s-${subject.id}`;
-    setPendingKey(key);
+    setPendingSubject(`s-${subject.id}`);
     setActionError("");
     try {
       const characters = await source.loadSubjectCharacters(subject.id);
@@ -250,23 +250,22 @@ export function CEESearch({
     } catch (failure) {
       if (request === generation.current) setActionError(ceeErrorMessage(failure));
     } finally {
-      if (request === generation.current) setPendingKey(null);
+      if (request === generation.current) setPendingSubject(null);
     }
   };
 
   const choose = async (character: CEECharacterSummary) => {
-    // 不推进请求代次：提交期间又改了关键词的话，清空留给新查询的结果就不对了。
     const request = generation.current;
-    const key = `c-${character.id}`;
-    setPendingKey(key);
+    setPendingCharacter(`c-${character.id}`);
+    setActionError("");
     let accepted: boolean | void;
     try {
       accepted = await onSelect(character);
     } catch (failure) {
-      setActionError(ceeErrorMessage(failure));
+      if (request === generation.current) setActionError(ceeErrorMessage(failure));
       return;
     } finally {
-      setPendingKey((current) => (current === key ? null : current));
+      setPendingCharacter(null);
     }
     if (accepted === false || request !== generation.current) return;
     leaveCast();
@@ -281,10 +280,11 @@ export function CEESearch({
   });
   const status = buildStatus({ actionError, cast, mode, search, optionCount: options.length });
 
-  /** 改关键词即离开作品角色列表与动作报错；只在真的挂着它们时清理。 */
+  /** 即使旧查询还没出结果，换词也要让迟到的成功与错误失效。 */
   const changeKeyword = (value: string) => {
+    if (value === keyword) return;
+    leaveCast();
     setKeyword(value);
-    if (cast || actionError) leaveCast();
   };
   /** 回车与「搜角色/搜作品」都是立即查当前范围。 */
   const submit = cast ? undefined : search.flush;
@@ -317,7 +317,7 @@ export function CEESearch({
           <ResultRow option={option} banned={isBannedOption(option, bannedIds)} />
         )}
         onSelect={pickOption}
-        pendingKey={pendingKey}
+        pendingKey={pendingCharacter ?? pendingSubject}
         listKey={cast ? cast.key : `${mode}:${search.listKey}`}
         status={status}
         agentControlId={agentControlPrefix ? `${agentControlPrefix}.input` : undefined}
