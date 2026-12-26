@@ -5,6 +5,7 @@ import { ChatPanel } from "@/components/common/ChatPanel";
 import { roomEntrance, roomEntranceMs } from "@/lib/motion/NamedMoves";
 import { SHELL_BACK_EVENT } from "@/hooks/UseShellBack";
 import { stubMatchMedia } from "@/test/MatchMedia";
+import { getRoomSidebarLayout, resetRoomSidebarLayout } from "./RoomPanelLayout";
 import { ChatColumn, PlayerColumn, RoomShell } from "./RoomShell";
 
 const shell = (withColumns: boolean) => (
@@ -245,5 +246,114 @@ describe("RoomShell 系统返回键", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "留在房间" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(onLeave).not.toHaveBeenCalled();
+  });
+});
+
+describe("RoomShell 虚拟分界线拖拽与收起", () => {
+  beforeEach(() => {
+    resetRoomSidebarLayout();
+    document.documentElement.style.fontSize = "19.2px";
+  });
+  afterEach(() => {
+    resetRoomSidebarLayout();
+    document.documentElement.style.fontSize = "";
+    vi.unstubAllGlobals();
+  });
+
+  const resizableShell = (chatBadge?: number) => (
+    <RoomShell
+      onLeave={() => {}}
+      title="测试房间"
+      player={<PlayerColumn>玩家栏内容</PlayerColumn>}
+      game={<p>游戏区</p>}
+      chat={
+        <ChatColumn>
+          <ChatPanel messages={[]} onSendMessage={() => {}} />
+        </ChatColumn>
+      }
+      drawers={[
+        {
+          key: "chat",
+          icon: MessageSquare,
+          label: "聊天",
+          side: "right",
+          title: "聊天",
+          closeFrom: "xl",
+          badge: chatBadge,
+          content: <ChatPanel messages={[]} onSendMessage={() => {}} />,
+        },
+      ]}
+    />
+  );
+
+  it("桌面端渲染左右两条虚拟分界线，窄屏与无栏位时不渲染", () => {
+    stubMatchMedia(true);
+    const wide = render(resizableShell());
+    expect(screen.getByRole("separator", { name: "调整玩家栏宽度" })).toBeInTheDocument();
+    expect(screen.getByRole("separator", { name: "调整聊天栏宽度" })).toBeInTheDocument();
+    wide.unmount();
+
+    const solo = render(<RoomShell onLeave={() => {}} title="单人房" game={<p>游戏区</p>} />);
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+    solo.unmount();
+
+    stubMatchMedia(false);
+    render(resizableShell());
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+  });
+
+  it("拖拽调宽并落盘；拖过阈值自动收起为窄栏；点击恢复原宽度；双击重置默认", () => {
+    stubMatchMedia(true);
+    render(resizableShell());
+    const playerHandle = screen.getByRole("separator", { name: "调整玩家栏宽度" });
+
+    // 1rem = 19.2px，向右拖 4rem（+76.8px）-> 20rem
+    fireEvent.pointerDown(playerHandle, { button: 0, clientX: 300, pointerId: 1 });
+    fireEvent.pointerMove(playerHandle, { clientX: 376.8, pointerId: 1 });
+    fireEvent.pointerUp(playerHandle, { clientX: 376.8, pointerId: 1 });
+    expect(getRoomSidebarLayout().player).toEqual({ widthRem: 20, collapsed: false });
+
+    // 向左拖 12rem（-230.4px，20 -> 8 <= 8.5）-> 收起，并保留展开宽 20rem
+    fireEvent.pointerDown(playerHandle, { button: 0, clientX: 300, pointerId: 2 });
+    fireEvent.pointerMove(playerHandle, { clientX: 69.6, pointerId: 2 });
+    fireEvent.pointerUp(playerHandle, { clientX: 69.6, pointerId: 2 });
+    expect(getRoomSidebarLayout().player).toEqual({ widthRem: 20, collapsed: true });
+    expect(screen.queryByText("玩家栏内容")).not.toBeInTheDocument();
+
+    // 点击窄栏恢复原宽度 20rem
+    fireEvent.click(screen.getByRole("button", { name: "展开玩家栏" }));
+    expect(getRoomSidebarLayout().player).toEqual({ widthRem: 20, collapsed: false });
+    expect(screen.getByText("玩家栏内容")).toBeInTheDocument();
+
+    // 双击重置为默认 16rem
+    fireEvent.doubleClick(playerHandle);
+    expect(getRoomSidebarLayout().player).toEqual({ widthRem: 16, collapsed: false });
+  });
+
+  it("支持从收起态拖回展开、键盘调节及聊天收起时的未读角标与草稿保留", () => {
+    stubMatchMedia(true);
+    const view = render(resizableShell(0));
+    fireEvent.change(screen.getByRole("combobox", { name: "聊天消息" }), {
+      target: { value: "没发完的草稿" },
+    });
+
+    const chatHandle = screen.getByRole("separator", { name: "调整聊天栏宽度" });
+    // Home 键收起聊天栏
+    fireEvent.keyDown(chatHandle, { key: "Home" });
+    expect(getRoomSidebarLayout().chat.collapsed).toBe(true);
+    expect(screen.queryByRole("combobox", { name: "聊天消息" })).not.toBeInTheDocument();
+
+    // 未读更新时在窄栏显示角标与读屏描述
+    view.rerender(resizableShell(5));
+    const expandChat = screen.getByRole("button", { name: "展开聊天栏" });
+    expect(expandChat).toHaveAccessibleDescription("5 条未读");
+    expect(within(expandChat).getByText("5")).toHaveAttribute("aria-hidden", "true");
+
+    // 从收起态向左（向内）拖出 4rem（-76.8px）重新展开，草稿保留
+    fireEvent.pointerDown(chatHandle, { button: 0, clientX: 1000, pointerId: 3 });
+    fireEvent.pointerMove(chatHandle, { clientX: 923.2, pointerId: 3 });
+    fireEvent.pointerUp(chatHandle, { clientX: 923.2, pointerId: 3 });
+    expect(getRoomSidebarLayout().chat.collapsed).toBe(false);
+    expect(screen.getByRole("combobox", { name: "聊天消息" })).toHaveValue("没发完的草稿");
   });
 });

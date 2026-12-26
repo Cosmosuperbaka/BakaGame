@@ -99,17 +99,19 @@ export function FakerAssignedWord({
 
   useLayoutEffect(measure, [measure]);
 
-  // 视口或面板尺寸变化时重新落位，避免停靠位漂移。
+  // 视口或面板尺寸变化时重新落位，避免停靠位漂移或揭词期间居中偏移。
   useEffect(() => {
     const anchor = anchorRef.current;
+    const stage = stageRef.current;
     window.addEventListener("resize", measure);
-    const observer = anchor ? new ResizeObserver(measure) : null;
+    const observer = anchor || stage ? new ResizeObserver(measure) : null;
     if (anchor && observer) observer.observe(anchor);
+    if (stage && observer) observer.observe(stage);
     return () => {
       window.removeEventListener("resize", measure);
       observer?.disconnect();
     };
-  }, [measure, anchorRef]);
+  }, [measure, anchorRef, stageRef]);
 
   return (
     <motion.div

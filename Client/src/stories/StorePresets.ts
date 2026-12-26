@@ -1,4 +1,5 @@
 import type { CEETournamentPackedStats } from "@bakagame/shared";
+import { resetRoomSidebarLayout } from "@/components/common/room/RoomPanelLayout";
 import { matchStatsQuery } from "@/hooks/UseCEETournamentMatchStats";
 import { clearQueries, dropQuery, ensureQuery } from "@/lib/QueryCache";
 import type { StateWatchView } from "@/lib/StateWatch";
@@ -79,5 +80,6 @@ export function resetAllStores() {
   presetCEE();
   presetCEETournament();
   useCEETournamentDraftStore.setState({ drafts: {} });
+  resetRoomSidebarLayout();
   clearQueries();
 }

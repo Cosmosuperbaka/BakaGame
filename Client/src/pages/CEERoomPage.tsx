@@ -3,6 +3,7 @@ import { Eye, MessageSquare, PenLine, Users } from "lucide-react";
 import { ChatPanel } from "@/components/common/ChatPanel";
 import { Seo } from "@/components/common/Seo";
 import { ChatColumn, PlayerColumn, RoomShell } from "@/components/common/room/RoomShell";
+import { useRoomSidebarCollapsed } from "@/components/common/room/RoomPanelLayout";
 import { RoomJoinGate } from "@/components/common/room/RoomJoinGate";
 import { RoomUtilityActions } from "@/components/common/room/RoomUtilityActions";
 import { HeaderChip, HeaderCounter } from "@/components/common/room/RoomHeader";
@@ -49,8 +50,9 @@ export default function CEERoomPage() {
       (privateState.answer || (seat.status !== "observing" && seat.status !== "waiting"))
     )
   );
-  // 聊天在宽屏常驻、窄屏收进抽屉；抽屉关着时攒下的未读数挂在入口上。
-  const chatDocked = useMinWidth("xl");
+  // 聊天在宽屏且未收起时常驻；收进抽屉或桌面收起成窄栏时攒下的未读数挂在入口上。
+  const chatCollapsed = useRoomSidebarCollapsed("chat");
+  const chatDocked = useMinWidth("xl") && !chatCollapsed;
   const unreadChat = useUnreadCount(ready ? snapshot.chat : undefined, {
     open: chatDocked || panel === "chat",
     selfPlayerId: privateState?.playerId,

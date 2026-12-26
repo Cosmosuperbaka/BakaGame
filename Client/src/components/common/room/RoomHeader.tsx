@@ -29,10 +29,18 @@ const HIDE_FROM = { md: "md:hidden", xl: "xl:hidden" } as const;
 const BADGE_MAX = 99;
 
 /**
- * 顶栏入口的未读角标：与反馈入口的未读数同一种实心小胶囊，描一圈页面底色与图标分开。
+ * 未读角标：与反馈入口的未读数同一种实心小胶囊，描一圈容器底色与图标分开。
  * 数字只给眼睛看（对读屏隐藏），条数由按钮的描述与播报区读出。
  */
-function ToggleBadge({ count }: { count: number }) {
+export function UnreadBadge({
+  count,
+  ringClass = "ring-background",
+  className,
+}: {
+  count: number;
+  ringClass?: string;
+  className?: string;
+}) {
   return (
     <AnimatePresence initial={false}>
       {count > 0 ? (
@@ -43,7 +51,11 @@ function ToggleBadge({ count }: { count: number }) {
           animate="animate"
           exit="exit"
           aria-hidden="true"
-          className="pointer-events-none absolute right-0 top-0 min-w-4 rounded-full bg-destructive-solid px-1 text-center font-sans text-2xs leading-4 text-destructive-foreground tabular-nums ring-2 ring-background"
+          className={cn(
+            "pointer-events-none absolute right-0 top-0 min-w-4 rounded-full bg-destructive-solid px-1 text-center font-sans text-2xs leading-4 text-destructive-foreground tabular-nums ring-2",
+            ringClass,
+            className
+          )}
         >
           {count > BADGE_MAX ? `${BADGE_MAX}+` : count}
         </motion.span>
@@ -73,7 +85,7 @@ function HeaderToggle({
         onClick={onClick}
       >
         <Icon className="h-5 w-5" />
-        {badge === undefined ? null : <ToggleBadge count={unread} />}
+        {badge === undefined ? null : <UnreadBadge count={unread} />}
       </Button>
       {badge === undefined ? null : (
         <>

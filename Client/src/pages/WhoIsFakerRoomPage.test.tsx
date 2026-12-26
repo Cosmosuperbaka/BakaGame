@@ -12,6 +12,10 @@ vi.mock("framer-motion", async (importOriginal) => {
 });
 
 import { useWhoIsFakerStore } from "@/stores/UseWhoIsFakerStore";
+import {
+  resetRoomSidebarLayout,
+  setRoomSidebarLayout,
+} from "@/components/common/room/RoomPanelLayout";
 import { stubMatchMedia } from "@/test/MatchMedia";
 import type { WhoIsFakerPrivateState, WhoIsFakerRoomSnapshot } from "@bakagame/shared";
 import WhoIsFakerRoomPage from "./WhoIsFakerRoomPage";
@@ -461,6 +465,33 @@ describe("WhoIsFakerRoomPage 页面级集成测试", () => {
       fireEvent.keyDown(document, { key: "Escape" });
       expect(outside).toHaveFocus();
       outside.remove();
+    });
+
+    it("玩家栏收起后仍可通过窄栏上的入口展开发言历史，收起后回到窄栏", () => {
+      setRoomSidebarLayout({
+        player: { widthRem: 16, collapsed: true },
+        chat: { widthRem: 20, collapsed: false },
+      });
+      try {
+        const { container } = renderRoomPage();
+        setRoundPhase("description", "round-100");
+        const playerAside = aside(container);
+        const historyBtn = within(playerAside).getByRole("button", { name: "展开发言历史" });
+        expect(within(playerAside).getByRole("button", { name: "展开玩家栏" })).toBeInTheDocument();
+
+        fireEvent.click(historyBtn);
+        expect(playerAside).toHaveAttribute("data-history-open", "true");
+        expect(screen.getByRole("separator", { name: "调整玩家栏宽度" })).toHaveAttribute(
+          "aria-disabled",
+          "true"
+        );
+
+        fireEvent.click(within(playerAside).getByRole("button", { name: "收起发言历史" }));
+        expect(playerAside).toHaveAttribute("data-history-open", "false");
+        expect(within(playerAside).getByRole("button", { name: "展开玩家栏" })).toBeInTheDocument();
+      } finally {
+        resetRoomSidebarLayout();
+      }
     });
   });
 

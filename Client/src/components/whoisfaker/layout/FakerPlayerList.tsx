@@ -291,7 +291,9 @@ export function FakerPlayerList(props: PlayerListProps) {
         style={{
           gridTemplateColumns: speechGridTemplate(
             history.columns.length,
-            compact ? COMPACT_PLAYER_COLUMN_WIDTH : PLAYER_COLUMN_WIDTH
+            compact
+              ? COMPACT_PLAYER_COLUMN_WIDTH
+              : `var(--player-column-width, ${PLAYER_COLUMN_WIDTH})`
           ),
         }}
       >
@@ -304,7 +306,7 @@ export function FakerPlayerList(props: PlayerListProps) {
           <span
             aria-hidden="true"
             className="pointer-events-none absolute inset-y-0 w-px bg-border"
-            style={{ left: PLAYER_COLUMN_WIDTH }}
+            style={{ left: `var(--player-column-width, ${PLAYER_COLUMN_WIDTH})` }}
           />
         )}
         {rows}

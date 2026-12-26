@@ -312,7 +312,7 @@ export function ChatPanel({
               onSelect={mentionInput.handleSelect}
               onBlur={mentionInput.close}
               placeholder={placeholder}
-              className="flex-1"
+              className="min-w-0 flex-1"
               data-agent-control="chat.input"
               role="combobox"
               aria-label="聊天消息"
