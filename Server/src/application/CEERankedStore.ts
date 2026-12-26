@@ -83,7 +83,7 @@ export interface CEERankedGuessRecord {
   correct: boolean;
   createdAt: number;
   clientType: CEEGuessClientType | null;
-  /** 该次出手前最近一次角色检索的时刻与命中情况；从未检索时两者为 null。 */
+  /** 提交时的检索证据。真人未检索时刻为 null、命中为 false，人机两者均为 null。 */
   searchedAt: number | null;
   searchMatched: boolean | null;
 }

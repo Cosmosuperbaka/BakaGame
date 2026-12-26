@@ -169,6 +169,13 @@ describe("正在开赛时的排队与取消", () => {
     // 报的是「请先打完当前这场」而不是「正在为你开赛」：说明 starting 已经清空。
     const inSeries = await appErrorOf(() => harness.send(client, "cee.ranked.queue", {}));
     expect(inSeries.code).toBe("RANKED_IN_SERIES");
+
+    // 操作到达时开赛占位已经释放，也不能把仍在进行的系列赛推回空闲。
+    const opened = harness.seriesView(client);
+    const frames = harness.states(client).length;
+    expect(await harness.send(client, "cee.ranked.cancel", {})).toEqual({});
+    expect(harness.states(client)).toHaveLength(frames);
+    expect(harness.seriesView(client).seriesId).toBe(opened.seriesId);
   });
 
   test("同一跳配出两对时，第一对开赛挂起不耽误第二对；挂起的两位排队报忙、取消不推 idle", async () => {

@@ -178,9 +178,8 @@ export class CEERankedMatchmaker {
   }
 
   cancel(userId: string): Record<string, never> {
-    // 正在开赛：此时取消不会收回已经在开的那场，直接忽略。
-    if (this.starting.has(userId)) return {};
-    this.queue.remove(userId);
+    // 组装中或已经开赛时可能收到迟到的取消，只有真正移出队列才推空闲。
+    if (this.starting.has(userId) || !this.queue.remove(userId)) return {};
     this.pushedWindow.delete(userId);
     pushState(this.ctx, userId, idleState());
     return {};

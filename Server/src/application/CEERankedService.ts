@@ -17,11 +17,11 @@ import {
   surrenderCEERankedSeriesGame,
   tickCEERankedSeries,
 } from "../domain/CEERankedSeries";
-import { type CEERankedSeatIndex } from "../domain/CEERankedGame";
+import type { CEERankedGame, CEERankedSeatIndex } from "../domain/CEERankedGame";
 import type { CEEDataProvider } from "../infrastructure/CEEData";
 import type { EventLogger } from "../infrastructure/EventLogger";
 import { createEvent } from "../transport/Packets";
-import { type CEESearchProvenance } from "./CEEAntiCheatSignals";
+import { ceeClientTypeOf, type CEESearchProvenance } from "./CEEAntiCheatSignals";
 import { requireCEEClientAdmission } from "./CEEClientAdmission";
 import { CEERankedHandicap } from "./CEERankedHandicap";
 import { CEE_RANKED_REMATCH_COOLDOWN_MS } from "./CEERankedQueue";
@@ -113,8 +113,8 @@ export class CEERankedService {
 
   /** 连接 → 账号：断开时据此解绑。 */
   private readonly attachedBy = new Map<string, string>();
-  /** 同账号在途猜测：一次只允许一条。 */
-  private readonly guessing = new Set<string>();
+  /** 每局同一账号只受理一手在途猜测。连接失去绑定时撤销占位，新连接无需等旧请求返回。 */
+  private readonly guessing = new Map<string, { game: CEERankedGame }>();
   private closed = false;
 
   constructor(options: CEERankedServiceOptions) {
@@ -180,6 +180,7 @@ export class CEERankedService {
     if (this.ctx.attachment.get(userId) !== connectionId) return;
     this.ctx.attachment.delete(userId);
     this.attachedBy.delete(connectionId);
+    this.guessing.delete(userId);
     this.matchmaker.dropFromQueue(userId);
     const runtime = this.ctx.seriesByUser.get(userId);
     if (!runtime || runtime.series.phase === "settled") return;
@@ -327,6 +328,7 @@ export class CEERankedService {
       const old = this.ctx.connections.get(previous);
       if (old) old.send(createEvent(CEE_RANKED_STATE_EVENT, idleState()));
       this.attachedBy.delete(previous);
+      this.guessing.delete(userId);
     }
     this.ctx.attachment.set(userId, connection.id);
     this.attachedBy.set(connection.id, userId);
@@ -483,30 +485,38 @@ export class CEERankedService {
     if (!runtime || runtime.series.phase === "settled")
       throw new AppError("INVALID_PHASE", "当前没有进行中的对局");
     const seat = this.requireSeat(runtime, userId);
-    if (this.guessing.has(userId)) throw new AppError("ACTION_PENDING", "上一次猜测还在提交");
-    this.guessing.add(userId);
     const game = runtime.series.current;
-    const seriesId = runtime.series.id;
-    const attempts = game ? game.seats[seat].attempts : -1;
+    // 按请求到达的服务端时刻判断。到点即可出手，不必等计时器把读秒切到进行中。
+    if (!game || this.ctx.now() < game.startsAt)
+      throw new AppError("INVALID_PHASE", "当前不能猜测");
+    if (this.guessing.get(userId)?.game === game)
+      throw new AppError("ACTION_PENDING", "上一次猜测还在提交");
+    const attempts = game.seats[seat].attempts;
+    const clientType = ceeClientTypeOf(connection.clientChannel);
+    const { at: searchedAt, matched: searchMatched } = this.provenance.match(
+      connection.id,
+      characterId
+    );
+    const claim = { game };
+    this.guessing.set(userId, claim);
     try {
       const view = await this.data.getCharacter(characterId, runtime.series.settings);
-      const current = runtime.series.current;
-      // 取角色的这几百毫秒里可能换局、结算或被别的连接抢先出手，一律作废这次猜测。
+      // 即使期间换端又切回原连接，失去过的占位也不会恢复。
       if (
-        runtime.series.id !== seriesId ||
-        current === null ||
-        current !== game ||
-        current.phase === "settled" ||
-        current.seats[seat].attempts !== attempts
+        this.guessing.get(userId) !== claim ||
+        this.ctx.attachment.get(userId) !== connection.id ||
+        this.ctx.seriesByUser.get(userId) !== runtime ||
+        runtime.series.current !== game ||
+        game.phase === "settled" ||
+        game.seats[seat].attempts !== attempts
       )
         throw new AppError("ROUND_CANCELLED", "本次行动已超时，请重新猜测");
       const guess = applyCEERankedSeriesGuess(runtime.series, seat, view, this.ctx.now());
-      const ledger = this.provenance.match(connection.id, characterId);
-      runtime.guessLedger.set(guess.id, { searchedAt: ledger.at, searchMatched: ledger.matched });
+      runtime.guessLedger.set(guess.id, { clientType, searchedAt, searchMatched });
       await this.afterChange(runtime);
       return {};
     } finally {
-      this.guessing.delete(userId);
+      if (this.guessing.get(userId) === claim) this.guessing.delete(userId);
     }
   }
 

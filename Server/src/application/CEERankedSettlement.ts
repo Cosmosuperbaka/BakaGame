@@ -209,7 +209,7 @@ export function guessRecords(runtime: CEERankedSeriesRuntime): CEERankedGuessRec
           characterName: auditNameOf(guess.character),
           correct: guess.correct,
           createdAt: guess.createdAt,
-          clientType: seat.isBot ? null : seat.clientType,
+          clientType: ledger?.clientType ?? null,
           searchedAt: ledger?.searchedAt ?? null,
           searchMatched: ledger?.searchMatched ?? null,
         });

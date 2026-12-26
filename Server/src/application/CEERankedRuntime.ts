@@ -21,7 +21,7 @@ import type {
 import type { CEERankedBotBrain } from "../domain/CEERankedBot";
 import type { EventLogger } from "../infrastructure/EventLogger";
 import { createEvent } from "../transport/Packets";
-import type { CEEGuessClientType } from "./CEEAntiCheatSignals";
+import type { CEEGuessClientType, CEEGuessSignal } from "./CEEAntiCheatSignals";
 import type { CEERankedHandicap } from "./CEERankedHandicap";
 import type { CEERankedPool, CEERankedPoolProvider } from "./CEERankedPool";
 import {
@@ -78,8 +78,8 @@ export interface CEERankedSeriesRuntime {
   settlementDone: boolean;
   /** 结算中的工作：并发进入时等同一个 Promise。 */
   settling: Promise<void> | null;
-  /** 猜测 id → 该次猜测前最近一次角色检索的台账。 */
-  guessLedger: Map<string, { searchedAt: number | null; searchMatched: boolean }>;
+  /** 每一手受理时，在提交连接上取得的客户端类型和检索证据。 */
+  guessLedger: Map<string, Pick<CEEGuessSignal, "clientType" | "searchedAt" | "searchMatched">>;
   timerCancel: (() => void) | null;
   timerWakeAt: number | null;
 }
