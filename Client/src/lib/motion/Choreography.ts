@@ -232,3 +232,25 @@ export const playerRelayout: Transition = { layout: spring.settle };
 
 /** 选中指示器（标签页、分段控件的底块）在选项之间滑动 */
 export const indicatorSlide: Transition = spring.swift;
+
+/** 空间音频开启时，远、中、近三层光点以不同的幅度与周期往复漂移。 */
+export const spatialAudioDrift: TargetAndTransition[] = [
+  {
+    x: [0, 9, 0],
+    y: [0, -1, 0],
+    opacity: [0.55, 0.32, 0.55],
+    transition: { duration: 6.8, ease: ease.inOut, repeat: Infinity },
+  },
+  {
+    x: [0, -14, 0],
+    y: [0, 2, 0],
+    opacity: [0.7, 0.92, 0.7],
+    transition: { duration: 5.4, ease: ease.inOut, repeat: Infinity },
+  },
+  {
+    x: [0, 21, 0],
+    y: [0, -3, 0],
+    opacity: [0.9, 0.48, 0.9],
+    transition: { duration: 4.2, ease: ease.inOut, repeat: Infinity },
+  },
+];

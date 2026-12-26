@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { AnimatePresence, motion } from "framer-motion";
 import { AudioLines, Check } from "lucide-react";
@@ -98,6 +98,7 @@ export function SongAudioQualityMenu({
   const [expanded, setExpanded] = useState(false);
   const [preview, setPreview] = useState<SongAudioQualityPreference>();
   const contentId = useId();
+  const lastStereo = useRef<SongAudioQualityPreference>("auto");
   const label = qualityOption(quality).label;
   const pending = qualityState.kind === "resolving";
   const actual = playingQuality(qualityState, quality);
@@ -105,7 +106,9 @@ export function SongAudioQualityMenu({
   const option = qualityOption(preview ?? quality);
   const select = (value: SongAudioQualityPreference) => {
     setPreview(undefined);
-    if (value !== quality) onQualityChange(value);
+    if (value === quality) return;
+    if (quality !== "spatial") lastStereo.current = quality;
+    onQualityChange(value);
   };
   return (
     <Popover.Root
@@ -124,7 +127,6 @@ export function SongAudioQualityMenu({
           {...iconTappable}
           aria-label={pending ? `播放音质：正在换到${label}` : `播放音质：${label}`}
           aria-description={status}
-          title={status}
           aria-busy={pending || undefined}
           className={cn(
             "flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-2 font-ui text-xs font-semibold transition-colors hover:bg-accent data-[state=open]:bg-accent",
@@ -165,7 +167,12 @@ export function SongAudioQualityMenu({
                     expanded ? "pb-2.5" : "flex-col gap-0.5 pb-1.5"
                   )}
                 >
-                  <span className="text-sm font-semibold">
+                  <span
+                    className={cn(
+                      "text-sm font-semibold",
+                      !expanded && option.value === "spatial" && "text-primary"
+                    )}
+                  >
                     {expanded ? "播放音质" : option.label}
                   </span>
                   <span
@@ -189,6 +196,9 @@ export function SongAudioQualityMenu({
                     active={option.value}
                     onPreview={setPreview}
                     onChange={select}
+                    onToggleSpatial={() =>
+                      select(quality === "spatial" ? lastStereo.current : "spatial")
+                    }
                   />
                 </CollapsibleRegion>
                 <CollapsibleRegion open={expanded} id={contentId}>

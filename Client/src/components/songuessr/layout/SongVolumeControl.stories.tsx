@@ -151,6 +151,12 @@ export const QualityLevels: Story = {
   },
 };
 
+export const SpatialSelected: Story = {
+  ...QualityLevels,
+  name: "音质选单 · 空间音频已开启",
+  args: { audioQuality: withQuality("spatial") },
+};
+
 /** 这首歌只有较低的档位。保留偏好，声波标在本曲使用的档位上。 */
 export const QualityDowngraded: Story = {
   name: "音质选单 · 上游降档",

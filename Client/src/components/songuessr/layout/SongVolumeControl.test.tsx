@@ -232,13 +232,19 @@ describe("音质选择", () => {
     await user.keyboard("{ArrowRight}");
     expect(change).toHaveBeenLastCalledWith("master");
     view.rerender(renderVolume("master"));
-    await user.click(screen.getByRole("button", { name: "空间音频" }));
+    const spatial = screen.getByRole("button", { name: "空间音频" });
+    expect(spatial.querySelector("svg")).toBeInTheDocument();
+    expect(spatial).toHaveTextContent(/^$/);
+    await user.click(spatial);
     expect(change).toHaveBeenLastCalledWith("spatial");
     view.rerender(renderVolume("spatial"));
     expect(screen.getByRole("button", { name: "空间音频" })).toHaveAttribute(
       "aria-pressed",
       "true"
     );
+    await user.click(spatial);
+    expect(change).toHaveBeenLastCalledWith("master");
+    view.rerender(renderVolume("master"));
     slider.focus();
     await user.keyboard("{Home}");
     expect(change).toHaveBeenLastCalledWith("auto");
