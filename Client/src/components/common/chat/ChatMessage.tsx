@@ -131,7 +131,7 @@ export function MessageBubble({
       <div
         ref={bubbleRef}
         data-testid="chat-message-bubble"
-        // 聊天内容要能长按复制：移动壳里游戏界面默认不可选，这里显式放开（index.css）。
+        // 保留聊天正文的拖选与长按复制。
         data-selectable=""
         className={cn(
           "min-w-0 max-w-full whitespace-pre-wrap rounded-xl text-sm leading-relaxed [overflow-wrap:anywhere] transition-colors",

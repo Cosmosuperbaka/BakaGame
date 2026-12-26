@@ -512,6 +512,51 @@ test("internal scrolling works without visible scrollbar chrome", async ({ page 
   });
 });
 
+test("拖过房间标题不选字，输入框和聊天正文仍能选择复制", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/songuessr");
+  await page.getByPlaceholder("用户名").fill("拖选测试");
+  await page.getByRole("button", { name: "创建房间" }).click();
+  const name = "拖动不会选中房名";
+  await page.getByPlaceholder("输入房间名称").fill(name);
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+  // 房间还有供读屏用的标题，鼠标拖的是顶栏里可见的房名。
+  const heading = page
+    .locator("header [aria-hidden=true]")
+    .and(page.getByText(name, { exact: true }));
+  await expect(heading).toBeVisible();
+  const dragText = async (locator: Locator) => {
+    await locator.hover();
+    const rect = await locator.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return text.getBoundingClientRect().toJSON();
+    });
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(rect.left + 1, y);
+    await page.mouse.down();
+    await page.mouse.move(rect.right - 1, y, { steps: 10 });
+    await page.mouse.up();
+    return page.evaluate(() => window.getSelection()?.toString());
+  };
+  expect(await dragText(heading)).toBe("");
+
+  const input = page.getByPlaceholder("请输入文本");
+  const message = "这段消息可以复制";
+  await input.fill(message);
+  await input.press("ControlOrMeta+a");
+  expect(
+    await input.evaluate((field: HTMLInputElement) =>
+      field.value.slice(field.selectionStart!, field.selectionEnd!)
+    )
+  ).toBe(message);
+  await page.getByRole("button", { name: "发送消息" }).click();
+  const bubble = page.getByTestId("chat-message-bubble").filter({ hasText: message });
+  await expect(bubble).toBeVisible();
+  expect(await dragText(bubble)).toBe(message);
+});
+
 test("stickers load from stable paths and long chat messages stay inside both panels", async ({
   page,
 }) => {

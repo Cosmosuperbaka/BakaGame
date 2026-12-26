@@ -53,7 +53,7 @@ const TAB_ITEMS: readonly { value: CreditsTab; label: string }[] = [
 /** 法务标签的正文外壳：正文只在「关于项目」的标签页渲染，这里补「最后更新」与阅读宽度。 */
 function LegalTabPanel({ updatedAt, children }: { updatedAt: string; children: ReactNode }) {
   return (
-    <article className="mx-auto w-full max-w-3xl px-6 py-5 md:px-10 md:py-6">
+    <article data-selectable="" className="mx-auto w-full max-w-3xl px-6 py-5 md:px-10 md:py-6">
       <p className="text-xs text-muted-foreground">{`最后更新：${updatedAt}`}</p>
       <div className="mt-5 space-y-6">{children}</div>
     </article>

@@ -44,7 +44,10 @@ function FontLicenseText({ text }: { text: string }) {
     .replace(/^([A-Z][A-Z &]{2,})\n/gm, "$1\n\n")
     .split(/\n{2,}/);
   return (
-    <article className="space-y-4 font-sans text-sm leading-relaxed wrap-anywhere">
+    <article
+      data-selectable=""
+      className="space-y-4 font-sans text-sm leading-relaxed wrap-anywhere"
+    >
       {blocks.map((block, index) => {
         if (/^[A-Z][A-Z &]{2,}$/.test(block)) {
           return (

@@ -40,7 +40,10 @@ function DependencyFiles({ document }: { document: CreditLicenseDocument | null 
       {files.map((file) => (
         <section key={file.name} className="space-y-1.5">
           <h4 className="font-mono text-xs text-muted-foreground">{file.name}</h4>
-          <pre className="rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-words">
+          <pre
+            data-selectable=""
+            className="rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-words"
+          >
             {reflowLicenseText(file.text)}
           </pre>
         </section>
