@@ -45,7 +45,9 @@ type CapturedInitOptions = {
   tracesSampleRate?: number;
   ignoreErrors: Array<string | RegExp>;
   beforeSend: (event: unknown, hint?: { originalException?: unknown }) => unknown;
-  beforeSendLog: (log: { message: string }) => unknown;
+  beforeSendLog: (log: { message: string; attributes?: Record<string, unknown> }) => unknown;
+  beforeSendMetric: (metric: { name: string; attributes?: Record<string, unknown> }) => unknown;
+  beforeSendSpan: (span: { op: string; data?: Record<string, unknown> }) => unknown;
   transport?: (options: unknown) => unknown;
   profilesSampleRate?: number;
   integrations?: Array<{ name?: string }>;
@@ -323,26 +325,50 @@ describe("Client Sentry 客户端接入与异常转发", () => {
     expect(beforeSend(logicFailure, undefined)).toBe(logicFailure);
   });
 
-  it("网页与壳客户端在事件上以 surface 标签与 dist 可区分（F77）", () => {
-    // 网页环境：无壳注入身份 → surface=web，dist 缺省（不硬编码任何现网标识）。
-    const webDriver = createMockDriver();
-    initClientSentry({ dsn: "https://mockkey@o000000.ingest.sentry.io/100001" }, webDriver);
-    const webOptions = capturedOptions(webDriver.init);
-    expect(webOptions.initialScope?.tags?.surface).toBe("web");
-    expect(webOptions.dist).toBeUndefined();
-    resetClientSentryForTest();
-
-    // 壳环境：标签与版本取自壳页面加载前注入的只读身份（与服务端握手的权威字段同源）。
-    window.__BAKA_CHANNEL__ = {
-      clientType: "mobile",
-      platform: "android",
-      clientVersion: "0.1.1",
-    } satisfies BakaChannelIdentity;
-    const shellDriver = createMockDriver();
-    initClientSentry({ dsn: "https://mockkey@o000000.ingest.sentry.io/100001" }, shellDriver);
-    const shellOptions = capturedOptions(shellDriver.init);
-    expect(shellOptions.initialScope?.tags?.surface).toBe("mobile");
-    expect(shellOptions.dist).toBe("mobile@0.1.1");
+  it.each([
+    ["web", undefined],
+    ["desktop", "windows"],
+    ["desktop", "macos"],
+    ["mobile", "android"],
+  ] as const)("%s %s 的事件、子跨度、指标与日志共用壳身份，不读取握手票", (surface, platform) => {
+    const readTicket = vi.fn(() => "one-use-ticket");
+    if (platform) {
+      window.__BAKA_CHANNEL__ = {
+        clientType: surface,
+        platform,
+        clientVersion: "0.1.1",
+        get channelTicket() {
+          return readTicket();
+        },
+      } satisfies BakaChannelIdentity;
+    }
+    const driver = createMockDriver();
+    initClientSentry({ dsn: "https://mockkey@o000000.ingest.sentry.io/100001" }, driver);
+    const options = capturedOptions(driver.init);
+    const tags = platform ? { surface, "client.platform": platform } : { surface };
+    const dist = platform ? `${surface}@0.1.1` : undefined;
+    const identity = dist ? { ...tags, dist } : tags;
+    expect(options.initialScope?.tags).toEqual(tags);
+    expect(options.dist).toBe(dist);
+    expect(options.beforeSendSpan({ op: "ui.long-animation-frame" })).toEqual({
+      op: "ui.long-animation-frame",
+      data: identity,
+    });
+    const attributes = { command: "cee.game.guess", surface: "wrong" };
+    const expected = { command: "cee.game.guess", ...identity };
+    expect(options.beforeSendSpan({ op: "bakagame.client", data: attributes })).toEqual({
+      op: "bakagame.client",
+      data: expected,
+    });
+    expect(options.beforeSendMetric({ name: "duration", attributes })).toEqual({
+      name: "duration",
+      attributes: expected,
+    });
+    expect(options.beforeSendLog({ message: "指令失败", attributes })).toEqual({
+      message: "指令失败",
+      attributes: expected,
+    });
+    expect(readTicket).not.toHaveBeenCalled();
   });
 
   it("logger / metrics / startSpan 全部经 driver 接缝派发，未初始化时零出口（F80）", () => {
@@ -397,6 +423,7 @@ describe("Client Sentry 客户端接入与异常转发", () => {
     ).not.toBeNull();
     expect(beforeSendLog({ message: "WebSocket 命令失败" })).toEqual({
       message: "WebSocket 命令失败",
+      attributes: { surface: "web" },
     });
   });
 

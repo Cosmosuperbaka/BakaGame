@@ -221,10 +221,14 @@ const buildInitOptions = (
   // Sentry 隧道同样走同源相对路径：既避免跨域，也不再需要被 AdBlock 拦的第三方域名。
   const tunnel = resolveServerUrl(SENTRY_TUNNEL_PATH, options?.serverUrl);
 
-  // 壳与网页必须可区分（F77）：标签只取自壳在页面加载前注入的只读身份
-  // __BAKA_CHANNEL__（clientType / clientVersion 与服务端 ClientChannel 握手比对的
-  // 是同一权威字段），网页环境探测不到该对象即记为 web。不硬编码任何现网标识。
+  // 只摘身份字段。不要展开整个桥接对象，读取 channelTicket 会消耗一次握手票据。
   const channel = bakaChannel();
+  const surface = bakaClientType();
+  const dist = channel && surface !== "web" ? `${surface}@${channel.clientVersion}` : undefined;
+  const tags = { surface, ...(dist && channel ? { "client.platform": channel.platform } : {}) };
+  // 事件标签不会自动传给普通子跨度、独立交互跨度、日志和指标。统一在 SDK 出口补齐，
+  // 包括自动采集的长帧、网络请求和 Web Vitals，业务属性也不能覆盖壳身份。
+  const attributes = dist ? { ...tags, dist } : tags;
 
   return {
     dsn,
@@ -232,10 +236,8 @@ const buildInitOptions = (
     environment: import.meta.env.MODE,
     release: currentCommit !== "dev" ? formatReleaseName(appVersion, currentCommit) : undefined,
     // 壳版本与网页发布号是两套命名空间，混进 release 会互相污染；壳身份版本放 dist。
-    dist: channel ? `${channel.clientType}@${channel.clientVersion}` : undefined,
-    initialScope: {
-      tags: { surface: bakaClientType() },
-    },
+    dist,
+    initialScope: { tags },
     tracesSampleRate: options?.tracesSampleRate ?? 0.1,
     // 普通会话不整段上传，保留报错前的缓冲，避免常规访问提前用尽排障额度。
     replaysSessionSampleRate: options?.replaysSessionSampleRate ?? 0,
@@ -269,7 +271,15 @@ const buildInitOptions = (
       tagResourceFailure(event, hint?.originalException);
       return event;
     },
-    beforeSendLog: (log) => (BENIGN_CLIENT_NOISE_TEXT.test(String(log.message)) ? null : log),
+    beforeSendLog: (log) =>
+      BENIGN_CLIENT_NOISE_TEXT.test(String(log.message))
+        ? null
+        : { ...log, attributes: { ...log.attributes, ...attributes } },
+    beforeSendMetric: (metric) => ({
+      ...metric,
+      attributes: { ...metric.attributes, ...attributes },
+    }),
+    beforeSendSpan: (span) => ({ ...span, data: { ...span.data, ...attributes } }),
     transport: (transportOptions) => driver.makeTransport(transportOptions),
   };
 };

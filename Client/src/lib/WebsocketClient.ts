@@ -185,6 +185,8 @@ export class WebSocketClient {
     }
 
     this.lastAttemptAt = Date.now();
+    const connectingAt = performance.now();
+    let opened = false;
     try {
       // 生产走同源相对路径（由边缘中间件反代），本地开发由 VITE_SERVER_URL 指定端口。
       // WebSocket 相对地址无法直接构造，必须显式补全协议与主机。
@@ -203,7 +205,11 @@ export class WebSocketClient {
     const socket = this.socket;
     socket.onopen = () => {
       if (this.socket !== socket) return;
-      captureClientLog("WebSocket 已连接", "info", { path: this.path });
+      opened = true;
+      captureClientLog("WebSocket 已连接", "info", {
+        path: this.path,
+        connectDurationMs: performance.now() - connectingAt,
+      });
       countClientMetric("bakagame.websocket.connections", 1, { path: this.path });
       if (this.prelude) void this.runPrelude(this.prelude, socket);
       else this.announceOpen();
@@ -238,7 +244,10 @@ export class WebSocketClient {
       this.socket = null;
       this.preluding = false;
       this.clearStableTimer();
-      captureClientLog("WebSocket 已断开", "warning", { path: this.path });
+      captureClientLog("WebSocket 已断开", "warning", {
+        path: this.path,
+        ...(opened ? {} : { connectDurationMs: performance.now() - connectingAt }),
+      });
       countClientMetric("bakagame.websocket.disconnects", 1, { path: this.path });
       this.statusHandlers.forEach((handler) => handler(false));
       // 偏差样本不立即丢：重连间隙里读秒继续用旧偏差，重连的第一个确认帧再取代它。
@@ -410,7 +419,21 @@ export class WebSocketClient {
         this.socket?.readyState === WebSocket.OPEN
       ) {
         // 建连等待与请求超时语义不同：无超时请求只能在已建连的连接上等待。
-        await this.waitForConnection(timeoutMs > 0 ? timeoutMs : DEFAULT_REQUEST_TIMEOUT_MS);
+        const waitingAt = performance.now();
+        const phase = this.preluding ? "prelude" : "connecting";
+        let ready = false;
+        try {
+          await this.waitForConnection(timeoutMs > 0 ? timeoutMs : DEFAULT_REQUEST_TIMEOUT_MS);
+          ready = true;
+        } finally {
+          // 单独计量尚未发出命令的时间，保留既有 command.duration 的发出至回执口径。
+          recordClientMetric("bakagame.websocket.command.wait", performance.now() - waitingAt, {
+            path: this.path,
+            command: type,
+            phase,
+            status: ready ? "ok" : "error",
+          });
+        }
       } else {
         // eslint-disable-next-line @typescript-eslint/only-throw-error -- 抛的是协议错误体：调用方按 code 区分「未连接」与其它失败，包成 Error 会丢掉 code
         throw { code: "NOT_CONNECTED", message: RECONNECTING_TEXT };
