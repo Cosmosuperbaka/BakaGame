@@ -9,6 +9,16 @@ export function createCEECharacterFixture() {
   const dbPath = join(directory, "bangumi.sqlite");
   const enrichmentPath = join(directory, "enrichment.sqlite");
   const db = new Database(dbPath);
+  try {
+    // 每个用例仍使用独立的文件库。建表和铺数据只落盘一次。
+    db.transaction(seedCharacters)(db);
+  } finally {
+    db.close();
+  }
+  return { directory, dbPath, enrichmentPath };
+}
+
+function seedCharacters(db: Database) {
   db.exec(`
     CREATE TABLE characters(id INTEGER PRIMARY KEY,role INTEGER,name TEXT,name_cn TEXT,gender TEXT,aliases TEXT,summary TEXT,comments INTEGER,collects INTEGER);
     CREATE TABLE subjects(id INTEGER PRIMARY KEY,type INTEGER,name TEXT,name_cn TEXT,date TEXT,nsfw INTEGER,raw_tags TEXT,meta_tags TEXT,score REAL,rating_count INTEGER,heat INTEGER,image TEXT NOT NULL DEFAULT '');
@@ -116,6 +126,4 @@ export function createCEECharacterFixture() {
   db.exec(
     "INSERT INTO character_tags VALUES (1,0,'蓝发'),(1,1,'眼镜'); INSERT INTO character_vas VALUES (1,0,100,'声優甲','声优甲')"
   );
-  db.close();
-  return { directory, dbPath, enrichmentPath };
 }

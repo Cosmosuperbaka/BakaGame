@@ -424,14 +424,17 @@ test("角色搜索每个候选只读一次补充资料，冷热排序保留改�
   for (const size of [20, 50]) {
     const { repository, dbPath } = create();
     const fixture = new Database(dbPath);
-    for (let index = 0; index < size; index++) {
-      const id = 100 + index,
-        name = `命中${index}`;
-      fixture
-        .query("INSERT INTO characters VALUES (?,1,?,?,'?','[]','',0,?)")
-        .run(id, name, name, index);
+    try {
+      const insert = fixture.query("INSERT INTO characters VALUES (?,1,?,?,'?','[]','',0,?)");
+      fixture.transaction(() => {
+        for (let index = 0; index < size; index++) {
+          const name = `命中${index}`;
+          insert.run(100 + index, name, name, index);
+        }
+      })();
+    } finally {
+      fixture.close();
     }
-    fixture.close();
     const enrichment = (
       repository as unknown as {
         enrichment: {
