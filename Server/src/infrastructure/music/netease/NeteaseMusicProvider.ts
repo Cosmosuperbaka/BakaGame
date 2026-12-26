@@ -647,9 +647,10 @@ export class NeteaseMusicProvider implements MusicProvider {
       this.gateway.cacheKey(`audio-${quality}`, cookie, songId),
       AUDIO_URL_CACHE_TTL_MS,
       async (): Promise<SongAudioVariant | undefined> => {
+        // 按 level 选档只能用 v1。显式选接口包支持的 eapi，避免默认 xeapi 缺公钥时所有档都失败。
         const response = await this.gateway.call(
           ["song_url_v1"],
-          { id: songId, level: NETEASE_AUDIO_LEVELS[quality] },
+          { id: songId, level: NETEASE_AUDIO_LEVELS[quality], crypto: "eapi" },
           cookie
         );
         const songData = asRecord(asArray(responseBody(response).data)[0]);

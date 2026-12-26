@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { NeteaseMusicProvider } from "../../src/infrastructure/music/netease/NeteaseMusicProvider";
 import { fakeFetch } from "../support/Fetch";
 
-type UrlQuery = { id: string | number; level?: string };
+type UrlQuery = { id: string | number; level?: string; crypto?: string };
 
 const providerWith = (songUrlV1: (query: UrlQuery) => Promise<unknown>) => {
   const calls = { v1: [] as UrlQuery[], legacy: 0 };
@@ -32,6 +32,20 @@ describe("网易云按音质取播放地址", () => {
   });
   afterEach(() => {
     globalThis.fetch = originalFetch;
+  });
+
+  test("没有额外的 xeapi 公钥时仍能通过接口包按指定音质取整曲", async () => {
+    const { provider } = providerWith(async ({ crypto, level }) => {
+      if (crypto !== "eapi") throw new Error("xeapi public key is missing");
+      return {
+        body: { data: [{ url: "https://music.example.com/full.flac", level, type: "flac" }] },
+      };
+    });
+    await expect(provider.getSongAudioVariant("7", "master")).resolves.toEqual({
+      quality: "master",
+      url: "https://music.example.com/full.flac",
+      format: "flac",
+    });
   });
 
   test("统一档位换成接口的 level，回报响应里的实际档位与格式，地址转 HTTPS", async () => {
