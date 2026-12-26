@@ -144,7 +144,8 @@ export function MessageBubble({
               ? // 半透明底上再叠透明度会把对比度压到线下，降档用语义色而不是 alpha。
                 "rounded-bl-sm bg-muted/40 border border-dashed border-border text-muted-foreground"
               : "rounded-bl-sm bg-muted text-foreground",
-          mentionsMe && "ring-1 ring-primary/40"
+          // 消息流容器开启了 overflow-x-clip，外扩的 ring-1 贴左缘时会被裁掉 1px；改为内描边确保四边完整。
+          mentionsMe && "ring-1 ring-inset ring-primary/40"
         )}
       >
         {safeStickerPath ? (

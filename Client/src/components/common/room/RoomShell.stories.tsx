@@ -111,7 +111,7 @@ export const Default: Story = {
 export const Resized: Story = {
   name: "自定义调宽",
   beforeEach: presetLayout({
-    player: { widthRem: 12.5, collapsed: false },
+    player: { widthRem: 14, collapsed: false },
     chat: { widthRem: 25, collapsed: false },
   }),
 };

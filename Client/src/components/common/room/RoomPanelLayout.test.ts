@@ -156,48 +156,48 @@ describe("stepDragSide 拖拽状态机与迟滞", () => {
         startCollapsed: false,
         startWidthRem: 16,
         currentlyCollapsed: false,
-        deltaRem: -6, // raw = 10rem，在 (8.5, 12) 之间
+        deltaRem: -4, // raw = 12rem，在 (10, 14) 之间
         maxRem: 26,
       })
-    ).toEqual({ widthRem: 12, collapsed: false, collapsingHint: true });
+    ).toEqual({ widthRem: 14, collapsed: false, collapsingHint: true });
   });
 
   it("越过收起阈值自动收起并保留原展开宽，回拉需超过迟滞距离才弹回", () => {
-    // 16 - 7.5 = 8.5 -> 收起
+    // 16 - 6 = 10 -> 收起
     expect(
       stepDragSide({
         side: "player",
         startCollapsed: false,
         startWidthRem: 16,
         currentlyCollapsed: false,
-        deltaRem: -7.5,
+        deltaRem: -6,
         maxRem: 26,
       })
     ).toEqual({ widthRem: 16, collapsed: true, collapsingHint: false });
 
-    // raw = 9.0 < 8.5 + 0.75 -> 仍收起防抖
+    // raw = 10.5 < 10 + 0.75 -> 仍收起防抖
     expect(
       stepDragSide({
         side: "player",
         startCollapsed: false,
         startWidthRem: 16,
         currentlyCollapsed: true,
-        deltaRem: -7,
+        deltaRem: -5.5,
         maxRem: 26,
       })
     ).toEqual({ widthRem: 16, collapsed: true, collapsingHint: false });
 
-    // raw = 9.5 >= 9.25 -> 弹回展开（仍处预告区间）
+    // raw = 11 >= 10.75 -> 弹回展开（仍处预告区间）
     expect(
       stepDragSide({
         side: "player",
         startCollapsed: false,
         startWidthRem: 16,
         currentlyCollapsed: true,
-        deltaRem: -6.5,
+        deltaRem: -5,
         maxRem: 26,
       })
-    ).toEqual({ widthRem: 12, collapsed: false, collapsingHint: true });
+    ).toEqual({ widthRem: 14, collapsed: false, collapsingHint: true });
   });
 
   it("收起态向内拖出足够距离后展开，往回拉过迟滞重新收起", () => {
@@ -264,13 +264,13 @@ describe("stepKeyboardSide 键盘调节", () => {
     });
     expect(
       stepKeyboardSide(
-        { ...base, player: { widthRem: 12, collapsed: false } },
+        { ...base, player: { widthRem: 14, collapsed: false } },
         "player",
         "ArrowLeft",
         false,
         26
       )
-    ).toEqual({ widthRem: 12, collapsed: true });
+    ).toEqual({ widthRem: 14, collapsed: true });
     expect(
       stepKeyboardSide(
         { ...base, player: { widthRem: 18, collapsed: true } },

@@ -138,14 +138,14 @@ export function RoomResizeHandle({
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none my-2 self-stretch rounded-full transition-all duration-(--motion-duration-quick) ease-(--motion-ease-out)",
+          "pointer-events-none my-3 w-0 self-stretch border-l border-dashed transition-all duration-(--motion-duration-quick) ease-(--motion-ease-out)",
           dragging
             ? collapsingHint
-              ? "w-1 bg-primary/30 opacity-100"
-              : "w-1 bg-primary opacity-100"
+              ? "border-muted-foreground/25 opacity-100"
+              : "border-muted-foreground/55 opacity-100"
             : disabled
-              ? "w-0.5 bg-primary/50 opacity-0"
-              : "w-0.5 bg-primary/50 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+              ? "border-muted-foreground/30 opacity-0"
+              : "border-muted-foreground/30 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
         )}
       />
     </div>

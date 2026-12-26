@@ -8,7 +8,7 @@ import {
   useRoomSidebarSlot,
 } from "@/components/common/room/RoomSidebarContext";
 import { Hint } from "@/components/ui/Tooltip";
-import { iconTappable } from "@/lib/motion/Feedback";
+import { headerTappable } from "@/lib/motion/Feedback";
 import { duration, spring } from "@/lib/motion/Transitions";
 import { cn } from "@/lib/Utils";
 
@@ -24,22 +24,18 @@ interface FakerRoomPlayerAsideProps {
   list: ReactNode;
 }
 
-function HistoryEdgeToggle({
+/** 玩家栏底部的发言历史操作条：不占用分界线热区，与右侧聊天输入区及收起窄栏底部的历史按钮同高对齐。 */
+function HistoryFooterToggle({
   historyOpen,
   panelId,
   toggleRef,
+  expandedWidth,
   onToggleHistory,
-  reducedMotion,
 }: Pick<FakerRoomPlayerAsideProps, "historyOpen" | "panelId" | "toggleRef" | "onToggleHistory"> & {
-  reducedMotion: boolean;
+  expandedWidth: string;
 }) {
   return (
-    <motion.div
-      className="absolute -right-4 top-1/2 z-dropdown -translate-y-1/2"
-      initial={false}
-      animate={{ x: historyOpen ? "-1.5rem" : 0 }}
-      transition={reducedMotion ? { duration: duration.none } : spring.settle}
-    >
+    <div className="shrink-0 border-t p-1.5">
       <motion.button
         ref={toggleRef}
         type="button"
@@ -47,17 +43,29 @@ function HistoryEdgeToggle({
         aria-expanded={historyOpen}
         aria-controls={panelId}
         onClick={onToggleHistory}
-        {...iconTappable}
-        className="flex h-8 w-8 items-center justify-center floating-surface text-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+        {...headerTappable}
+        style={historyOpen ? { maxWidth: expandedWidth } : undefined}
+        className={cn(
+          "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 font-ui text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground focus-visible:-outline-offset-2",
+          historyOpen ? "justify-start" : "justify-between"
+        )}
       >
-        {/* 箭头指向面板将要移动的方向：收起时向右展开，展开时向左收回 */}
         {historyOpen ? (
-          <ChevronLeft className="h-4 w-4" />
+          <>
+            <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">收起发言历史</span>
+          </>
         ) : (
-          <ChevronRight className="h-4 w-4" />
+          <>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <History className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">发言历史</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </>
         )}
       </motion.button>
-    </motion.div>
+    </div>
   );
 }
 
@@ -125,7 +133,7 @@ export function FakerRoomPlayerAside({
   const widthTransition =
     !historyOpen && instant ? { duration: duration.none } : { width: spring.settle };
 
-  // 收起态窄栏与展开态骑缝按钮之间切换时，把焦点接回新的历史切换按钮，避免落到页面根。
+  // 收起态窄栏与展开态底栏按钮之间切换时，把焦点接回新的历史切换按钮，避免落到页面根。
   const prevShowRailRef = useRef(showRail);
   useEffect(() => {
     const prev = prevShowRailRef.current;
@@ -157,7 +165,7 @@ export function FakerRoomPlayerAside({
         data-collapsed={showRail || undefined}
         data-collapsing={slot.collapsingHint || undefined}
         className={cn(
-          "absolute inset-y-0 left-0 z-drawer hidden flex-col rounded-md border bg-panel shadow-2xs transition-opacity after:pointer-events-none after:absolute after:-inset-px after:rounded-[inherit] after:opacity-0 after:shadow-lg after:transition-opacity after:duration-(--motion-duration-base) data-[history-open=true]:after:opacity-100 md:flex",
+          "absolute inset-y-0 left-0 z-drawer hidden flex-col overflow-hidden rounded-md border bg-panel shadow-2xs transition-opacity after:pointer-events-none after:absolute after:-inset-px after:rounded-[inherit] after:opacity-0 after:shadow-lg after:transition-opacity after:duration-(--motion-duration-base) data-[history-open=true]:after:opacity-100 md:flex",
           !historyOpen && slot.collapsingHint && "opacity-80"
         )}
         style={{ "--player-column-width": slot.expandedWidth } as CSSProperties}
@@ -166,17 +174,6 @@ export function FakerRoomPlayerAside({
         transition={widthTransition}
         onAnimationComplete={onSettled}
       >
-        {/* 展开/收起按钮：仅在游戏开始且未收起成窄栏时骑缝显示。 */}
-        {historyAvailable && !showRail ? (
-          <HistoryEdgeToggle
-            historyOpen={historyOpen}
-            panelId={panelId}
-            toggleRef={toggleRef}
-            onToggleHistory={onToggleHistory}
-            reducedMotion={reducedMotion}
-          />
-        ) : null}
-
         {showRail ? (
           <CollapsedPlayerAsideRail
             historyAvailable={historyAvailable}
@@ -187,12 +184,23 @@ export function FakerRoomPlayerAside({
             onExpand={slot.expand}
           />
         ) : (
-          <div
-            className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-md"
-            style={{ minWidth: historyOpen ? undefined : slot.minWidth }}
-          >
-            {list}
-          </div>
+          <>
+            <div
+              className="min-h-0 min-w-0 flex-1 overflow-hidden"
+              style={{ minWidth: historyOpen ? undefined : slot.minWidth }}
+            >
+              {list}
+            </div>
+            {historyAvailable ? (
+              <HistoryFooterToggle
+                historyOpen={historyOpen}
+                panelId={panelId}
+                toggleRef={toggleRef}
+                expandedWidth={slot.expandedWidth}
+                onToggleHistory={onToggleHistory}
+              />
+            ) : null}
+          </>
         )}
       </motion.aside>
     </>

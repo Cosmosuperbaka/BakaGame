@@ -529,7 +529,7 @@ export function RoomShell({
                   onKeyDown={(key, shiftKey) => handleKeyResize("player", key, shiftKey)}
                 />
               ) : null}
-              {/* `isolate` 使游戏区内的浮层只在游戏区内部层级，不会越过玩家面板去盖住骑缝的展开按钮。 */}
+              {/* `isolate` 使游戏区内的浮层只在游戏区内部层级，不会越过玩家面板去盖住展开的发言历史面板。 */}
               <main
                 ref={gameRef}
                 data-room-part="game"

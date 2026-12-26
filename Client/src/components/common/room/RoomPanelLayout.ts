@@ -19,7 +19,7 @@ export interface RoomSidebarSpec {
  * 玩家栏默认 16rem 与 PLAYER_COLUMN_WIDTH 同源，聊天栏默认 20rem 与原 w-80 同源。
  */
 export const ROOM_SIDEBAR_SPECS: Record<RoomSidebarSide, RoomSidebarSpec> = {
-  player: { defaultRem: 16, minRem: 12, collapseRem: 8.5, maxRem: 26 },
+  player: { defaultRem: 16, minRem: 14, collapseRem: 10, maxRem: 26 },
   chat: { defaultRem: 20, minRem: 14, collapseRem: 10, maxRem: 30 },
 };
 

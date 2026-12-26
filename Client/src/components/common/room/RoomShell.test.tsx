@@ -313,10 +313,10 @@ describe("RoomShell 虚拟分界线拖拽与收起", () => {
     fireEvent.pointerUp(playerHandle, { clientX: 376.8, pointerId: 1 });
     expect(getRoomSidebarLayout().player).toEqual({ widthRem: 20, collapsed: false });
 
-    // 向左拖 12rem（-230.4px，20 -> 8 <= 8.5）-> 收起，并保留展开宽 20rem
+    // 向左拖 10.5rem（-201.6px，20 -> 9.5 <= 10）-> 收起，并保留展开宽 20rem
     fireEvent.pointerDown(playerHandle, { button: 0, clientX: 300, pointerId: 2 });
-    fireEvent.pointerMove(playerHandle, { clientX: 69.6, pointerId: 2 });
-    fireEvent.pointerUp(playerHandle, { clientX: 69.6, pointerId: 2 });
+    fireEvent.pointerMove(playerHandle, { clientX: 98.4, pointerId: 2 });
+    fireEvent.pointerUp(playerHandle, { clientX: 98.4, pointerId: 2 });
     expect(getRoomSidebarLayout().player).toEqual({ widthRem: 20, collapsed: true });
     expect(screen.queryByText("玩家栏内容")).not.toBeInTheDocument();
 

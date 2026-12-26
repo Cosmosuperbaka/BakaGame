@@ -73,8 +73,7 @@ export function CollapsedSidebarRail({
         </>
       )}
       {extraAction ? (
-        <div className="flex w-full shrink-0 flex-col items-center gap-2 pb-2.5 pt-1">
-          <span className="h-px w-6 bg-border" aria-hidden="true" />
+        <div className="flex w-full shrink-0 items-center justify-center border-t p-1.5">
           {extraAction}
         </div>
       ) : null}
