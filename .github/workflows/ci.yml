@@ -1409,7 +1409,7 @@ jobs:
         working-directory: Client
         # 按实测耗时分组。两组使用同一条表达式取正集和补集，新增文件默认进 pages。
         env:
-          ROOM_SPECS: '^\S+ (AgentTakeover|App|TabIdentity)\.spec\.ts\b'
+          ROOM_SPECS: '^\S+ (AgentTakeover|App|Fonts|GameReplay)\.spec\.ts\b'
         run: pnpm exec playwright test --config e2e/All.config.ts "${{ matrix.select }}" "$ROOM_SPECS"
 
       - name: Upload Playwright report
