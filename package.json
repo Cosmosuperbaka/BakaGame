@@ -26,7 +26,7 @@
     "test:client": "pnpm --filter client test",
     "lint": "pnpm -r lint",
     "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format:check": "prettier --check . --cache --cache-strategy content",
     "coverage": "pnpm --filter server test:coverage && pnpm --filter client test:coverage",
     "e2e": "pnpm --filter client test:e2e",
     "verify": "pnpm --filter server verify && pnpm --filter client verify",

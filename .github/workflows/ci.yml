@@ -344,6 +344,17 @@ jobs:
       - name: Run client tests with coverage
         run: pnpm --filter client test:coverage
 
+      # 各构建使用同一份字体输入。只由网页作业保存，其他作业并行读取，未命中各自照常生成。
+      # 即使命中仍由字体生成器核对输入、CSS 和每个分片的长度与摘要。
+      - name: Cache verified font subsets
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with: &font-cache
+          path: |
+            Client/src/assets/fonts/cjk
+            Client/src/assets/fonts/cjk.css
+            Client/src/assets/fonts/cjk.manifest.json
+          key: fonts-v1-${{ runner.os }}-${{ runner.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('Client/scripts/*font*.mjs', 'Client/public/assets/fonts/**', 'Client/package.json', 'pnpm-lock.yaml') }}
+
       # 生产刻意不注入 VITE_SERVER_URL：前后端已同源化，基址留空即走同源相对路径，
       # 由边缘把 /api/* 反代到后端。显式写死域名反而会在域名迁移时把旧后端烧进 bundle。
       # DSN 最终仍会编译进 bundle，但存在 secret 里是为了别让人从仓库白拿：
@@ -400,6 +411,10 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Restore verified font subsets
+        uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with: *font-cache
+
       # 组件截图工具的构建冒烟：故事随组件改动失效时在 CI 暴露。
       - name: Build Storybook
         run: pnpm --filter client build-storybook
@@ -408,7 +423,7 @@ jobs:
       # 浏览器与 e2e 作业用同一个办法装（同一枚 Playwright 的 chromium），不另起一套。
       - name: Install Playwright browsers
         working-directory: Client
-        run: npx playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
 
       - name: Check Storybook story health
         run: pnpm --filter client storybook:health --shard ${{ matrix.shard }}/2
@@ -558,6 +573,10 @@ jobs:
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Restore verified font subsets
+        uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with: *font-cache
 
       # 安卓壳把页面内嵌在 WebView 里，接口不可能走同源相对路径：不注入基址的话
       # `/api/*` 会被 WebView 的本地资源服务当成静态文件处理，找不到就回空/404，症状是
@@ -1203,6 +1222,15 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      # 仍枚举全仓；Prettier 用内容和配置判定是否需要重查，不依赖检出时的文件时间。
+      - name: Cache Prettier results
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: node_modules/.cache/prettier/.prettier-cache
+          key: prettier-v1-${{ runner.os }}-node${{ env.NODE_VERSION }}-${{ hashFiles('prettier.config.mjs', '.prettierignore', '.editorconfig', 'pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            prettier-v1-${{ runner.os }}-node${{ env.NODE_VERSION }}-${{ hashFiles('prettier.config.mjs', '.prettierignore', '.editorconfig', 'pnpm-lock.yaml') }}-
+
       - name: Check formatting
         run: pnpm format:check
 
@@ -1311,9 +1339,13 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Restore verified font subsets
+        uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with: *font-cache
+
       - name: Install Playwright browsers
         working-directory: Client
-        run: npx playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
 
       - name: Run Playwright E2E tests
         run: pnpm --filter client test:e2e
