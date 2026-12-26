@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { conditionOf, job as jobOf, stepsOf } from "./support/Workflow.mjs";
+import { conditionOf, evaluate, job as jobOf, stepsOf } from "./support/Workflow.mjs";
 
 /**
  * 客户端发布门禁（ci.yml 的 client-publish）判定表单测。
@@ -29,21 +29,6 @@ const step = (name) => {
   assert.ok(found, `ci.yml 里没有名为 ${name} 的步骤（改名会让这张表失去意义）`);
   return found;
 };
-
-/** 把 GitHub 表达式里的上下文引用替换成夹具值，再当 JS 求值。 */
-function evaluate(expression, context) {
-  const body = expression.replace(/\$\{\{([^]*?)\}\}/g, "$1").replace(/\balways\(\)/g, "true");
-  const keys = Object.keys(context).sort((a, b) => b.length - a.length);
-  const code = body.replace(
-    new RegExp(
-      `(?<![\\w.'"])${keys.map((key) => key.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")).join("|")}`,
-      "g"
-    ),
-    (match) => JSON.stringify(context[match])
-  );
-  // new Function 求值的对象是本仓库自己写的门禁表达式，不接受外部输入。
-  return Boolean(new Function(`return (${code})`)());
-}
 
 const context = (event, ref, desktop, android, hasR2 = true) => ({
   "github.event_name": event,

@@ -71,6 +71,13 @@ jobs:
       android: ${{ steps.force.outputs.android || steps.filter.outputs.android }}
       e2e: ${{ steps.force.outputs.e2e || steps.filter.outputs.e2e }}
       knip: ${{ steps.force.outputs.knip || steps.filter.outputs.knip }}
+      # 仅在能证明整份变更都属于单测或内部文档时省掉浏览器与安卓。
+      # PR 列表被截断、混入未知文件或手动全量时照常跑。
+      checks_only: >-
+        ${{ github.event_name != 'workflow_dispatch' &&
+            steps.filter.outputs.checks_count > 0 &&
+            steps.filter.outputs.checks_count == steps.filter.outputs.all_count &&
+            (github.event_name != 'pull_request' || steps.filter.outputs.all_count == github.event.pull_request.changed_files) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -82,6 +89,19 @@ jobs:
         id: filter
         with:
           filters: |
+            all:
+              - '**'
+            checks:
+              - 'Client/src/**/*.{test,spec}.{ts,tsx}'
+              - 'Server/test/**/*.test.ts'
+              - 'Server/scripts/**/*.test.ts'
+              - 'Server/test/ci/**'
+              - 'Client/docs/**/*.md'
+              - 'Server/docs/**/*.md'
+              - 'Agents/**/*.md'
+              - 'Client/AGENTS.md'
+              - 'Server/AGENTS.md'
+              - '*.md'
             # 这个过滤集合必须覆盖 server 作业里所有测试**读到的仓库文件**，否则出现
             # 「测试在跑、但它守护的文件没被改到过滤里」的静默失效：
             # - ClientVersionConsistency.test.ts 读 Desktop/src-tauri/{tauri.conf.json,Cargo.toml,Cargo.lock}
@@ -388,7 +408,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     timeout-minutes: 20
-    if: ${{ needs.changes.outputs.client == 'true' }}
+    if: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.checks_only != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -542,7 +562,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     timeout-minutes: 30
-    if: ${{ needs.changes.outputs.android == 'true' }}
+    if: ${{ needs.changes.outputs.android == 'true' && needs.changes.outputs.checks_only != 'true' }}
     # step 级 if 读不到 secrets 上下文（GitHub 只给 env/github/needs/vars/inputs…），
     # 所以在作业级先把它折算成一个布尔字符串，下面各步改判 env.HAS_KEYSTORE。
     env:
@@ -1276,7 +1296,7 @@ jobs:
     # 串在后面只会让整条链多等十分钟；单测先挂时 E2E 照跑，结论各自独立。
     needs: [changes]
     timeout-minutes: 30
-    if: ${{ needs.changes.outputs.e2e == 'true' }}
+    if: ${{ needs.changes.outputs.e2e == 'true' && needs.changes.outputs.checks_only != 'true' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

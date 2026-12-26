@@ -44,6 +44,21 @@ export const conditionOf = (node) => (typeof node?.if === "string" ? node.if.tri
 /** changes 作业对外导出的过滤名。 */
 export const declaredOutputs = () => Object.keys(job("changes").outputs ?? {});
 
+/** 把 GitHub 表达式里的上下文引用替换成夹具值，再当 JS 求值。 */
+export function evaluate(expression, context) {
+  const body = expression.replace(/\$\{\{([^]*?)\}\}/g, "$1").replace(/\balways\(\)/g, "true");
+  const keys = Object.keys(context).sort((a, b) => b.length - a.length);
+  const code = body.replace(
+    new RegExp(
+      `(?<![\\w.'"])${keys.map((key) => key.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")).join("|")}`,
+      "g"
+    ),
+    (match) => JSON.stringify(context[match])
+  );
+  // new Function 求值的对象是本仓库自己写的门禁表达式，不接受外部输入。
+  return Boolean(new Function(`return (${code})`)());
+}
+
 /**
  * `dorny/paths-filter` 的 `filters` 输入本身是一段 YAML 文本，再解析一次得到
  * `{ 过滤名: [模式...] }`。解析失败或形状不符都直接报红，避免静默空转。

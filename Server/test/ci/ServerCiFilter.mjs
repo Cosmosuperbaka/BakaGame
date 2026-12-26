@@ -7,6 +7,7 @@ import {
   changeFilters,
   conditionOf,
   declaredOutputs,
+  evaluate,
   job,
   repoRoot,
   stepsOf,
@@ -53,9 +54,11 @@ const REPO_FILE =
 const RELATIVE_REPO_FILE =
   /["'](?:\.\.\/)+((?:Client|Desktop|Mobile|Agents|tools)\/[^"']+?\.[A-Za-z0-9]+)["']/g;
 
-test("filters 解析本身可信：六个过滤集合都非空", () => {
+test("filters 解析本身可信：作业过滤和变更计数集合都非空", () => {
   assert.deepEqual(Object.keys(filters).sort(), [
+    "all",
     "android",
+    "checks",
     "client",
     "desktop",
     "e2e",
@@ -66,8 +69,64 @@ test("filters 解析本身可信：六个过滤集合都非空", () => {
     assert.ok(patterns.length > 0, `${name} 过滤集合为空，等于该作业永不触发`);
 });
 
-test("过滤名与 steps.filter 对外导出的名字一一对应", () => {
-  assert.deepEqual(declaredOutputs().sort(), Object.keys(filters).sort());
+test("除了内部计数与派生标记，作业名与过滤名一一对应", () => {
+  const jobs = Object.keys(filters).filter((name) => name !== "checks" && name !== "all");
+  assert.deepEqual(declaredOutputs().sort(), [...jobs, "checks_only"].sort());
+});
+
+const checksOnly = (paths, event = "push", total = paths.length) =>
+  evaluate(job("changes").outputs.checks_only, {
+    "github.event_name": event,
+    "github.event.pull_request.changed_files": total,
+    "steps.filter.outputs.all_count": String(paths.filter((path) => hit("all", path)).length),
+    "steps.filter.outputs.checks_count": String(paths.filter((path) => hit("checks", path)).length),
+  });
+
+test("仅独立单测和内部文档可以缩减浏览器或打包，混合改动和缺失信息按正常范围检查", () => {
+  const tests = [
+    "Server/test/Foo.test.ts",
+    "Client/src/Foo.test.tsx",
+    "Server/test/ci/Gate.mjs",
+    "Agents/Testing.md",
+  ];
+  assert.equal(checksOnly(tests), true);
+  assert.equal(checksOnly(tests, "pull_request"), true);
+  assert.equal(checksOnly(tests, "pull_request", tests.length + 1), false);
+  assert.equal(checksOnly(tests, "workflow_dispatch"), false);
+  assert.equal(checksOnly([]), false);
+  for (const path of [
+    ".github/workflows/ci.yml",
+    "unknown",
+    "pnpm-lock.yaml",
+    "Client/e2e/Foo.spec.ts",
+    "Client/src/Foo.stories.tsx",
+    "Client/.storybook/main.ts",
+    "Server/src/shared/Index.ts",
+    "Server/test/Fixture.ts",
+    "Client/src/test/Setup.ts",
+    "Client/src/index.css",
+    "Client/src/Foo.tsx",
+    "Client/public/README.md",
+    "Server/src/Index.ts",
+    "Mobile/package.json",
+  ])
+    assert.equal(checksOnly([...tests, path]), false, path);
+});
+
+test("缩减只影响无关作业，所属包完整覆盖率、构建与服务端门禁仍执行", () => {
+  for (const id of ["client", "server", "shutdown-smoke", "knip", "storybook", "e2e", "android"]) {
+    const input = id === "storybook" ? "client" : id === "shutdown-smoke" ? "server" : id;
+    for (const flag of ["true", "false", ""]) {
+      for (const changed of [true, false]) {
+        const actual = evaluate(conditionOf(job(id)), {
+          ["needs.changes.outputs." + input]: String(changed),
+          "needs.changes.outputs.checks_only": flag,
+        });
+        const skip = flag === "true" && ["storybook", "e2e", "android"].includes(id);
+        assert.equal(actual, changed && !skip, id + " / " + flag);
+      }
+    }
+  }
 });
 
 /**
