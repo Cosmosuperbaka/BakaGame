@@ -8,7 +8,7 @@
 //     clientType: "mobile", platform: "android", clientVersion: string,
 //     channelTicket: string,                              // 壳签好的一次性票据；无票时为空串
 //     selfCheck(): Promise<SelfCheckReport>,              // 见下
-//     setSecureScreen(enabled: boolean): void,            // 窗口级防截屏，仅反作弊房开启
+//     setSecureScreen(enabled: boolean): void,            // 仅在已开始的反作弊对局内保护窗口
 //   }
 //   SelfCheckReport = { hardFail: string[], softFail: string[], attestationLevel: "trusted" | "degraded" | "rejected" }
 //
@@ -24,7 +24,7 @@
 // `BakaHotUpdate` 插件下载、校验、落盘；下次启动由 MainActivity 切换资源基路径生效。
 // 这不是 `__BAKA_CHANNEL__` 的契约成员，页面不需要感知，也不参与通道证明。
 (function () {
-  if (window.__BAKA_CHANNEL__) return;
+  if (window.top !== window || "__BAKA_CHANNEL__" in window) return;
 
   var CLIENT_VERSION = "__BAKA_CLIENT_VERSION__"; // 打包时由 prepare-web.mjs 替换
   var REGISTER_PATH = "/api/client/register";
@@ -46,19 +46,8 @@
   var ID_MAX_LENGTH = 64;
   var DEFAULT_API_ORIGIN = "https://game.baka.website";
 
-  // —— 接口基址 ——
-  // 内嵌产物的相对路径会打到 Capacitor 自己的 https://localhost（壳内只发 assets），
-  // 证明三件事必须显式打到线上接口。允许页面覆盖，但只接受 https，与桌面壳 config.rs 同口径：
-  // 不给「把签名发到假站」留口子。
-  function apiBase() {
-    var override = "";
-    try {
-      override = String(window.__BAKA_API_BASE__ || "").replace(/\/+$/, "");
-    } catch (e) {
-      override = "";
-    }
-    return override.indexOf("https://") === 0 ? override : DEFAULT_API_ORIGIN;
-  }
+  // 在应用模块执行前固定请求入口。通道与更新清单只发到壳配置的来源，禁止转发到其他地址。
+  var request = fetch.bind(window);
 
   // 取原生插件代理。页面是纯网页、不引入 @capacitor/core，壳注入的原生桥上**没有**
   // `registerPlugin`（那是 core 包补上去的），只有按插件头生成的 `Capacitor.Plugins.<名>`。
@@ -106,8 +95,10 @@
   }
 
   function postJson(path, body) {
-    return fetch(apiBase() + path, {
+    return request(DEFAULT_API_ORIGIN + path, {
       method: "POST",
+      redirect: "error",
+      cache: "no-store",
       credentials: "include", // 复用壳内已登录的账号会话
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -353,17 +344,17 @@
     }, TICKET_POLL_MS);
   }
 
-  window.__BAKA_CHANNEL__ = {
+  var channel = {
     clientType: "mobile",
     platform: "android",
     clientVersion: CLIENT_VERSION,
     selfCheck: buildSelfCheck,
-    // 窗口级防截屏开关：只有反作弊房需要，其余场景关掉（否则用户连正常截图分享都做不到）。
+    // 窗口级防截屏开关，只在已开始的反作弊对局中启用。
     // 这里只转发一个布尔值，不涉及密钥与签名能力；网页端没有本对象，调用方会跳过。
     setSecureScreen: function (enabled) {
       try {
         plugin()
-          .setSecureScreen({ enabled: !!enabled })
+          .setSecureScreen({ enabled: enabled === true })
           .catch(function () {
             // 旧版壳没有这个能力：忽略，不影响其余功能
           });
@@ -375,15 +366,22 @@
 
   // 一次性票据：读一次就作废并立刻补签，第二次连接绝不会带上已被服务端消费掉的旧票。
   // 用访问器而不是普通字段，页面对它只有同步读取（`bakaChannelQuery()`）。
-  Object.defineProperty(window.__BAKA_CHANNEL__, "channelTicket", {
+  Object.defineProperty(channel, "channelTicket", {
     enumerable: true,
     configurable: false,
     get: function () {
-      var handed = ticket.value;
+      var handed = ticketIsUsable() ? ticket.value : "";
       ticket = EMPTY_TICKET;
       refreshTicket(true);
       return handed;
     },
+  });
+
+  Object.defineProperty(window, "__BAKA_CHANNEL__", {
+    value: Object.freeze(channel),
+    enumerable: true,
+    configurable: false,
+    writable: false,
   });
 
   // 壳被切回前台时票多半已经过期（后台里定时器会被节流）：立刻补一张再等页面来读
@@ -469,7 +467,7 @@
       encodeURIComponent(CLIENT_VERSION) +
       "&build=" +
       encodeURIComponent(build);
-    fetch(apiBase() + HOT_UPDATE_PATH + query, { cache: "no-store" })
+    request(DEFAULT_API_ORIGIN + HOT_UPDATE_PATH + query, { cache: "no-store", redirect: "error" })
       .then(function (res) {
         if (!res.ok) return null;
         return res.json();

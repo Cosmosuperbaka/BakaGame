@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { injectBridge } from "./bridge-entry.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mobile = path.resolve(here, "..");
@@ -19,6 +20,7 @@ if (!fs.existsSync(path.join(clientDist, "index.html"))) {
   process.exit(1);
 }
 
+const entry = injectBridge(fs.readFileSync(path.join(clientDist, "index.html"), "utf8"));
 fs.rmSync(distWeb, { recursive: true, force: true });
 fs.cpSync(clientDist, distWeb, { recursive: true });
 
@@ -30,17 +32,6 @@ const bridgeSrc = fs
   .replaceAll("__BAKA_CLIENT_VERSION__", pkg.version);
 fs.writeFileSync(path.join(distWeb, "baka-bridge.js"), bridgeSrc);
 
-// 注入 <script>：放在 head 内所有 module/远端脚本之前
-const indexPath = path.join(distWeb, "index.html");
-let html = fs.readFileSync(indexPath, "utf8");
-const tag = '<script src="baka-bridge.js"></script>';
-if (!html.includes(tag)) {
-  if (!/<head[^>]*>/i.test(html)) {
-    console.error("[prepare-web] index.html 缺少 <head>，无法注入桥接脚本");
-    process.exit(1);
-  }
-  html = html.replace(/<head[^>]*>/i, (m) => `${m}\n${tag}`);
-  fs.writeFileSync(indexPath, html);
-}
+fs.writeFileSync(path.join(distWeb, "index.html"), entry);
 
 console.log(`[prepare-web] dist-web 就绪（版本 ${pkg.version}）。接下来执行 pnpm run sync。`);

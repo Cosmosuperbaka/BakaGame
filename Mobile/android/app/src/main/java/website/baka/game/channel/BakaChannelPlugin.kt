@@ -78,7 +78,7 @@ class BakaChannelPlugin : Plugin() {
         }
     }
 
-    /** 窗口级防截屏开关：反作弊房开启，其余场景关闭（让用户正常截图分享）。 */
+    /** 窗口级防截屏开关，仅在已开始的反作弊对局内由页面开启，结算或离场即解除。 */
     @PluginMethod
     fun setSecureScreen(call: PluginCall) {
         val enabled = call.getBoolean("enabled") ?: false

@@ -29,6 +29,7 @@ const harness = ({
   const confirms = [];
   const installs = [];
   const fetches = [];
+  const fetchOptions = [];
   const registrations = [];
 
   const on = (type, handler) => {
@@ -62,8 +63,9 @@ const harness = ({
     clearTimeout: () => {},
     setInterval: () => 1,
     clearInterval: () => {},
-    fetch: async (url) => {
+    fetch: async (url, options) => {
       fetches.push(String(url));
+      fetchOptions.push(options);
       return {
         ok: true,
         json: async () => manifest,
@@ -105,6 +107,7 @@ const harness = ({
   };
   sandbox.window.document = sandbox.document;
   sandbox.window.location = sandbox.location;
+  sandbox.window.top = sandbox.window;
   vm.runInNewContext(source, sandbox, { filename: "baka-bridge.js" });
 
   return {
@@ -112,6 +115,7 @@ const harness = ({
     confirms,
     installs,
     fetches,
+    fetchOptions,
     registrations,
     timers,
     sandbox,
@@ -138,6 +142,18 @@ const manifest = {
 const settle = async () => {
   for (let index = 0; index < 4; index += 1) await new Promise((resolve) => setImmediate(resolve));
 };
+
+test("页面不能替换更新清单的请求入口，清单也不跟随重定向", async () => {
+  const h = harness({ manifest });
+  h.sandbox.window.__BAKA_API_BASE__ = "https://preview.example.com";
+  h.runTimer(8000);
+  await settle();
+  assert.equal(h.fetches.length, 1);
+  assert.equal(new URL(h.fetches[0]).origin, /DEFAULT_API_ORIGIN\s*=\s*"([^"]+)"/.exec(source)[1]);
+  assert.equal(h.fetchOptions[0].redirect, "error");
+  assert.equal(h.fetchOptions[0].cache, "no-store");
+  assert.equal(h.installs.length, 1);
+});
 
 test("页面渲染出应用内容后确认待生效包，再在首页空闲时询问热更新清单", async () => {
   const h = harness({ manifest });

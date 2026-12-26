@@ -15,10 +15,11 @@ const source = fs
   .replaceAll("__BAKA_CLIENT_VERSION__", "0.1.2");
 
 // attestDelayMs：换票请求发出到响应到达之间，两种时钟各前进多少（模拟慢网）
-const harness = ({ wallNow, attestReply, attestDelayMs = 0 }) => {
+const harness = ({ wallNow, attestReply, attestDelayMs = 0, subframe = false }) => {
   const clock = { wall: wallNow, mono: 1000 };
   const timers = [];
   const requests = [];
+  const network = [];
   const sandbox = {
     console,
     Date: { now: () => clock.wall },
@@ -26,7 +27,8 @@ const harness = ({ wallNow, attestReply, attestDelayMs = 0 }) => {
     clearTimeout: () => {},
     setInterval: (fn, ms) => timers.push({ fn, ms }),
     clearInterval: () => {},
-    fetch: async (url) => {
+    fetch: async (url, options) => {
+      network.push({ url: new URL(url), options });
       const endpoint = new URL(String(url)).pathname;
       requests.push(endpoint);
       const body =
@@ -74,6 +76,8 @@ const harness = ({ wallNow, attestReply, attestDelayMs = 0 }) => {
   sandbox.window.performance = { now: () => clock.mono };
   sandbox.window.document = sandbox.document;
   sandbox.window.location = sandbox.location;
+  sandbox.window.top = subframe ? {} : sandbox.window;
+  sandbox.window.__BAKA_API_BASE__ = "https://preview.example.com";
   vm.runInNewContext(source, sandbox, { filename: "baka-bridge.js" });
   const settle = async () => {
     for (let index = 0; index < 8; index += 1)
@@ -81,12 +85,62 @@ const harness = ({ wallNow, attestReply, attestDelayMs = 0 }) => {
   };
   return {
     clock,
+    network,
+    sandbox,
     channel: sandbox.window.__BAKA_CHANNEL__,
     attests: () => requests.filter((endpoint) => endpoint === "/api/client/attest").length,
     poll: () => timers.find((timer) => timer.ms === 4000)?.fn(),
     settle,
   };
 };
+
+test("子框架没有通道，顶层通道和票据入口不可改写", () => {
+  const setup = { wallNow: 1_000, attestReply: () => ({ ticket: "T", ttlMs: 30_000 }) };
+  assert.equal(harness({ ...setup, subframe: true }).channel, undefined);
+  const h = harness(setup);
+  assert.equal(Object.isFrozen(h.channel), true);
+  assert.equal(Reflect.set(h.sandbox.window, "__BAKA_CHANNEL__", {}), false);
+  assert.equal(Reflect.deleteProperty(h.sandbox.window, "__BAKA_CHANNEL__"), false);
+  assert.equal(Reflect.set(h.channel, "clientVersion", "0.0.0"), false);
+  assert.equal(h.network.length, 0, "仅检查通道不该触发注册或领票");
+});
+
+test("页面配置和后装的请求包装器不能改写证明地址，证明请求拒绝重定向和缓存", async () => {
+  const h = harness({ wallNow: 1_000, attestReply: () => ({ ticket: "T", ttlMs: 30_000 }) });
+  let intercepted = 0;
+  const original = h.sandbox.fetch;
+  h.sandbox.fetch = (...args) => {
+    intercepted++;
+    return original(...args);
+  };
+  assert.equal(h.channel.channelTicket, "");
+  await h.settle();
+  assert.equal(intercepted, 0);
+  assert.equal(h.network.length, 2);
+  const base = /DEFAULT_API_ORIGIN\s*=\s*"([^"]+)"/.exec(source)[1];
+  for (const { url, options } of h.network) {
+    assert.equal(url.origin, base);
+    assert.equal(options.redirect, "error");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.credentials, "include");
+  }
+  assert.equal(h.channel.channelTicket, "T");
+});
+
+test("恢复前台后先于轮询读取不会交出过期票，补票后可立即重连", async () => {
+  let serial = 0;
+  const h = harness({
+    wallNow: 1_000,
+    attestReply: () => ({ ticket: String(++serial), ttlMs: 30_000 }),
+  });
+  assert.equal(h.channel.channelTicket, "");
+  await h.settle();
+  h.clock.wall += 600_000;
+  assert.equal(h.channel.channelTicket, "");
+  await h.settle();
+  assert.equal(h.channel.channelTicket, "2");
+  assert.equal(h.channel.channelTicket, "");
+});
 
 test("本机时钟比服务端快：新票照样可用，轮询不会反复重签", async () => {
   const serverNow = 5_000_000;

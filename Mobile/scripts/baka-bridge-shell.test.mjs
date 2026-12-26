@@ -151,6 +151,7 @@ const shellHarness = ({ withShell = true, pathname = "/", historyIdx = 0 } = {})
   };
   sandbox.window.document = document;
   sandbox.window.location = sandbox.location;
+  sandbox.window.top = sandbox.window;
   vm.runInNewContext(source, sandbox, { filename: "baka-bridge.js" });
 
   const flush = () => {

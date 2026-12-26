@@ -1,9 +1,12 @@
 package website.baka.game
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -29,8 +32,11 @@ import website.baka.game.shell.ClientUserAgent
 import website.baka.game.shell.ShellUiPolicy
 import website.baka.game.shell.ShellUiPolicy.BackMode
 import website.baka.game.shell.SystemBarsController
+import website.baka.game.shell.WebViewNavigationPolicy
+import website.baka.game.shell.WebViewNavigationPolicy.Route
 import website.baka.game.update.BakaHotUpdatePlugin
 import website.baka.game.update.HotUpdateStore
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.Executor
 
@@ -140,6 +146,12 @@ class MainActivity : BridgeActivity() {
         // 启动即全量开启会让普通玩家连截图分享都做不到。
         val bridge = bridge ?: return
         val webView = bridge.webView
+        // 游戏和热更新都由 Capacitor 通过本地 HTTPS 提供，不需要页面直接读取设备文件或自行弹窗。
+        webView.settings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
+            javaScriptCanOpenWindowsAutomatically = false
+        }
         // 兜底：运行期配置没写成时，至少让之后的导航带上 UA 段（首个页面可能已按默认 UA 提交）。
         if (!webView.settings.userAgentString.contains(userAgent)) {
             webView.settings.userAgentString = webView.settings.userAgentString + " " + userAgent
@@ -166,9 +178,13 @@ class MainActivity : BridgeActivity() {
         // 资源服务会用 index.html 回答无扩展名的路径。接口与 WS 必须交给真实网络，其余路径
         // 仍走本地服务（SPA 深链刷新才不会 404）。
         bridge.setWebViewClient(
-            ApiPassthroughWebViewClient(
+            GameWebViewClient(
                 bridge,
-                onPageLoadStarted = { resetBackMode() },
+                onPageLoadStarted = {
+                    // 整页刷新或 WebView 恢复时，旧文档不一定执行了离场清理。
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    resetBackMode()
+                },
                 onFirstVisible = { pageVisible = true },
             )
         )
@@ -333,12 +349,39 @@ class MainActivity : BridgeActivity() {
     }
 }
 
-private class ApiPassthroughWebViewClient(
+private class GameWebViewClient(
     bridge: Bridge,
     private val onPageLoadStarted: () -> Unit,
     private val onFirstVisible: () -> Unit,
 ) : BridgeWebViewClient(bridge) {
+    private val policy = WebViewNavigationPolicy(bridge.host)
+
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        val route = policy.navigation(request.url.toString(), request.isForMainFrame, request.hasGesture())
+        if (route == Route.EXTERNAL) {
+            val intent = Intent(Intent.ACTION_VIEW, request.url).addCategory(Intent.CATEGORY_BROWSABLE)
+            try {
+                view.context.startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                // 设备上没有能打开网址的应用，保留当前游戏。
+            } catch (_: SecurityException) {
+                // 受管设备可能禁止外部跳转，不在带桥的窗口里兜底打开。
+            }
+        }
+        return route != Route.LOCAL
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+        // 旧回调没有用户手势信息，不能借此触发外部应用。
+        return policy.navigation(url, mainFrame = true, hasGesture = false) != Route.LOCAL
+    }
+
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+        if (url == null || policy.navigation(url, mainFrame = true, hasGesture = false) != Route.LOCAL) {
+            view.stopLoading()
+            return
+        }
         super.onPageStarted(view, url, favicon)
         onPageLoadStarted()
     }
@@ -352,8 +395,26 @@ private class ApiPassthroughWebViewClient(
         view: WebView,
         request: WebResourceRequest
     ): WebResourceResponse? {
-        val path = request.url.path
-        if (path != null && (path == "/api" || path.startsWith("/api/"))) return null
-        return super.shouldInterceptRequest(view, request)
+        // POST 和宿主主动加载不一定走导航回调。拦截线程只决定资源去向，不在这里调起外部应用。
+        val mainFrame = request.isForMainFrame
+        val route = if (mainFrame) {
+            policy.navigation(request.url.toString(), mainFrame = true, hasGesture = false)
+        } else {
+            policy.resource(request.url.scheme, request.url.path, request.requestHeaders)
+        }
+        return when (route) {
+            Route.NETWORK -> null
+            Route.LOCAL -> {
+                val response = super.shouldInterceptRequest(view, request)
+                // 子资源可由网络提供，主文档则必须来自本地资源服务。
+                if (mainFrame && response == null) blockedResponse() else response
+            }
+            Route.BLOCK, Route.EXTERNAL -> blockedResponse()
+        }
     }
+
+    private fun blockedResponse() = WebResourceResponse(
+        "text/plain", "UTF-8", 403, "Forbidden", mapOf("Cache-Control" to "no-store"),
+        ByteArrayInputStream(ByteArray(0)),
+    )
 }

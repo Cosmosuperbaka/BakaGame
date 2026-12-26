@@ -35,6 +35,10 @@ const config: CapacitorConfig = {
   appId: "website.baka.game",
   appName: "BakaGame",
   webDir: "dist-web",
+  android: {
+    // 游戏未注册 Service Worker，不为它另开一条直达本地资源的通路。普通 Worker 仍由 WebView 管理。
+    resolveServiceWorkerRequests: false,
+  },
   server: {
     androidScheme: "https",
     // 不做远程 URL 加载：移动端必须内嵌产物（商店审核 + 离线可用），见计划 P3.1

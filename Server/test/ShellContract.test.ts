@@ -300,7 +300,7 @@ describe("取值与词表", () => {
     const mobileRegister = /var body = \{/;
     const mobileAttest = /postJson\(ATTEST_PATH, \{/;
     // 行首锚定：文件头注释里也有一份同样的示例，不能命中它
-    const mobileVisible = /^ {2}window\.__BAKA_CHANNEL__ = \{/m;
+    const mobileVisible = /^ {2}var channel = \{/m;
     const mobileTypes = [mobileRegister, mobileAttest, mobileVisible].map((anchor) =>
       jsObjectValue(mobileBridge, anchor, "clientType")
     );
