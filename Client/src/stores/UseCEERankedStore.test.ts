@@ -218,6 +218,7 @@ beforeEach(() => {
   clearCEERankedQueryCache();
   useCEERankedStore.setState({
     ready: false,
+    syncStale: false,
     syncFailed: false,
     syncRetrying: false,
     state: null,
@@ -321,7 +322,11 @@ describe("排位状态同步", () => {
     await settle();
 
     socket.emitStatus(false);
-    expect(useCEERankedStore.getState()).toMatchObject({ ready: true, state: queuedState });
+    expect(useCEERankedStore.getState()).toMatchObject({
+      ready: true,
+      syncStale: true,
+      state: queuedState,
+    });
 
     const fresh = deferred<CEERankedState>();
     socket.send.mockImplementation((command: unknown) =>
@@ -332,11 +337,20 @@ describe("排位状态同步", () => {
     socket.emit(patchFrame(2, 1, [{ op: "replace", path: "/window", value: 9 }]));
     await settle();
     expect(useCEERankedStore.getState().state).toEqual(queuedState);
+    expect(useCEERankedStore.getState().syncStale).toBe(true);
+    await useCEERankedStore.getState().cancel();
+    expect(callsOf("cee.ranked.cancel")).toHaveLength(0);
     expect(callsOf("cee.ranked.status")).toHaveLength(2);
 
     fresh.resolve(idleState);
     await settle();
-    expect(useCEERankedStore.getState()).toMatchObject({ ready: true, state: idleState });
+    expect(useCEERankedStore.getState()).toMatchObject({
+      ready: true,
+      syncStale: false,
+      state: idleState,
+    });
+    await useCEERankedStore.getState().queue();
+    expect(callsOf("cee.ranked.queue")).toHaveLength(1);
   });
 
   it("没连上时挂上排位页：不发注定失败的状态请求，连上后再取", async () => {
@@ -495,6 +509,80 @@ describe("状态请求失败与重试", () => {
     });
   };
   const timeout = () => rejectedProtocol({ code: "TIMEOUT", message: "请求超时" });
+
+  it("全量推送先到、原回包前又断线重连，仍应补取新连接上的状态", async () => {
+    const old = deferred<CEERankedState>();
+    statusReplies(
+      () => old.promise,
+      () => Promise.resolve(idleState)
+    );
+    attachRanked();
+    socket.emit(fullFrame(1, queuedState));
+    socket.emitStatus(false);
+    socket.emitStatus(true);
+    old.resolve(queuedState);
+    await vi.waitFor(() => expect(callsOf("cee.ranked.status")).toHaveLength(2));
+    expect(useCEERankedStore.getState()).toMatchObject({
+      state: idleState,
+      syncStale: false,
+      syncFailed: false,
+    });
+  });
+
+  it("重新打开失败保留旧画面，重试只能取状态，收到新推送才恢复操作", async () => {
+    const retried = deferred<CEERankedState>();
+    statusReplies(
+      () => Promise.resolve(queuedState),
+      timeout,
+      () => retried.promise
+    );
+    attachRanked();
+    await settle();
+    socket.emitStatus(false);
+    socket.emitStatus(true);
+    await settle();
+    expect(useCEERankedStore.getState()).toMatchObject({
+      ready: true,
+      syncFailed: true,
+      syncStale: true,
+      state: queuedState,
+    });
+    const retry = useCEERankedStore.getState().retryStatus();
+    expect(useCEERankedStore.getState()).toMatchObject({ syncRetrying: true, syncStale: true });
+    expect(await useCEERankedStore.getState().guess(14)).toBe(false);
+    await useCEERankedStore.getState().exit();
+    expect(socket.send.mock.calls.map(([type]) => type)).toEqual(
+      Array(3).fill("cee.ranked.status")
+    );
+    socket.emit(fullFrame(1, idleState));
+    expect(useCEERankedStore.getState()).toMatchObject({
+      state: idleState,
+      syncStale: false,
+      syncFailed: false,
+    });
+    retried.resolve(queuedState);
+    await retry;
+    expect(useCEERankedStore.getState().state).toEqual(idleState);
+  });
+
+  it("差量断档后重取失败也能重试，旧基线上的差量不能解除只读", async () => {
+    statusReplies(
+      () => Promise.resolve(queuedState),
+      timeout,
+      () => Promise.resolve(idleState)
+    );
+    attachRanked();
+    await settle();
+    socket.emit(fullFrame(1, queuedState));
+    socket.emit(patchFrame(3, 2, [{ op: "replace", path: "/window", value: 4 }]));
+    await settle();
+    expect(useCEERankedStore.getState()).toMatchObject({ syncStale: true, syncFailed: true });
+    socket.emit(patchFrame(2, 1, [{ op: "replace", path: "/window", value: 2 }]));
+    expect(useCEERankedStore.getState()).toMatchObject({ syncStale: true, state: queuedState });
+    await useCEERankedStore.getState().retryStatus();
+    await settle();
+    expect(useCEERankedStore.getState()).toMatchObject({ syncStale: false, state: idleState });
+  });
 
   it("已连接时状态请求失败：记下失败，仍未就绪", async () => {
     statusReplies(timeout);

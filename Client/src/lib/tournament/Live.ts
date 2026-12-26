@@ -88,6 +88,15 @@ export interface LiveSide extends CEETournamentScoreRow {
 export const ownSideId = ({ seats, seatId }: CEETournamentMatchView): string | null =>
   seats.find((seat) => seat.id === seatId)?.entrantId ?? null;
 
+/** 混战加赛里名次已定的选手，服务端给的是观众视角。赛果公布后恢复选手视角。 */
+export function hasPlayerView(match: CEETournamentMatchView): boolean {
+  if (match.seatId === null) return false;
+  const own = ownSideId(match);
+  return (
+    match.result !== null || !match.board.rows.some((row) => row.entrantId === own && row.benched)
+  );
+}
+
 /** 一对一两行不换位置，看的人不用重新找；混战按此刻的名次排。 */
 export function liveSides(match: CEETournamentMatchView): LiveSide[] {
   const { board, entrants, result, question } = match;

@@ -64,6 +64,8 @@ export interface CEEStore
   extends ToastState, RoomCoreState<CEERoomSummary, CEERoomSnapshot, CEEPrivateState> {
   originalAvailable: boolean;
   source: CEESource | null;
+  /** 网络已恢复不代表回座已经完成，保留的旧画面不能用来判断当前对局阶段。 */
+  seatSyncPending: boolean;
   /**
    * 重连后运行时没能回座的时刻（座位已失效或回座临时失败，房间本身没被关）。
    * 房间已让出、画面已清空；房间页据此重新走一遍直链入房。
@@ -161,6 +163,7 @@ export const useCEEStore = create<CEEStore>((set, get) => {
       sessionToken: result.sessionToken,
       snapshot: baseline && withChatHistory(baseline, get().snapshot),
       privateState: sync.privateState.baseline() ?? result.privateState,
+      seatSyncPending: false,
       roomClosedAt: null,
     });
     // 进入房间期间若收到过无法应用的状态补丁，此刻凭据已就绪，补一次全量同步。
@@ -255,7 +258,12 @@ export const useCEEStore = create<CEEStore>((set, get) => {
       syncOn: "resetOnEveryStatus",
       // 断线保留房间画面与已输入的内容，顶栏给断线提示；同步基线照样作废，
       // 重连后的展示态由回座 ACK 的服务端全量整体替换，不在旧画面上续补丁。
-      write: (connected) => set(connected ? { connected } : { connected, lobbyReady: false }),
+      write: (connected) =>
+        set((state) => ({
+          connected,
+          lobbyReady: connected && state.lobbyReady,
+          seatSyncPending: Boolean(state.roomId && state.sessionToken),
+        })),
       subscribeLobby: () => {
         const generation = runtime.generation();
         void get()
@@ -306,6 +314,7 @@ export const useCEEStore = create<CEEStore>((set, get) => {
     ...createRoomCoreSlice(set),
     originalAvailable: false,
     source: null,
+    seatSyncPending: false,
     seatLostAt: null,
     ...createToastSlice(set, get),
     requestLoginAt: 0,
@@ -392,6 +401,7 @@ export const useCEEStore = create<CEEStore>((set, get) => {
         sessionToken: null,
         snapshot: null,
         privateState: null,
+        seatSyncPending: false,
         roomClosedAt: closed ? Date.now() : null,
       });
     },

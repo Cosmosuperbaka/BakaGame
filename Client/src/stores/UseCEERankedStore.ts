@@ -40,8 +40,10 @@ export interface CEERankedStore {
    * 之后断线同样保留页面只读展示。
    */
   ready: boolean;
+  /** 保留的画面已断开同步，当前连接拿到全量前只能看。网页只读模式不依赖排位状态。 */
+  syncStale: boolean;
   /**
-   * 连接一直在、状态请求却失败了，且还没就绪：页面据此给失败说明与重试入口。
+   * 连接一直在、状态请求却失败了：首次打开和恢复旧画面都要给重试入口。
    * 下一次请求发出、拿到状态或断线时撤下；断线后的恢复由重连自动重发负责，不算这种失败。
    */
   syncFailed: boolean;
@@ -124,7 +126,7 @@ const installState = (next: CEERankedState | null, revision: number | undefined)
   const previous = rawState;
   rawState = next;
   stateRevision = revision;
-  useCEERankedStore.setState({ state: next, ready: true, syncFailed: false });
+  useCEERankedStore.setState({ state: next, ready: true, syncStale: false, syncFailed: false });
   if (settlementLanded(previous, next)) void fetchProfile(true);
 };
 
@@ -190,11 +192,17 @@ async function requestStatus(origin: "auto" | "retry" | "recover" = "auto"): Pro
   const epoch = accountEpoch;
   const installsBefore = streamInstalls;
   const disconnectsBefore = disconnects;
-  const current = () =>
-    attached(generation) &&
-    epoch === accountEpoch &&
-    streamInstalls === installsBefore &&
-    rankedConnected;
+  const current = () => {
+    if (!attached(generation) || epoch !== accountEpoch || !rankedConnected) return false;
+    if (streamInstalls === installsBefore) return true;
+    // 推送抢先装过全量，旧回包不能再装。若这份全量也已失效，断线重连或断档时
+    // 发出的新请求会被本次请求锁挡住，需要补查一次，否则画面会一直停在只读状态。
+    if (useCEERankedStore.getState().syncStale) {
+      if (origin === "recover") markSyncFailed();
+      else scheduleStatusRecovery(0);
+    }
+    return false;
+  };
   // 新请求一发出就撤下上一次的失败：这次再失败会重新记上。
   useCEERankedStore.setState({ syncFailed: false, syncRetrying: origin === "retry" });
   try {
@@ -226,7 +234,7 @@ async function requestStatus(origin: "auto" | "retry" | "recover" = "auto"): Pro
 }
 
 function markSyncFailed() {
-  if (!useCEERankedStore.getState().ready) useCEERankedStore.setState({ syncFailed: true });
+  useCEERankedStore.setState({ syncFailed: true });
 }
 
 /** 仅补查只读状态，不重放排队或开局。推送、离页、断线或手动重试都会撤销补查。 */
@@ -235,12 +243,21 @@ function scheduleStatusRecovery(delay: number) {
   recoveryTimer = setTimeout(() => void requestStatus("recover"), delay);
 }
 
+/** 保留显示内容，撤销差量基线和操作资格，直到当前连接收到新的全量。 */
+function dropBaseline() {
+  rawState = null;
+  stateRevision = undefined;
+  useCEERankedStore.setState(({ ready }) => ({ syncStale: ready }));
+}
+
 function handleRankedMessage(generation: number, message: ServerMessage): void {
-  if (!attached(generation)) return;
+  if (!attached(generation) || !rankedConnected) return;
   if (message.type !== "event" || message.event !== RANKED_STATE_EVENT) return;
   const result = consumeStateSync<CEERankedState>(rawState, stateRevision, message.payload);
   if (result.needsFullSync || !result.state) {
-    void requestStatus();
+    dropBaseline();
+    // 在途补查或已经给出重试的情况下，不能让后续每一帧差量都发起另一轮请求。
+    if (!recoveryTimer && !useCEERankedStore.getState().syncFailed) void requestStatus();
     return;
   }
   streamInstalls += 1;
@@ -260,8 +277,7 @@ function handleRankedStatus(generation: number, connected: boolean): void {
     cancelStatusRecovery();
     // 断线即基线作废，但上一份状态留着只读展示（页面给断线提示），不换回连接中占位；
     // 修订号一并清掉，重连后的差量都对不上，只等新连接的第一份全量整体替换。
-    rawState = null;
-    stateRevision = undefined;
+    dropBaseline();
     disconnects += 1;
     useCEERankedStore.setState({ syncFailed: false });
     return;
@@ -287,6 +303,8 @@ export const useCEERankedStore = create<CEERankedStore>((set, get) => {
     command: T,
     payload: CEERankedPayload<T>
   ): Promise<boolean> => {
+    // 确认弹窗等可能挂在正文的 inert 区域之外，动作本身也要遵守只读状态。
+    if (get().syncStale) return false;
     const generation = commandGeneration;
     set({ pending: { ...get().pending, [action]: true } });
     try {
@@ -307,6 +325,7 @@ export const useCEERankedStore = create<CEERankedStore>((set, get) => {
 
   return {
     ready: false,
+    syncStale: false,
     syncFailed: false,
     syncRetrying: false,
     state: null,
@@ -349,6 +368,7 @@ export const useCEERankedStore = create<CEERankedStore>((set, get) => {
         syncPending = false;
         set({
           ready: false,
+          syncStale: false,
           syncFailed: false,
           syncRetrying: false,
           state: null,

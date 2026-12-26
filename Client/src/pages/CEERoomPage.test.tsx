@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCEEStore } from "@/stores/UseCEEStore";
+import type { CEEPhase } from "@bakagame/shared";
 import type { CEECommandMap } from "@/lib/CEEWs";
 import type { GameSendCommand } from "@/lib/GameWs";
 import {
@@ -46,12 +47,16 @@ const installShell = () => {
     setSecureScreen,
   };
 };
-const enterRoom = (antiCheat: boolean, roomId = CEE_NATIVE_ROOM_ID) => {
+const enterRoom = (
+  antiCheat: boolean,
+  roomId = CEE_NATIVE_ROOM_ID,
+  phase: CEEPhase = antiCheat ? "guessing" : "waiting"
+) => {
   lifecycle.roomId = roomId;
   useCEEStore.setState({
     connected: true,
     roomId,
-    snapshot: ceeSnapshot({ roomId, bakaAntiCheat: antiCheat }),
+    snapshot: ceeSnapshot({ roomId, phase, bakaAntiCheat: antiCheat }),
     privateState: ceePrivateState(),
   });
 };
@@ -79,16 +84,27 @@ afterEach(() => {
 });
 
 describe("CEE 房间页的窗口级防截屏", () => {
-  it("进入反作弊房即开启，离开房间页恢复", () => {
-    enterRoom(true);
+  it("只在反作弊对局的猜测阶段开启，结算立即恢复，下一局重新开启", () => {
+    enterRoom(true, "1234", "waiting");
     const view = mount();
+    for (const phase of ["choosingSetter", "preparing", "answering"] as const) {
+      act(() => enterRoom(true, "1234", phase));
+    }
+    expect(setSecureScreen).not.toHaveBeenCalledWith(true);
+    act(() => enterRoom(true, "1234", "guessing"));
+    expect(secureNow()).toBe(true);
+    act(() => enterRoom(true, "1234", "settled"));
+    expect(secureNow()).toBe(false);
+    act(() => enterRoom(true, "1234", "waiting"));
+    expect(secureNow()).toBe(false);
+    act(() => enterRoom(true, "1234", "guessing"));
     expect(secureNow()).toBe(true);
     view.unmount();
     expect(secureNow()).toBe(false);
   });
 
-  it("普通房不开启", () => {
-    enterRoom(false);
+  it("普通房即使已经开始也不开启", () => {
+    enterRoom(false, "1234", "guessing");
     mount();
     expect(setSecureScreen).not.toHaveBeenCalledWith(true);
   });
@@ -103,11 +119,29 @@ describe("CEE 房间页的窗口级防截屏", () => {
     expect(secureNow()).toBe(false);
   });
 
-  it("断线保留画面时保持开启：玩家仍看着这间房", () => {
+  it("断线后的旧画面不启用保护，离开动画开始即解除", () => {
     enterRoom(true);
     lifecycle.connected = false;
     mount();
+    expect(secureNow()).toBe(false);
+    lifecycle.connected = true;
+    act(() => useCEEStore.setState({ seatSyncPending: true }));
+    expect(secureNow()).toBe(false);
+    act(() => useCEEStore.setState({ seatSyncPending: false }));
     expect(secureNow()).toBe(true);
+    act(() => useCEEStore.getState().markExit());
+    expect(secureNow()).toBe(false);
+  });
+
+  it("尚未获准旁观不启用保护，已入局的页面整页退出时立即恢复", () => {
+    enterRoom(true);
+    useCEEStore.setState({ privateState: ceePrivateState({ spectatePending: true }) });
+    mount();
+    expect(setSecureScreen).not.toHaveBeenCalledWith(true);
+    act(() => enterRoom(true));
+    expect(secureNow()).toBe(true);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(secureNow()).toBe(false);
   });
 
   it("画面清空（回座没成、让出房间）时关闭，重新进入反作弊房后再开启", async () => {

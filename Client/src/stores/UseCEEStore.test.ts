@@ -193,6 +193,7 @@ describe("CEE 状态同步", () => {
       });
       status(true);
       await vi.waitFor(() => expect(useCEEStore.getState().lobbyReady).toBe(true));
+      expect(useCEEStore.getState().seatSyncPending).toBe(true);
       expect(send.mock.calls.map(([command]) => command)).toEqual([
         "cee.lobby.subscribeRooms",
         "cee.room.reconnect",
@@ -207,6 +208,7 @@ describe("CEE 状态同步", () => {
     expect(useCEEStore.getState()).toMatchObject({
       connected: false,
       lobbyReady: false,
+      seatSyncPending: false,
       roomId: null,
     });
   });
@@ -658,7 +660,7 @@ describe("CEE 状态同步通道行为", () => {
 
   it("入房期间凭据已就绪时缺口立即请求全量，不记欠账", async () => {
     writeCEESession("1234", "old-token");
-    useCEEStore.setState({ roomId: "1234", sessionToken: "old-token" });
+    useCEEStore.setState({ roomId: "1234", sessionToken: "old-token", seatSyncPending: true });
     let resolveAck!: (value: Record<string, unknown>) => void;
     const send = vi.spyOn(ceeWsClient, "send").mockImplementation((command: string) =>
       command === "cee.room.reconnect"
@@ -699,6 +701,7 @@ describe("CEE 状态同步通道行为", () => {
       privateState: null,
     });
     await restoring;
+    expect(useCEEStore.getState().seatSyncPending).toBe(false);
     // 没有欠账：ACK 后不再补发。
     expect(requestSyncCalls(send)).toHaveLength(1);
   });

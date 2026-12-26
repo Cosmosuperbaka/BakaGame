@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,6 +65,48 @@ describe("按身份给不同的正文", () => {
     expect(secure).toHaveBeenLastCalledWith(false);
   });
 
+  it.each([
+    ["before", false],
+    ["paused", false],
+    ["settled", false],
+    ["betweenGames", false],
+    ["overtime", true],
+    ["finished", false],
+  ] as const)("按正在作答的题保护选手窗口，当前局面 %s", (moment, enabled) => {
+    open(moment, (match) => ({ ...match, seatId: match.seats[0]!.id }));
+    expect(secure).toHaveBeenLastCalledWith(enabled);
+  });
+
+  it("已作废的题、恢复前的倒计时和没有当前题时不保护窗口", () => {
+    const match = open("player");
+    const push = (patch: Partial<CEETournamentMatchView>) =>
+      act(() => useCEETournamentStore.setState({ match: watched({ ...match, ...patch }) }));
+    push({ question: { ...match.question!, phase: "voided" } });
+    expect(secure).toHaveBeenLastCalledWith(false);
+    push({ pause: { resumeAt: Date.now() + 5_000 } });
+    expect(secure).toHaveBeenLastCalledWith(false);
+    push({ question: null });
+    expect(secure).toHaveBeenLastCalledWith(false);
+    push({ phase: "draining" });
+    expect(secure).toHaveBeenLastCalledWith(true);
+  });
+
+  it("连接恢复期间的旧题和无法参赛的客户端不保护窗口", () => {
+    const match = open("player");
+    const publish = (state: StateWatchView<CEETournamentMatchView>) =>
+      act(() => useCEETournamentStore.setState({ match: state }));
+    publish(watched(match, { live: false, lostAt: Date.now() }));
+    expect(secure).toHaveBeenLastCalledWith(false);
+    publish(watched(match, { live: false }));
+    expect(secure).toHaveBeenLastCalledWith(false);
+    publish(watched(match));
+    expect(secure).toHaveBeenLastCalledWith(true);
+    publish(watched({ ...match, clientIssue: "outdated" }));
+    expect(secure).toHaveBeenLastCalledWith(false);
+    publish(watched({ ...match, clientIssue: "required" }));
+    expect(secure).toHaveBeenLastCalledWith(false);
+  });
+
   it("混战加赛里名次已经定了的选手，余下的题按观众看", () => {
     open("brawl", (match) => {
       const [seat] = match.seats;
@@ -80,6 +122,7 @@ describe("按身份给不同的正文", () => {
       };
     });
     expect(screen.getByText(/你的名次已定/)).toBeInTheDocument();
+    expect(secure).toHaveBeenLastCalledWith(false);
     expect(screen.queryByRole("region", { name: "我方的猜测" })).toBeNull();
   });
 

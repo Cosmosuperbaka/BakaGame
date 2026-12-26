@@ -8,6 +8,7 @@ import { ConnectionIssue } from "@/components/common/room/ConnectionIssue";
 import { SyncSlot } from "@/components/common/SyncSlot";
 import { SettingsEntry } from "@/components/settings/SettingsEntry";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import { BackToHomeButton } from "@/components/common/BackToHomeButton";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { CEERankedGameRecap } from "@/components/cee/ranked/CEERankedGameRecap";
@@ -33,9 +34,6 @@ function RankedSeriesStage() {
   const state = useCEERankedStore((store) => store.state);
   const pending = useCEERankedStore((store) => store.pending);
   const series = state?.status === "series" ? state.series : null;
-  // 系列赛进行中挡录屏：与反作弊房同一口径，结束或离开即恢复。
-  const live = Boolean(series && series.phase !== "settled");
-  useCEESecureScreen(live);
   if (!series) return null;
   const store = useCEERankedStore.getState();
   const last = series.games.at(-1);
@@ -164,11 +162,29 @@ export default function CEERankedPage() {
   const accountStatus = useAccountStore((state) => state.status);
   const connected = useCEEStore((state) => state.connected);
   const ready = useCEERankedStore((state) => state.ready);
-  const inSeries = useCEERankedStore((state) => state.state?.status === "series");
+  const stale = useCEERankedStore((state) => state.syncStale);
+  const series = useCEERankedStore(({ state }) =>
+    state?.status === "series" ? state.series : null
+  );
+  const inSeries = series !== null;
   // 赛季徽章跟着资料走：服务端说没有进行中的赛季就不挂，页面不自行按本地时间推断。
   const season = useCEERankedStore((state) => state.profile?.season ?? null);
   const client = isBakaClient();
   const signedIn = accountStatus === "signedIn";
+  const readOnly = !connected || (client && stale);
+  // 以当前连接上的实际局面为准，不等旧画面的退场动画结束才解除窗口保护。
+  useCEESecureScreen(
+    Boolean(
+      client &&
+      signedIn &&
+      ready &&
+      !readOnly &&
+      series &&
+      !series.result &&
+      (series.phase === "playing" || series.phase === "overtime") &&
+      series.game?.phase === series.phase
+    )
+  );
   // 挂着就一直挂着：断线不释放，上一份状态留着只读展示，重连由 store 自动重取全量。
   // 网页端只读查看：不发状态请求（它要过客户端准入），只取资料、战绩与排行榜。
   useEffect(() => {
@@ -201,7 +217,9 @@ export default function CEERankedPage() {
           </h1>
           <div className="ml-auto flex shrink-0 items-center">
             {/* 还没就绪时正文的连接中占位已经说明了，断线提示只陪着保留下来的那份状态出现。 */}
-            <ConnectionIssue text={signedIn && ready && !connected ? CONNECTION_LOST_TEXT : null} />
+            {signedIn && ready ? (
+              <RankedConnection connected={connected} stale={client && stale} />
+            ) : null}
             <SettingsEntry />
           </div>
         </div>
@@ -212,10 +230,43 @@ export default function CEERankedPage() {
           accountStatus={accountStatus}
           ready={ready}
           inSeries={inSeries}
-          connected={connected}
+          readOnly={readOnly}
         />
       </main>
     </div>
+  );
+}
+
+/** 旧画面仍能看，说明与重试按钮放在不可操作的正文之外。 */
+function RankedConnection({ connected, stale }: { connected: boolean; stale: boolean }) {
+  const failed = useCEERankedStore((store) => store.syncFailed);
+  const retrying = useCEERankedStore((store) => store.syncRetrying);
+  const retry = connected && stale && (failed || retrying);
+  return (
+    <>
+      <ConnectionIssue
+        text={
+          !connected
+            ? CONNECTION_LOST_TEXT
+            : stale
+              ? retry
+                ? "排位同步失败"
+                : "正在同步排位…"
+              : null
+        }
+      />
+      {retry ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mr-1"
+          loading={retrying}
+          onClick={() => void useCEERankedStore.getState().retryStatus()}
+        >
+          重试
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -242,13 +293,13 @@ function RankedBody({
   accountStatus,
   ready,
   inSeries,
-  connected,
+  readOnly,
 }: {
   client: boolean;
   accountStatus: AccountStatus;
   ready: boolean;
   inSeries: boolean;
-  connected: boolean;
+  readOnly: boolean;
 }) {
   const promptLogin = () => useCEEStore.getState().promptLogin();
   if (accountStatus === "loading") return null;
@@ -263,7 +314,7 @@ function RankedBody({
         animate="animate"
         exit="exit"
         // 断线时这是上一份状态的只读展示：看得见、点不动，顶栏说明原因；连上并取回全量后恢复。
-        inert={!connected}
+        inert={readOnly}
       >
         {/* 刷新或重连后直接落在系列赛里时整块是首屏那一项：边界让之后换上的局分标记照常入场 */}
         <PresenceBoundary>

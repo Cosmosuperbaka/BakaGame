@@ -11,6 +11,9 @@ import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEERankedStore } from "@/stores/UseCEERankedStore";
 import CEERankedPage from "./CEERankedPage";
 
+const secure = vi.hoisted(() => vi.fn());
+vi.mock("@/components/cee/UseCEESecureScreen", () => ({ useCEESecureScreen: secure }));
+
 const initialAccount = useAccountStore.getState();
 const initialCEE = useCEEStore.getState();
 const initialRanked = useCEERankedStore.getState();
@@ -37,6 +40,7 @@ function renderPage() {
 }
 
 afterEach(() => {
+  secure.mockClear();
   vi.unstubAllGlobals();
   delete window.__BAKA_CHANNEL__;
   useAccountStore.setState(initialAccount, true);
@@ -258,12 +262,16 @@ describe("CEERankedPage", () => {
     expect(screen.getByText("本赛季已结束")).toBeInTheDocument();
   });
 
-  it("断线时保留上一份状态只读展示：顶栏报断线，正文不可操作；连上后撤下", async () => {
+  it("断线后保留画面，连上但未同步时不能操作，重试入口在只读区之外", async () => {
     installShell();
     useAccountStore.setState({ status: "signedIn", profile: {} as never });
     useCEEStore.setState({ connected: false });
+    const retryStatus = vi.fn(async () => {});
     useCEERankedStore.setState({
       ready: true,
+      syncStale: true,
+      retryStatus,
+      attach: () => () => {},
       state: { status: "series", series: rankedSeries("playing") },
       profile: rankedProfile("rated"),
       loadProfile: vi.fn(async () => {}),
@@ -277,8 +285,21 @@ describe("CEERankedPage", () => {
     expect(screen.getAllByText("断线中...").length).toBeGreaterThan(0);
 
     act(() => useCEEStore.setState({ connected: true }));
-    expect(screen.getByRole("region", { name: "你的猜测" }).closest("[inert]")).toBeNull();
+    expect(guesses.closest("[inert]")).not.toBeNull();
+    expect(secure).toHaveBeenLastCalledWith(false);
     await waitFor(() => expect(screen.queryAllByText("断线中...")).toEqual([]));
+    act(() => useCEERankedStore.setState({ syncFailed: true }));
+    const retry = screen.getByRole("button", { name: "重试" });
+    expect(retry.closest("[inert]")).toBeNull();
+    fireEvent.click(retry);
+    expect(retryStatus).toHaveBeenCalledOnce();
+    act(() => useCEERankedStore.setState({ syncFailed: false, syncRetrying: true }));
+    expect(screen.getByRole("button", { name: "重试" })).toBeDisabled();
+    expect(guesses.closest("[inert]")).not.toBeNull();
+    act(() => useCEERankedStore.setState({ syncRetrying: false, syncStale: false }));
+    expect(guesses.closest("[inert]")).toBeNull();
+    expect(secure).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
   });
 
   it("对局中途断线不释放排位页：上一份状态留着，不退回连接中占位", () => {
@@ -293,10 +314,37 @@ describe("CEERankedPage", () => {
     });
     renderPage();
     expect(screen.getByLabelText("比分 0 比 1")).toBeInTheDocument();
+    expect(secure).toHaveBeenLastCalledWith(true);
 
     act(() => useCEEStore.setState({ connected: false }));
+    expect(secure).toHaveBeenLastCalledWith(false);
     expect(screen.queryByText("正在连接排位…")).not.toBeInTheDocument();
     expect(screen.getByLabelText("比分 0 比 1")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["countdown", false],
+    ["playing", true],
+    ["overtime", true],
+    ["intermission", false],
+    ["pending", false],
+    ["won", false],
+  ] as const)("只在正式作答和加时防截屏，当前阶段 %s", (stage, protectedNow) => {
+    installShell();
+    useAccountStore.setState({ status: "signedIn", profile: {} as never });
+    useCEEStore.setState({ connected: true });
+    useCEERankedStore.setState({
+      ready: true,
+      state: { status: "series", series: rankedSeries(stage) },
+      attach: () => () => {},
+      characterImage: async () => undefined,
+      loadProfile: async () => {},
+      loadLeaderboard: async () => {},
+    });
+    renderPage();
+    expect(secure).toHaveBeenLastCalledWith(protectedNow);
+    act(() => useCEERankedStore.setState({ state: RANKED_IDLE_STATE }));
+    expect(secure).toHaveBeenLastCalledWith(false);
   });
 
   it("系列赛进行中时换成顶栏比分与对局主体", () => {

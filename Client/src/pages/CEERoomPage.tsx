@@ -21,6 +21,7 @@ export default function CEERoomPage() {
   const lifecycle = useCEERoomLifecycle();
   const snapshot = useCEEStore((state) => state.snapshot);
   const privateState = useCEEStore((state) => state.privateState);
+  const seatActive = useCEEStore((state) => !state.exitPending && !state.seatSyncPending);
   const [panel, setPanel] = useState<"players" | "chat" | null>(null);
   const showError = (error: unknown) =>
     useCEEStore.getState().showToast(ceeErrorMessage(error), "error");
@@ -32,8 +33,18 @@ export default function CEERoomPage() {
       .sendCommand("cee.chat.send", sticker ? { text, sticker } : { text });
   };
   const ready = snapshot && privateState && snapshot.roomId === lifecycle.roomId;
-  // 反作弊房要挡录屏与投屏：只在确认进了该房间后开启；断线保留画面时照常挡着，换房、离开与让出房间都会恢复。
-  useCEESecureScreen(Boolean(ready && snapshot.bakaAntiCheat));
+  // 只有已入局的猜测阶段需要保护。待审旁观、准备和结算时允许正常截图。
+  useCEESecureScreen(
+    Boolean(
+      ready &&
+      lifecycle.connected &&
+      !lifecycle.joining &&
+      seatActive &&
+      !privateState.spectatePending &&
+      snapshot.bakaAntiCheat &&
+      snapshot.phase === "guessing"
+    )
+  );
   // 聊天在宽屏常驻、窄屏收进抽屉；抽屉关着时攒下的未读数挂在入口上。
   const chatDocked = useMinWidth("xl");
   const unreadChat = useUnreadCount(ready ? snapshot.chat : undefined, {

@@ -15,21 +15,14 @@ import { useCEESecureScreen } from "@/components/cee/UseCEESecureScreen";
 import { Badge } from "@/components/ui/Badge";
 import { DotSeparated } from "@/components/ui/DotSeparated";
 import { TOURNAMENT_DUTY_TEXT, tournamentMatchPath, tournamentPath } from "@/lib/tournament/Labels";
-import { ownSideId, type LiveLoss } from "@/lib/tournament/Live";
+import { hasPlayerView, type LiveLoss } from "@/lib/tournament/Live";
 import { matchNameText, matchViewName } from "@/lib/tournament/Locate";
 import { formatMatchTime } from "@/lib/tournament/Time";
 
-/** 混战加赛里已经没他的事了：余下的题按观众看。 */
-const sittingOut = (match: CEETournamentMatchView) =>
-  match.result === null &&
-  (match.board.rows.find(({ entrantId }) => entrantId === ownSideId(match))?.benched ?? false);
-
 /** 同一场对局按身份给不同的正文：选手作答，裁判、导播与管理员在比分下面多一块操作台，其余人只看。 */
 function MatchBody({ match, loss }: { match: CEETournamentMatchView; loss: LiveLoss | null }) {
-  const playing = match.seatId !== null;
-  useCEESecureScreen(playing && match.result === null);
-  if (playing && !sittingOut(match)) return <CEETournamentPlay match={match} loss={loss} />;
-  if (playing)
+  if (hasPlayerView(match)) return <CEETournamentPlay match={match} loss={loss} />;
+  if (match.seatId !== null)
     return (
       <div className="space-y-4">
         <CEETournamentEmpty icon={Medal} className="min-h-0">
@@ -58,6 +51,21 @@ export default function CEETournamentMatchPage() {
     gone,
     retry,
   } = useCEETournamentMatch(tournamentId, matchId);
+  // 一题已经开打才保护。暂停、恢复读秒、局间和断线保留的旧题都不是正在进行的作答。
+  useCEESecureScreen(
+    Boolean(
+      live &&
+      match &&
+      hasPlayerView(match) &&
+      !match.clientIssue &&
+      !match.result &&
+      (match.phase === "open" || match.phase === "draining") &&
+      !match.pause &&
+      !match.board.betweenGames &&
+      match.board.phase !== "finished" &&
+      match.question?.phase === "guessing"
+    )
+  );
   const title = match ? matchNameText(matchViewName(match)) : "对局";
   const back = { label: "返回赛事", to: tournamentPath(tournamentId, "bracket") };
   return (
