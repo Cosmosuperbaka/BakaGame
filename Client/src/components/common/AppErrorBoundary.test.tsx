@@ -21,7 +21,7 @@ describe("AppErrorBoundary", () => {
     );
     expect(screen.getByText("出错了")).toBeTruthy();
     expect(capture).toHaveBeenCalledTimes(1);
-    expect((capture.mock.calls[0]?.[0] as Error).message).toBe("渲染崩溃");
+    expect(capture.mock.calls[0]?.[0]).toMatchObject({ message: "渲染崩溃" });
     expect(onError).toHaveBeenCalledTimes(1);
     expect(capture.mock.invocationCallOrder[0]).toBeLessThan(
       onError.mock.invocationCallOrder[0] ?? 0

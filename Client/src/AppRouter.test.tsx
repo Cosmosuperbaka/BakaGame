@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { DataRouteObject } from "react-router";
@@ -189,9 +189,9 @@ describe("玩法路由由登记表生成", () => {
       expect(typeof route?.lazy).toBe("function");
       expect(route?.children?.map(pathOf)).toEqual([...GAME_CLIENT[game].routes.map(pathOf), "*"]);
       const fallback = route?.children?.at(-1);
-      expect(
-        (fallback?.element as ReactElement<{ to: string; replace?: boolean }>).props
-      ).toMatchObject({ to: GAME_ROUTES[game].base, replace: true });
+      expect(fallback?.element).toMatchObject({
+        props: { to: GAME_ROUTES[game].base, replace: true },
+      });
     }
   });
 });
