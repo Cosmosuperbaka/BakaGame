@@ -3,8 +3,8 @@ import { defineConfig } from "@playwright/test";
 import main from "../playwright.config";
 import lyrics from "./SongLyrics.config";
 
-// 共用并发上限和一份失败报告。歌词先占一个名额，独立 Vite 仅读取已生成资源；
-// 歌词结束后，空出的名额可以继续跑普通浏览器文件。同一文件内的用例仍顺序执行。
+// 歌词连续使用一个名额，独立 Vite 仅读取已生成资源。普通用例按独立上下文调度，
+// 避免整份长文件压在同一个 worker 上，或让歌词在不同的 worker 之间反复启动。
 const { projects, testIgnore, webServer, ...common } = main;
 if (!projects?.length || !webServer || !testIgnore || !lyrics.testMatch || !lyrics.webServer)
   throw new Error("浏览器回归缺少项目、匹配规则或隔离服务");
@@ -18,16 +18,22 @@ const trace = {
 } as const;
 const cores = availableParallelism();
 const memory = process.constrainedMemory() || totalmem();
+// 给隔离服务、Vite 和系统留出余量，最重的房间用例本身还会打开五个独立上下文。
+const workers = Math.min(
+  5,
+  Math.max(1, cores - 1),
+  Math.max(1, Math.floor(memory / (2.5 * 1024 ** 3)))
+);
 
 export default defineConfig({
   ...common,
   testDir: ".",
   outputDir: "../test-results",
-  workers: cores >= 4 && memory >= 8 * 1024 ** 3 ? 3 : Math.min(cores, 2),
+  workers,
   use: { ...common.use, trace },
   projects: [
     { name: "lyrics", testMatch: lyrics.testMatch, use: { ...lyrics.use, trace }, workers: 1 },
-    ...projects.map((project) => ({ ...project, testIgnore })),
+    ...projects.map((project) => ({ ...project, testIgnore, fullyParallel: true })),
   ],
   webServer: [webServer, lyrics.webServer].flat(),
 });

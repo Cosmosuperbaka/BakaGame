@@ -188,9 +188,9 @@ test.describe("页面 SEO 元信息", () => {
 
   // FAQ 走「外壳正文 + FAQPage 结构化数据」双通道：不执行 JS 的爬虫两种信号都能读到，
   // 而正文位于 #root 内，随外壳在首帧前一起清空（由上面的清空用例覆盖）。
-  test("四个大厅的静态外壳均含 FAQ 问答与 FAQPage 结构化数据", async ({ page }) => {
+  test("四个大厅的静态外壳均含 FAQ 问答与 FAQPage 结构化数据", async ({ request }) => {
     for (const route of ["/", "/whoisfaker", "/songuessr", "/cee"]) {
-      const raw = await (await getLoopback(page.request, route)).text();
+      const raw = await (await getLoopback(request, route)).text();
       expect(raw).toContain("常见问题");
       expect(raw).toContain('"@type":"FAQPage"');
       expect(raw).toContain('id="bakagame-faq-structured-data"');
@@ -199,7 +199,7 @@ test.describe("页面 SEO 元信息", () => {
 
   // 社媒卡片只渲染描述的前两行：登记页面的 og:description 必须以分享标语开头，
   // 否则最想让人看到的一句话会被后文挤掉。构建期注入与运行时同源，这里验爬虫视角的原始 HTML。
-  test("所有登记页面的分享描述均以标语开头", async ({ page }) => {
+  test("所有登记页面的分享描述均以标语开头", async ({ request }) => {
     for (const route of [
       "/",
       "/whoisfaker",
@@ -208,7 +208,7 @@ test.describe("页面 SEO 元信息", () => {
       "/abouts",
       ...ABOUTS_TAB_PAGES.map(([path]) => path),
     ]) {
-      const raw = await (await getLoopback(page.request, route)).text();
+      const raw = await (await getLoopback(request, route)).text();
       expect(raw).toContain(
         '<meta property="og:description" content="1000万以内最好玩的小游戏网站。'
       );
@@ -305,8 +305,8 @@ test.describe("页面 SEO 元信息", () => {
     ["/runtime.html", "BakaGame"],
     ["/404.html", "页面不存在 - BakaGame"],
   ]) {
-    test(`${file} 外壳只带标题、描述、分享字段与 noindex`, async ({ page }) => {
-      const raw = await (await getLoopback(page.request, file)).text();
+    test(`${file} 外壳只带标题、描述、分享字段与 noindex`, async ({ request }) => {
+      const raw = await (await getLoopback(request, file)).text();
       expect(raw).toContain(`<title>${title}</title>`);
       expect(raw).toContain('<meta name="robots" content="noindex,follow" data-static-seo="1" />');
       expect(raw).toContain('<meta property="og:image:width" content="1200"');
@@ -377,8 +377,8 @@ test.describe("页面 SEO 元信息", () => {
     await page.waitForLoadState("networkidle");
   });
 
-  test("登记页的分享图写出宽高与替代文字", async ({ page }) => {
-    const raw = await (await getLoopback(page.request, "/cee")).text();
+  test("登记页的分享图写出宽高与替代文字", async ({ request }) => {
+    const raw = await (await getLoopback(request, "/cee")).text();
     expect(raw).toContain(`<meta property="og:image" content="${SITE_ORIGIN}/og/og-cee.jpg"`);
     expect(raw).toContain('<meta property="og:image:height" content="630"');
     expect(raw).toContain('<meta property="og:image:alt"');

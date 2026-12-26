@@ -52,6 +52,11 @@ type IsolationFixtures = {
 };
 
 export const test = base.extend<IsolationFixtures>({
+  // 公用的隔离服务要把并行浏览器当成不同来源。每个并发槽固定一个文档示例地址，
+  // 同一用例的所有页面、访客和重连仍共用限额，生产的握手与总量限制原样生效。
+  extraHTTPHeaders: async ({ extraHTTPHeaders }, provide, { parallelIndex }) => {
+    await provide({ ...extraHTTPHeaders, "x-real-ip": `192.0.2.${parallelIndex + 1}` });
+  },
   // Playwright 要求夹具首参写成解构形式，本夹具不依赖任何其他夹具。
   // eslint-disable-next-line no-empty-pattern
   pageQuality: async ({}, provide) => {
@@ -78,11 +83,15 @@ export const test = base.extend<IsolationFixtures>({
       await closeIsolatedContext(context);
     }
   },
-  isolatedContext: async ({ browser, baseURL, pageQuality }, provide) => {
+  isolatedContext: async ({ browser, baseURL, extraHTTPHeaders, pageQuality }, provide) => {
     const contexts: BrowserContext[] = [];
     try {
       await provide(async (options = {}) => {
-        const context = await browser.newContext({ ...options, serviceWorkers: "block" });
+        const context = await browser.newContext({
+          ...options,
+          extraHTTPHeaders: { ...options.extraHTTPHeaders, ...extraHTTPHeaders },
+          serviceWorkers: "block",
+        });
         try {
           await grantLoopbackAccess(context, baseURL);
           const assertNoEgress = await installLoopbackGuard(context);

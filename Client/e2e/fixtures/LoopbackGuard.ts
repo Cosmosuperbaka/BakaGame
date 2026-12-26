@@ -27,7 +27,12 @@ export async function installLoopbackGuard(context: BrowserContext) {
     // Fetch locally without following redirects, then fulfill the exact response.
     let response: APIResponse;
     try {
-      response = await route.fetch({ maxRedirects: 0 });
+      // 本地预览回收空闲连接时，重载页可能刚好复用了旧连接。只让静态 GET 重连一次；
+      // 接口、HTTP 错误、重定向及第二次断开都不重试。
+      const asset =
+        route.request().method() === "GET" &&
+        /^http:\/\/127\.0\.0\.1:5173\/assets\/[\w-]+-[\w-]{8}\.(?:woff2|js|css)$/.test(url);
+      response = await route.fetch({ maxRedirects: 0, maxRetries: asset ? 1 : 0 });
     } catch (error) {
       failures.push(`Loopback HTTP failed: ${url}: ${String(error)}`);
       await route.abort("failed");

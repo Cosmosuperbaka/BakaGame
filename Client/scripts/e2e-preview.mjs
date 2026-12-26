@@ -10,4 +10,7 @@ const server = await preview({
   mode: "production",
   preview: { host: "127.0.0.1", port: 5173, strictPort: true, proxy: {} },
 });
+// 长对局刷新页面时，测试请求池可能正好复用被预览服务器回收的空闲连接。
+// 让连接存活到跨过这一段交互，不改变页面就绪、请求或断言的时限。
+server.httpServer.keepAliveTimeout = 60_000;
 server.printUrls();

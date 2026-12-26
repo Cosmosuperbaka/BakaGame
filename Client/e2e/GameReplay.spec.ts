@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, isLoopbackUrl, test } from "./fixtures/Isolation";
 import {
   REPLAY,
   REPLAY_AUDIO,
@@ -10,17 +11,19 @@ import {
 const path = `/replay/${REPLAY.id}`;
 
 async function mockRpc(page: Page, procedure: string, result: unknown) {
-  await page.route(`**/api/rpc/${procedure}`, (route) =>
-    route.fulfill({
-      json: {
-        json:
-          typeof result === "function"
-            ? (result as (input: unknown) => unknown)(
-                (route.request().postDataJSON() as { json: unknown }).json
-              )
-            : result,
-      },
-    })
+  await page.route(
+    (url) => isLoopbackUrl(url) && url.pathname === `/api/rpc/${procedure}`,
+    (route) =>
+      route.fulfill({
+        json: {
+          json:
+            typeof result === "function"
+              ? (result as (input: unknown) => unknown)(
+                  (route.request().postDataJSON() as { json: unknown }).json
+                )
+              : result,
+        },
+      })
   );
 }
 
@@ -64,6 +67,7 @@ test("窄屏从我的对局进入回放，逐步看到揭晓，再换一轮并�
   await bar.getByRole("combobox", { name: "选择轮" }).click();
   await page.getByRole("option", { name: "第 2 轮" }).click();
   const seek = bar.getByRole("slider");
+  await expect(seek).toHaveAttribute("aria-valuemax", /^[1-9]\d*$/);
   await seek.press("Home");
   await bar.getByRole("button", { name: "下一步" }).click();
 
@@ -115,6 +119,8 @@ test("宽屏键盘控制放映，拖动进度条看得到那一刻", async ({ pa
   await expect(bar.getByRole("button", { name: "播放" })).toBeVisible();
   await page.keyboard.press("Shift+ArrowRight");
   await expect(bar.getByRole("combobox", { name: "选择轮" })).toContainText("第 2 轮");
+  // 轮次标签先切换，异步到达的步骤才决定 End 的落点。等进度条真正有可跳转的步骤。
+  await expect(bar.getByRole("slider")).toHaveAttribute("aria-valuemax", /^[1-9]\d*$/);
   await page.keyboard.press("End");
   await expect(page.getByRole("heading", { name: "答案揭晓" })).toBeVisible();
   await page.keyboard.press("Home");

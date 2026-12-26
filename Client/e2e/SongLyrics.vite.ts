@@ -9,6 +9,8 @@ export default defineConfig({
   // 只读构建已准备的字体分片。直接导入带占位符的 fonts.css 会静默退回系统中文字体。
   plugins: [react(), generatedFontsPlugin({ readOnly: true }), tailwindcss()],
   publicDir: false,
+  // 回归只消费本轮构建，运行中不接收源码更新，也无需递归监听工作区。
+  server: { watch: null, hmr: false },
   optimizeDeps: { entries: ["e2e/fixtures/SongLyrics.html"] },
   cacheDir: "node_modules/.vite-lyrics",
   resolve: {
