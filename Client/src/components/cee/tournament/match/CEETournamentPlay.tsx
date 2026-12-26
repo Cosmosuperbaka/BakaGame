@@ -35,23 +35,38 @@ const CLIENT_ISSUE = {
  * 已经在客户端里，只是这条连接建得比壳签票早、没带上证明：自动换一次连接，
  * 换不成再让人重试，不能叫人去下载正开着的客户端。
  */
-function ProofRenewal() {
-  const view = useCEETournamentStore((state) => state.match.view);
+function ProofRenewal({ matchId }: { matchId: string }) {
+  const { view, live } = useCEETournamentStore((state) => state.match);
   const [attempt, setAttempt] = useState(0);
+  const reported = useRef(-1);
+  const renewal = useRef<ReturnType<typeof renewChannelProof> | null>(null);
   const [settled, setSettled] = useState<{ proved: boolean; seen: typeof view } | null>(null);
   useEffect(() => {
     let active = true;
-    void renewChannelProof(ceeWsClient).then((failure) => {
+    renewal.current ??= renewChannelProof(ceeWsClient);
+    void renewal.current.then((failure) => {
+      if (!active) return;
       if (failure) reportChannelFailure(failure, "cee.tournament.matchOpen");
-      if (active)
-        setSettled({ proved: !failure, seen: useCEETournamentStore.getState().match.view });
+      setSettled({ proved: !failure, seen: useCEETournamentStore.getState().match.view });
     });
     return () => {
       active = false;
     };
   }, [attempt]);
-  // 换好后服务端会重推整场状态；推来了还停在这里，说明服务端没认这张证明。
-  const failed = settled !== null && (!settled.proved || view !== settled.seen);
+  // 只认换好后这场对局的新推送。等待重开、旧画面或需要升级都不是服务端拒绝这张证明。
+  const refused = Boolean(
+    settled?.proved &&
+    live &&
+    view !== settled.seen &&
+    view?.id === matchId &&
+    view.clientIssue === "required"
+  );
+  useEffect(() => {
+    if (!refused || reported.current === attempt) return;
+    reported.current = attempt;
+    reportChannelFailure("refused_after_retry", "cee.tournament.matchOpen");
+  }, [attempt, refused]);
+  const failed = settled !== null && (!settled.proved || refused);
   return (
     <section
       aria-label="确认客户端"
@@ -71,6 +86,7 @@ function ProofRenewal() {
           variant="outline"
           size="sm"
           onClick={() => {
+            renewal.current = null;
             setSettled(null);
             setAttempt((count) => count + 1);
           }}
@@ -211,7 +227,7 @@ export function CEETournamentPlay({
       <CEETournamentScoreboard match={match} size="compact" loss={loss} />
       {clientIssue ? (
         clientIssue === "required" && isBakaClient() ? (
-          <ProofRenewal />
+          <ProofRenewal key={match.id} matchId={match.id} />
         ) : (
           <ClientIssue issue={clientIssue} opening={opening} />
         )

@@ -59,6 +59,7 @@ const input = () => screen.queryByRole("combobox", { name: "搜索角色" });
 beforeEach(() => {
   send.mockReset();
   send.mockResolvedValue({});
+  reportChannelFailure.mockReset();
   renewChannelProof.mockReset();
 });
 afterEach(() => {
@@ -110,7 +111,7 @@ it("在客户端里却没带上证明：自动换一次连接，换不成可以�
   window.__BAKA_CHANNEL__ = { clientType: "desktop", platform: "windows", clientVersion: "2.0.0" };
   const match = matchScene("web");
   const watched = (view: CEETournamentMatchView) =>
-    useCEETournamentStore.setState((state) => ({ match: { ...state.match, view } }));
+    useCEETournamentStore.setState((state) => ({ match: { ...state.match, view, live: true } }));
   watched(match);
   renewChannelProof.mockResolvedValueOnce("no_ticket").mockResolvedValueOnce(undefined);
   render(page(match));
@@ -122,8 +123,46 @@ it("在客户端里却没带上证明：自动换一次连接，换不成可以�
   expect(renewChannelProof).toHaveBeenCalledTimes(2);
   // 连上了、整场状态还没推来，仍算在确认；推来了还说没带上，就是服务端没认。
   expect(region).toHaveTextContent("正在确认客户端");
+  act(() =>
+    useCEETournamentStore.setState((state) => ({
+      match: { ...state.match, view: { ...match }, live: false },
+    }))
+  );
+  expect(region).toHaveTextContent("正在确认客户端");
+  expect(reportChannelFailure).toHaveBeenCalledTimes(1);
   act(() => watched({ ...match }));
   expect(region).toHaveTextContent("还没认出这个客户端");
+  act(() => watched({ ...match }));
+  expect(reportChannelFailure.mock.calls).toEqual([
+    ["no_ticket", "cee.tournament.matchOpen"],
+    ["refused_after_retry", "cee.tournament.matchOpen"],
+  ]);
+  renewChannelProof.mockResolvedValueOnce(undefined);
+  await userEvent.click(screen.getByRole("button", { name: "再试一次" }));
+  expect(region).toHaveTextContent("正在确认客户端");
+  act(() => watched({ ...match }));
+  expect(reportChannelFailure).toHaveBeenCalledTimes(3);
+  expect(reportChannelFailure).toHaveBeenLastCalledWith(
+    "refused_after_retry",
+    "cee.tournament.matchOpen"
+  );
+});
+
+it("换证成功后服务端允许作答或要求升级，不记成通道拒绝", async () => {
+  window.__BAKA_CHANNEL__ = { clientType: "desktop", platform: "windows", clientVersion: "2.0.0" };
+  const match = matchScene("web");
+  const publish = (view: CEETournamentMatchView) =>
+    useCEETournamentStore.setState((state) => ({ match: { ...state.match, view, live: true } }));
+  publish(match);
+  renewChannelProof.mockResolvedValueOnce(undefined);
+  await act(async () => {
+    render(page(match));
+  });
+  act(() => publish({ ...match, id: "another-match" }));
+  act(() => publish({ ...match, clientIssue: "outdated" }));
+  act(() => publish({ ...match, clientIssue: null }));
+  expect(reportChannelFailure).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "再试一次" })).toBeNull();
 });
 
 it("搜索框旁边常驻还剩多久、第几次；不到 5 秒换说法并标出来", () => {
