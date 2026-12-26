@@ -210,7 +210,7 @@ export async function checkFirstScreenBudget(distDir = path.join(clientDir, "dis
   return { metrics, violations, lines };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const arg = (name, fallback) => {
     const i = process.argv.indexOf(`--${name}`);
     return i === -1 ? fallback : process.argv[i + 1];

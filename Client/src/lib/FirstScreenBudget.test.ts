@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,15 +12,6 @@ import {
   evaluate,
   type FirstScreenMetrics,
 } from "../../scripts/first-screen-budget.mjs";
-
-// transform 后 import.meta.url 不是 file: 协议，退回测试进程目录（约定为 Client 根）。
-const scriptPath = (() => {
-  try {
-    return fileURLToPath(new URL("../../scripts/first-screen-budget.mjs", import.meta.url));
-  } catch {
-    return join(process.cwd(), "scripts/first-screen-budget.mjs");
-  }
-})();
 
 // 门禁吃的是 dist 形状，这里造一份最小可算的产物：只有一条真样式表会挡首屏，
 // print 那条必须被排除，否则「按 media 拆分」会变成把非阻塞资源也算进预算。
@@ -178,22 +168,35 @@ describe("first-screen-budget", () => {
 
   it("命令行只在越界时退出码 1，并把那一项点名到 stderr", async () => {
     // 门禁的牙齿在退出码上：不跑到 CLI 这一层，`verify` 里那条命令随时可能退化成只打印。
-    const runOn = async (logoBytes: number) => {
+    const runOn = async (logoBytes: number, linked = false) => {
       const dir = await mkdtemp(join(tmpdir(), "first-screen-budget-"));
-      const assetDir = join(dir, "assets");
-      await mkdir(assetDir, { recursive: true });
-      const { htmlText, files } = build({ logoBytes });
-      await writeFile(join(dir, "index.html"), htmlText);
-      for (const [name, bytes] of files) await writeFile(join(assetDir, name), bytes);
-      const run = spawnSync(process.execPath, [scriptPath, "--dist", dir], { encoding: "utf8" });
-      await rm(dir, { recursive: true, force: true });
-      return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+      try {
+        const dist = join(dir, "dist");
+        const assetDir = join(dist, "assets");
+        await mkdir(assetDir, { recursive: true });
+        const { htmlText, files } = build({ logoBytes });
+        await writeFile(join(dist, "index.html"), htmlText);
+        for (const [name, bytes] of files) await writeFile(join(assetDir, name), bytes);
+        // 从目录联接进入工作区时 argv 保留入口路径，模块 URL 已解析到真实路径。
+        const scripts = join(process.cwd(), "scripts");
+        const entry = linked ? join(dir, "linked") : scripts;
+        if (linked) await symlink(scripts, entry, "junction");
+        return spawnSync(
+          process.execPath,
+          [join(entry, "first-screen-budget.mjs"), "--dist", dist],
+          {
+            encoding: "utf8",
+          }
+        );
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     };
     const passed = await runOn(1024);
     expect(passed.status).toBe(0);
     expect(passed.stdout).toContain("包体门禁通过");
     expect(passed.stdout).toMatch(/入口 JS 图.*仅报告/u);
-    const failed = await runOn(900_000);
+    const failed = await runOn(900_000, true);
     expect(failed.status).toBe(1);
     expect(failed.stderr).toContain("logoBytes");
     expect(failed.stderr).not.toContain("entryCssGzBytes:");
