@@ -224,6 +224,9 @@ const cases = [
   ["desktop", "Desktop/src-tauri/tests/httpdns_vectors.tsv", true],
 
   ["knip", "knip.jsonc", true],
+  ["knip", "scripts/TestChanged.mjs", true],
+  ["knip", "scripts/TestImpact.mjs", true],
+  ["knip", "Client/scripts/related-tests.mjs", true],
   ["knip", "Client/src/App.tsx", true],
   ["knip", "Server/src/Index.ts", true],
   ["knip", "Server/test/ci/ServerCiFilter.mjs", true],

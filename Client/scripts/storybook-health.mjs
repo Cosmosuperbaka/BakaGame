@@ -3,6 +3,7 @@
 //
 // 用法：npm run storybook:health -- [--dir 静态目录] [--workers 并发数] [--timeout 毫秒] [--filter 正则] [--shard 序号/总数]
 // --shard 按故事在索引里的顺序轮流分片（序号从 1 起），供 CI 多个作业并行各跑一份。
+// --source 可重复传入故事源码的包内路径；每个路径都必须命中至少一个故事。
 // 前置：先 build-storybook。这里只服务已经构建好的产物，不起开发服务器。
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -20,6 +21,7 @@ const { values: options } = parseArgs({
     workers: { type: "string", default: "4" },
     timeout: { type: "string", default: "45000" },
     filter: { type: "string" },
+    source: { type: "string", multiple: true },
     shard: { type: "string" },
   },
 });
@@ -229,8 +231,18 @@ async function readStories() {
   const raw = await readFile(indexPath, "utf8").catch(() => null);
   if (raw === null) throw new Error(`读不到 ${indexPath}，先运行 build-storybook`);
   const index = JSON.parse(raw);
-  return Object.values(index.entries)
-    .filter((entry) => entry.type === "story")
+  let stories = Object.values(index.entries).filter((entry) => entry.type === "story");
+  if (options.source) {
+    const sources = new Set(options.source.map((file) => path.resolve(clientDir, file)));
+    const missing = new Set(sources);
+    stories = stories.filter((entry) => {
+      const source = path.resolve(clientDir, entry.importPath);
+      missing.delete(source);
+      return sources.has(source);
+    });
+    if (missing.size) throw new Error("故事索引未收录：" + [...missing].join("、"));
+  }
+  return stories
     .filter((entry) => !filter || filter.test(entry.id) || filter.test(entry.title))
     .filter((_, position) => position % shard.total === shard.index - 1);
 }

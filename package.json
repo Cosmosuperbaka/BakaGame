@@ -20,6 +20,8 @@
     "check:client": "pnpm --filter client check",
     "check:server": "pnpm --filter server check",
     "test": "pnpm --filter server test && pnpm --filter client test",
+    "test:changed": "node scripts/TestChanged.mjs",
+    "verify:changed": "node scripts/TestChanged.mjs --verify",
     "test:server": "pnpm --filter server test",
     "test:client": "pnpm --filter client test",
     "lint": "pnpm -r lint",
@@ -33,6 +35,8 @@
   },
   "devDependencies": {
     "knip": "6.49.0",
+    "oxc-parser": "0.160.0",
+    "oxc-resolver": "11.24.2",
     "prettier": "3.10.1",
     "yaml": "2.9.1"
   }

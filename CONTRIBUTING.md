@@ -32,6 +32,8 @@
 | `pnpm check` | 两端类型检查 |
 | `pnpm lint` | 两端 lint |
 | `pnpm test` | 两端单元与集成测试 |
+| `pnpm test:changed` | 按工作树改动选测，附加 `--list` 可预览，也可以直接点名仓库相对路径 |
+| `pnpm verify:changed` | 在选测基础上补类型、lint 和受影响的客户端构建；附加 `--base origin/main` 可包含分支已提交的改动 |
 | `pnpm e2e` | 浏览器端到端测试 |
 | `node scripts/CheckDocs.mjs` | 检查文档链接与引用 |
 

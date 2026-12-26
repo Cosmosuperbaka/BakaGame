@@ -132,6 +132,7 @@ jobs:
             knip:
               - 'Client/**'
               - 'Server/**'
+              - 'scripts/Test*.mjs'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
@@ -1234,6 +1235,11 @@ jobs:
       # 因此这里与 client 作业一样需要完整依赖，且不设置 NODE_ENV=production。
       - name: Detect unused files, dependencies and exports
         run: pnpm knip --no-progress
+
+      # 选择器横跨根脚本和 Client；Server CI 已收集时不重复启动隔离夹具。
+      - name: Verify affected test selection
+        if: ${{ needs.changes.outputs.server != 'true' }}
+        run: node --test Server/test/ci/TestImpact.mjs
 
   e2e:
     name: End-to-End Tests

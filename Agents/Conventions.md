@@ -61,7 +61,7 @@ TypeScript 业务代码与测试文件使用 **PascalCase**，目录沿用现有
 
 - **Server 一律由 Bun 执行**，`pnpm --filter server <script>` 只是转发；根级脚本不得把 Server 的目标换成 node/tsx。
 - **Client 一律由 Node 执行**（Vite/Vitest/Playwright 及客户端脚本），根级脚本不得改用 Bun。
-- 根级编排脚本只做 `pnpm --filter <包> <脚本>` 的转发壳，不合并签名、不代跑；递归 lint 例外，见 Testing。
+- 根级编排脚本只做 `pnpm --filter <包> <脚本>` 的转发壳，不合并签名、不代跑。增量验证可在根目录计算改动范围，再转发给各包的运行器。递归 lint 见 Testing。
 
 ### 依赖安装与锁文件
 
