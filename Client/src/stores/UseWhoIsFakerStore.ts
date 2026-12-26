@@ -1,6 +1,5 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
-import { errorText } from "@/lib/ErrorMessage";
 import { permanentRoomErrorMessage, roomIsGone } from "@/lib/PermanentRoomError";
 import * as ws from "@/lib/WhoIsFakerWs";
 import type { GameSendCommand } from "@/lib/GameWs";
@@ -8,14 +7,13 @@ import { serverNow } from "./UseServerClock";
 import { createRoomCoreSlice, type RoomCoreState } from "./room/RoomCoreSlice";
 import { ROOM_ENDED_TEXT } from "./room/RoomEndedEvent";
 import { createRoomRuntime, type RoomRuntime } from "./room/RoomRuntime";
-import { SHUTDOWN_TOAST_MS, createToastSlice, type ToastState } from "./room/ToastSlice";
+import { createToastSlice, type ToastState } from "./room/ToastSlice";
 import { saveSessionToken, getSessionToken, clearSessionToken } from "@/lib/Storage";
 import {
   SEAT_END_EVENTS,
   isPermanentRoomError,
   mergeChatWindow,
   CLIENT_CHAT_WINDOW,
-  SERVER_SHUTDOWN_MESSAGE,
 } from "@bakagame/shared/values";
 import type {
   WhoIsFakerRoomEnterAck,
@@ -229,6 +227,8 @@ const liveStore = createStore<WhoIsFakerGameState>((set, get) => {
       generationOn: "disconnect",
       syncOn: "resetOnConnect",
       write: (connected) => set(connected ? { connected } : { connected, lobbyReady: false }),
+      readRestart: () => get().serverRestart,
+      writeRestart: (serverRestart) => set({ serverRestart }),
       subscribeLobby: () => {
         void get()
           .subscribeLobby()
@@ -253,13 +253,10 @@ const liveStore = createStore<WhoIsFakerGameState>((set, get) => {
         get().markRoomClosed();
         get().showToast(text, "error");
       },
-      shutdown: (payload) => {
+      shutdown: () => {
         runtime.cancelEntry();
-        // 原地待命：不清票据、不退房。服务端停机前会把房间落盘，连接恢复后
-        // 状态回调会带原 sessionToken 自动 reconnectRoom 回到原位；
-        // 若那局已被丢弃（旧版本服务或停机过久），那一步会收到 SESSION_NOT_FOUND
-        // 并走既有的失效分支。这里提前清票据才是真的回不去了。
-        get().showToast(errorText(payload, SERVER_SHUTDOWN_MESSAGE), "error", SHUTDOWN_TOAST_MS);
+        // 原地待命：不清票据、不退房，由 RoomRuntime 切入全屏重启等待层；
+        // 服务端停机前会把房间落盘，连接恢复后状态回调带原 sessionToken 自动回座并撤下遮罩。
       },
     },
   });

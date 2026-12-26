@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SERVER_SHUTDOWN_MESSAGE } from "@bakagame/shared/values";
 import { recordClockSample, resetClockSample } from "./UseServerClock";
 import type { WhoIsFakerRoomSnapshot, RoundSummary, ServerMessage } from "@bakagame/shared";
 
@@ -372,7 +371,7 @@ describe("game store integration", () => {
     expect(useWhoIsFakerStore.getState().roomClosedAt).not.toBeNull();
   });
 
-  it("停机时原地待命：保留票据与房间态，只提示等待重连", () => {
+  it("停机时原地待命：保留票据与房间态，进入全屏等待且不弹右上角提示", () => {
     saveSessionToken("7890", "shutdown-token");
     useWhoIsFakerStore.getState().joinRoomState("7890", "shutdown-token");
     useWhoIsFakerStore
@@ -392,24 +391,34 @@ describe("game store integration", () => {
     expect(useWhoIsFakerStore.getState().sessionToken).toBe("shutdown-token");
     expect(useWhoIsFakerStore.getState().roomClosedAt).toBeNull();
     expect(useWhoIsFakerStore.getState().snapshot?.roomId).toBe("7890");
-    expect(useWhoIsFakerStore.getState().toasts).toContainEqual(
-      expect.objectContaining({
-        text: SERVER_SHUTDOWN_MESSAGE,
-        type: "error",
-      })
-    );
+    expect(useWhoIsFakerStore.getState().serverRestart).toBe("waiting");
+    expect(useWhoIsFakerStore.getState().toasts).toEqual([]);
   });
 
-  it("停机提示停留十秒，不按默认时长提前消失", () => {
+  it("停机后断线再重连恢复房间，等待层自动撤下", async () => {
+    let resolveReconnect!: (value: unknown) => void;
+    wsMock.send.mockImplementation((type: string) =>
+      type === "room.reconnect"
+        ? new Promise((resolve) => {
+            resolveReconnect = resolve;
+          })
+        : Promise.resolve({})
+    );
+    saveSessionToken("7890", "shutdown-token");
+    useWhoIsFakerStore.getState().joinRoomState("7890", "shutdown-token");
     initGameSocket();
-    wsMock.emitMessage({ type: "event", event: "server.shutdown", payload: {} });
 
-    vi.advanceTimersByTime(9999);
-    expect(useWhoIsFakerStore.getState().toasts.map((toast) => toast.text)).toEqual([
-      SERVER_SHUTDOWN_MESSAGE,
-    ]);
-    vi.advanceTimersByTime(1);
-    expect(useWhoIsFakerStore.getState().toasts).toEqual([]);
+    wsMock.emitMessage({ type: "event", event: "server.shutdown", payload: {} });
+    expect(useWhoIsFakerStore.getState().serverRestart).toBe("waiting");
+
+    wsMock.emitStatus(false);
+    expect(useWhoIsFakerStore.getState().serverRestart).toBe("waiting");
+
+    wsMock.emitStatus(true);
+    expect(useWhoIsFakerStore.getState().serverRestart).toBe("restoring");
+
+    resolveReconnect({ roomId: "7890", sessionToken: "shutdown-token" });
+    await vi.waitFor(() => expect(useWhoIsFakerStore.getState().serverRestart).toBeNull());
   });
 
   it("停机作废在途入房，晚到 ACK 只释放席位不安装身份", async () => {

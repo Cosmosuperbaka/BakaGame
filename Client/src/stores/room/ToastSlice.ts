@@ -6,8 +6,6 @@ export const TOAST_LIMIT = 3;
 export const TOAST_MS = 3000;
 /** 错误多停一会儿：失败原因往往更长，也更需要读完。 */
 export const TOAST_ERROR_MS = 5000;
-/** 停机维护的说明比普通提示长，三款统一停留这么久。 */
-export const SHUTDOWN_TOAST_MS = 10_000;
 
 export interface ToastState {
   toasts: ToastItem[];

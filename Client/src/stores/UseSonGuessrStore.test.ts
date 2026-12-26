@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SERVER_SHUTDOWN_MESSAGE } from "@bakagame/shared/values";
 import type { ServerMessage, SonGuessrPrivateState, SonGuessrRoomSnapshot } from "@bakagame/shared";
 
 const wsMock = vi.hoisted(() => ({
@@ -483,7 +482,7 @@ describe("Songuessr store integration", () => {
     dispose();
   });
 
-  it("停机时原地待命：保留票据与房间态，只提示等待重连", () => {
+  it("停机时原地待命：保留票据与房间态，进入全屏等待且不弹右上角提示", () => {
     saveSonGuessrSessionToken("4567", "room-token");
     useSonGuessrStore.setState({
       roomId: "4567",
@@ -500,7 +499,8 @@ describe("Songuessr store integration", () => {
       expect(useSonGuessrStore.getState()).toMatchObject({
         roomId: "4567",
         sessionToken: "room-token",
-        toasts: [{ text: SERVER_SHUTDOWN_MESSAGE, type: "error" }],
+        serverRestart: "waiting",
+        toasts: [],
       });
       expect(useSonGuessrStore.getState().roomClosedAt).toBeNull();
     } finally {
@@ -508,17 +508,38 @@ describe("Songuessr store integration", () => {
     }
   });
 
-  it("停机提示停留十秒，不按默认时长提前消失", () => {
+  it("停机后断线再重连恢复房间，等待层自动撤下", async () => {
+    let resolveReconnect!: (value: unknown) => void;
+    wsMock.send.mockImplementation((type: string) =>
+      type === "song.room.reconnect"
+        ? new Promise((resolve) => {
+            resolveReconnect = resolve;
+          })
+        : Promise.resolve({})
+    );
+    saveSonGuessrSessionToken("4567", "room-token");
+    useSonGuessrStore.setState({
+      roomId: "4567",
+      sessionToken: "room-token",
+      snapshot,
+      privateState,
+    });
     const dispose = initSonGuessrWs();
-    wsMock.messageHandlers[0]({ type: "event", event: "server.shutdown", payload: {} });
+    try {
+      wsMock.messageHandlers[0]({ type: "event", event: "server.shutdown", payload: {} });
+      expect(useSonGuessrStore.getState().serverRestart).toBe("waiting");
 
-    vi.advanceTimersByTime(9999);
-    expect(useSonGuessrStore.getState().toasts.map((toast) => toast.text)).toEqual([
-      SERVER_SHUTDOWN_MESSAGE,
-    ]);
-    vi.advanceTimersByTime(1);
-    expect(useSonGuessrStore.getState().toasts).toEqual([]);
-    dispose();
+      wsMock.statusHandlers[0](false);
+      expect(useSonGuessrStore.getState().serverRestart).toBe("waiting");
+
+      wsMock.statusHandlers[0](true);
+      expect(useSonGuessrStore.getState().serverRestart).toBe("restoring");
+
+      resolveReconnect({ roomId: "4567", sessionToken: "room-token", snapshot, privateState });
+      await vi.waitFor(() => expect(useSonGuessrStore.getState().serverRestart).toBeNull());
+    } finally {
+      dispose();
+    }
   });
 
   it("结束事件的提示是错误，按错误的五秒消失", () => {

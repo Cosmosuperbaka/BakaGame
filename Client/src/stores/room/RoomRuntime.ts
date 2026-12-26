@@ -1,6 +1,7 @@
 import type { CommandPolicy, CommandSpecMap, GameSendCommand, GameWs } from "@/lib/GameWs";
 import { createRoomEntry } from "@/lib/RoomEntry";
 import type { ServerMessage } from "@bakagame/shared";
+import type { ServerRestartPhase } from "./RoomCoreSlice";
 import { resolveEndedRoom } from "./RoomEndedEvent";
 import { createStateSyncChannel, type StateSyncChannel } from "./StateSyncChannel";
 
@@ -77,6 +78,9 @@ export interface RoomRuntimeOptions<
     syncOn: "resetOnConnect" | "clearRevisionsOnConnect" | "resetOnEveryStatus";
     /** 写回连接态与展示态；CEE 在这里清空快照与私有态。 */
     write: (connected: boolean) => void;
+    /** 读写服务端重启等待阶段，始终以 store 为单一真相源。 */
+    readRestart: () => ServerRestartPhase | null;
+    writeRestart: (phase: ServerRestartPhase | null) => void;
     /** 连上后怎么订阅大厅：另两款发完不管，CEE 等 ACK 并带代次守卫。 */
     subscribeLobby: () => void;
     /** 连上后带原凭据回座；断线前的房间画面在此期间保留，回座结果以服务端全量为准。 */
@@ -141,6 +145,13 @@ export function createRoomRuntime<
   const { ws, tokens, identity, events, status, cleanup, handlers } = options;
   let generation = 0;
   let initialized = false;
+  let connected = false;
+  let shutdownSeq = 0;
+
+  const setRestart = (next: ServerRestartPhase | null) => {
+    if (status.readRestart() === next) return;
+    status.writeRestart(next);
+  };
 
   const sendCommand: GameSendCommand<M> = async (type, payload = {}, commandOptions) => {
     const { roomId, sessionToken } = identity();
@@ -206,21 +217,41 @@ export function createRoomRuntime<
       endRoom(endedPayload, typeof ended === "function" ? ended(endedPayload) : ended);
       return;
     }
-    if (event === "server.shutdown") handlers.shutdown(payload);
+    if (event === "server.shutdown") {
+      shutdownSeq += 1;
+      handlers.shutdown(payload);
+      setRestart("waiting");
+    }
   };
 
-  const handleStatus = (connected: boolean) => {
-    if (status.generationOn === "everyStatus" || !connected) generation += 1;
+  const handleStatus = (nextConnected: boolean) => {
+    connected = nextConnected;
+    if (status.generationOn === "everyStatus" || !nextConnected) generation += 1;
     if (status.syncOn === "resetOnEveryStatus") sync.reset();
-    status.write(connected);
-    if (!connected) return;
+    status.write(nextConnected);
+    if (!nextConnected) {
+      if (status.readRestart() === "restoring") setRestart("waiting");
+      return;
+    }
     if (status.syncOn === "resetOnConnect") sync.reset();
     else if (status.syncOn === "clearRevisionsOnConnect") sync.clearRevisions();
     status.subscribeLobby();
     const { roomId, sessionToken } = identity();
     if (roomId && sessionToken) {
       tokens.save(roomId, sessionToken);
-      void status.reconnect(roomId).catch(() => {});
+      const gen = generation;
+      const seq = shutdownSeq;
+      if (status.readRestart() !== null) setRestart("restoring");
+      void status
+        .reconnect(roomId)
+        .catch(() => {})
+        .finally(() => {
+          if (status.readRestart() !== null && connected && generation === gen && shutdownSeq === seq) {
+            setRestart(null);
+          }
+        });
+    } else if (status.readRestart() !== null) {
+      setRestart(null);
     }
   };
 
@@ -232,6 +263,8 @@ export function createRoomRuntime<
     ws.connect();
     return () => {
       initialized = false;
+      connected = false;
+      setRestart(null);
       if (cleanup.disconnectFirst) ws.disconnect();
       unsubscribeMessage();
       unsubscribeStatus();

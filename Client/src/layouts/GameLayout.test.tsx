@@ -14,6 +14,7 @@ const probe = vi.hoisted(() => ({
   ceeToasts: [] as Array<Toast & { id: string }>,
   ceeRequestLoginAt: 0,
   fakerToasts: [] as Array<Toast & { id: string }>,
+  fakerRestart: null as "waiting" | "restoring" | null,
 }));
 
 // 动画在 jsdom 里会往 style 上写中间帧，逐字比对结构时先换成普通元素。
@@ -70,7 +71,12 @@ vi.mock("@/stores/UseSonGuessrStore", () => ({
   initSonGuessrWs: probe.initSong,
 }));
 vi.mock("@/stores/UseWhoIsFakerStore", () => ({
-  useWhoIsFakerStore: fakeStore(() => ({ toasts: probe.fakerToasts })),
+  useWhoIsFakerStore: fakeStore(() => ({
+    toasts: probe.fakerToasts,
+    serverRestart: probe.fakerRestart,
+    connected: false,
+    roomId: "1234",
+  })),
   initWhoIsFakerWs: probe.initFaker,
 }));
 vi.mock("@/stores/UseCEEStore", () => ({
@@ -114,6 +120,7 @@ describe("游戏布局骨架", () => {
     probe.ceeToasts = [];
     probe.ceeRequestLoginAt = 0;
     probe.fakerToasts = [];
+    probe.fakerRestart = null;
   });
 
   it("猜歌布局的容器结构逐字不变", () => {
@@ -174,5 +181,11 @@ describe("游戏布局骨架", () => {
     expect(probe.initSong).toHaveBeenCalledTimes(1);
     expect(probe.initFaker).toHaveBeenCalledTimes(1);
     expect(probe.initCEE).toHaveBeenCalledTimes(1);
+  });
+
+  it("进入重启等待态时渲染全屏等待层", () => {
+    probe.fakerRestart = "waiting";
+    renderLayout(WhoIsFakerLayout);
+    expect(screen.getByRole("alertdialog", { name: "服务器正在重启" })).toBeInTheDocument();
   });
 });

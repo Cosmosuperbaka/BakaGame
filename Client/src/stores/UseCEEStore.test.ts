@@ -37,7 +37,7 @@ const snapshot: CEERoomSnapshot = {
   spectateRequests: [],
 };
 
-it("停机时原地待命：保留房间会话，只提示等待重连", () => {
+it("停机时原地待命：保留房间会话，进入全屏等待且不弹右上角提示", () => {
   writeCEESession("1234", "cee-token");
   useCEEStore.setState({ roomId: "1234", sessionToken: "cee-token", snapshot });
 
@@ -47,24 +47,52 @@ it("停机时原地待命：保留房间会话，只提示等待重连", () => {
     payload: { message: "服务器维护中" },
   } as never);
 
-  // 服务端会落盘房间，重连后由 useCEERoomLifecycle 带原票据重进；清掉会话就真回不去了。
+  // 服务端会落盘房间，重连后由连接恢复与 useCEERoomLifecycle 带原票据重进；清掉会话就真回不去了。
   expect(useCEEStore.getState().roomId).toBe("1234");
   expect(readCEESession("1234")).toBe("cee-token");
-  expect(useCEEStore.getState().toasts[0]).toMatchObject({ text: "服务器维护中", type: "error" });
+  expect(useCEEStore.getState().serverRestart).toBe("waiting");
+  expect(useCEEStore.getState().toasts).toEqual([]);
 });
 
-it("停机提示停留十秒，与另外两款一致", () => {
-  vi.useFakeTimers();
+it("停机后断线再重连恢复房间，等待层自动撤下", async () => {
+  const reconnectAck = deferred<Record<string, unknown>>();
+  const send = vi.spyOn(ceeWsClient, "send").mockImplementation((type) => {
+    if (type === "cee.room.reconnect") return reconnectAck.promise;
+    return Promise.resolve({ originalAvailable: true });
+  });
+  const onStatus = vi.spyOn(ceeWsClient, "onStatus").mockImplementation((handler) => {
+    statusHandler = handler;
+    return () => {
+      statusHandler = undefined;
+    };
+  });
+  let statusHandler: ((connected: boolean) => void) | undefined;
+
+  writeCEESession("1234", "cee-token");
+  useCEEStore.setState({ roomId: "1234", sessionToken: "cee-token", snapshot });
+  const dispose = initCEEWs();
   try {
     handleCEEMessage({ type: "event", event: "server.shutdown", payload: {} } as never);
-    vi.advanceTimersByTime(9999);
-    expect(useCEEStore.getState().toasts.map((toast) => toast.text)).toEqual([
-      "服务正在重启，稍后将自动重连",
-    ]);
-    vi.advanceTimersByTime(1);
-    expect(useCEEStore.getState().toasts).toEqual([]);
+    expect(useCEEStore.getState().serverRestart).toBe("waiting");
+
+    statusHandler?.(false);
+    expect(useCEEStore.getState().serverRestart).toBe("waiting");
+
+    statusHandler?.(true);
+    expect(useCEEStore.getState().serverRestart).toBe("restoring");
+
+    reconnectAck.resolve({
+      source: "native",
+      roomId: "1234",
+      sessionToken: "cee-token",
+      snapshot,
+      privateState: null,
+    });
+    await vi.waitFor(() => expect(useCEEStore.getState().serverRestart).toBeNull());
+    expect(send).toHaveBeenCalledWith("cee.room.reconnect", expect.anything(), expect.anything());
   } finally {
-    vi.useRealTimers();
+    dispose();
+    onStatus.mockRestore();
   }
 });
 
@@ -99,6 +127,7 @@ it("停机不作废在途入房：晚到 ACK 照常落座", async () => {
 afterEach(() => {
   resetCEEStateSync();
   useCEEStore.getState().resetRoom();
+  useCEEStore.setState({ serverRestart: null });
   // 提示是队列：上一条用例留下的提示会排在前面，也会让同一句话变成原地重播。
   useCEEStore.getState().clearToasts();
   sessionStorage.clear();

@@ -1,8 +1,13 @@
+/** 服务端重启期间的等待阶段：`waiting` 等待重启完成，`restoring` 已重新上线、正在恢复房间。 */
+export type ServerRestartPhase = "waiting" | "restoring";
+
 /** 三款房间 store 共有的连接与房间字段；玩法自己的字段在各自接口里追加。 */
 export interface RoomCoreState<TSummary, TSnapshot, TPrivate> {
   connected: boolean;
   /** 本次连接的大厅是否已就绪；断线复位。大厅据此区分「加载中」与「暂无房间」。 */
   lobbyReady: boolean;
+  /** 收到 `server.shutdown` 后进入全屏等待，直到服务恢复并完成房间回座才清空。 */
+  serverRestart: ServerRestartPhase | null;
   rooms: TSummary[];
   roomId: string | null;
   sessionToken: string | null;
@@ -23,6 +28,7 @@ export function createRoomCoreSlice<TSummary, TSnapshot, TPrivate>(
   return {
     connected: false,
     lobbyReady: false,
+    serverRestart: null,
     rooms: [],
     roomId: null,
     sessionToken: null,

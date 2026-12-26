@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { errorText } from "@/lib/ErrorMessage";
 import {
   createQueryReuseCache,
   exactQueryKey,
@@ -9,7 +8,6 @@ import {
 import { permanentRoomErrorMessage, roomIsGone } from "@/lib/PermanentRoomError";
 import {
   SEAT_END_EVENTS,
-  SERVER_SHUTDOWN_MESSAGE,
   isPermanentRoomError,
   mergeChatWindow,
 } from "@bakagame/shared/values";
@@ -41,7 +39,7 @@ import { createRoomCoreSlice, type RoomCoreState } from "./room/RoomCoreSlice";
 import { ROOM_ENDED_TEXT } from "./room/RoomEndedEvent";
 import { createRoomRuntime, type RoomRuntime } from "./room/RoomRuntime";
 import type { StateSyncChannel } from "./room/StateSyncChannel";
-import { SHUTDOWN_TOAST_MS, createToastSlice, type ToastState } from "./room/ToastSlice";
+import { createToastSlice, type ToastState } from "./room/ToastSlice";
 
 const musicSearchCache = createQueryReuseCache<SongSearchResult[]>(keywordQueryKey);
 const bangumiSearchCache = createQueryReuseCache<BangumiSubjectSearchResult[]>(keywordQueryKey);
@@ -250,6 +248,8 @@ export const useSonGuessrStore = create<SonGuessrStore>((set, get) => {
       generationOn: "disconnect",
       syncOn: "clearRevisionsOnConnect",
       write: (connected) => set(connected ? { connected } : { connected, lobbyReady: false }),
+      readRestart: () => get().serverRestart,
+      writeRestart: (serverRestart) => set({ serverRestart }),
       subscribeLobby: () => {
         void get()
           .subscribeLobby()
@@ -280,11 +280,10 @@ export const useSonGuessrStore = create<SonGuessrStore>((set, get) => {
         });
         get().showToast(text, "error");
       },
-      shutdown: (payload) => {
+      shutdown: () => {
         runtime.cancelEntry();
-        // 原地待命：保留票据与快照。连接恢复后状态回调会带原 sessionToken 自动
-        // 重新入房；真回不去（快照被丢弃）时那一步会走会话失效分支并清票据。
-        get().showToast(errorText(payload, SERVER_SHUTDOWN_MESSAGE), "error", SHUTDOWN_TOAST_MS);
+        // 原地待命：保留票据与快照，由 RoomRuntime 切入全屏重启等待层；
+        // 连接恢复后状态回调带原 sessionToken 自动回座并撤下遮罩。
       },
     },
   });

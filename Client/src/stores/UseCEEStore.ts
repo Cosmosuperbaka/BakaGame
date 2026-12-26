@@ -2,7 +2,7 @@ import { createRoomCoreSlice, type RoomCoreState } from "./room/RoomCoreSlice";
 import { ROOM_ENDED_TEXT } from "./room/RoomEndedEvent";
 import { createRoomRuntime, type EndedRoomPayload, type RoomRuntime } from "./room/RoomRuntime";
 import type { StateSyncChannel } from "./room/StateSyncChannel";
-import { SHUTDOWN_TOAST_MS, createToastSlice, type ToastState } from "./room/ToastSlice";
+import { createToastSlice, type ToastState } from "./room/ToastSlice";
 import { create } from "zustand";
 import type {
   CEEPayload,
@@ -264,6 +264,8 @@ export const useCEEStore = create<CEEStore>((set, get) => {
           lobbyReady: connected && state.lobbyReady,
           seatSyncPending: Boolean(state.roomId && state.sessionToken),
         })),
+      readRestart: () => get().serverRestart,
+      writeRestart: (serverRestart) => set({ serverRestart }),
       subscribeLobby: () => {
         const generation = runtime.generation();
         void get()
@@ -292,15 +294,9 @@ export const useCEEStore = create<CEEStore>((set, get) => {
         get().resetRoom(true);
         get().showToast(text, "error");
       },
-      shutdown: (payload) => {
-        // 原地待命：不清会话、不重置房间、也不作废在途入房。重启后由 useCEERoomLifecycle
-        // 带原票据重进；真回不去时会走会话结束分支。
-        const { message, reason } = payload as { message?: string; reason?: string };
-        get().showToast(
-          message ?? reason ?? "服务正在重启，稍后将自动重连",
-          "error",
-          SHUTDOWN_TOAST_MS
-        );
+      shutdown: () => {
+        // 原地待命：不清会话、不重置房间、也不作废在途入房。全屏等待层由 RoomRuntime 统一驱动，
+        // 重启后由连接恢复与 useCEERoomLifecycle 带原票据接回。
       },
     },
   });

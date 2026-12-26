@@ -66,8 +66,13 @@ function setup(
     roomEnded: vi.fn(),
     shutdown: vi.fn(),
     finish: vi.fn(),
+    writeRestart: vi.fn(),
     reconnect: vi.fn<(roomId: string) => Promise<boolean>>(async () => true),
   };
+  let restart: "waiting" | "restoring" | null = null;
+  calls.writeRestart.mockImplementation((next: "waiting" | "restoring" | null) => {
+    restart = next;
+  });
   const options: RoomRuntimeOptions<Commands, Snapshot, Private, Receipt> = {
     ws: socket.ws,
     policy: knobs.policy,
@@ -89,6 +94,8 @@ function setup(
       generationOn: knobs.generationOn ?? "disconnect",
       syncOn: "resetOnConnect",
       write: calls.write,
+      readRestart: () => restart,
+      writeRestart: calls.writeRestart,
       subscribeLobby: () => {},
       reconnect: calls.reconnect,
     },
@@ -105,7 +112,7 @@ function setup(
       shutdown: calls.shutdown,
     },
   };
-  return { runtime: createRoomRuntime(options), socket, tokens, calls };
+  return { runtime: createRoomRuntime(options), socket, tokens, calls, restart: () => restart };
 }
 
 const snapshotPayload = (name: string) => ({
@@ -275,6 +282,70 @@ describe("房间运行时骨架", () => {
     expect(calls.lobbyRooms).toHaveBeenCalledWith([]);
     expect(calls.roomEnded).not.toHaveBeenCalled();
     dispose();
+  });
+
+  it("停机等待与恢复状态机：大厅重连即清，房内等回座落定，中途断线或二次停机不提前撤下", async () => {
+    const lobby = setup();
+    const disposeLobby = lobby.runtime.init();
+    lobby.socket.emitStatus(true);
+    lobby.socket.emit("server.shutdown", {});
+    expect(lobby.restart()).toBe("waiting");
+    // 重复停机广播幂等，不重复写入
+    lobby.socket.emit("server.shutdown", {});
+    expect(lobby.calls.writeRestart).toHaveBeenCalledTimes(1);
+    lobby.socket.emitStatus(false);
+    expect(lobby.restart()).toBe("waiting");
+    lobby.socket.emitStatus(true);
+    expect(lobby.restart()).toBeNull();
+    disposeLobby();
+
+    const room = setup({ identity: { roomId: "1234", sessionToken: "token" } });
+    const firstAttempt = deferred<boolean>();
+    const secondAttempt = deferred<boolean>();
+    const thirdAttempt = deferred<boolean>();
+    room.calls.reconnect
+      .mockReturnValueOnce(firstAttempt.promise)
+      .mockReturnValueOnce(secondAttempt.promise)
+      .mockReturnValueOnce(thirdAttempt.promise);
+    const disposeRoom = room.runtime.init();
+
+    // 停机 -> 断线 -> 重连：进入 restoring，等 reconnect 落定前不清除
+    room.socket.emit("server.shutdown", {});
+    expect(room.restart()).toBe("waiting");
+    room.socket.emitStatus(false);
+    expect(room.restart()).toBe("waiting");
+    room.socket.emitStatus(true);
+    expect(room.restart()).toBe("restoring");
+
+    // restoring 中途断线：回退到 waiting，旧回座晚到也不得清除
+    room.socket.emitStatus(false);
+    expect(room.restart()).toBe("waiting");
+    firstAttempt.resolve(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(room.restart()).toBe("waiting");
+
+    // 重新上线后若再次收到 server.shutdown，旧回座落定也不得清除
+    room.socket.emitStatus(true);
+    expect(room.restart()).toBe("restoring");
+    room.socket.emit("server.shutdown", {});
+    expect(room.restart()).toBe("waiting");
+    secondAttempt.resolve(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(room.restart()).toBe("waiting");
+
+    // 第三次重连正常落定后自动清除
+    room.socket.emitStatus(true);
+    expect(room.restart()).toBe("restoring");
+    thirdAttempt.resolve(true);
+    await vi.waitFor(() => expect(room.restart()).toBeNull());
+
+    // 清理卸载时强制清零，不留残留遮罩
+    room.socket.emit("server.shutdown", {});
+    expect(room.restart()).toBe("waiting");
+    disposeRoom();
+    expect(room.restart()).toBeNull();
   });
 
   it("命令补齐房号与令牌，超时先取调用方再取策略表", async () => {
