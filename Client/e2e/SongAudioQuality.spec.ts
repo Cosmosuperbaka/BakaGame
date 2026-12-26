@@ -1,6 +1,8 @@
 import type { SonGuessrRoomSnapshot, SongAudioQualityRequest } from "@bakagame/shared";
 import { expect, isLoopbackUrl, test } from "./fixtures/Isolation";
 
+test.use({ reducedMotion: "no-preference" });
+
 /** 单声道静音 PCM。给浏览器一段足以实际 seek、换源、继续播放的音频，不访问音乐平台。 */
 function silentWav() {
   const samples = 8_000 * 30;
@@ -89,7 +91,12 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
         if (command.type !== "song.game.audioQuality") return server.send(message);
         const { quality, roundNumber } = command.payload;
         requests.push({ quality, roundNumber });
-        const actual = roundNumber === 1 && quality === "master" ? "hires" : quality;
+        const actual =
+          quality === "spatial"
+            ? "surround"
+            : roundNumber === 1 && quality === "master"
+              ? "hires"
+              : quality;
         ack({ quality: actual, audioUrl: `${ticket(roundNumber)}?q=${actual}` });
       });
     }
@@ -148,11 +155,42 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
   await page.keyboard.press("Escape");
   await expect(player).toHaveAttribute("src", /track-2\?q=lossless$/);
   await expect.poll(position).toBeGreaterThanOrEqual(7.9);
+
+  // 从当前档进入空间音频。重新打开弹窗时折叠区跳过入场，持续的粒子运动仍应启动。
+  const panel = page.getByRole("dialog", { name: "播放音质", exact: true });
+  const spatial = panel.getByRole("button", { name: "空间音频", exact: true });
+  await selector.click();
+  await spatial.click();
+  await expect(selector).toHaveText("空间音频");
+  await expect(player).toHaveAttribute("src", /track-2\?q=surround$/);
+  await expect.poll(position).toBeGreaterThanOrEqual(7.9);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await selector.click();
+  await expect(spatial).toHaveAttribute("aria-pressed", "true");
+  const hasLoop = () =>
+    panel.evaluate((element) =>
+      element
+        .getAnimations({ subtree: true })
+        .some(
+          (animation) =>
+            animation.playState === "running" &&
+            animation.effect?.getTiming().iterations === Infinity
+        )
+    );
+  await expect.poll(hasLoop).toBe(true);
+  await spatial.click();
+  await expect(selector).toHaveText("无损");
+  await expect(player).toHaveAttribute("src", /track-2\?q=lossless$/);
+  await expect.poll(hasLoop).toBe(false);
+  await page.keyboard.press("Escape");
   await choose("自动");
   await expect(player).toHaveAttribute("src", /track-2$/);
   expect(requests).toEqual([
     { quality: "master", roundNumber: 1 },
     { quality: "master", roundNumber: 2 },
+    { quality: "lossless", roundNumber: 2 },
+    { quality: "spatial", roundNumber: 2 },
     { quality: "lossless", roundNumber: 2 },
   ]);
 });
