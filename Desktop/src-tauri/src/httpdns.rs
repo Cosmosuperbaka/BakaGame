@@ -26,6 +26,8 @@ use rand_core::RngCore;
 const HTTP_ENDPOINT: &str = "http://119.29.29.98/d";
 const HTTPS_ENDPOINT: &str = "https://119.29.29.99/d";
 const QUERY_TIMEOUT: Duration = Duration::from_millis(1500);
+/// 一批连接共用一次失败；只短暂记住失败，不把系统 DNS 的地址当作受信应答缓存。
+const FAILURE_RETRY_DELAY: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const DEFAULT_TTL_SECS: u32 = 60;
 /// 上限防止服务端下发一个过长的 TTL 让解析结果永久滞留
@@ -119,11 +121,6 @@ impl Config {
             timeout: QUERY_TIMEOUT,
         })
     }
-
-    fn is_managed(&self, host: &str) -> bool {
-        let host = normalize_host(host);
-        self.domains.iter().any(|domain| domain == &host)
-    }
 }
 
 fn push_domain(domains: &mut Vec<String>, raw: &str) {
@@ -145,8 +142,7 @@ fn normalize_host(raw: &str) -> String {
 }
 
 struct CacheEntry {
-    ips: Vec<IpAddr>,
-    ttl: u32,
+    result: Result<Vec<IpAddr>, String>,
     expires_at: Instant,
 }
 
@@ -165,25 +161,28 @@ impl CacheEntry {
 
 pub struct HttpDnsResolver {
     config: Config,
-    cache: Mutex<HashMap<String, CacheEntry>>,
-    /// 同一时刻只让一个 HTTPDNS 往返在跑；命中缓存的请求不受影响。
-    query_gate: Mutex<()>,
+    /// 每个受管域名各自合并查询，慢域名不拦住其它域名。非受管域名不创建条目。
+    cache: HashMap<String, Mutex<Option<CacheEntry>>>,
     last_cache_log: Mutex<Instant>,
 }
 
 impl HttpDnsResolver {
     pub(crate) fn new(config: Config) -> Self {
         let now = Instant::now();
+        let cache = config
+            .domains
+            .iter()
+            .map(|host| (host.clone(), Mutex::new(None)))
+            .collect();
         Self {
             config,
-            cache: Mutex::new(HashMap::new()),
-            query_gate: Mutex::new(()),
+            cache,
             last_cache_log: Mutex::new(now.checked_sub(CACHE_LOG_INTERVAL).unwrap_or(now)),
         }
     }
 
     pub fn is_managed(&self, host: &str) -> bool {
-        self.config.is_managed(host)
+        self.cache.contains_key(&normalize_host(host))
     }
 
     /// 解析 `host`；受管域名走 HTTPDNS，其它域名直接走系统 DNS。
@@ -194,7 +193,7 @@ impl HttpDnsResolver {
             return Err("域名为空".to_string());
         }
         let started = Instant::now();
-        if !self.config.is_managed(&host) {
+        let Some(slot) = self.cache.get(&host) else {
             let addrs = system_resolve(&host, port)?;
             return Ok(Resolution {
                 addrs,
@@ -203,37 +202,32 @@ impl HttpDnsResolver {
                 elapsed: started.elapsed(),
                 degraded: None,
             });
-        }
+        };
 
-        if let Some(hit) = self.cached(&host, port, started) {
-            return Ok(hit);
-        }
-
-        let _gate = self.query_gate.lock().map_err(|_| "HTTPDNS 查询锁已损坏".to_string())?;
-        // 等锁期间可能已有别的线程把结果写进缓存
-        if let Some(hit) = self.cached(&host, port, started) {
-            return Ok(hit);
-        }
-
-        match self.query(&host) {
-            Ok((ips, ttl)) => {
-                let expires_at = Instant::now() + Duration::from_secs(ttl as u64);
-                if let Ok(mut cache) = self.cache.lock() {
-                    cache.insert(
-                        host.clone(),
-                        CacheEntry { ips: ips.clone(), ttl, expires_at },
-                    );
-                }
+        // lookup 返回时已释放锁，系统解析再慢也不会把同域名的回落请求串在一起。
+        match self.lookup(&host, slot) {
+            Ok((ips, ttl, source)) => {
                 let addrs = with_port(&ips, port);
                 let elapsed = started.elapsed();
-                eprintln!(
-                    "[baka-httpdns] source=httpdns host={host} ips={} ttl={ttl}s took={}ms",
-                    render_ips(&ips),
-                    elapsed.as_millis()
-                );
+                if source == ResolutionSource::HttpDns {
+                    eprintln!(
+                        "[baka-httpdns] source=httpdns host={host} ips={} ttl={ttl}s took={}ms",
+                        render_ips(&ips),
+                        elapsed.as_millis()
+                    );
+                } else if let Ok(mut last) = self.last_cache_log.lock() {
+                    if last.elapsed() >= CACHE_LOG_INTERVAL {
+                        *last = Instant::now();
+                        eprintln!(
+                            "[baka-httpdns] source=cache host={host} ips={} ttl={ttl}s took={}ms",
+                            render_ips(&ips),
+                            elapsed.as_millis()
+                        );
+                    }
+                }
                 Ok(Resolution {
                     addrs,
-                    source: ResolutionSource::HttpDns,
+                    source,
                     ttl: Some(ttl),
                     elapsed,
                     degraded: None,
@@ -266,35 +260,38 @@ impl HttpDnsResolver {
         }
     }
 
-    fn cached(&self, host: &str, port: u16, started: Instant) -> Option<Resolution> {
-        let (ips, ttl, remaining) = {
-            let cache = self.cache.lock().ok()?;
-            let entry = cache.get(host)?;
-            let now = Instant::now();
-            if !entry.is_fresh(now) {
-                return None;
+    fn lookup(
+        &self,
+        host: &str,
+        slot: &Mutex<Option<CacheEntry>>,
+    ) -> Result<(Vec<IpAddr>, u32, ResolutionSource), String> {
+        let mut entry = slot
+            .lock()
+            .map_err(|_| "HTTPDNS 查询锁已损坏".to_string())?;
+        let now = Instant::now();
+        if let Some(hit) = entry.as_ref().filter(|cached| cached.is_fresh(now)) {
+            return Ok((
+                hit.result.clone()?,
+                hit.remaining_secs(now),
+                ResolutionSource::Cache,
+            ));
+        }
+        match self.query(host) {
+            Ok((ips, ttl)) => {
+                *entry = Some(CacheEntry {
+                    result: Ok(ips.clone()),
+                    expires_at: Instant::now() + Duration::from_secs(u64::from(ttl)),
+                });
+                Ok((ips, ttl, ResolutionSource::HttpDns))
             }
-            (entry.ips.clone(), entry.ttl, entry.remaining_secs(now))
-        };
-        let elapsed = started.elapsed();
-        if let Ok(mut last) = self.last_cache_log.lock() {
-            if last.elapsed() >= CACHE_LOG_INTERVAL {
-                *last = Instant::now();
-                eprintln!(
-                    "[baka-httpdns] source=cache host={host} ips={} ttl={}s took={}ms",
-                    render_ips(&ips),
-                    remaining,
-                    elapsed.as_millis()
-                );
+            Err(reason) => {
+                *entry = Some(CacheEntry {
+                    result: Err(reason.clone()),
+                    expires_at: Instant::now() + FAILURE_RETRY_DELAY,
+                });
+                Err(reason)
             }
         }
-        Some(Resolution {
-            addrs: with_port(&ips, port),
-            source: ResolutionSource::Cache,
-            ttl: Some(remaining.min(ttl.max(1))),
-            elapsed,
-            degraded: None,
-        })
     }
 
     fn query(&self, host: &str) -> Result<(Vec<IpAddr>, u32), String> {
@@ -732,7 +729,14 @@ mod tests {
         assert_eq!(limit("maxResponseBytes"), MAX_RESPONSE_BYTES as u64);
         assert_eq!(limit("defaultTtlSeconds"), DEFAULT_TTL_SECS as u64);
         assert_eq!(limit("maxTtlSeconds"), MAX_TTL_SECS as u64);
-        assert_eq!(limit("queryTimeoutMillis"), QUERY_TIMEOUT.as_millis() as u64);
+        assert_eq!(
+            limit("queryTimeoutMillis"),
+            QUERY_TIMEOUT.as_millis() as u64
+        );
+        assert_eq!(
+            limit("failureRetryMillis"),
+            FAILURE_RETRY_DELAY.as_millis() as u64
+        );
     }
 
     #[test]
@@ -836,6 +840,66 @@ mod tests {
         assert_eq!(resolution.source, ResolutionSource::SystemFallback);
         assert!(resolution.degraded.is_some());
         assert!(!resolution.addrs.is_empty());
+    }
+
+    #[test]
+    fn concurrent_failures_share_one_lookup_and_keep_each_fallback_port() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let endpoint =
+            mock_httpdns_with_delay("no-address", hits.clone(), Duration::from_millis(60));
+        let resolver = resolver(endpoint, vec!["localhost"], Duration::from_secs(1));
+        let ready = std::sync::Barrier::new(6);
+        std::thread::scope(|scope| {
+            for port in 8000..8006 {
+                let (ready, resolver) = (&ready, &resolver);
+                scope.spawn(move || {
+                    ready.wait();
+                    let resolved = resolver.resolve("LOCALHOST.", port).unwrap();
+                    assert_eq!(resolved.source, ResolutionSource::SystemFallback);
+                    assert!(resolved.degraded.is_some());
+                    assert!(resolved.ttl.is_none());
+                    assert!(!resolved.addrs.is_empty());
+                    assert!(resolved.addrs.iter().all(|addr| addr.port() == port));
+                });
+            }
+        });
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn failure_expires_without_poisoning_other_hosts_or_caching_system_addresses() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let endpoint = mock_httpdns("no-address", hits.clone());
+        let mut resolver = resolver(
+            endpoint,
+            vec!["localhost", "game.example.com"],
+            Duration::from_secs(1),
+        );
+        let first = resolver.resolve("localhost", 443).unwrap();
+        assert_eq!(first.source, ResolutionSource::SystemFallback);
+        resolver.config.endpoint = mock_httpdns("203.0.113.10,120", hits.clone());
+        let other = resolver.resolve("game.example.com", 443).unwrap();
+        assert_eq!(other.source, ResolutionSource::HttpDns);
+        assert_eq!(
+            resolver.resolve("localhost", 443).unwrap().source,
+            ResolutionSource::SystemFallback
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+        resolver.cache["localhost"]
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .expires_at = Instant::now();
+        let recovered = resolver.resolve("localhost", 443).unwrap();
+        assert_eq!(recovered.source, ResolutionSource::HttpDns);
+        assert_eq!(recovered.addrs[0].to_string(), "203.0.113.10:443");
+        assert!(recovered.degraded.is_none());
+        let cached = resolver.resolve("localhost", 8443).unwrap();
+        assert_eq!(cached.source, ResolutionSource::Cache);
+        assert_eq!(cached.addrs[0].to_string(), "203.0.113.10:8443");
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
     }
 
     #[test]

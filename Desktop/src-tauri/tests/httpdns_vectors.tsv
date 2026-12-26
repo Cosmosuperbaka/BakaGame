@@ -10,6 +10,7 @@ limit	maxResponseBytes	8192
 limit	defaultTtlSeconds	60
 limit	maxTtlSeconds	3600
 limit	queryTimeoutMillis	1500
+limit	failureRetryMillis	5000
 case	单个地址带TTL	1.2.3.4,300	ips=1.2.3.4 ttl=300	ips=1.2.3.4 ttl=300
 case	多个地址	1.2.3.4;5.6.7.8,60	ips=1.2.3.4;5.6.7.8 ttl=60	ips=1.2.3.4;5.6.7.8 ttl=60
 case	带客户端地址后缀	1.2.3.4;5.6.7.8,120 | 9.9.9.9	ips=1.2.3.4;5.6.7.8 ttl=120	ips=1.2.3.4;5.6.7.8 ttl=120

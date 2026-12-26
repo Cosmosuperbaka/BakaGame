@@ -221,7 +221,7 @@ npm run apk -- assembleDebug
 - 任一模式配齐才启用；缺凭据或域名时 `HttpDns.fromBuildConfig()` 返回 null，壳保持系统 DNS。
 - WebView 经 `ProxyController` 使用本机回环 CONNECT 隧道；隧道只替换解析结果，不终结 TLS，
   SNI 与证书校验仍是原域名。当前 WebView 不支持 `PROXY_OVERRIDE` 时同样保持系统 DNS。
-- 结果按服务端 TTL 缓存；查询超时/失败回落系统 DNS，日志标 `degraded=true`，页面与接口继续可用。
+- 同一域名合并查询，成功按服务端 TTL 缓存。失败短暂复用失败原因，系统 DNS 回落在查询锁外执行，日志标 `degraded=true`；回落地址不写入 HTTPDNS 缓存，到期重新查询。
 - 启用后 WebView 走该隧道，系统级 HTTP 代理不再生效；影响范围仅限壳内流量。
 - 明文只放行 HTTPDNS 的 AES 端点与回环地址（`res/xml/network_security_config.xml`），
   目标站点仍按原域名做 TLS。

@@ -12,7 +12,6 @@ import java.net.InetAddress
 import java.net.URL
 import java.net.URLEncoder
 import java.security.SecureRandom
-import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -42,17 +41,7 @@ class HttpDns private constructor(
         val degraded: Boolean,
     )
 
-    private data class CacheEntry(
-        val addresses: List<InetAddress>,
-        val ttlSeconds: Int,
-        val expiresAt: Long,
-    )
-
-    private val cache = ConcurrentHashMap<String, CacheEntry>()
-    private val queryGate = Any()
-
-    @Volatile
-    private var lastCacheLogAt = 0L
+    private val managed = ManagedHost(domain, ::query)
 
     val managedHost: String
         get() = domain
@@ -66,45 +55,44 @@ class HttpDns private constructor(
     override fun resolve(rawHost: String): Resolution {
         val host = normalizeHost(rawHost)
         if (host.isEmpty()) throw IOException("host 为空")
+        if (host == domain) return managed.resolve()
         val started = SystemClock.elapsedRealtime()
-        if (!isManaged(host)) {
-            val addresses = InetAddress.getAllByName(host).toList()
-            return Resolution(
-                addresses = addresses,
-                source = Source.SYSTEM,
-                ttlSeconds = null,
-                elapsedMs = SystemClock.elapsedRealtime() - started,
-                degraded = false,
-            )
-        }
+        return Resolution(
+            addresses = InetAddress.getAllByName(host).toList(),
+            source = Source.SYSTEM,
+            ttlSeconds = null,
+            elapsedMs = SystemClock.elapsedRealtime() - started,
+            degraded = false,
+        )
+    }
 
-        cached(host, started)?.let { return it }
+    /** 同一批建连只查询一次 HTTPDNS。失败也短暂复用，但绝不缓存回落地址。 */
+    internal class ManagedHost(
+        private val host: String,
+        private val query: (String) -> Pair<List<InetAddress>, Int>,
+        private val systemLookup: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+        private val now: () -> Long = SystemClock::elapsedRealtime,
+    ) {
+        private data class CacheEntry(val result: Result<List<InetAddress>>, val expiresAt: Long)
 
-        synchronized(queryGate) {
-            cached(host, started)?.let { return it }
+        private var cached: CacheEntry? = null
+        private var lastCacheLogAt = 0L
+
+        fun resolve(): Resolution {
+            val started = now()
             return try {
-                val (addresses, ttl) = query(host)
-                cache[host] = CacheEntry(
-                    addresses = addresses,
-                    ttlSeconds = ttl,
-                    expiresAt = SystemClock.elapsedRealtime() + ttl * 1000L,
-                )
-                val elapsed = SystemClock.elapsedRealtime() - started
-                Log.i(
-                    TAG,
-                    "source=httpdns host=$host ips=${render(addresses)} ttl=${ttl}s took=${elapsed}ms",
-                )
-                Resolution(addresses, Source.HTTPDNS, ttl, elapsed, false)
+                lookup(started)
             } catch (err: Exception) {
+                // 回落在查询锁外；一个系统 DNS 请求不能拦住其它连接。
                 val addresses = try {
-                    InetAddress.getAllByName(host).toList()
+                    systemLookup(host)
                 } catch (systemErr: Exception) {
                     throw IOException(
                         "HTTPDNS 失败（${err.message}），系统 DNS 也失败（${systemErr.message}）",
                         err,
                     )
                 }
-                val elapsed = SystemClock.elapsedRealtime() - started
+                val elapsed = now() - started
                 Log.w(
                     TAG,
                     "degraded=true host=$host reason=${err.message} " +
@@ -114,22 +102,38 @@ class HttpDns private constructor(
                 Resolution(addresses, Source.SYSTEM_FALLBACK, null, elapsed, true)
             }
         }
-    }
 
-    private fun cached(host: String, started: Long): Resolution? {
-        val entry = cache[host] ?: return null
-        val now = SystemClock.elapsedRealtime()
-        if (now >= entry.expiresAt) return null
-        val remaining = ((entry.expiresAt - now) / 1000L).toInt().coerceAtLeast(1)
-        val elapsed = now - started
-        if (now - lastCacheLogAt >= CACHE_LOG_INTERVAL_MS) {
-            lastCacheLogAt = now
+        @Synchronized
+        private fun lookup(started: Long): Resolution {
+            val entry = cached
+            val at = now()
+            if (entry != null && at < entry.expiresAt) {
+                val addresses = entry.result.getOrThrow()
+                val remaining = ((entry.expiresAt - at) / 1000L).toInt().coerceAtLeast(1)
+                val elapsed = at - started
+                if (at - lastCacheLogAt >= CACHE_LOG_INTERVAL_MS) {
+                    lastCacheLogAt = at
+                    Log.i(
+                        TAG,
+                        "source=cache host=$host ips=${render(addresses)} ttl=${remaining}s took=${elapsed}ms",
+                    )
+                }
+                return Resolution(addresses, Source.CACHE, remaining, elapsed, false)
+            }
+            val (addresses, ttl) = try {
+                query(host)
+            } catch (err: Exception) {
+                cached = CacheEntry(Result.failure(err), now() + FAILURE_RETRY_MS)
+                throw err
+            }
+            cached = CacheEntry(Result.success(addresses), now() + ttl * 1000L)
+            val elapsed = now() - started
             Log.i(
                 TAG,
-                "source=cache host=$host ips=${render(entry.addresses)} ttl=${remaining}s took=${elapsed}ms",
+                "source=httpdns host=$host ips=${render(addresses)} ttl=${ttl}s took=${elapsed}ms",
             )
+            return Resolution(addresses, Source.HTTPDNS, ttl, elapsed, false)
         }
-        return Resolution(entry.addresses, Source.CACHE, remaining, elapsed, false)
     }
 
     private fun query(host: String): Pair<List<InetAddress>, Int> {
@@ -188,6 +192,7 @@ class HttpDns private constructor(
         private const val HTTP_ENDPOINT = "http://119.29.29.98/d"
         private const val HTTPS_ENDPOINT = "https://119.29.29.99/d"
         internal const val QUERY_TIMEOUT_MS = 1500
+        internal const val FAILURE_RETRY_MS = 5000L
         internal const val DEFAULT_TTL_SECONDS = 60
         internal const val MAX_TTL_SECONDS = 3600
         /** 只计应答体；桌面壳计的是整个 HTTP 应答（头加体），数值相同但口径不同。 */
