@@ -21,6 +21,8 @@ let stop: (() => void) | undefined;
 let idle: Array<() => void> = [];
 
 beforeEach(() => {
+  // jsdom 的 load 可能晚于首个用例。普通场景从已载入页面开始，慢加载单独驱动。
+  vi.spyOn(document, "readyState", "get").mockReturnValue("complete");
   idle = [];
   vi.stubGlobal("requestIdleCallback", (task: () => void) => idle.push(task));
 });
@@ -82,6 +84,21 @@ describe("加载与开关", () => {
   it("节日里默认开着，等浏览器空闲才下载场景", async () => {
     const { loadScene, view } = start(CHRISTMAS);
     expect(view.result.current).toMatchObject({ enabled: true, season: true, scene: null });
+    expect(loadScene).not.toHaveBeenCalled();
+    await runIdle();
+    expect(loadScene).toHaveBeenCalledTimes(1);
+    expect(view.result.current.scene).toBe(SCENE);
+  });
+
+  it("页面还在载入时不排空闲任务，载入后也要等到空闲才下载一次", async () => {
+    const ready = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+    const { loadScene, view } = start(CHRISTMAS);
+    expect(idle).toHaveLength(0);
+    expect(loadScene).not.toHaveBeenCalled();
+
+    ready.mockReturnValue("complete");
+    window.dispatchEvent(new Event("load"));
+    expect(idle).toHaveLength(1);
     expect(loadScene).not.toHaveBeenCalled();
     await runIdle();
     expect(loadScene).toHaveBeenCalledTimes(1);
