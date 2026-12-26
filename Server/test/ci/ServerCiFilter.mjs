@@ -3,7 +3,14 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changeFilters, declaredOutputs, repoRoot } from "./support/Workflow.mjs";
+import {
+  changeFilters,
+  conditionOf,
+  declaredOutputs,
+  job,
+  repoRoot,
+  stepsOf,
+} from "./support/Workflow.mjs";
 
 /**
  * dorny/paths-filter 过滤集合的单测。
@@ -77,15 +84,27 @@ for (const [filter, dir] of [
     .filter((name) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(name))
     .sort();
   if (files.length === 0) continue;
-  const guarded = new Set();
+  const guarded = [];
   for (const name of files) {
     const source = readFileSync(join(root, name), "utf8");
     const rooted = /import\.meta\.dir,\s*["']\.\.\/\.\.["']/.test(source);
     for (const match of source.matchAll(rooted ? REPO_FILE : RELATIVE_REPO_FILE))
-      guarded.add(match[1]);
+      guarded.push({ path: match[1], testFile: name.replaceAll("\\", "/") });
   }
-  test(`${dir} 读取的仓库内其他文件都在 ${filter} 过滤里（当前 ${guarded.size} 项）`, () => {
-    for (const path of guarded) assert.equal(hit(filter, path), true, path);
+  test(`${dir} 每个跨目录读取都能触发对应的测试（当前 ${guarded.length} 项）`, () => {
+    for (const { path, testFile } of guarded) {
+      if (hit(filter, path)) continue;
+      // 只接受另一作业明确点名运行同一文件，且只在原作业已覆盖时才能跳过。
+      assert.equal(filter, "server", path);
+      assert.equal(hit("client", path), true, path);
+      assert.equal(conditionOf(job("client")), "${{ needs.changes.outputs.client == 'true' }}");
+      const step = stepsOf("client").find(
+        (item) => item.run === "pnpm --filter server test ./test/" + testFile
+      );
+      assert.ok(step, path + " 没有触发 " + testFile);
+      assert.equal(conditionOf(step), "${{ needs.changes.outputs.server != 'true' }}");
+      assert.equal(step["continue-on-error"], undefined);
+    }
   });
 }
 

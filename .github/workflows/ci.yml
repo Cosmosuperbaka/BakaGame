@@ -332,6 +332,11 @@ jobs:
         working-directory: Client
         run: node scripts/check-shared-dependencies.mjs
 
+      # 页面与壳共享交接约束。只改页面时也检查，避免扩大后端部署的触发范围。
+      - name: Verify shell contract without Server CI
+        if: ${{ needs.changes.outputs.server != 'true' }}
+        run: pnpm --filter server test ./test/ShellContract.test.ts
+
       - name: Lint client
         run: pnpm --filter client lint
 
