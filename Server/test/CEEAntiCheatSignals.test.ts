@@ -33,6 +33,7 @@ const trusted = (id: string): CEETestIdentity => ({
 const signal = (patch: Partial<CEEGuessSignal> & Pick<CEEGuessSignal, "guessId" | "createdAt">) =>
   ({
     playerId: "p-1",
+    playerName: "玩家-p-1",
     userId: "u-1",
     attempts: 1,
     clientType: "desktop",
@@ -58,7 +59,6 @@ const reviewContext = {
   roundNumber: 1,
   recordedAt: 2,
 };
-const identity = (playerId: string) => ({ name: `玩家-${playerId}`, userId: "u-1" });
 
 describe("CEE 检索台账", () => {
   test("记录最近一次检索：命中列出 ID，未命中只说明没搜到这个候选", () => {
@@ -168,24 +168,17 @@ describe("CEE 行为特征打分", () => {
     ];
     expect(scoreCEEAntiCheat(lucky).score).toBe(1);
     expect(scoreCEEAntiCheat(lucky).reasons).toEqual(["首次猜测即命中"]);
-    expect(scoreCEEAntiCheat(lucky.map((item) => ({ ...item, attempts: 3 }))).score).toBe(0);
+    const later = scoreCEEAntiCheat(lucky.map((item) => ({ ...item, attempts: 3 })));
+    expect(later.score).toBe(0);
+    expect(later.features.firstGuessCorrect).toBe(false);
   });
   test("猜测太少或分数不足都不进队列", () => {
-    const byPlayer = new Map([["p-1", robotSignals(4)]]);
-    expect(ceeAntiCheatReviews(reviewContext, byPlayer, identity)).toHaveLength(1);
-    expect(
-      ceeAntiCheatReviews(reviewContext, new Map([["p-1", robotSignals(3)]]), identity)
-    ).toEqual([]);
+    expect(ceeAntiCheatReviews(reviewContext, robotSignals(4))).toHaveLength(1);
+    expect(ceeAntiCheatReviews(reviewContext, robotSignals(3))).toEqual([]);
     expect(
       ceeAntiCheatReviews(
         reviewContext,
-        new Map([
-          [
-            "p-1",
-            robotSignals(4).map((item) => ({ ...item, searchedAt: 999, searchMatched: true })),
-          ],
-        ]),
-        identity
+        robotSignals(4).map((item) => ({ ...item, searchedAt: 999, searchMatched: true }))
       )
     ).toEqual([]);
   });
@@ -201,7 +194,7 @@ describe("CEE 行为特征打分", () => {
         searchMatched: false,
       }),
     ];
-    const [review] = ceeAntiCheatReviews(reviewContext, new Map([["p-1", mixed]]), identity);
+    const [review] = ceeAntiCheatReviews(reviewContext, mixed);
     expect(review).toMatchObject({
       roomId: "1234",
       roundNumber: 1,
@@ -337,6 +330,53 @@ async function settledRound(
 }
 
 describe("CEE 反作弊采集接线", () => {
+  test("出手后离场，复核仍记出手时的账号和当时的名字", async () => {
+    const reviews = new InMemoryAntiCheatReviewQueue();
+    const h = ceeTestHarness({}, undefined, { reviewQueue: reviews });
+    const host = await h.create("房主", trusted("u-host"), { bakaAntiCheat: true });
+    const guest = await h.join("原玩家", trusted("u-before"));
+    await h.configure(host, {});
+    await h.ready(guest);
+    await h.send(host, "cee.game.start", {});
+    for (const id of [3, 4, 5, 6]) {
+      await h.guess(guest, id);
+      h.advance(5_000);
+    }
+    await h.send(guest, "cee.room.leave", {});
+    await h.guess(host, 1);
+    expect(h.snapshot(host).phase).toBe("settled");
+    expect(reviews.reviews).toHaveLength(1);
+    expect(reviews.reviews[0]).toMatchObject({
+      playerId: guest.id,
+      playerName: "原玩家",
+      userId: "u-before",
+    });
+  });
+
+  test("同一席位换过账号时，两人的少量猜测不能拼成一条可疑记录", async () => {
+    const reviews = new InMemoryAntiCheatReviewQueue();
+    const h = ceeTestHarness({}, undefined, { reviewQueue: reviews });
+    const host = await h.create("房主", trusted("u-host"), { bakaAntiCheat: true });
+    const guest = await h.join("猜题人", trusted("u-before"));
+    await h.configure(host, {});
+    await h.chooseSetter(host, host.id!);
+    await h.send(host, "cee.game.setAnswer", { characterId: 1, hints: [] });
+    for (const id of [3, 4]) {
+      await h.guess(guest, id);
+      h.advance(5_000);
+    }
+    const other = h.connect("新连接", trusted("u-after"));
+    await h.send(other, "cee.room.reconnect", {
+      roomId: "1234",
+      sessionToken: guest.token!,
+    });
+    await h.guess(other, 5);
+    h.advance(5_000);
+    await h.guess(other, 1);
+    expect(h.snapshot(host).phase).toBe("settled");
+    expect(reviews.reviews).toEqual([]);
+  });
+
   test("反作弊房里机器节奏的玩家进复核队列", async () => {
     const reviews = new InMemoryAntiCheatReviewQueue();
     await settledRound(trusted("u-two"), true, reviews, [5_000, 5_000, 5_000]);

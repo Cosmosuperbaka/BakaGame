@@ -144,22 +144,15 @@ export class CEERoomRecording {
     signals: ReadonlyMap<string, CEEGuessSignal>
   ): void {
     if (!isCEEAntiCheatRoom(room.settings) || signals.size === 0) return;
-    const ordered = new Map<string, CEEGuessSignal[]>();
+    const ordered: CEEGuessSignal[] = [];
     for (const guess of guesses) {
       const signal = signals.get(guess.id);
-      if (!signal) continue;
-      const list = ordered.get(signal.playerId) ?? [];
-      list.push({ ...signal, correct: guess.correct });
-      ordered.set(signal.playerId, list);
+      if (signal) ordered.push({ ...signal, correct: guess.correct });
     }
     const recordedAt = this.now();
     for (const review of ceeAntiCheatReviews(
       { roomId: room.id, roomCreatedAt: room.createdAt, roundNumber: room.roundNumber, recordedAt },
-      ordered,
-      (playerId) => {
-        const player = room.players.get(playerId);
-        return { name: player?.name ?? playerId, userId: player?.account?.userId ?? null };
-      }
+      ordered
     ))
       this.reviewQueue.add(review);
   }

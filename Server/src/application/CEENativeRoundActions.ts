@@ -158,6 +158,7 @@ export async function submitCEEGuess(
       ctx.state.recording.noteGuessSignal(room.id, {
         guessId: guess.id,
         playerId: guess.playerId,
+        playerName: guess.playerName,
         userId,
         attempts: unit.attempts,
         clientType,

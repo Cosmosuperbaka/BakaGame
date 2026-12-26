@@ -14,6 +14,7 @@ export type CEEGuessClientType = "web" | "desktop" | "mobile";
 export interface CEEGuessSignal {
   guessId: string;
   playerId: string;
+  playerName: string;
   /** 受理猜测时连接上的登录身份，仅供服务端归属复核。 */
   userId: string | null;
   /** 本局第几次猜测（队伍共享的次数，取提交时的值）。 */
@@ -164,7 +165,7 @@ export function ceeUnitFeatures(ordered: readonly CEEGuessSignal[]): CEEUnitFeat
     unmatchedSearches: ordered.filter(
       (signal) => signal.searchedAt !== null && !signal.searchMatched
     ).length,
-    firstGuessCorrect: ordered.length > 0 && ordered[0].correct,
+    firstGuessCorrect: ordered[0]?.attempts === 1 && ordered[0].correct,
   };
 }
 
@@ -187,7 +188,7 @@ export function scoreCEEAntiCheat(ordered: readonly CEEGuessSignal[]): CEESuspic
     score += 2;
     reasons.push(`未检索直接猜（${features.noSearchGuesses}/${features.guesses} 次）`);
   }
-  if (features.firstGuessCorrect && ordered.length > 0 && ordered[0].attempts === 1) {
+  if (features.firstGuessCorrect) {
     score += 1;
     reasons.push("首次猜测即命中");
   }
@@ -365,29 +366,35 @@ export class InMemoryAntiCheatReviewQueue
 }
 
 /**
- * 回合结算时按玩家逐条打分，只有反作弊房产生条目。
- * 返回的条目已经带上展示与复核所需的最小信息，调用方只管落库。
+ * 按提交时的席位和账号共同分组。用户在同一席位切换账号后，各自的节奏不能拼成一条记录。
+ * 玩家离场时仍保留原始归属，不用结算时的房间成员反推。
  */
 export function ceeAntiCheatReviews(
   context: Omit<
     CEEAntiCheatReviewInput,
     "playerId" | "playerName" | "userId" | "clientType" | "recordedAt"
   > & { recordedAt: number },
-  signalsByPlayer: ReadonlyMap<string, CEEGuessSignal[]>,
-  identityOf: (playerId: string) => { name: string; userId: string | null }
+  signals: readonly CEEGuessSignal[]
 ): CEEAntiCheatReview[] {
+  const byIdentity = new Map<string, CEEGuessSignal[]>();
+  for (const signal of signals) {
+    const key = JSON.stringify([signal.playerId, signal.userId]);
+    const held = byIdentity.get(key);
+    if (held) held.push(signal);
+    else byIdentity.set(key, [signal]);
+  }
   const reviews: CEEAntiCheatReview[] = [];
-  for (const [playerId, ordered] of signalsByPlayer) {
+  for (const ordered of byIdentity.values()) {
     if (ordered.length < CEE_REVIEW_MIN_GUESSES) continue;
     const { score, reasons, features } = scoreCEEAntiCheat(ordered);
     if (score < CEE_REVIEW_SCORE_THRESHOLD) continue;
-    const identity = identityOf(playerId);
+    const { playerId, playerName, userId, clientType } = ordered[ordered.length - 1];
     reviews.push({
       ...context,
       playerId,
-      playerName: identity.name,
-      userId: identity.userId,
-      clientType: ordered[ordered.length - 1].clientType,
+      playerName,
+      userId,
+      clientType,
       score,
       reasons,
       features,
