@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -25,6 +25,7 @@ import { gzipSync } from "node:zlib";
 
 const NEW_REV = "a".repeat(40);
 const OLD_REV = "b".repeat(40);
+// 场景之间只共享待清理目录列表。各自独占命令、状态和挂载树，场景内的每一步仍按顺序执行。
 const sandboxes: string[] = [];
 afterAll(() => {
   for (const dir of sandboxes) rmSync(dir, { recursive: true, force: true });
@@ -82,10 +83,10 @@ interface Scenario {
 
 /** 假命令：只记账、按场景文件应答，不碰真实的容器与仓库。 */
 const STUBS: Record<string, string> = {
-  sudo: `#!/usr/bin/env bash\nexec "$@"\n`,
-  timeout: `#!/usr/bin/env bash\nshift\nexec "$@"\n`,
-  sleep: `#!/usr/bin/env bash\nexit 0\n`,
-  git: `#!/usr/bin/env bash
+  sudo: `#!/bin/bash\nexec "$@"\n`,
+  timeout: `#!/bin/bash\nshift\nexec "$@"\n`,
+  sleep: `#!/bin/bash\nexit 0\n`,
+  git: `#!/bin/bash
 echo "git $*" >> "$FLOW_STATE/calls"
 case "$1" in
   rev-parse) if [ "$2" = "--verify" ]; then cat "$FLOW_STATE/accepted"; else cat "$FLOW_STATE/head"; fi ;;
@@ -102,7 +103,7 @@ case "$1" in
   *) : ;;
 esac
 `,
-  docker: `#!/usr/bin/env bash
+  docker: `#!/bin/bash
 # 容器里的 /app 就是挂载树 Server/：路径照这个关系映射回沙箱。
 map() {
   case "$1" in
@@ -118,7 +119,7 @@ case "$1" in
     ;;
   start)
     echo "docker start" >> "$FLOW_STATE/calls"
-    echo "start with $(cat "$FLOW_REPO/Server/node_modules/.flow-version" 2>/dev/null)" >> "$FLOW_STATE/calls"
+    echo "start with $(<"$FLOW_REPO/Server/node_modules/.flow-version")" >> "$FLOW_STATE/calls"
     echo true > "$FLOW_STATE/running"
     ;;
   run)
@@ -143,11 +144,11 @@ case "$1" in
     echo "docker restart" >> "$FLOW_STATE/calls"
     echo true > "$FLOW_STATE/running"
     # 记下重启那一刻挂着的是哪套依赖：只重启一次、而且是换好之后才重启。
-    echo "restart with $(cat "$FLOW_REPO/Server/node_modules/.flow-version" 2>/dev/null)" >> "$FLOW_STATE/calls"
+    echo "restart with $(<"$FLOW_REPO/Server/node_modules/.flow-version")" >> "$FLOW_STATE/calls"
     ;;
   logs) printf '%s\\n' '12:00:00 INFO 聊天 玩家小明说了一句话' '12:00:01 ERROR 启停 进程起不来了' ;;
   exec)
-    if [ "\${FLOW_ISOLATED:-false}" != true ] && [ "$(cat "$FLOW_STATE/running")" != true ]; then exit 90; fi
+    if [ "\${FLOW_ISOLATED:-false}" != true ] && [ "$(<"$FLOW_STATE/running")" != true ]; then exit 90; fi
     shift
     workdir=/app
     modules=/app/node_modules
@@ -178,7 +179,7 @@ case "$1" in
           config) echo "https://registry.example.com/" ;;
           ci)
             echo "docker exec npm ci $*" >> "$FLOW_STATE/calls"
-            [ "$(cat "$FLOW_STATE/install")" = ok ] || exit 1
+            [ "$(<"$FLOW_STATE/install")" = ok ] || exit 1
             mkdir -p "$(map "$workdir")/node_modules/.bin"
             echo new > "$(map "$workdir")/node_modules/.flow-version"
             ;;
@@ -187,7 +188,7 @@ case "$1" in
         ;;
       *)
         # 其余都是「bun 从 stdin 读脚本」：按脚本首行认是哪一个。
-        kind=$(head -n 1)
+        IFS= read -r kind || :
         echo "docker exec $kind" >> "$FLOW_STATE/calls"
         case "$kind" in
           *release*)
@@ -199,14 +200,14 @@ case "$1" in
             printf '{"revision":"%s"}\\n' "$commit"
             ;;
           *notify*) [ ! -f "$FLOW_STATE/notify-fails" ] ;;
-          *smoke*) [ "$(cat "$FLOW_STATE/smoke")" = ok ] ;;
+          *smoke*) [ "$(<"$FLOW_STATE/smoke")" = ok ] ;;
           *pins*)
             if [ "$(cat "$(map "$modules")/.flow-version" 2>/dev/null)" = new ]; then exit 0; fi
             echo "❌ 运行时依赖与 CI 获验的 npm 锁不符（$modules）" >&2
             exit 1
             ;;
           *probe*)
-            next=$(head -n 1 "$FLOW_STATE/probes" 2>/dev/null || true)
+            IFS= read -r next < "$FLOW_STATE/probes" || :
             if [ -n "$next" ]; then
               tail -n +2 "$FLOW_STATE/probes" > "$FLOW_STATE/probes.rest"
               mv -f "$FLOW_STATE/probes.rest" "$FLOW_STATE/probes"
@@ -238,13 +239,27 @@ for name; do
   fi
 done
 set --
+# 薄包装直接在当前 Bash 转发，避免 Git Bash 为每次调用多建一个进程。
+# PATH 里的同名桩仍然保留，子脚本另起 shell 或显式查找命令也只能用桩。
+sudo() { "$@"; }
+timeout() { shift; "$@"; }
+sleep() { :; }
 source "$script"
 `;
-  const requiredStubs = process.platform === "win32" ? ["git", "docker", "sudo"] : [];
-  return spawnSync("bash", ["-c", launch, "deploy-flow", bin, file, ...requiredStubs], {
-    encoding: "utf8",
-    timeout,
-    env,
+  const requiredStubs = Object.keys(STUBS);
+  return new Promise<{ status: number; stdout: string; stderr: string }>((resolve, reject) => {
+    execFile(
+      "bash",
+      ["-c", launch, "deploy-flow", bin, file, ...requiredStubs],
+      { encoding: "utf8", timeout, env },
+      (error, stdout, stderr) => {
+        if (error && (error.killed || error.signal || typeof error.code !== "number")) {
+          reject(new Error(`部署夹具中的 Bash 没有正常退出：${error.message}`, { cause: error }));
+          return;
+        }
+        resolve({ status: error ? Number(error.code) : 0, stdout, stderr });
+      }
+    );
   });
 };
 
@@ -344,7 +359,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       `${root}/upload.sh`,
       (await stepScript("Upload the npm runtime lock")).replaceAll("/BakaGame", repo)
     );
-    const upload = runScript(
+    const upload = await runScript(
       `${root}/upload.sh`,
       bin,
       {
@@ -368,7 +383,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       )
     );
     for (let i = 0; i < (scenario.prepare.runs ?? 1); i += 1) {
-      const prepare = runScript(
+      const prepare = await runScript(
         `${root}/prepare.sh`,
         bin,
         {
@@ -389,7 +404,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     repo
   );
   writeFileSync(`${root}/deploy.sh`, script);
-  const run = runScript(
+  const run = await runScript(
     `${root}/deploy.sh`,
     bin,
     {
@@ -438,7 +453,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
 
 const count = (calls: string[], call: string) => calls.filter((line) => line === call).length;
 
-describe("部署脚本在沙箱里真正执行", () => {
+describe.concurrent("部署脚本在沙箱里真正执行", () => {
   test("延迟的依赖推送、后继推送与回滚裁决按已验收修订落地", async () => {
     const middle = "c".repeat(40);
     const base = { running: true, head: OLD_REV, pins: "ok", probes: [] } as const;
@@ -563,7 +578,7 @@ describe("部署脚本在沙箱里真正执行", () => {
   }, 120_000);
 });
 
-describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
+describe.concurrent("获验锁单独上传后，部署脚本按 sha 认领", () => {
   // 生产容器重启不装依赖，假 docker 的重启也不改依赖核对的结果：锁落到挂载树不等于装进了容器。
   test("锁送达、依赖已装好：锁落到挂载树，重启前后两次核对都通过", async () => {
     const run = await runDeploy({
@@ -651,7 +666,7 @@ describe("获验锁单独上传后，部署脚本按 sha 认领", () => {
   }, 120_000);
 });
 
-describe("直接依赖有变化：部署前一步按获验锁备好新树，部署在重启前换上", () => {
+describe.concurrent("直接依赖有变化：部署前一步按获验锁备好新树，部署在重启前换上", () => {
   const LOCK = { uploaded: "verified", hadPrevious: true } as const;
 
   test("直接依赖不变但锁内传递版本变化：换树后探针失败恢复旧树与旧锁", async () => {
