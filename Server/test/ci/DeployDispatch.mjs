@@ -192,7 +192,7 @@ test("获验依赖锁的导出、上传、下载与远端准备失败会阻断�
     assert.equal(step.if, undefined);
     return step;
   };
-  required(job("server").steps, "Export the npm-compatible runtime lock");
+  required(job("server").steps, "Run server coverage and export the npm-compatible runtime lock");
   const upload = required(job("server").steps, "Upload npm runtime lock");
   assert.equal(upload.with["if-no-files-found"], "error");
   const download = required(steps, "Fetch the verified npm runtime lock");

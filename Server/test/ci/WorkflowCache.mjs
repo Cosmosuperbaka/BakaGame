@@ -7,8 +7,8 @@ test("字体缓存只由一个作业写入，所有消费者在独立构建前�
   for (const [job, build] of [
     ["client", "Build client"],
     ["android", "Build client assets"],
-    ["e2e", "Run Playwright E2E tests"],
-    ["storybook", "Build Storybook"],
+    ["e2e", "Build isolated client and install Chromium"],
+    ["storybook", "Build Storybook and install Chromium"],
   ]) {
     const steps = stepsOf(job);
     const caches = steps.filter(

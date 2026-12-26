@@ -219,28 +219,30 @@ jobs:
       # - 构建工具链版本一致性（Gradle wrapper↔Setup Gradle↔AGP 支持范围、e2e 的 bun↔工作区 pin、
       #   Node 主版本↔engines 下界、打包 CLI↔tauri crate）：这些值各写在两个以上文件里，
       #   漂移的后果是本地那条构建路径不可用而 CI 全绿，所以由代码核对，不靠文档表格。
-      - name: Verify workflow gates
-        run: pnpm --filter server test:ci
+      - name: Verify workflow gates, types and server lint
+        run: |
+          set -euo pipefail
+          pnpm --filter server test:ci & gates=$!
+          pnpm --filter server check & types=$!
+          status=0
+          pnpm --filter server lint || status=$?
+          wait "$types" || status=$?
+          wait "$gates" || status=$?
+          exit "$status"
 
-      - name: Type check server
-        run: pnpm --filter server check
+      # 依赖锁只读安装后的版本，在自己的临时目录里解析。两个进程都成功才能上传。
+      - name: Run server coverage and export the npm-compatible runtime lock
+        run: |
+          set -euo pipefail
+          node Server/scripts/ExportNpmLock.mjs --out Server/build/server-npm-lock.json & lock=$!
+          status=0
+          pnpm --filter server test:coverage || status=$?
+          wait "$lock" || status=$?
+          exit "$status"
 
-      - name: Lint server
-        run: pnpm --filter server lint
-
-      - name: Run server tests with coverage
-        run: pnpm --filter server test:coverage
-
-      # 冒烟走工作区固定版 bun（devDependency 钉的 1.4.2，与测试链、生产容器同一枚）：
-      # pnpm 化后作业里不再有 Setup Bun，裸 `bun` 不在 PATH 上会以 127 直接退出。
+      # 冒烟与单测使用工作区同一版本的 Bun，单测释放隔离服务后再启动。
       - name: Smoke test production server
         run: pnpm --filter server exec bun --no-env-file run scripts/IsolatedSmoke.ts
-
-      # 生产运行时依赖由 npm 安装（见 Server/.npmrc），而 CI 的解析权威是根 pnpm-lock.yaml，
-      # 两条路径并存时线上装到的可能与获验那套不同。这一步用 CI 已解析出的直接依赖版本喂
-      # npm 自己生成一份可 `npm ci` 的锁，作为构件供镜像构建消费（见 Agents/Deployment.md §8）。
-      - name: Export the npm-compatible runtime lock
-        run: node Server/scripts/ExportNpmLock.mjs --out Server/build/server-npm-lock.json
 
       - name: Upload npm runtime lock
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -435,15 +437,16 @@ jobs:
         uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with: *font-cache
 
-      # 组件截图工具的构建冒烟：故事随组件改动失效时在 CI 暴露。
-      - name: Build Storybook
-        run: pnpm --filter client build-storybook
-
-      # 构建只证明故事能编译，渲染报错、play 失败与空渲染要真浏览器跑一遍才看得见。
-      # 浏览器与 e2e 作业用同一个办法装（同一枚 Playwright 的 chromium），不另起一套。
-      - name: Install Playwright browsers
+      # 浏览器安装和静态构建互不依赖，两者都成功后再逐个运行故事。
+      - name: Build Storybook and install Chromium
         working-directory: Client
-        run: pnpm exec playwright install --with-deps --only-shell chromium
+        run: |
+          set -euo pipefail
+          pnpm exec playwright install --with-deps --only-shell chromium & install=$!
+          status=0
+          pnpm run build-storybook || status=$?
+          wait "$install" || status=$?
+          exit "$status"
 
       - name: Check Storybook story health
         run: pnpm --filter client storybook:health --shard ${{ matrix.shard }}/2
@@ -1365,12 +1368,19 @@ jobs:
         uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with: *font-cache
 
-      - name: Install Playwright browsers
+      - name: Build isolated client and install Chromium
         working-directory: Client
-        run: pnpm exec playwright install --with-deps --only-shell chromium
+        run: |
+          set -euo pipefail
+          pnpm exec playwright install --with-deps --only-shell chromium & install=$!
+          status=0
+          node scripts/e2e-build.mjs || status=$?
+          wait "$install" || status=$?
+          exit "$status"
 
       - name: Run Playwright E2E tests
-        run: pnpm --filter client test:e2e
+        working-directory: Client
+        run: pnpm exec playwright test --config e2e/All.config.ts
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
