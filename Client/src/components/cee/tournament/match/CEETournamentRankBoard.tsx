@@ -13,12 +13,18 @@ function Row({
   match,
   side,
   brief,
+  opening,
+  showScore,
 }: {
   match: CEETournamentMatchView;
   side: LiveSide;
   brief: boolean;
+  opening: boolean;
+  showScore: boolean;
 }) {
   const { rank, name, own, won, matchPoint, extra, score, hits, members, absent } = side;
+  const memberList = members.map(({ label }) => label).join("、");
+  const note = opening ? memberList : `${memberList ? `${memberList} · ` : ""}猜中 ${hits} 题`;
   return (
     <motion.li
       layout="position"
@@ -29,7 +35,7 @@ function Row({
         <span aria-hidden="true" className="absolute inset-y-1 left-0 w-0.5 bg-primary" />
       ) : null}
       <span className="font-serif text-lg font-semibold text-muted-foreground tabular-nums">
-        {rank}
+        {opening ? null : rank}
       </span>
       <span className="min-w-0">
         <span className="flex min-w-0 items-center gap-1.5">
@@ -54,25 +60,28 @@ function Row({
             </Badge>
           ) : null}
         </span>
-        {brief ? null : (
+        {!brief && note ? (
           <span className="cee-rank-note block truncate text-xs text-muted-foreground tabular-nums">
-            {members.length ? `${members.map(({ label }) => label).join("、")} · ` : ""}猜中 {hits}{" "}
-            题
+            {note}
           </span>
-        )}
+        ) : null}
       </span>
       <CEETournamentSideProgress match={match} side={side} brief={brief} />
       <span className="flex flex-col items-end">
-        <span
-          className={cn(
-            "cee-rank-score font-serif font-semibold tabular-nums",
-            won === false && "text-muted-foreground"
-          )}
-        >
-          <AnimatedNumber value={score} gain="before" />
-        </span>
-        {extra !== null ? (
-          <span className="font-ui text-xs text-muted-foreground tabular-nums">加赛 {extra}</span>
+        {showScore ? (
+          <>
+            <span
+              className={cn(
+                "cee-rank-score font-serif font-semibold tabular-nums",
+                won === false && "text-muted-foreground"
+              )}
+            >
+              <AnimatedNumber value={score} gain="before" />
+            </span>
+            {extra !== null ? (
+              <span className="font-ui text-xs text-muted-foreground tabular-nums">加赛 {extra}</span>
+            ) : null}
+          </>
         ) : null}
       </span>
     </motion.li>
@@ -93,17 +102,20 @@ export function CEETournamentRankBoard({
   /** 直播画面不滚动，人多了每方只排一行。 */
   screen: boolean;
 }) {
-  const cut = rankCut(sides, match.board);
+  const opening = !match.question && !match.result;
+  const showScore = !opening || sides.some((side) => side.score !== 0);
+  const cut = rankCut(sides, match);
   const crowded = screen && sides.length > CROWDED;
   return (
     <ol
       className="cee-ranks py-1"
+      data-opening={opening || undefined}
       data-crowded={crowded || undefined}
       style={{ "--cee-rank-count": sides.length } as CSSProperties}
     >
       {sides.map((side, index) => (
         <Fragment key={side.entrantId}>
-          <Row match={match} side={side} brief={crowded} />
+          <Row match={match} side={side} brief={crowded} opening={opening} showScore={showScore} />
           {index + 1 === cut?.after ? (
             <li className="cee-cut px-4 font-ui text-xs text-muted-foreground tabular-nums">
               {cut.text}

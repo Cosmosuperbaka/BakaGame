@@ -140,13 +140,16 @@ export function liveSides(match: CEETournamentMatchView): LiveSide[] {
 
 /**
  * 名次线画在第几行下面、写什么。并列的几方跨在线上时画到整组并列之后，写明是几方并列：
- * 分数一样的两方中间不能穿过去一条「谁获胜」的线。
+ * 分数一样的两方中间不能穿过去一条「谁获胜」的线。还没开打，或首题尚未结算且各方均为 0 分时不画。
  */
 export function rankCut(
   sides: readonly LiveSide[],
-  { cuts: [line] }: CEETournamentMatchView["board"]
+  { board, question, result }: Pick<CEETournamentMatchView, "board" | "question" | "result">
 ): { after: number; text: string } | null {
+  const [line] = board.cuts;
   if (line === undefined) return null;
+  if (!question && !result) return null;
+  if (!result && board.questions === 0 && sides.every((side) => side.score === 0)) return null;
   const text = line === 1 ? "第一名获胜" : `前 ${line} 名胜出`;
   const { rank } = sides[line - 1]!;
   const places = sides.map((side) => side.rank);

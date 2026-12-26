@@ -109,6 +109,25 @@ export const 选手的客户端过低: Story = playing("web", (match) => ({
   clientIssue: "outdated",
 }));
 export const 裁判还没开题: Story = playing("beforeReferee");
+export const 混战还没开打: Story = playing("brawl", (match) => ({
+  ...match,
+  phase: "before",
+  question: null,
+  result: null,
+  seats: match.seats.map((seat) => ({ ...seat, online: false })),
+  board: {
+    ...match.board,
+    cuts: [1],
+    questions: 0,
+    rows: match.board.rows.map((row) => ({
+      ...row,
+      score: 0,
+      hits: 0,
+      rank: 1,
+      matchPoint: false,
+    })),
+  },
+}));
 export const 裁判主持混战: Story = playing("brawlReferee");
 export const 裁判答题中: Story = playing("referee");
 export const 裁判暂停中: Story = playing("pausedReferee");

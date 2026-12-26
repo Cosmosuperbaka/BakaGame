@@ -47,3 +47,41 @@ it("混战写还有几方在猜；回放放到都答完、还没揭晓的那一�
   expect(board).toHaveTextContent("都答完了");
   expect(board).not.toHaveTextContent("0 方");
 });
+
+it("混战还没开打时不显示假名次、猜中 0 题、并列第一和无意义 0 分，保留成员与到场状态", () => {
+  const base = matchScene("brawl");
+  const unstarted = (scores: number[]): CEETournamentMatchView => ({
+    ...base,
+    phase: "before",
+    question: null,
+    result: null,
+    seats: base.seats.map((seat) => ({ ...seat, online: false })),
+    board: {
+      ...base.board,
+      cuts: [1],
+      questions: 0,
+      rows: base.board.rows.map((row, index) => ({
+        ...row,
+        score: scores[index] ?? 0,
+        hits: 0,
+        rank: 1,
+        matchPoint: false,
+      })),
+    },
+  });
+
+  const board = show(unstarted([0, 0, 0, 0]));
+  expect(board).not.toHaveTextContent("并列第 1");
+  expect(board).not.toHaveTextContent("第一名获胜");
+  expect(board).not.toHaveTextContent("猜中 0 题");
+  expect(board.querySelector(".cee-rank-score")).toBeNull();
+  expect(board.querySelector(".cee-ranks")).toHaveAttribute("data-opening");
+  expect(board).toHaveTextContent("还没到场");
+  for (const { name } of base.entrants) expect(board).toHaveTextContent(name);
+
+  document.body.replaceChildren();
+  const withHeadStart = show(unstarted([10, 0, 0, 0]));
+  expect(withHeadStart).not.toHaveTextContent("并列第 1");
+  expect(withHeadStart).not.toHaveTextContent("第一名获胜");
+  expect(withHeadStart).toHaveTextContent("10");
+});

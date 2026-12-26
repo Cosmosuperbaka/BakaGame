@@ -108,13 +108,54 @@ describe("比分板的每一行", () => {
           })),
         },
       };
-      return rankCut(liveSides(ranked), ranked.board);
+      return rankCut(liveSides(ranked), ranked);
     };
     expect(scored([9, 7, 5, 3], [1])).toEqual({ after: 1, text: "第一名获胜" });
     expect(scored([9, 7, 5, 3], [2])).toEqual({ after: 2, text: "前 2 名胜出" });
     expect(scored([9, 7, 7, 3], [2])).toEqual({ after: 3, text: "前 2 名胜出 · 2 方并列第 2" });
     expect(scored([0, 0, 0, 0], [1])).toEqual({ after: 4, text: "第一名获胜 · 4 方并列第 1" });
     expect(scored([9, 7, 5, 3], [])).toBeNull();
+
+    const makeMatch = (
+      scores: number[],
+      questions: number,
+      patch: Partial<CEETournamentMatchView> = {}
+    ): CEETournamentMatchView => {
+      const base = crowded(matchScene("clock", NOW), scores.length);
+      return {
+        ...base,
+        ...patch,
+        board: {
+          ...base.board,
+          cuts: [1],
+          questions,
+          rows: base.board.rows.map((row, index) => ({
+            ...row,
+            score: scores[index]!,
+            rank: 1 + scores.filter((score) => score > scores[index]!).length,
+          })),
+        },
+      };
+    };
+    // 还没开打（无论是否带开局分）都不画名次线。
+    const unstartedZero = makeMatch([0, 0, 0], 0, { question: null, result: null });
+    expect(rankCut(liveSides(unstartedZero), unstartedZero)).toBeNull();
+    const unstartedHead = makeMatch([10, 0, 0], 0, { question: null, result: null });
+    expect(rankCut(liveSides(unstartedHead), unstartedHead)).toBeNull();
+
+    // 首题作答中尚未结算：全 0 分不画，带开局分时正常画。
+    const firstZero = makeMatch([0, 0, 0], 0, { result: null });
+    expect(rankCut(liveSides(firstZero), firstZero)).toBeNull();
+    const firstHead = makeMatch([10, 0, 0], 0, { result: null });
+    expect(rankCut(liveSides(firstHead), firstHead)).toEqual({ after: 1, text: "第一名获胜" });
+
+    // 未开题直接裁定仍有赛果，照常画名次线。
+    const awarded = finished(
+      makeMatch([0, 0, 0], 0, { question: null }),
+      makeMatch([0, 0, 0], 0).entrants.map(({ id }) => [id]),
+      "弃赛"
+    );
+    expect(rankCut(liveSides(awarded), awarded)).toEqual({ after: 1, text: "第一名获胜" });
   });
 
   it("只在比赛中点名掉线的人，整方都不在时只写队名", () => {

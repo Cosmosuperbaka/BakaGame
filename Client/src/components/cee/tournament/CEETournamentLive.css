@@ -270,6 +270,19 @@
   padding-block: 0;
 }
 
+/* 还没开打：还没有名次，左列让给队名；没带开局分时也不摆一列 0。 */
+.cee-ranks[data-opening] .cee-rank {
+  grid-template: "name score" auto "side score" auto / minmax(0, 1fr) auto;
+}
+
+.cee-board .cee-ranks[data-opening][data-crowded] .cee-rank {
+  grid-template: "name side score" auto / minmax(0, 1fr) auto auto;
+}
+
+.cee-ranks[data-opening] .cee-rank > :nth-last-child(4) {
+  display: none;
+}
+
 .cee-board .cee-ranks[data-crowded] .cee-side {
   flex-wrap: nowrap;
   font-size: calc(var(--cee-rank-name) * 0.75);
