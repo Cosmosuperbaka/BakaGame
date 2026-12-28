@@ -36,13 +36,13 @@ export function selectCEEExtraTags(
   }));
 }
 
-/** 出题筛选按第一项，登场作品筛选按原版 includes 的先后顺序。 */
-export function resolveCEESubjectTypes(tags: string[], forPicking = false): number[] {
-  const selected = forPicking ? tags.slice(0, 1) : tags;
-  if (selected.includes("游戏") || (forPicking && selected.includes("Galgame"))) return [4];
-  if (selected.includes("书籍")) return [1];
-  if (selected.includes("三次元")) return [6];
-  if (selected.includes("全部")) return [1, 2, 4, 6];
+/** 抽题和登场共用首项作品分类，后两项来源、题材不改变作品类型。 */
+export function resolveCEESubjectTypes(tags: string[]): number[] {
+  const category = tags[0];
+  if (category === "游戏" || category === "Galgame") return [4];
+  if (category === "书籍") return [1];
+  if (category === "三次元") return [6];
+  if (category === "全部") return [1, 2, 4, 6];
   return [2];
 }
 

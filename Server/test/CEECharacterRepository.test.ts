@@ -190,6 +190,30 @@ describe("CEE 本地角色资料", () => {
     expect(music.subjectTags).toEqual(["音乐"]);
   });
 
+  test("Galgame 抽到跨媒体角色时，登场、年份、评分和标签都取游戏", async () => {
+    const { repository } = create();
+    const game = {
+      ...settings(),
+      startYear: 2021,
+      endYear: 2021,
+      useSubjectPerYear: true,
+      metaTags: ["Galgame", "", ""],
+      mainCharacterOnly: false,
+    };
+    // 作品 11 的第二位候选也在动画 10 和书籍 12 登场。
+    const rolls = [0, 0, 0, 0.99];
+    const answer = await repository.chooseRandomCharacter(game, () => rolls.shift()!);
+    expect(answer.id).toBe(1);
+    expect(answer.appearances.map((item) => item.id)).toEqual([11]);
+    expect(answer).toMatchObject({
+      earliestAppearance: 2021,
+      latestAppearance: 2021,
+      highestRating: 9,
+      subjectTags: ["冒险", "游戏改"],
+    });
+    expect(await repository.getCharacter(1, game)).toEqual(answer);
+  });
+
   test("热度先选作品再按主配角规则选角色，额外作品和年榜独立生效", async () => {
     const { repository } = create();
     expect((await repository.chooseRandomCharacter(settings(), () => 0)).id).toBe(1);

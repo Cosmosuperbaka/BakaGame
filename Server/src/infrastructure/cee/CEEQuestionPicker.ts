@@ -87,7 +87,7 @@ export class CEEQuestionPicker {
    * 两边的「哪些作品算主角作品」迟早会分叉。
    */
   private heatPoolSubjectIds(settings: CEESettings, year: number, endYear: number): number[] {
-    const types = resolveCEESubjectTypes(settings.metaTags, true);
+    const types = resolveCEESubjectTypes(settings.metaTags);
     const tags = subjectMetaTags(settings.metaTags);
     const endDate = `${settings.useSubjectPerYear ? year + 1 : endYear + 1}-01-01`;
     const rows = this.db
