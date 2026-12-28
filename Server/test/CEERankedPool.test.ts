@@ -21,16 +21,10 @@ import type { CEERankedPool } from "../src/application/CEERankedPool";
 const now = Date.UTC(2026, 0, 1);
 const dayMs = 86_400_000;
 
-/**
- * 排位形态的夹具设置：d1 档，窗口收到 2023—2026。
- *
- * 收窄到 2023 起是为了躲开「空角色作品 17」—— 它在热度榜里但抽不出角色，
- * 落在窗口内会让 `chooseRandomCharacter` 随机抛 `CEE_NO_CHARACTER`，
- * 覆盖用例就变成在测异常而不是测集合。
- */
+/** 窗口包括空角色作品 17，验证实际出题和排位权重都会跳过它。 */
 const rankedSettings = () => ({
   ...createCEERankedSettings(ceeRankedTier("d1"), 2026),
-  startYear: 2023,
+  startYear: 2022,
   endYear: 2026,
 });
 
@@ -174,7 +168,7 @@ test("非排位形态的设置一律拒绝", async () => {
   }
 });
 
-test("热度榜抽取顺序与重构前一致：同热度按编号、越界下标改在候选内随机", async () => {
+test("热度榜按名次截断，实际可出题的作品不足 N 时只在可用作品中抽取", async () => {
   const { repository } = createRepository();
   try {
     // topNSubjects=1 时热度榜只剩作品 10（排位夹具热度更低），落点仍是主角 1
@@ -195,12 +189,12 @@ test("热度榜抽取顺序与重构前一致：同热度按编号、越界下�
         )
       ).id
     ).toBe(6);
-    // 下标 19 越界（候选只有 5 部）改在候选内随机：第二次 roll 定作品（21），第三次定主角（8）
+    // 前 20 名中只有 4 部能出题；第二次 roll 定作品（21），第三次定主角（8）。
     expect(
       (
         await repository.chooseRandomCharacter(
           { ...rankedSettings(), startYear: 2010, topNSubjects: 20 },
-          scripted([0.95, 0.41, 0])
+          scripted([0.95, 0.51, 0])
         )
       ).id
     ).toBe(8);

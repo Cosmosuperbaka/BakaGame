@@ -253,6 +253,132 @@ describe("CEE 本地角色资料", () => {
     ).rejects.toMatchObject({ code: "CEE_NO_SUBJECT" });
   });
 
+  test("总榜和年榜都先截取前 N，榜首无主角时不拿榜外作品补位", async () => {
+    const { repository, dbPath } = create();
+    const db = new Database(dbPath);
+    try {
+      // 2020 年热度顺序为 17（仅配角）、10、18。
+      db.exec(`UPDATE subjects SET date='2020-02-01',heat=2000 WHERE id=17;
+        INSERT INTO character_subject_relations VALUES (2,17,2,0)`);
+    } finally {
+      db.close();
+    }
+    for (const useSubjectPerYear of [false, true]) {
+      const scope = { ...settings(), startYear: 2020, endYear: 2020, useSubjectPerYear };
+      await expect(repository.chooseRandomCharacter(scope, () => 0)).rejects.toMatchObject({
+        code: "CEE_NO_CHARACTER",
+      });
+      for (const roll of [0, 0.99]) {
+        const answer = await repository.chooseRandomCharacter(
+          { ...scope, topNSubjects: 2 },
+          () => roll
+        );
+        expect(answer.id).toBe(1);
+      }
+      const supporting = await repository.chooseRandomCharacter(
+        { ...scope, mainCharacterOnly: false, characterNum: 1 },
+        () => 0
+      );
+      expect(supporting.id).toBe(2);
+    }
+  });
+
+  test("年榜在有题年份间等概率，再在当年可用作品间等概率", async () => {
+    const { repository } = create();
+    const scope = {
+      ...settings(),
+      startYear: 2020,
+      endYear: 2023,
+      useSubjectPerYear: true,
+      topNSubjects: 20,
+    };
+    // 2020 有两部，2021 没有动画，2022 唯一的动画无角色，2023 有一部、三位主角。
+    // 穷举等宽随机区间：首次四选一，余下最多三选一或二选一，选作品最多二选一。
+    const groups = [[1], [5], [6, 7, 8]];
+    const counts = [0, 0, 0];
+    for (let first = 0; first < 4; first++) {
+      for (let second = 0; second < 6; second++) {
+        for (const third of [0.25, 0.75]) {
+          for (const fourth of [0.25, 0.75]) {
+            const rolls = [(first + 0.5) / 4, 0, (second + 0.5) / 6, third, fourth, 0];
+            const answer = await repository.chooseRandomCharacter(scope, () => rolls.shift()!);
+            const group = groups.findIndex((ids) => ids.includes(answer.id));
+            expect(group).toBeGreaterThanOrEqual(0);
+            counts[group]++;
+          }
+        }
+      }
+    }
+    expect(counts).toEqual([24, 24, 48]);
+  });
+
+  test("无效追加作品不阻断原榜，原榜全空时只允许显式追加的可用作品", async () => {
+    const { repository } = create();
+    for (const useSubjectPerYear of [false, true]) {
+      const scope = {
+        ...settings(),
+        startYear: 2020,
+        endYear: 2022,
+        useSubjectPerYear,
+        addedSubjects: [15, 999, 17],
+      };
+      expect((await repository.chooseRandomCharacter(scope, () => 0.99)).id).toBe(1);
+      const empty = { ...scope, startYear: 2021 };
+      await expect(repository.chooseRandomCharacter(empty, () => 0)).rejects.toMatchObject({
+        code: "CEE_NO_CHARACTER",
+      });
+      const withGame = { ...empty, addedSubjects: [17, 11] };
+      expect((await repository.chooseRandomCharacter(withGame, () => 0)).id).toBe(3);
+    }
+  });
+
+  test("本地不可用、主角超限和没有作品保留不同错误，仍有合格作品时继续出题", async () => {
+    const { repository, dbPath } = create();
+    const db = new Database(dbPath);
+    try {
+      db.exec(`WITH RECURSIVE ids(n) AS (VALUES (100) UNION ALL SELECT n+1 FROM ids WHERE n<2100)
+        INSERT INTO characters SELECT n,1,'角色','角色','?','[]','',0,0 FROM ids;
+        INSERT INTO character_subject_relations SELECT id,17,1,id FROM characters WHERE id>=100;
+        UPDATE subjects SET heat=2000 WHERE id=17`);
+    } finally {
+      db.close();
+    }
+    const scope = { ...settings(), startYear: 2022, endYear: 2023 };
+    await expect(repository.chooseRandomCharacter(scope)).rejects.toMatchObject({
+      code: "CEE_SUBJECT_TOO_LARGE",
+    });
+    const playable = { ...scope, topNSubjects: 2 };
+    expect((await repository.chooseRandomCharacter(playable, () => 0)).id).toBe(6);
+    expect(
+      (await repository.listRankedCandidates(playable)).map((row) => row.character.id)
+    ).toEqual([6, 7, 8]);
+    const empty = { ...scope, startYear: 2021, endYear: 2021 };
+    await expect(repository.chooseRandomCharacter(empty)).rejects.toMatchObject({
+      code: "CEE_NO_SUBJECT",
+    });
+    await expect(
+      repository.chooseRandomCharacter({ ...empty, addedSubjects: [999, 15] })
+    ).rejects.toMatchObject({
+      code: "CEE_SUBJECT_NOT_FOUND",
+    });
+  });
+
+  test("未经协议校验的榜单和角色数量不能扩大查询范围", async () => {
+    const { repository } = create();
+    for (const override of [
+      { topNSubjects: -1 },
+      { topNSubjects: 1001 },
+      { mainCharacterOnly: false, characterNum: -1 },
+      { addedSubjects: Array<number>(501).fill(10) },
+    ]) {
+      await expect(
+        repository.chooseRandomCharacter({ ...settings(), ...override })
+      ).rejects.toMatchObject({
+        code: "INVALID_SETTINGS",
+      });
+    }
+  });
+
   test("目录只在显式导入时联网，完整分页落库后抽题且报告缺失作品", async () => {
     const requested: number[] = [];
     const { repository, dbPath, enrichmentPath } = create({
@@ -261,8 +387,8 @@ describe("CEE 本地角色资料", () => {
         const offset = Number(new URL(requestUrlText(input)).searchParams.get("offset"));
         requested.push(offset);
         return Response.json({
-          total: 3,
-          data: offset === 0 ? [{ id: 11 }, { id: 999 }] : [{ id: 15 }],
+          total: 4,
+          data: offset === 0 ? [{ id: 17 }, { id: 11 }] : [{ id: 999 }, { id: 15 }],
         });
       },
     });
@@ -272,12 +398,20 @@ describe("CEE 本地角色资料", () => {
     });
     expect(await repository.importDirectory(8)).toEqual({
       id: 8,
-      subjectIds: [11],
+      subjectIds: [17, 11],
       missingSubjectIds: [999, 15],
       importedAt: now,
     });
     expect(requested).toEqual([0, 2]);
     expect((await repository.chooseRandomCharacter(configuration, () => 0)).id).toBe(3);
+    expect(
+      (
+        await repository.chooseRandomCharacter(
+          { ...configuration, addedSubjects: [17] },
+          () => 0.99
+        )
+      ).id
+    ).toBe(3);
     const reopened = new CEECharacterRepository({ dbPath, enrichmentPath, now: () => now });
     try {
       expect((await reopened.chooseRandomCharacter(configuration, () => 0)).id).toBe(3);

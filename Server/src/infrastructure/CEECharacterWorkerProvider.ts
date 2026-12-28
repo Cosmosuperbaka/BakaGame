@@ -12,6 +12,7 @@ import {
   type CEERankedTierId,
 } from "../shared/CEERankedValues";
 import { beijingDay } from "../domain/BeijingDay";
+import { SUBJECT_YEAR_BOUNDS } from "../shared/SettingBounds";
 import type { CEERankedPool, CEERankedPoolProvider } from "../application/CEERankedPool";
 import type { ReplayCharacterSource } from "../application/ReplayCharacters";
 import type { CEEDataProvider, CEERawCharacter } from "./CEEData";
@@ -101,10 +102,17 @@ export class CEECharacterWorkerProvider
     random = Math.random
   ): Promise<CEECharacterView> {
     await this.ready;
+    // 年榜最坏会逐年排空，另留三次给追加作品分支、作品和角色。原版房的年份也要限制长度。
+    const years =
+      settings.useSubjectPerYear && !settings.useIndex
+        ? Math.min(settings.endYear, SUBJECT_YEAR_BOUNDS.max) -
+          Math.max(settings.startYear, SUBJECT_YEAR_BOUNDS.min) +
+          1
+        : 1;
     return this.client.request({
       method: "cee.chooseRandomCharacter",
       settings,
-      rolls: Array.from({ length: 4 }, () => random()),
+      rolls: Array.from({ length: Math.max(1, years) + 3 }, () => random()),
     }) as Promise<CEECharacterView>;
   }
   /**
