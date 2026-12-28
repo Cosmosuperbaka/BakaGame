@@ -381,6 +381,29 @@ describe("CEE 比赛线索设置", () => {
 });
 
 describe("CEE 设置字段的数值界限", () => {
+  it("年榜说明跟随热度上限，使用目录时暂停年榜并保留原选择", async () => {
+    const user = userEvent.setup();
+    const settings = base({ useSubjectPerYear: true, topNSubjects: 35 });
+    inRoom(settings);
+    render(panel(settings, { waiting: false }));
+    await user.click(screen.getByRole("button", { name: /题目设置/ }));
+    const annual = screen.getByRole("switch", { name: "按年榜抽题" });
+    const directory = screen.getByRole("switch", { name: "使用 Bangumi 目录" });
+    expect(annual).toHaveAccessibleDescription(/有题的年份.*当年热度前35部/);
+    const top = screen.getByRole("spinbutton", { name: "热度前几部" });
+    await user.clear(top);
+    await user.type(top, "15");
+    await user.tab();
+    expect(annual).toHaveAccessibleDescription(/当年热度前15部/);
+    await user.click(directory);
+    expect(annual).toBeDisabled();
+    expect(annual).toHaveAccessibleDescription(/年榜设置不生效/);
+    await user.click(directory);
+    expect(annual).toBeEnabled();
+    expect(annual).toBeChecked();
+    expect(annual).toHaveAccessibleDescription(/当年热度前15部/);
+  });
+
   it("热度前几部、每部候选角色数与年份范围都取共享契约的界限", async () => {
     const user = userEvent.setup();
     inRoom(base());

@@ -51,7 +51,7 @@ export function CEEQuestionScopeFields({
       <SettingsSection title="抽题范围" icon={Filter}>
         <SettingSwitchRow
           label="使用 Bangumi 目录"
-          description="开启后只从目录中的作品出题，年份与热度范围不再生效。"
+          description="从已同步的目录和追加作品中抽题，忽略年份和热度排名。"
           checked={values.useIndex}
           onCheckedChange={(value) => onPatch({ useIndex: value })}
         />
@@ -83,6 +83,11 @@ export function CEEQuestionScopeFields({
         </SettingReveal>
         <SettingYearRange
           label="年份范围"
+          description={
+            scopedByDirectory
+              ? undefined
+              : "按作品上映年份筛选。角色的最早、最晚登场可能超出这个范围。"
+          }
           start={values.startYear}
           end={values.endYear}
           minimum={SUBJECT_YEAR_BOUNDS.min}
@@ -104,7 +109,12 @@ export function CEEQuestionScopeFields({
         />
         <SettingSwitchRow
           label="按年榜抽题"
-          description="每年各取热度前几部，而不是整段年份合并排名。"
+          description={
+            scopedByDirectory
+              ? "使用目录时，年榜设置不生效。"
+              : `先等概率抽有题的年份，再从当年热度前${values.topNSubjects}部中等概率抽有候选角色的作品。关闭时按整段年份的总榜抽题。`
+          }
+          disabled={scopedByDirectory}
           checked={values.useSubjectPerYear}
           onCheckedChange={(value) => onPatch({ useSubjectPerYear: value })}
         />
