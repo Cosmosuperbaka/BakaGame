@@ -266,7 +266,7 @@ export async function supplementAnswer(
 ): Promise<CEECharacterView> {
   const key = session.roundKey;
   if (!session.answer) throw new AppError("CEE_ROUND_CHANGED", "本局状态已变化");
-  const answer = await roundData(ctx, session).supplement(session.answer);
+  const answer = await roundData(ctx, session).supplementAnswer();
   if (!isCurrentRound(ctx, session, key)) throw new AppError("CEE_ROUND_CHANGED", "本局状态已变化");
   session.answer = answer;
   if (session.roundSummary) session.roundSummary.answer = answer;

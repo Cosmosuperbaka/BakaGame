@@ -48,7 +48,8 @@ describe("原版协议转换", () => {
       animeVAs: ["声优"],
       metaTags: ["科幻", "校园", "眼镜", "声优"],
     };
-    const view = decodeOriginalCharacter(remote, "fixture-key");
+    const { view, missingCharacterTags } = decodeOriginalCharacter(remote, "fixture-key");
+    expect(missingCharacterTags).toBe(false);
     expect(view.highestRating).toBe(8.8);
     expect(view.popularity).toBe(123);
     expect(view.characterTags).toEqual(["眼镜"]);
@@ -56,7 +57,7 @@ describe("原版协议转换", () => {
     expect(view.appearances[0]).toMatchObject({ id: 44, name: "原作", nameCn: "中文作品" });
     const encrypted = encodeOriginalCharacter(view, "fixture-key");
     expect(encrypted).not.toContain("角色");
-    expect(decodeOriginalCharacter(encrypted, "fixture-key")).toEqual(view);
+    expect(decodeOriginalCharacter(encrypted, "fixture-key").view).toEqual(view);
     expect(() => decodeOriginalCharacter(encrypted, "different-fixture")).toThrow(
       "无法读取原版题目"
     );
@@ -79,10 +80,11 @@ describe("原版协议转换", () => {
   });
 
   test("原版附加游戏作品编号不改变可见作品数量，增强字段跨客户端保留", () => {
-    const view = decodeOriginalCharacter(
+    const { view, missingCharacterTags } = decodeOriginalCharacter(
       { id: 12, name: "角色", appearances: ["可见作品"], appearanceIds: [44, 225022] },
       "fixture-key"
     );
+    expect(missingCharacterTags).toBe(true);
     expect(view.appearances).toHaveLength(1);
     expect(view.comparisonAppearances).toEqual([
       { id: 44, name: "可见作品", nameCn: "可见作品" },
@@ -93,7 +95,10 @@ describe("原版协议转换", () => {
     const wire = toOriginalCharacter(view);
     expect(wire.appearanceIds).toEqual([44, 225022]);
     expect(wire.appearances).toEqual(["可见作品"]);
-    expect(decodeOriginalCharacter(wire, "fixture-key")).toEqual(view);
+    expect(decodeOriginalCharacter(wire, "fixture-key")).toEqual({
+      view,
+      missingCharacterTags: false,
+    });
   });
 
   test("保留并列名次、队员实际积分，不向统一玩家视图传播头像和留言", () => {

@@ -1,3 +1,4 @@
+import type PQueue from "p-queue";
 import { AppError } from "../domain/Errors";
 import type { CEERoomSnapshot } from "../shared/CEE";
 import type { ConnectionRecord } from "../shared/Index";
@@ -49,6 +50,7 @@ export interface CEEOriginalContext {
   readonly sessions: Map<string, CEEOriginalSession>;
   readonly byConnection: Map<string, CEEOriginalSession>;
   readonly chats: Map<string, CEEOriginalChatRoom>;
+  readonly supplementQueue: PQueue;
   readonly now: () => number;
   readonly fetcher: NonNullable<CEEOriginalOptions["fetcher"]>;
   readonly imageHints: Pick<CEEImageHints, "render">;

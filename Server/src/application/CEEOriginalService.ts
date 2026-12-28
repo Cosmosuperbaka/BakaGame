@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import PQueue from "p-queue";
 import { AppError } from "../domain/Errors";
 import { validateCEESettings } from "../domain/CEERules";
 import { safeEqualToken } from "../domain/Rules";
@@ -77,6 +78,8 @@ export class CEEOriginalService {
       sessions: this.sessions,
       byConnection: this.byConnection,
       chats: this.chats,
+      // 中途加入会收到整局历史，所有原版房的补查共用队列，给在线猜测留出题库名额。
+      supplementQueue: new PQueue({ concurrency: 4 }),
       now: this.now,
       fetcher: this.fetcher,
       imageHints: this.imageHints,

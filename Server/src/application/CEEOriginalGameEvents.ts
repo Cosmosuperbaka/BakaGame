@@ -10,6 +10,7 @@ import {
   originalSettings,
   originalString,
   originalStrings,
+  type CEEOriginalCharacter,
 } from "../infrastructure/CEEOriginalProtocol";
 import type { CEEGuess } from "../shared/CEE";
 import { chatRoomOf, hearNotes } from "./CEEOriginalChat";
@@ -70,11 +71,12 @@ function gameStarted(
   payload: Record<string, unknown>
 ): void {
   const characterKey = createHash("sha256").update(JSON.stringify(payload.character)).digest("hex");
-  const answer = decodeOriginalCharacter(
+  const source = decodeOriginalCharacter(
     payload.character,
     ctx.options.aesSecret!,
     ctx.options.imageBase
   );
+  const answer = source.view;
   const settings = originalSettings(payload.settings, session.settings.answerMode);
   const chat = chatRoomOf(ctx, session.roomId);
   const previous = chat.round;
@@ -107,14 +109,19 @@ function gameStarted(
       hints: Array.isArray(payload.hints)
         ? originalStrings(payload.hints)
         : createCEEHints(answer.summary, settings.useHints.length, Math.random),
-      data: new CEEOriginalRoundData(ctx.options.data),
+      data: new CEEOriginalRoundData(
+        ctx.options.data,
+        ctx.supplementQueue,
+        source,
+        originalObject(payload.settings).commonTags === true && settings.characterTagNum > 0
+      ),
     };
   const round = chat.round!;
   chat.seenRoundKeys.set(characterKey, round.number);
   const key = round.id;
   const isNew = session.roundKey !== key;
   session.settings = settings;
-  session.answer = answer;
+  session.answer = round.data.answerView;
   cancelPreparation(session);
   delete session.choosingSetterFrom;
   session.phase = "guessing";
@@ -139,7 +146,7 @@ function gameStarted(
     .then(() => publish(ctx, session))
     .catch(() => {
       if (isCurrentRound(ctx, session, key))
-        ctx.options.logger?.warn("原版答案附加标签读取失败", { roomId: session.roomId });
+        ctx.options.logger?.warn("原版答案标签读取失败", { roomId: session.roomId });
     });
 }
 
@@ -147,6 +154,14 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
   if (!session.answer) return;
   const previous = new Map(session.guesses.map((guess) => [guess.id, guess]));
   const shared = isCurrentRound(ctx, session) ? roundData(ctx, session) : null;
+  const key = session.roundKey;
+  const settings = session.settings;
+  const answer = shared?.answerView ?? session.answer;
+  // 先给出已确定的线索，答案标签未到时不能把本可命中的角色标签先判灰。
+  const initialSettings = shared?.awaitingAnswerTags
+    ? { ...settings, characterTagNum: 0 }
+    : settings;
+  const updates: { guess: CEEGuess; source: CEEOriginalCharacter }[] = [];
   const now = ctx.now();
   /** 每条猜测是那个人的第几次。 */
   const nth = new Map<CEEGuess, number>();
@@ -162,7 +177,9 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
       const id = `${session.roundNumber}:${playerId}:${index}`;
       const existing = previous.get(id);
       if (existing) return existing;
-      const character = originalCharacter(raw.guessData, ctx.options.imageBase);
+      const source = originalCharacter(raw.guessData, ctx.options.imageBase);
+      const frozen = shared?.freezeGuess(source) ?? source;
+      const character = frozen.view;
       const guess: CEEGuess = {
         id,
         playerId,
@@ -177,28 +194,9 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
         partial: raw.isPartialCorrect === true,
         syncRound: originalNumber(raw.round, session.syncRound),
         createdAt: shared?.guessedAt(username, index, now) ?? now,
-        feedback: buildCEEFeedback(character, session.answer!, session.settings),
+        feedback: buildCEEFeedback(character, answer, initialSettings),
       };
-      const key = session.roundKey;
-      if (!isCurrentRound(ctx, session, key)) return guess;
-      void Promise.all([
-        roundData(ctx, session).supplement(character),
-        supplementAnswer(ctx, session),
-      ])
-        .then(([supplemented, answer]) => {
-          if (!isCurrentRound(ctx, session, key) || !session.guesses.includes(guess)) return;
-          const feedback = buildCEEFeedback(supplemented, answer, session.settings);
-          guess.feedback = {
-            ...guess.feedback,
-            extraTags: feedback.extraTags,
-            sharedAppearances: feedback.sharedAppearances,
-          };
-          publish(ctx, session);
-        })
-        .catch(() => {
-          if (isCurrentRound(ctx, session, key))
-            ctx.options.logger?.warn("原版猜测附加标签读取失败", { roomId: session.roomId });
-        });
+      updates.push({ guess, source: frozen });
       return guess;
     };
     return originalArray(history.guesses).map((value, index) => {
@@ -211,4 +209,18 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
   session.guesses = guesses.sort(
     (a, b) => a.createdAt - b.createdAt || a.syncRound - b.syncRound || nth.get(a)! - nth.get(b)!
   );
+  // 追上整局历史时只补发一次，单个角色的查询失败不挡住其他角色的反馈。
+  if (!shared || !updates.length) return;
+  const completedAnswer = supplementAnswer(ctx, session);
+  const tasks = updates.map(async ({ guess, source }) => {
+    const [character, target] = await Promise.all([shared.supplement(source), completedAnswer]);
+    if (!isCurrentRound(ctx, session, key) || !session.guesses.includes(guess)) return;
+    guess.feedback = buildCEEFeedback(character, target, settings);
+  });
+  void Promise.allSettled(tasks).then((results) => {
+    if (!isCurrentRound(ctx, session, key)) return;
+    if (results.some((result) => result.status === "rejected"))
+      ctx.options.logger?.warn("原版猜测标签读取失败", { roomId: session.roomId });
+    publish(ctx, session);
+  });
 }

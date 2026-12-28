@@ -47,11 +47,17 @@ export const originalNumber = (value: unknown, fallback = 0): number => {
 export const originalStrings = (value: unknown): string[] =>
   originalArray(value).filter((item): item is string => typeof item === "string");
 
+/** 原版用本地词表计算角色标签，未传字段与明确给出空数组要区分。 */
+export interface CEEOriginalCharacter {
+  view: CEECharacterView;
+  missingCharacterTags: boolean;
+}
+
 export function decodeOriginalCharacter(
   value: unknown,
   secret: string,
   imageBase?: string
-): CEECharacterView {
+): CEEOriginalCharacter {
   let decoded = value;
   if (typeof value === "string") {
     try {
@@ -64,7 +70,7 @@ export function decodeOriginalCharacter(
 }
 
 /** 对方用官方图还是图床取决于各自的设置，收进来统一成图床上的同一档。 */
-export function originalCharacter(value: unknown, imageBase = ""): CEECharacterView {
+export function originalCharacter(value: unknown, imageBase = ""): CEEOriginalCharacter {
   const raw = originalObject(value);
   const id = originalNumber(raw.id);
   if (!Number.isInteger(id) || id <= 0)
@@ -89,7 +95,7 @@ export function originalCharacter(value: unknown, imageBase = ""): CEECharacterV
   const characterTags = Array.isArray(raw.characterTags)
     ? originalStrings(raw.characterTags)
     : metaTags.filter((tag) => !subjectTags.includes(tag) && !voiceActors.includes(tag));
-  return {
+  const view: CEECharacterView = {
     id,
     name: originalString(raw.name),
     nameCn: originalString(raw.nameCn),
@@ -125,6 +131,10 @@ export function originalCharacter(value: unknown, imageBase = ""): CEECharacterV
     characterTags,
     voiceActors,
     metaTags,
+  };
+  return {
+    view,
+    missingCharacterTags: !Array.isArray(raw.characterTags) && !characterTags.length,
   };
 }
 

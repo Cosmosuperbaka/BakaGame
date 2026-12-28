@@ -415,6 +415,183 @@ describe("原版房间对局代数", () => {
     });
   });
 
+  describe("原版与增强版混合猜测", () => {
+    const wire = (id: number, popularity: number) => ({
+      id,
+      name: `角色${id}`,
+      popularity,
+      rawTags: [["校园", 10]],
+      animeVAs: ["声优"],
+      metaTags: ["声优"],
+    });
+    const settings = { ...createDefaultCEESettings(), commonTags: true, tagBan: true };
+
+    test("同角色沿用本局首次人气，原版缺的角色标签按编号补齐，换局重新读取", async () => {
+      const reads: number[] = [];
+      const h = await setup({
+        async getRawCharacter(id) {
+          reads.push(id);
+          return {
+            ...(await originalData.getRawCharacter(id)),
+            popularity: 99999,
+            characterTags: id === 900 ? ["银发", "答案独有"] : ["蓝瞳", "银发"],
+          };
+        },
+      });
+      await h.join("two");
+      const start = { ...h.start(wire(900, 850)), settings };
+      const first = { username: "one", guesses: [{ guessData: wire(901, 819) }] };
+      const second = {
+        username: "two",
+        guesses: [{ guessData: { ...wire(901, 801), characterTags: ["蓝瞳", "银发"] } }],
+      };
+      h.upstream.broadcast("gameStart", start);
+      h.upstream.broadcast("guessHistoryUpdate", { guesses: [first] });
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses: [second, first] });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      for (const id of ["one", "two"]) {
+        const summary = (await h.sync(id)).snapshot.roundSummary!;
+        expect(summary.answer).toMatchObject({
+          popularity: 850,
+          characterTags: ["银发", "答案独有"],
+        });
+        expect(summary.guesses).toHaveLength(2);
+        for (const { feedback } of summary.guesses) {
+          expect(feedback.popularity).toEqual({ value: 819, comparison: "=" });
+          expect(feedback.tags.map((tag) => [tag.text, tag.matched])).toEqual([
+            ["校园", true],
+            ["银发", true],
+            ["蓝瞳", false],
+            ["声优", true],
+          ]);
+        }
+      }
+      expect(reads).toEqual([900, 901]);
+      h.upstream.broadcast("gameStart", start);
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses: [second, first] });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const next = (await h.sync()).snapshot.roundSummary!;
+      expect(next.guesses.map((guess) => guess.feedback.popularity)).toEqual([
+        { value: 801, comparison: "-" },
+        { value: 801, comparison: "-" },
+      ]);
+      expect(reads).toEqual([900, 901, 900, 901]);
+    });
+
+    test("原版答案补齐的标签参与提交，猜测补齐后仍按各自视角遮蔽", async () => {
+      const h = await setup();
+      await h.join("two");
+      h.upstream.broadcast("gameStart", { ...h.start(wire(900, 100)), settings });
+      await h.send("one", "cee.game.guess", { characterId: 901 });
+      const sent = h.upstream.sockets[0].sent.find((item) => item.event === "playerGuess");
+      expect(sent?.payload).toMatchObject({ sharedMetaTags: ["校园", "眼镜", "声优"] });
+      h.upstream.broadcast("tagBanStateUpdate", {
+        tagBanState: [{ tag: "眼镜", revealer: [h.upstream.sockets[1].id] }],
+      });
+      const guesses = ["one", "two"].map((username) => ({
+        username,
+        guesses: [{ guessData: wire(901, 120) }],
+      }));
+      h.upstream.broadcast("guessHistoryUpdate", { guesses });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const one = (await h.sync()).privateState;
+      const two = (await h.sync("two")).privateState;
+      expect(one.answer).toBeNull();
+      expect(one.guesses).toHaveLength(1);
+      expect(one.guesses[0].feedback.tags[1]).toMatchObject({
+        kind: "character",
+        hidden: true,
+        matched: false,
+      });
+      expect(JSON.stringify(one)).not.toContain("眼镜");
+      expect(two.guesses[0].feedback.tags[1]).toMatchObject({
+        kind: "character",
+        text: "眼镜",
+        hidden: false,
+        matched: true,
+      });
+    });
+
+    test("答案标签未到时不先判为未命中，旧局回包不能改写新局", async () => {
+      const pending = deferred<CEERawCharacter>();
+      let reads = 0;
+      const h = await setup({
+        async getRawCharacter(id) {
+          if (++reads === 1) return pending.promise;
+          return originalData.getRawCharacter(id);
+        },
+      });
+      const start = { ...h.start(wire(900, 100)), settings };
+      const entry = { guessData: { ...wire(901, 120), characterTags: ["眼镜"] } };
+      const guesses = [{ username: "one", guesses: [entry] }];
+      const tags = async () => (await h.sync()).privateState.guesses[0].feedback.tags;
+      h.upstream.broadcast("gameStart", start);
+      h.upstream.broadcast("guessHistoryUpdate", { guesses });
+      expect((await tags()).map((tag) => tag.text)).toEqual(["校园", "声优"]);
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses });
+      h.upstream.broadcast("gameStart", start);
+      h.upstream.broadcast("guessHistoryUpdate", { guesses });
+      await h.waitState((state) => state.guesses[0]?.feedback.tags[1]?.text === "眼镜");
+      pending.resolve({ ...(await originalData.getRawCharacter(900)), characterTags: ["旧局"] });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect((await tags())[1]).toMatchObject({ text: "眼镜", matched: true });
+      expect(reads).toBe(2);
+    });
+
+    test("整局历史分批补查，不挤满题库队列，也不重复查同一个角色", async () => {
+      let active = 0;
+      let peak = 0;
+      const reads: number[] = [];
+      const h = await setup({
+        async getRawCharacter(id) {
+          reads.push(id);
+          peak = Math.max(peak, ++active);
+          const raw = await originalData.getRawCharacter(id);
+          active--;
+          return raw;
+        },
+      });
+      const start = { ...h.start({ ...wire(900, 100), characterTags: ["眼镜"] }), settings };
+      h.upstream.broadcast("gameStart", start);
+      const entries = Array.from({ length: 80 }, (_, i) => ({ guessData: wire(901 + i, 120) }));
+      const guesses = [{ username: "one", guesses: [...entries, entries[0]] }];
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(peak).toBeLessThan(64);
+      expect(reads).toHaveLength(entries.length);
+      const rows = (await h.sync()).snapshot.roundSummary!.guesses;
+      expect(rows).toHaveLength(entries.length + 1);
+      expect(
+        rows.every((row) => row.feedback.tags.some((t) => t.text === "眼镜" && t.matched))
+      ).toBe(true);
+    });
+
+    test("保留显式空标签，关闭常见标签或角色标签时不补查", async () => {
+      const reads: number[] = [];
+      const h = await setup({
+        async getRawCharacter(id) {
+          reads.push(id);
+          return originalData.getRawCharacter(id);
+        },
+      });
+      const empty = { ...wire(900, 100), characterTags: [] };
+      for (const [answer, config] of [
+        [empty, settings],
+        [wire(900, 100), { ...settings, commonTags: false }],
+        [wire(900, 100), { ...settings, characterTagNum: 0 }],
+      ] as const) {
+        h.upstream.broadcast("gameStart", { ...h.start(answer), settings: config });
+        const guesses = [{ username: "one", guesses: [{ guessData: { ...answer, id: 901 } }] }];
+        h.upstream.broadcast("gameEnded", { ...h.end(), guesses });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const summary = (await h.sync()).snapshot.roundSummary!;
+        expect(summary.answer.characterTags).toEqual([]);
+        expect(summary.guesses[0].feedback.tags.map((tag) => tag.text)).toEqual(["校园", "声优"]);
+      }
+      expect(reads).toEqual([]);
+    });
+  });
+
   describe("全场猜测的先后", () => {
     const character = { id: 900, name: "答案", appearances: [] };
     const guess = (id: number) => ({
