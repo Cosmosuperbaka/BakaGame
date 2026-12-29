@@ -15,7 +15,7 @@ export function CEETournamentCopyLink({ path, label }: { path: string; label: st
     <Button
       variant="ghost"
       size="sm"
-      className="text-muted-foreground"
+      className="text-muted-foreground max-sm:size-8 max-sm:px-0"
       onClick={() => void share()}
     >
       {copied ? (

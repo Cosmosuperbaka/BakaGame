@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { tournamentScene } from "@/stories/fixtures/CEETournament";
 import {
   applyPracticeTemplate,
+  capturePracticeScope,
   defaultPracticeSetup,
+  hasPracticeScopeChanged,
   PRACTICE_DEFAULT_TITLE,
   practiceTemplateSources,
   sanitizePracticeSetup,
@@ -46,7 +48,7 @@ describe("PracticeSetup", () => {
     }
   });
 
-  it("applyPracticeTemplate 支持整套、局数与名次线、无导播暂停、参赛方与单段规则复制并强制 syncMode 为 false", () => {
+  it("applyPracticeTemplate 支持整套、整段与单值粒度复制并维持不变量与 syncMode=false", () => {
     const { view } = tournamentScene("playoffs", "referee");
     const base = defaultPracticeSetup(view);
     const template = {
@@ -62,38 +64,101 @@ describe("PracticeSetup", () => {
       cuts: [1, 2],
       rules: {
         ...base.rules,
-        scoring: { ...base.rules.scoring, exactPoints: 9 },
-        settings: { ...base.rules.settings, syncMode: true, nonstopMode: false },
+        scoring: { ...base.rules.scoring, exactPoints: 9, franchisePoints: 4 },
+        settings: {
+          ...base.rules.settings,
+          syncMode: true,
+          nonstopMode: false,
+          maxAttempts: 6,
+          timeLimit: 45,
+          subjectTagNum: 5,
+          characterTagNum: 2,
+          startYear: 2010,
+        },
+        flow: { ...base.rules.flow, spectate: "live" as const, reveal: "director" as const },
       },
     };
 
-    const onlyScoring = applyPracticeTemplate(base, template, "scoring");
-    expect(onlyScoring.rules.scoring.exactPoints).toBe(9);
-    expect(onlyScoring.sides).toEqual(base.sides);
+    const onlyTimeLimit = applyPracticeTemplate(base, template, "settings.timeLimit");
+    expect(onlyTimeLimit.rules.settings.timeLimit).toBe(45);
+    expect(onlyTimeLimit.rules.settings.maxAttempts).toBe(base.rules.settings.maxAttempts);
+    expect(onlyTimeLimit.rules.settings.nonstopMode).toBe(base.rules.settings.nonstopMode);
+    expect(onlyTimeLimit.rules.settings.syncMode).toBe(false);
 
-    const onlySettings = applyPracticeTemplate(base, template, "settings");
-    expect(onlySettings.rules.settings.syncMode).toBe(false);
-    expect(onlySettings.rules.settings.nonstopMode).toBe(false);
+    const onlyExact = applyPracticeTemplate(base, template, "scoring.exactPoints");
+    expect(onlyExact.rules.scoring.exactPoints).toBe(9);
+    expect(onlyExact.rules.scoring.franchisePoints).toBe(base.rules.scoring.franchisePoints);
+
+    const lowExact = {
+      ...base,
+      rules: {
+        ...base.rules,
+        scoring: { ...base.rules.scoring, exactPoints: 2, franchisePoints: 1 },
+      },
+    };
+    const clampedFranchise = applyPracticeTemplate(lowExact, template, "scoring.franchisePoints");
+    expect(clampedFranchise.rules.scoring.franchisePoints).toBe(2);
+
+    const onlyMaxAttempts = applyPracticeTemplate(base, template, "settings.maxAttempts");
+    expect(onlyMaxAttempts.rules.settings.maxAttempts).toBe(6);
+    expect(onlyMaxAttempts.rules.settings.timeLimit).toBe(base.rules.settings.timeLimit);
+
+    const onlyNonstop = applyPracticeTemplate(base, template, "settings.nonstopMode");
+    expect(onlyNonstop.rules.settings.nonstopMode).toBe(false);
+    expect(onlyNonstop.rules.settings.syncMode).toBe(false);
+
+    const onlyTagCounts = applyPracticeTemplate(base, template, "settings.tagCounts");
+    expect(onlyTagCounts.rules.settings.subjectTagNum).toBe(5);
+    expect(onlyTagCounts.rules.settings.characterTagNum).toBe(2);
+
+    const onlyScope = applyPracticeTemplate(base, template, "settings.scope");
+    expect(onlyScope.rules.settings.startYear).toBe(2010);
+    expect(onlyScope.rules.settings.timeLimit).toBe(base.rules.settings.timeLimit);
+
+    const onlySpectate = applyPracticeTemplate(base, template, "flow.spectate");
+    expect(onlySpectate.rules.flow.spectate).toBe("live");
+    expect(onlySpectate.rules.flow.reveal).toBe(base.rules.flow.reveal);
+
+    const onlyBestOf = applyPracticeTemplate(base, template, "bestOf");
+    expect(onlyBestOf.bestOf).toBe(5);
+    expect(onlyBestOf.pauseWithoutDirector).toBe(false);
+
+    const onlyCuts = applyPracticeTemplate(
+      { ...base, sides: template.sides, bestOf: 1 },
+      template,
+      "cuts"
+    );
+    expect(onlyCuts.cuts).toEqual([1, 2]);
+
+    const onlyPause = applyPracticeTemplate(base, template, "pauseWithoutDirector");
+    expect(onlyPause.pauseWithoutDirector).toBe(true);
+    expect(onlyPause.bestOf).toBe(3);
 
     const onlySides = applyPracticeTemplate(base, template, "sides");
     expect(onlySides.sides).toHaveLength(3);
     expect(onlySides.bestOf).toBe(1);
     expect(onlySides.cuts).toEqual([1, 2]);
 
-    const onlyBestOf = applyPracticeTemplate(base, template, "bestOf");
-    expect(onlyBestOf.bestOf).toBe(5);
-    expect(onlyBestOf.pauseWithoutDirector).toBe(false);
-    expect(onlyBestOf.cuts).toEqual([1]);
-
-    const onlyPause = applyPracticeTemplate(base, template, "pauseWithoutDirector");
-    expect(onlyPause.pauseWithoutDirector).toBe(true);
-    expect(onlyPause.bestOf).toBe(3);
-
     const all = applyPracticeTemplate(base, template, "all");
     expect(all.title).toBe("决赛模板");
     expect(all.bestOf).toBe(1);
     expect(all.rules.settings.syncMode).toBe(false);
     expect(all.sides).toHaveLength(3);
+  });
+
+  it("capturePracticeScope 与 hasPracticeScopeChanged 精确追踪目标项是否被修改", () => {
+    const { view } = tournamentScene("playoffs", "referee");
+    const base = defaultPracticeSetup(view);
+    const snapTime = capturePracticeScope(base, "settings.timeLimit");
+
+    const titleEdited = { ...base, title: "改了标题" };
+    expect(hasPracticeScopeChanged(snapTime, titleEdited, "settings.timeLimit")).toBe(false);
+
+    const timeEdited = {
+      ...base,
+      rules: { ...base.rules, settings: { ...base.rules.settings, timeLimit: 99 } },
+    };
+    expect(hasPracticeScopeChanged(snapTime, timeEdited, "settings.timeLimit")).toBe(true);
   });
 
   it("validatePracticeSetup 拦截空标题、重名、超上限总席位与混战多局", () => {

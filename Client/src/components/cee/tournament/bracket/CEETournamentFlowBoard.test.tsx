@@ -179,9 +179,12 @@ describe("CEETournamentFlowBoard", () => {
 
   it("窄屏应用 cee-flow-narrow 并展示上一/下一阶段导航按钮", async () => {
     stubMatchMedia(false);
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
     renderBracket("unplaced");
     const flowRoot = screen.getByRole("region", { name: "完整对阵流程图" });
     expect(flowRoot).toHaveClass("cee-flow-narrow");
+    expect(scrollIntoView).not.toHaveBeenCalled();
 
     const nav = within(screen.getByRole("toolbar", { name: "流程图导航" }));
     const prevBtn = nav.getByRole("button", { name: "上一阶段" });
@@ -193,9 +196,11 @@ describe("CEETournamentFlowBoard", () => {
     await userEvent.click(nextBtn);
     expect(nav.getByText("2 / 5 · 第二阶段·胜者组")).toBeInTheDocument();
     expect(prevBtn).toBeEnabled();
+    expect(scrollIntoView).not.toHaveBeenCalled();
 
     await userEvent.click(prevBtn);
     expect(nav.getByText("1 / 5 · 第一阶段")).toBeInTheDocument();
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("减弱动效下阶段切换、锁定聚光与视图切换仍完整可用", async () => {

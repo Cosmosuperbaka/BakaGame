@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Eye, FlaskConical } from "lucide-react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import type { CEETournamentSelfView, CEETournamentView } from "@bakagame/shared";
@@ -35,7 +36,9 @@ import { Tabs, TabsContent, TabsKeepAlive } from "@/components/ui/Tabs";
 import { useCEETournamentDraftNotice } from "@/hooks/UseCEETournamentDraft";
 import { originOfEvent } from "@/hooks/UseOriginTracker";
 import { useAddressMemory } from "@/hooks/UseAddressMemory";
+import { useMinWidth } from "@/hooks/UseMinWidth";
 import { useSecondsLeft } from "@/hooks/UseSecondsLeft";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import { chronicleDate, chronicleStages } from "@/lib/tournament/Chronicle";
 import {
@@ -62,7 +65,7 @@ function StartsIn({ startAt }: { startAt: number }) {
 }
 
 /** 标题下面：打到哪了、什么时候、多少人。窄屏放不进一行，时间另起一行。 */
-function Meta({ view }: { view: CEETournamentView }) {
+function Meta({ view, action }: { view: CEETournamentView; action?: ReactNode }) {
   const { phase, info, teams, players, online, official, chronicle } = view;
   const { offset } = tournamentTimeZone(info.startAt);
   return (
@@ -97,6 +100,7 @@ function Meta({ view }: { view: CEETournamentView }) {
         {online}
         <span className="sr-only">人正在看</span>
       </span>
+      {action ? <span className="ml-auto flex shrink-0 items-center">{action}</span> : null}
     </>
   );
 }
@@ -190,6 +194,41 @@ function BackHome({ tournamentId, denied }: { tournamentId: string; denied: bool
   return <Navigate to={tournamentPath(tournamentId)} replace />;
 }
 
+/** 训练房入口：权限晚到时平滑淡入；宽屏放在顶栏操作区，窄屏移到元信息区避免挤换行。 */
+function PracticeTrigger({
+  visible,
+  wide,
+  onOpen,
+}: {
+  visible: boolean;
+  wide: boolean;
+  onOpen: (origin: OriginPoint | null) => void;
+}) {
+  return (
+    <AnimatePresence initial={false}>
+      {visible ? (
+        <motion.span
+          key="practice"
+          variants={fadeSwap}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          className="inline-flex shrink-0"
+        >
+          <Button
+            size={wide ? "sm" : "xs"}
+            variant="outline"
+            onClick={(event) => onOpen(originOfEvent(event))}
+          >
+            <FlaskConical aria-hidden="true" />
+            训练房
+          </Button>
+        </motion.span>
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
 /** 一个赛事：主页、对阵图、观战、数据、立刻捡钱与成绩排名，能管理的人另有管理页。 */
 export default function CEETournamentPage() {
   const { tournamentId = "", tab = "home" } = useParams();
@@ -210,8 +249,17 @@ export default function CEETournamentPage() {
     open: boolean;
     origin: OriginPoint | null;
   }>({ open: false, origin: null });
+  const wide = useMinWidth("sm");
   const back = useMemo(() => ({ label: "返回锦标赛", to: lastTournamentLobbyPath() }), []);
   const canCreatePractice = Boolean(view && !view.chronicle && self?.canCreatePractice);
+  const practiceButton = (
+    <PracticeTrigger
+      visible={canCreatePractice}
+      wide={wide}
+      onOpen={(origin) => setPracticeDialog({ open: true, origin })}
+    />
+  );
+  const showCopyLink = !gone && Boolean(view || listed);
   // 身份比赛事页晚到一步：地址写着管理页时先等一等，确认不能管理再回主页。
   if (tabs && !active && (tab !== "manage" || self))
     return <BackHome tournamentId={tournamentId} denied={tab === "manage"} />;
@@ -241,25 +289,17 @@ export default function CEETournamentPage() {
         }
         back={back}
         actions={
-          view ? (
+          showCopyLink ? (
             <>
-              {canCreatePractice ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={(event) =>
-                    setPracticeDialog({ open: true, origin: originOfEvent(event) })
-                  }
-                >
-                  <FlaskConical aria-hidden="true" />
-                  训练房
-                </Button>
-              ) : null}
-              <CEETournamentCopyLink path={tournamentPath(view.id)} label="复制链接" />
+              {wide ? practiceButton : null}
+              <CEETournamentCopyLink
+                path={tournamentPath(view?.id ?? tournamentId)}
+                label="复制链接"
+              />
             </>
           ) : null
         }
-        meta={view ? <Meta view={view} /> : null}
+        meta={view ? <Meta view={view} action={!wide ? practiceButton : undefined} /> : null}
         nav={
           view && tabs && tabs.length > 1 ? (
             <CEETournamentTabs view={view} tabs={tabs} active={active ?? "home"} />

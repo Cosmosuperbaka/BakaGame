@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
+import { TOURNAMENT_LOBBY_PATH } from "@/lib/tournament/Labels";
+import { lastTournamentLobbyPath } from "@/lib/tournament/Lobby";
 import { parentRouteOf } from "@/lib/ParentRoute";
 
 /**
@@ -78,8 +80,9 @@ export function useShellParentBack(): void {
   useEffect(() => {
     const handle = (event: Event) => {
       if (event.defaultPrevented) return;
-      const target = parentRouteOf(latest.current.pathname);
-      if (!target) return;
+      const raw = parentRouteOf(latest.current.pathname);
+      if (!raw) return;
+      const target = raw === TOURNAMENT_LOBBY_PATH ? lastTournamentLobbyPath() : raw;
       event.preventDefault();
       void latest.current.navigate(target, { replace: true });
     };

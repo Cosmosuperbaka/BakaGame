@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/Button";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { Hint } from "@/components/ui/Tooltip";
 import { useMinWidth } from "@/hooks/UseMinWidth";
-import { useOpenAtCurrent, useScrollFade } from "@/hooks/UseScrollFade";
+import { useScrollFade } from "@/hooks/UseScrollFade";
 import { listItem, playerRelayout } from "@/lib/motion/Choreography";
 import { headerTappable, tappable } from "@/lib/motion/Feedback";
 import { bracketAdvance, fadeSwap, receiptMark } from "@/lib/motion/NamedMoves";
@@ -70,9 +70,45 @@ const FLOW_METRICS_NARROW = {
 const EDGE = 0.25;
 const SIZE_EPSILON = 0.05;
 const DRAG_THRESHOLD = 6;
+const LEAD_WIDE_PX = 48;
+const LEAD_NARROW_PX = 20;
+const VISIBLE_MARGIN_PX = 12;
 const INTERACTIVE_SELECTOR =
   'button, a, input, select, textarea, [role="button"], [role="radio"], [role="tab"]';
 const rem = (value: number) => `${value}rem`;
+
+/** 仅调整流程图自身的横向 scrollLeft，绝不触发外层竖向滚动把赛制图与阶段头带出视口。 */
+function scrollStageHorizontally(
+  scroller: HTMLDivElement,
+  target: HTMLElement,
+  { wide, smooth }: { wide: boolean; smooth: boolean }
+): void {
+  const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+  if (maxScroll <= 1) return;
+  const bounds = scroller.getBoundingClientRect();
+  const rect = target.getBoundingClientRect();
+  const leadPx = wide ? LEAD_WIDE_PX : LEAD_NARROW_PX;
+  let nextLeft: number;
+  if (!wide) {
+    nextLeft = scroller.scrollLeft + (rect.left - bounds.left) - leadPx;
+  } else if (
+    rect.left >= bounds.left + VISIBLE_MARGIN_PX &&
+    rect.right <= bounds.right - VISIBLE_MARGIN_PX
+  ) {
+    return;
+  } else if (rect.left < bounds.left + VISIBLE_MARGIN_PX || rect.width >= bounds.width) {
+    nextLeft = scroller.scrollLeft + (rect.left - bounds.left) - leadPx;
+  } else {
+    nextLeft = scroller.scrollLeft + (rect.right - bounds.right) + leadPx;
+  }
+  const clamped = Math.max(0, Math.min(maxScroll, nextLeft));
+  if (Math.abs(clamped - scroller.scrollLeft) <= 1) return;
+  if (typeof scroller.scrollTo === "function") {
+    scroller.scrollTo({ left: clamped, behavior: smooth ? "smooth" : "auto" });
+  } else {
+    scroller.scrollLeft = clamped;
+  }
+}
 
 type MeasuredSize = { width: number; height: number };
 
@@ -679,25 +715,26 @@ export function CEETournamentFlowBoard({
   const [pinned, setPinned] = useState<string | null>(null);
   const spotlight = useCEEEntrantSpotlight<HTMLDivElement>({ rootRef: scrollerRef, pinned });
   const pan = useFlowPan(scrollerRef);
-  useOpenAtCurrent(scrollerRef);
+  const placed = useRef(false);
 
   const trackKey = track.map(({ id }) => id).join(",");
   const { sizes: measured, settled } = useFlowMeasure(scrollerRef, trackKey, activeDrawStageId);
   const { overflow, selectedVisible } = useFlowViewport(scrollerRef, selectedId, trackKey);
   const metrics = wide ? FLOW_METRICS_WIDE : FLOW_METRICS_NARROW;
 
-  const scrollToSelected = useCallback(() => {
-    const scroller = scrollerRef.current;
-    const target = scroller?.querySelector<HTMLElement>(`[data-flow-stage="${selectedId}"]`);
-    target?.scrollIntoView?.({
-      block: "nearest",
-      inline: wide ? "nearest" : "start",
-      behavior: reduced ? "auto" : "smooth",
-    });
-  }, [scrollerRef, selectedId, wide, reduced]);
+  const scrollToSelected = useCallback(
+    (smooth = true) => {
+      const scroller = scrollerRef.current;
+      const target = scroller?.querySelector<HTMLElement>(`[data-flow-stage="${selectedId}"]`);
+      if (!scroller || !target) return;
+      scrollStageHorizontally(scroller, target, { wide, smooth: smooth && !reduced });
+    },
+    [scrollerRef, selectedId, wide, reduced]
+  );
 
   useEffect(() => {
-    scrollToSelected();
+    scrollToSelected(placed.current);
+    placed.current = true;
   }, [scrollToSelected]);
 
   const cardById = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);

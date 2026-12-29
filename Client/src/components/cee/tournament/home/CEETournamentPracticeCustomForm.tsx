@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, Copy, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Copy, Plus, Trash2 } from "lucide-react";
 import type {
   CEETournamentBestOf,
   CEETournamentPracticeSetup,
@@ -14,10 +14,12 @@ import { CollapsibleRegion } from "@/components/ui/Collapsible";
 import { Input } from "@/components/ui/Input";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { Group as SelectGroup } from "@radix-ui/react-select";
 import {
   Select,
   SelectContent,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/Select";
@@ -28,13 +30,17 @@ import { fadeSwap, iconToggle } from "@/lib/motion/NamedMoves";
 import { spring } from "@/lib/motion/Transitions";
 import {
   applyPracticeTemplate,
+  capturePracticeScope,
   defaultPracticeSetup,
+  hasPracticeScopeChanged,
   PRACTICE_BEST_OF_OPTIONS,
-  PRACTICE_COPY_SCOPES,
+  PRACTICE_COPY_SCOPE_GROUPS,
+  practiceCopyScopeLabel,
   practiceTemplateSources,
   type PracticeCopyScope,
 } from "@/lib/tournament/PracticeSetup";
 import { RULE_SECTION_TEXT, RULE_SECTIONS, type RuleSection } from "@/lib/tournament/Rules";
+import { cn } from "@/lib/Utils";
 import { CEETournamentRuleFields } from "../manage/CEETournamentRuleFields";
 
 const RULE_TAB_OPTIONS = RULE_SECTIONS.map((section) => ({
@@ -42,47 +48,95 @@ const RULE_TAB_OPTIONS = RULE_SECTIONS.map((section) => ({
   label: RULE_SECTION_TEXT[section],
 }));
 
+type CopyFeedback = { token: string; tone: "success" | "warning"; text: string };
+
 function TemplateCopyBar({
   view,
-  onApply,
+  setup,
+  onChange,
 }: {
   view: CEETournamentView;
-  onApply: (template: CEETournamentPracticeSetup, scope: PracticeCopyScope) => void;
+  setup: CEETournamentPracticeSetup;
+  onChange: Dispatch<SetStateAction<CEETournamentPracticeSetup>>;
 }) {
   const sources = useMemo(() => practiceTemplateSources(view), [view]);
   const [selectedKey, setSelectedKey] = useState(
     () => sources.find((item) => item.kind !== "tournament")?.key ?? sources[0]?.key ?? ""
   );
   const [scope, setScope] = useState<PracticeCopyScope>("all");
-  const [feedback, setFeedback] = useState<{ token: string; text: string } | null>(null);
-  const { run, isPending } = useCEETournamentAction();
+  const [feedback, setFeedback] = useState<CopyFeedback | null>(null);
+  const [loadingToken, setLoadingToken] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const latestSetupRef = useRef(setup);
+  const { run } = useCEETournamentAction();
+
+  useEffect(() => {
+    latestSetupRef.current = setup;
+  }, [setup]);
 
   if (!sources.length) return null;
 
   const active = sources.find((item) => item.key === selectedKey) ?? sources[0]!;
-  const scopeLabel = PRACTICE_COPY_SCOPES.find((item) => item.value === scope)?.label ?? "整套设置";
+  const scopeLabel = practiceCopyScopeLabel(scope);
   const currentToken = `${active.key}:${scope}`;
-  const copied = feedback?.token === currentToken;
-  const loading = isPending("cee.tournament.practiceTemplate");
+  const copied = feedback?.token === currentToken && feedback.tone === "success";
+  const loading = loadingToken === currentToken;
+
+  const cancelPending = () => {
+    requestSeqRef.current += 1;
+    setLoadingToken(null);
+    setFeedback(null);
+  };
+
+  const applyWithGuard = (
+    template: CEETournamentPracticeSetup,
+    beforeSnapshot: string,
+    targetScope: PracticeCopyScope,
+    targetToken: string,
+    sourceName: string
+  ) => {
+    const skipped = hasPracticeScopeChanged(beforeSnapshot, latestSetupRef.current, targetScope);
+    if (!skipped) {
+      onChange((latest) =>
+        hasPracticeScopeChanged(beforeSnapshot, latest, targetScope)
+          ? latest
+          : applyPracticeTemplate(latest, template, targetScope)
+      );
+    }
+    const label = practiceCopyScopeLabel(targetScope);
+    setFeedback(
+      skipped
+        ? {
+            token: targetToken,
+            tone: "warning",
+            text: `读取期间你已手动修改「${label}」，已保留当前输入`,
+          }
+        : {
+            token: targetToken,
+            tone: "success",
+            text: `已从「${sourceName}」复制「${label}」`,
+          }
+    );
+  };
 
   const handleCopy = async () => {
-    let setup: CEETournamentPracticeSetup;
+    const seq = ++requestSeqRef.current;
+    const beforeSnapshot = capturePracticeScope(latestSetupRef.current, scope);
+    const sourceName = `${active.group} · ${active.label}`;
     if (active.source === null) {
-      setup = defaultPracticeSetup(view);
-    } else {
-      const reply = await run(
-        "cee.tournament.practiceTemplate",
-        { tournamentId: view.id, source: active.source },
-        { key: "cee.tournament.practiceTemplate" }
-      );
-      if (!reply) return;
-      setup = reply.setup;
+      applyWithGuard(defaultPracticeSetup(view), beforeSnapshot, scope, currentToken, sourceName);
+      return;
     }
-    onApply(setup, scope);
-    setFeedback({
-      token: currentToken,
-      text: `已从「${active.group} · ${active.label}」复制「${scopeLabel}」`,
-    });
+    setLoadingToken(currentToken);
+    const reply = await run(
+      "cee.tournament.practiceTemplate",
+      { tournamentId: view.id, source: active.source },
+      { key: `practiceTemplate:${seq}` }
+    );
+    if (seq !== requestSeqRef.current) return;
+    setLoadingToken(null);
+    if (!reply) return;
+    applyWithGuard(reply.setup, beforeSnapshot, scope, currentToken, sourceName);
   };
 
   return (
@@ -96,7 +150,7 @@ function TemplateCopyBar({
           value={active.key}
           onValueChange={(next) => {
             setSelectedKey(next);
-            setFeedback(null);
+            cancelPending();
           }}
         >
           <SelectTrigger
@@ -117,20 +171,25 @@ function TemplateCopyBar({
           value={scope}
           onValueChange={(next) => {
             setScope(next as PracticeCopyScope);
-            setFeedback(null);
+            cancelPending();
           }}
         >
           <SelectTrigger
             aria-label="模板复制项"
-            className="h-8 w-36 shrink-0 bg-background text-xs"
+            className="h-8 w-44 shrink-0 bg-background text-xs"
           >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {PRACTICE_COPY_SCOPES.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
+            {PRACTICE_COPY_SCOPE_GROUPS.map((group) => (
+              <SelectGroup key={group.label}>
+                <SelectLabel className="text-2xs">{group.label}</SelectLabel>
+                {group.options.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             ))}
           </SelectContent>
         </Select>
@@ -140,6 +199,7 @@ function TemplateCopyBar({
           size="sm"
           className="h-8 shrink-0"
           loading={loading}
+          aria-label={copied ? `已复制 ${scopeLabel}` : "读取并复制"}
           onClick={() => void handleCopy()}
         >
           <AnimatePresence initial={false} mode="wait">
@@ -162,8 +222,18 @@ function TemplateCopyBar({
         </Button>
       </div>
       <CollapsibleRegion open={feedback !== null}>
-        <p className="flex items-center gap-1.5 text-xs text-success">
-          <Check aria-hidden="true" className="size-3.5 shrink-0" />
+        <p
+          role={feedback?.tone === "warning" ? "alert" : "status"}
+          className={cn(
+            "flex items-center gap-1.5 text-xs",
+            feedback?.tone === "warning" ? "text-warning" : "text-success"
+          )}
+        >
+          {feedback?.tone === "warning" ? (
+            <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
+          ) : (
+            <Check aria-hidden="true" className="size-3.5 shrink-0" />
+          )}
           <span>{feedback?.text}</span>
         </p>
       </CollapsibleRegion>
@@ -355,7 +425,8 @@ function SidesEditor({
 }
 
 /**
- * 自定义训练房设置表单：支持从赛事通用规则、任意阶段、对局或场次读取模板并逐项复制，也可完全自主配置。
+ * 自定义训练房设置表单：支持从赛事通用规则、任意阶段、对局或场次按整套、整段或单个值读取并复制，
+ * 并用函数式更新与请求世代防护慢请求覆盖玩家最新输入或来源切换。
  */
 export function CEETournamentPracticeCustomForm({
   view,
@@ -364,24 +435,23 @@ export function CEETournamentPracticeCustomForm({
 }: {
   view: CEETournamentView;
   setup: CEETournamentPracticeSetup;
-  onChange: (next: CEETournamentPracticeSetup) => void;
+  onChange: Dispatch<SetStateAction<CEETournamentPracticeSetup>>;
 }) {
   const [section, setSection] = useState<RuleSection>("scoring");
   const isBrawl = setup.sides.length > 2;
   const cuts = setup.cuts ?? [1];
 
   const handleRulePatch = (patch: CEETournamentRuleOverrides) => {
-    const nextRules = { ...setup.rules, ...patch };
-    nextRules.settings = { ...nextRules.settings, syncMode: false };
-    onChange({ ...setup, rules: nextRules });
+    onChange((latest) => {
+      const nextRules = { ...latest.rules, ...patch };
+      nextRules.settings = { ...nextRules.settings, syncMode: false };
+      return { ...latest, rules: nextRules };
+    });
   };
 
   return (
     <div className="space-y-4">
-      <TemplateCopyBar
-        view={view}
-        onApply={(template, scope) => onChange(applyPracticeTemplate(setup, template, scope))}
-      />
+      <TemplateCopyBar view={view} setup={setup} onChange={onChange} />
 
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <label className="space-y-1.5 text-xs">
@@ -391,7 +461,7 @@ export function CEETournamentPracticeCustomForm({
             maxLength={LIMITS.titleLength}
             aria-label="训练房标题"
             placeholder="例如：半决赛规则演练"
-            onChange={(event) => onChange({ ...setup, title: event.target.value })}
+            onChange={(event) => onChange((latest) => ({ ...latest, title: event.target.value }))}
           />
         </label>
         <div className="space-y-1.5 text-xs">
@@ -407,7 +477,7 @@ export function CEETournamentPracticeCustomForm({
               disabled: isBrawl && opt.value !== "1",
             }))}
             onValueChange={(value) =>
-              onChange({ ...setup, bestOf: Number(value) as CEETournamentBestOf })
+              onChange((latest) => ({ ...latest, bestOf: Number(value) as CEETournamentBestOf }))
             }
           />
         </div>
@@ -417,19 +487,21 @@ export function CEETournamentPracticeCustomForm({
         label="没有导播时暂停"
         description="开启后，若无导播在场则自动停表。"
         checked={setup.pauseWithoutDirector}
-        onCheckedChange={(pauseWithoutDirector) => onChange({ ...setup, pauseWithoutDirector })}
+        onCheckedChange={(pauseWithoutDirector) =>
+          onChange((latest) => ({ ...latest, pauseWithoutDirector }))
+        }
       />
 
       <SidesEditor
         sides={setup.sides}
         cuts={cuts}
         onChange={(sides, nextCuts) =>
-          onChange({
-            ...setup,
+          onChange((latest) => ({
+            ...latest,
             sides,
             cuts: nextCuts,
-            bestOf: sides.length > 2 ? 1 : setup.bestOf,
-          })
+            bestOf: sides.length > 2 ? 1 : latest.bestOf,
+          }))
         }
       />
 

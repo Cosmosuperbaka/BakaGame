@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { expect, screen, userEvent, within } from "storybook/test";
 import type {
   CEETournamentMemberView,
   CEETournamentStar,
@@ -81,8 +81,20 @@ export const 对局: Story = manage("playoffs", "matches");
 export const 对局可开练习房: Story = {
   ...对局,
   play: async ({ canvasElement }) => {
-    // 管理页为懒加载分块，首次冷编译可能超过 Testing Library 默认的 1 秒超时。
-    await within(canvasElement).findAllByRole("button", { name: /开练习房/ }, { timeout: 10_000 });
+    const canvas = within(canvasElement);
+    // 等懒加载的管理页分块渲染完成，确认不再散落旧的「开练习房」按钮。
+    await canvas.findByRole("heading", { level: 1 }, { timeout: 10_000 });
+    await expect(canvas.queryByRole("button", { name: /开练习房/ })).toBeNull();
+    // 统一从赛事页首唯一「训练房」入口打开，并验证自定义设置的单值复制控件可用。
+    const entry = await canvas.findByRole("button", { name: "训练房" }, { timeout: 10_000 });
+    await userEvent.click(entry);
+    const dialog = within(await screen.findByRole("dialog", { name: "创建训练房" }));
+    await userEvent.click(
+      within(dialog.getByRole("radiogroup", { name: "训练房创建方式" })).getByRole("radio", {
+        name: "自定义设置",
+      })
+    );
+    await dialog.findByRole("combobox", { name: "模板复制项" });
   },
 };
 export const 对局待安排: Story = manage("playoffs", "matches", { query: "?show=ready" });

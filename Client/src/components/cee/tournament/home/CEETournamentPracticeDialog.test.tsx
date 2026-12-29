@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CEETournamentPracticeSetup } from "@bakagame/shared";
 import { tournamentMatchPath } from "@/lib/tournament/Labels";
 import { defaultPracticeSetup } from "@/lib/tournament/PracticeSetup";
 import { tournamentScene } from "@/stories/fixtures/CEETournament";
@@ -17,6 +18,35 @@ beforeEach(() => {
   send.mockReset();
   send.mockResolvedValue({ matchId: "PRAC5001" });
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+async function openCustomMode(view = tournamentScene("playoffs", "referee").view) {
+  render(
+    <MemoryRouter initialEntries={["/tournament"]}>
+      <Routes>
+        <Route
+          path="/tournament"
+          element={
+            <CEETournamentPracticeDialog view={view} open origin={null} onClose={() => {}} />
+          }
+        />
+        <Route path={tournamentMatchPath(view.id, ":matchId")} element={<p>已进入训练房</p>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const dialog = within(screen.getByRole("dialog", { name: "创建训练房" }));
+  const modeSwitch = within(dialog.getByRole("radiogroup", { name: "训练房创建方式" }));
+  await userEvent.click(modeSwitch.getByRole("radio", { name: "自定义设置" }));
+  await dialog.findByRole("button", { name: "读取并复制" });
+  return { view, dialog };
+}
 
 describe("CEETournamentPracticeDialog", () => {
   it("支持搜索筛选并复制选中的对局创建训练房", async () => {
@@ -52,7 +82,7 @@ describe("CEETournamentPracticeDialog", () => {
     await waitFor(() => expect(screen.getByText("已进入训练房")).toBeInTheDocument());
   });
 
-  it("支持在自定义设置模式读取模板单项或整套复制并创建训练房", async () => {
+  it("支持在自定义设置模式读取模板整套复制并创建训练房", async () => {
     const { view } = tournamentScene("playoffs", "referee");
     const template = {
       ...defaultPracticeSetup(view),
@@ -69,25 +99,8 @@ describe("CEETournamentPracticeDialog", () => {
       return { matchId: "PRAC5002" };
     });
 
-    render(
-      <MemoryRouter initialEntries={["/tournament"]}>
-        <Routes>
-          <Route
-            path="/tournament"
-            element={
-              <CEETournamentPracticeDialog view={view} open origin={null} onClose={() => {}} />
-            }
-          />
-          <Route path={tournamentMatchPath(view.id, ":matchId")} element={<p>已进入训练房</p>} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    const dialog = within(screen.getByRole("dialog", { name: "创建训练房" }));
-    const modeSwitch = within(dialog.getByRole("radiogroup", { name: "训练房创建方式" }));
-    await userEvent.click(modeSwitch.getByRole("radio", { name: "自定义设置" }));
-
-    await userEvent.click(await dialog.findByRole("button", { name: "读取并复制" }));
+    const { dialog } = await openCustomMode(view);
+    await userEvent.click(dialog.getByRole("button", { name: "读取并复制" }));
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         "cee.tournament.practiceTemplate",
@@ -95,8 +108,7 @@ describe("CEETournamentPracticeDialog", () => {
         undefined
       )
     );
-    expect(await dialog.findByRole("button", { name: "已复制" })).toBeInTheDocument();
-    expect(dialog.getByText(/已从「.*」复制「整套设置」/)).toBeInTheDocument();
+    expect(await dialog.findByText(/已从「.*」复制「整套设置」/)).toBeInTheDocument();
 
     const titleInput = dialog.getByRole("textbox", { name: "训练房标题" });
     await userEvent.clear(titleInput);
@@ -119,6 +131,112 @@ describe("CEETournamentPracticeDialog", () => {
         },
       },
     });
+  });
+
+  it("支持只复制单题限时，且慢请求回包不会覆盖等待期间编辑的标题", async () => {
+    const { view } = tournamentScene("playoffs", "referee");
+    const pending = deferred<{ setup: CEETournamentPracticeSetup }>();
+    send.mockImplementation(async (type: string) => {
+      if (type === "cee.tournament.practiceTemplate") return pending.promise;
+      return { matchId: "PRAC5003" };
+    });
+
+    const { dialog } = await openCustomMode(view);
+    await userEvent.click(dialog.getByRole("combobox", { name: "模板复制项" }));
+    await userEvent.click(await screen.findByRole("option", { name: "单题限时" }));
+
+    await userEvent.click(dialog.getByRole("button", { name: "读取并复制" }));
+    const titleInput = dialog.getByRole("textbox", { name: "训练房标题" });
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "等待中改的标题");
+
+    pending.resolve({
+      setup: {
+        ...defaultPracticeSetup(view),
+        bestOf: 7,
+        rules: {
+          ...view.rules,
+          scoring: { ...view.rules.scoring, exactPoints: 12 },
+          settings: { ...view.rules.settings, timeLimit: 42 },
+        },
+      },
+    });
+
+    expect(await dialog.findByText(/已从「.*」复制「单题限时」/)).toBeInTheDocument();
+    expect(titleInput).toHaveValue("等待中改的标题");
+
+    await userEvent.click(dialog.getByRole("button", { name: "创建训练房" }));
+    await waitFor(() => expect(screen.getByText("已进入训练房")).toBeInTheDocument());
+    const createCall = send.mock.calls.find(([type]) => type === "cee.tournament.practiceCreate");
+    expect(createCall![1]).toMatchObject({
+      source: {
+        custom: {
+          title: "等待中改的标题",
+          bestOf: 3,
+          rules: {
+            scoring: { exactPoints: view.rules.scoring.exactPoints },
+            settings: { timeLimit: 42, syncMode: false },
+          },
+        },
+      },
+    });
+  });
+
+  it("慢请求期间若玩家手动修改目标项本身，回包不覆盖并给出提示", async () => {
+    const { view } = tournamentScene("playoffs", "referee");
+    const pending = deferred<{ setup: CEETournamentPracticeSetup }>();
+    send.mockImplementation(async (type: string) => {
+      if (type === "cee.tournament.practiceTemplate") return pending.promise;
+      return { matchId: "PRAC5004" };
+    });
+
+    const { dialog } = await openCustomMode(view);
+    await userEvent.click(dialog.getByRole("combobox", { name: "模板复制项" }));
+    await userEvent.click(await screen.findByRole("option", { name: "局数" }));
+
+    await userEvent.click(dialog.getByRole("button", { name: "读取并复制" }));
+    await userEvent.click(
+      within(dialog.getByRole("radiogroup", { name: "训练房局数" })).getByRole("radio", {
+        name: "BO7",
+      })
+    );
+
+    pending.resolve({ setup: { ...defaultPracticeSetup(view), bestOf: 1 } });
+    expect(
+      await dialog.findByText(/读取期间你已手动修改「局数」，已保留当前输入/)
+    ).toBeInTheDocument();
+    expect(
+      within(dialog.getByRole("radiogroup", { name: "训练房局数" })).getByRole("radio", {
+        name: "BO7",
+      })
+    ).toBeChecked();
+  });
+
+  it("慢请求期间切换来源后，旧来源回包被丢弃不覆盖草稿", async () => {
+    const { view } = tournamentScene("playoffs", "referee");
+    const pending = deferred<{ setup: CEETournamentPracticeSetup }>();
+    send.mockImplementation(async (type: string) => {
+      if (type === "cee.tournament.practiceTemplate") return pending.promise;
+      return { matchId: "PRAC5005" };
+    });
+
+    const { dialog } = await openCustomMode(view);
+    await userEvent.click(dialog.getByRole("combobox", { name: "模板复制项" }));
+    await userEvent.click(await screen.findByRole("option", { name: "局数" }));
+    await userEvent.click(dialog.getByRole("button", { name: "读取并复制" }));
+
+    await userEvent.click(dialog.getByRole("combobox", { name: "模板来源" }));
+    await userEvent.click(await screen.findByRole("option", { name: "赛事 · 赛事通用规则" }));
+
+    pending.resolve({ setup: { ...defaultPracticeSetup(view), bestOf: 7 } });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(
+      within(dialog.getByRole("radiogroup", { name: "训练房局数" })).getByRole("radio", {
+        name: "BO3",
+      })
+    ).toBeChecked();
+    expect(dialog.queryByText(/已从「.*」复制/)).toBeNull();
   });
 
   it("支持关闭后重新打开按最新赛事状态重置表单", async () => {

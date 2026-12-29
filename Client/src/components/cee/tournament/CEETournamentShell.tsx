@@ -61,7 +61,7 @@ export function CEETournamentShell({
       />
       <header className="border-b border-border">
         <div className={cn(FRAME, "pt-6 md:pt-8", !nav && "pb-4")}>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <Button
               variant="ghost"
               size="sm"

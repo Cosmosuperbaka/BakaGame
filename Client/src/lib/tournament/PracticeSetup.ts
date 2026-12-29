@@ -14,7 +14,29 @@ import { RULE_SECTION_TEXT, RULE_SECTIONS, type RuleSection } from "./Rules";
 
 export type PracticeTemplateSource =
   CEETournamentPayload<"cee.tournament.practiceTemplate">["source"];
-export type PracticeCopyScope = "all" | "sides" | "bestOf" | "pauseWithoutDirector" | RuleSection;
+
+export type PracticeCopyScope =
+  | "all"
+  | "sides"
+  | "bestOf"
+  | "cuts"
+  | "pauseWithoutDirector"
+  | RuleSection
+  | "scoring.exactPoints"
+  | "scoring.franchisePoints"
+  | "scoring.win"
+  | "scoring.overtime"
+  | "scoring.bans"
+  | "settings.answerMode"
+  | "settings.scope"
+  | "settings.maxAttempts"
+  | "settings.timeLimit"
+  | "settings.nonstopMode"
+  | "settings.tagCounts"
+  | "flow.autoStart"
+  | "flow.pauseOnDisconnect"
+  | "flow.spectate"
+  | "flow.reveal";
 
 export interface PracticeTemplateOption {
   key: string;
@@ -24,15 +46,69 @@ export interface PracticeTemplateOption {
   source: PracticeTemplateSource | null;
 }
 
+export interface PracticeCopyScopeGroup {
+  label: string;
+  options: readonly { value: PracticeCopyScope; label: string }[];
+}
+
 export const PRACTICE_DEFAULT_TITLE = "自定义训练房";
 
-export const PRACTICE_COPY_SCOPES: readonly { value: PracticeCopyScope; label: string }[] = [
-  { value: "all", label: "整套设置" },
-  { value: "sides", label: "参赛方与席位" },
-  { value: "bestOf", label: "局数与名次线" },
-  { value: "pauseWithoutDirector", label: "无导播暂停" },
-  ...RULE_SECTIONS.map((section) => ({ value: section, label: RULE_SECTION_TEXT[section] })),
+export const PRACTICE_COPY_SCOPE_GROUPS: readonly PracticeCopyScopeGroup[] = [
+  {
+    label: "整套与对阵",
+    options: [
+      { value: "all", label: "整套设置" },
+      { value: "sides", label: "参赛方与席位" },
+      { value: "bestOf", label: "局数" },
+      { value: "cuts", label: "名次线" },
+      { value: "pauseWithoutDirector", label: "无导播暂停" },
+    ],
+  },
+  {
+    label: RULE_SECTION_TEXT.scoring,
+    options: [
+      { value: "scoring", label: "得分与胜负（整段）" },
+      { value: "scoring.exactPoints", label: "猜中分值" },
+      { value: "scoring.franchisePoints", label: "同系列分值" },
+      { value: "scoring.win", label: "获胜条件" },
+      { value: "scoring.overtime", label: "加时规则" },
+      { value: "scoring.bans", label: "作品 BP" },
+    ],
+  },
+  {
+    label: RULE_SECTION_TEXT.settings,
+    options: [
+      { value: "settings", label: "题目与作答（整段）" },
+      { value: "settings.answerMode", label: "出题方式" },
+      { value: "settings.scope", label: "题目范围" },
+      { value: "settings.maxAttempts", label: "最大猜测次数" },
+      { value: "settings.timeLimit", label: "单题限时" },
+      { value: "settings.nonstopMode", label: "血战模式" },
+      { value: "settings.tagCounts", label: "线索标签数" },
+    ],
+  },
+  {
+    label: `${RULE_SECTION_TEXT.clues}与${RULE_SECTION_TEXT.flow}`,
+    options: [
+      { value: "clues", label: "公开线索" },
+      { value: "flow", label: "流程与观赛（整段）" },
+      { value: "flow.autoStart", label: "人齐自动开题" },
+      { value: "flow.pauseOnDisconnect", label: "掉线暂停" },
+      { value: "flow.spectate", label: "观众可见作答时机" },
+      { value: "flow.reveal", label: "答案公布时机" },
+    ],
+  },
 ];
+
+export const PRACTICE_COPY_SCOPES: readonly { value: PracticeCopyScope; label: string }[] =
+  PRACTICE_COPY_SCOPE_GROUPS.flatMap((group) => group.options);
+
+const SCOPE_LABELS = new Map<PracticeCopyScope, string>(
+  PRACTICE_COPY_SCOPES.map((item) => [item.value, item.label])
+);
+
+export const practiceCopyScopeLabel = (scope: PracticeCopyScope): string =>
+  SCOPE_LABELS.get(scope) ?? "整套设置";
 
 export const PRACTICE_BEST_OF_OPTIONS: readonly {
   value: `${CEETournamentBestOf}`;
@@ -70,6 +146,33 @@ function normalizeCuts(cuts: readonly number[] | undefined, sideCount: number): 
     (a, b) => a - b
   );
   return valid.length > 0 ? valid : [1];
+}
+
+function pickScopeFields(settings: CEETournamentMatchRules["settings"]) {
+  return {
+    startYear: settings.startYear,
+    endYear: settings.endYear,
+    topNSubjects: settings.topNSubjects,
+    useSubjectPerYear: settings.useSubjectPerYear,
+    metaTags: structuredClone(settings.metaTags),
+    useIndex: settings.useIndex,
+    indexId: settings.indexId,
+    addedSubjects: structuredClone(settings.addedSubjects),
+    mainCharacterOnly: settings.mainCharacterOnly,
+    characterNum: settings.characterNum,
+    subjectSearch: settings.subjectSearch,
+  };
+}
+
+function pickTagCountFields(settings: CEETournamentMatchRules["settings"]) {
+  return {
+    subjectTagNum: settings.subjectTagNum,
+    characterTagNum: settings.characterTagNum,
+  };
+}
+
+function isRuleSection(scope: PracticeCopyScope): scope is RuleSection {
+  return (RULE_SECTIONS as readonly string[]).includes(scope);
 }
 
 /** 根据当前赛事生成一份可直接开房的默认自定义训练房配置。 */
@@ -146,13 +249,46 @@ export function practiceTemplateSources(
   return options;
 }
 
-/** 把训练房模板按范围合入当前草稿；同步模式始终强制关闭。 */
-export function applyPracticeTemplate(
+type ScopeApplier = (
   current: CEETournamentPracticeSetup,
-  template: CEETournamentPracticeSetup,
-  scope: PracticeCopyScope
-): CEETournamentPracticeSetup {
-  if (scope === "all") {
+  template: CEETournamentPracticeSetup
+) => CEETournamentPracticeSetup;
+
+const patchScoring = (
+  current: CEETournamentPracticeSetup,
+  patch: Partial<CEETournamentMatchRules["scoring"]>
+): CEETournamentPracticeSetup => ({
+  ...current,
+  rules: {
+    ...current.rules,
+    scoring: { ...current.rules.scoring, ...patch },
+  },
+});
+
+const patchSettings = (
+  current: CEETournamentPracticeSetup,
+  patch: Partial<CEETournamentMatchRules["settings"]>
+): CEETournamentPracticeSetup => ({
+  ...current,
+  rules: {
+    ...current.rules,
+    settings: { ...current.rules.settings, ...patch, syncMode: false },
+  },
+});
+
+const patchFlow = (
+  current: CEETournamentPracticeSetup,
+  patch: Partial<CEETournamentMatchRules["flow"]>
+): CEETournamentPracticeSetup => ({
+  ...current,
+  rules: {
+    ...current.rules,
+    flow: { ...current.rules.flow, ...patch },
+  },
+});
+
+const FIELD_APPLIERS: Partial<Record<PracticeCopyScope, ScopeApplier>> = {
+  all: (current, template) => {
     const sides = structuredClone(template.sides);
     const keepTitle = current.title.trim() && current.title.trim() !== PRACTICE_DEFAULT_TITLE;
     return {
@@ -163,21 +299,8 @@ export function applyPracticeTemplate(
       cuts: normalizeCuts(template.cuts, sides.length),
       pauseWithoutDirector: template.pauseWithoutDirector,
     };
-  }
-  if (scope === "bestOf") {
-    return {
-      ...current,
-      bestOf: current.sides.length > 2 ? 1 : template.bestOf,
-      cuts: normalizeCuts(template.cuts, current.sides.length),
-    };
-  }
-  if (scope === "pauseWithoutDirector") {
-    return {
-      ...current,
-      pauseWithoutDirector: template.pauseWithoutDirector,
-    };
-  }
-  if (scope === "sides") {
+  },
+  sides: (current, template) => {
     const sides = structuredClone(template.sides);
     return {
       ...current,
@@ -185,14 +308,128 @@ export function applyPracticeTemplate(
       bestOf: sides.length > 2 ? 1 : current.bestOf,
       cuts: normalizeCuts(template.cuts, sides.length),
     };
-  }
-  return {
+  },
+  bestOf: (current, template) => ({
     ...current,
-    rules: {
-      ...current.rules,
-      [scope]: cloneRuleSection(template.rules, scope),
-    } as CEETournamentMatchRules,
-  };
+    bestOf: current.sides.length > 2 ? 1 : template.bestOf,
+  }),
+  cuts: (current, template) => ({
+    ...current,
+    cuts: normalizeCuts(template.cuts, current.sides.length),
+  }),
+  pauseWithoutDirector: (current, template) => ({
+    ...current,
+    pauseWithoutDirector: template.pauseWithoutDirector,
+  }),
+  "scoring.exactPoints": (current, template) =>
+    patchScoring(current, {
+      exactPoints: Math.max(
+        template.rules.scoring.exactPoints,
+        current.rules.scoring.franchisePoints
+      ),
+    }),
+  "scoring.franchisePoints": (current, template) =>
+    patchScoring(current, {
+      franchisePoints: Math.min(
+        template.rules.scoring.franchisePoints,
+        current.rules.scoring.exactPoints
+      ),
+    }),
+  "scoring.win": (current, template) =>
+    patchScoring(current, { win: structuredClone(template.rules.scoring.win) }),
+  "scoring.overtime": (current, template) =>
+    patchScoring(current, { overtime: structuredClone(template.rules.scoring.overtime) }),
+  "scoring.bans": (current, template) =>
+    patchScoring(current, { bans: structuredClone(template.rules.scoring.bans) }),
+  "settings.answerMode": (current, template) =>
+    patchSettings(current, { answerMode: template.rules.settings.answerMode }),
+  "settings.scope": (current, template) =>
+    patchSettings(current, pickScopeFields(template.rules.settings)),
+  "settings.maxAttempts": (current, template) =>
+    patchSettings(current, { maxAttempts: template.rules.settings.maxAttempts }),
+  "settings.timeLimit": (current, template) =>
+    patchSettings(current, { timeLimit: template.rules.settings.timeLimit }),
+  "settings.nonstopMode": (current, template) =>
+    patchSettings(current, { nonstopMode: template.rules.settings.nonstopMode }),
+  "settings.tagCounts": (current, template) =>
+    patchSettings(current, pickTagCountFields(template.rules.settings)),
+  "flow.autoStart": (current, template) =>
+    patchFlow(current, { autoStart: template.rules.flow.autoStart }),
+  "flow.pauseOnDisconnect": (current, template) =>
+    patchFlow(current, { pauseOnDisconnect: template.rules.flow.pauseOnDisconnect }),
+  "flow.spectate": (current, template) =>
+    patchFlow(current, { spectate: template.rules.flow.spectate }),
+  "flow.reveal": (current, template) => patchFlow(current, { reveal: template.rules.flow.reveal }),
+};
+
+/** 把训练房模板按整套、整段或单个值合入当前草稿；同步模式始终强制关闭。 */
+export function applyPracticeTemplate(
+  current: CEETournamentPracticeSetup,
+  template: CEETournamentPracticeSetup,
+  scope: PracticeCopyScope
+): CEETournamentPracticeSetup {
+  const apply = FIELD_APPLIERS[scope];
+  if (apply) return apply(current, template);
+  if (isRuleSection(scope)) {
+    return {
+      ...current,
+      rules: {
+        ...current.rules,
+        [scope]: cloneRuleSection(template.rules, scope),
+      } as CEETournamentMatchRules,
+    };
+  }
+  return current;
+}
+
+const SCOPE_READERS: Partial<
+  Record<PracticeCopyScope, (setup: CEETournamentPracticeSetup) => unknown>
+> = {
+  all: (setup) => ({
+    rules: setup.rules,
+    bestOf: setup.bestOf,
+    sides: setup.sides,
+    cuts: normalizeCuts(setup.cuts, setup.sides.length),
+    pauseWithoutDirector: setup.pauseWithoutDirector,
+  }),
+  sides: (setup) => ({ sides: setup.sides, cuts: normalizeCuts(setup.cuts, setup.sides.length) }),
+  bestOf: (setup) => setup.bestOf,
+  cuts: (setup) => normalizeCuts(setup.cuts, setup.sides.length),
+  pauseWithoutDirector: (setup) => setup.pauseWithoutDirector,
+  "scoring.exactPoints": (setup) => setup.rules.scoring.exactPoints,
+  "scoring.franchisePoints": (setup) => setup.rules.scoring.franchisePoints,
+  "scoring.win": (setup) => setup.rules.scoring.win,
+  "scoring.overtime": (setup) => setup.rules.scoring.overtime,
+  "scoring.bans": (setup) => setup.rules.scoring.bans,
+  "settings.answerMode": (setup) => setup.rules.settings.answerMode,
+  "settings.scope": (setup) => pickScopeFields(setup.rules.settings),
+  "settings.maxAttempts": (setup) => setup.rules.settings.maxAttempts,
+  "settings.timeLimit": (setup) => setup.rules.settings.timeLimit,
+  "settings.nonstopMode": (setup) => setup.rules.settings.nonstopMode,
+  "settings.tagCounts": (setup) => pickTagCountFields(setup.rules.settings),
+  "flow.autoStart": (setup) => setup.rules.flow.autoStart,
+  "flow.pauseOnDisconnect": (setup) => setup.rules.flow.pauseOnDisconnect,
+  "flow.spectate": (setup) => setup.rules.flow.spectate,
+  "flow.reveal": (setup) => setup.rules.flow.reveal,
+};
+
+/** 序列化当前目标项的切片快照，供慢请求返回时判断是否已被玩家手动修改。 */
+export function capturePracticeScope(
+  setup: CEETournamentPracticeSetup,
+  scope: PracticeCopyScope
+): string {
+  const reader = SCOPE_READERS[scope];
+  const value = reader ? reader(setup) : isRuleSection(scope) ? setup.rules[scope] : setup;
+  return JSON.stringify(value);
+}
+
+/** 若慢请求期间目标项快照发生变化，返回 true 以避免旧模板覆盖玩家最新修改。 */
+export function hasPracticeScopeChanged(
+  beforeSnapshot: string,
+  latestSetup: CEETournamentPracticeSetup,
+  scope: PracticeCopyScope
+): boolean {
+  return capturePracticeScope(latestSetup, scope) !== beforeSnapshot;
 }
 
 /** 与服务端 `customTemplate` 对齐的前置校验；通过时返回 null。 */

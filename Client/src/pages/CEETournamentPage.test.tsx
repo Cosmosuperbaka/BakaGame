@@ -26,6 +26,7 @@ import {
 } from "@/lib/tournament/Labels";
 import { metricOf, playerRows, statMatches } from "@/lib/tournament/Stats";
 import { tournamentEntrants } from "@/lib/tournament/Entrants";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentDraftStore } from "@/stores/UseCEETournamentDraftStore";
 import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
@@ -634,5 +635,40 @@ describe("唯一训练房入口", () => {
     expect(triggers).toHaveLength(1);
     await userEvent.click(triggers[0]!);
     expect(await screen.findByRole("dialog", { name: "创建训练房" })).toBeInTheDocument();
+  });
+
+  it("窄屏下权限晚到时训练房按钮落在元信息区且不挤占标题行", async () => {
+    stubMatchMedia(false);
+    const { view, self } = tournamentScene("playoffs", "referee");
+    presetCEE({ connected: true });
+    useCEEStore.setState({ showToast });
+    presetCEETournament({
+      tournament: watched(view),
+      self: { ...self, canCreatePractice: false },
+    });
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[tournamentPath(view.id, "home")]}>
+          <Routes>
+            <Route
+              path={`${TOURNAMENT_LOBBY_PATH}/:tournamentId/:tab?/:part?`}
+              element={<CEETournamentPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    );
+    expect(screen.queryByRole("button", { name: "训练房" })).toBeNull();
+    const headingRow = screen.getByRole("heading", { level: 1 }).parentElement!;
+    act(() =>
+      useCEETournamentStore.setState({
+        self: { ...self, canCreatePractice: true },
+      })
+    );
+    const triggers = await screen.findAllByRole("button", { name: "训练房" });
+    expect(triggers).toHaveLength(1);
+    expect(headingRow.contains(triggers[0]!)).toBe(false);
+    expect(screen.getByRole("banner").contains(triggers[0]!)).toBe(true);
+    vi.unstubAllGlobals();
   });
 });
