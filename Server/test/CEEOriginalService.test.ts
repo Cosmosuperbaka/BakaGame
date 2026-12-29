@@ -770,8 +770,15 @@ describe("原版房间适配", () => {
   });
 
   test("原版结算保留分数和并列名次，下一局清空历史并保留房间聊天", async () => {
-    const { service, upstream } = setup();
+    const { service, upstream, connection } = setup();
     await create(service);
+    service.registerConnection(connection("second"));
+    await request(service, "second", {
+      id: "join",
+      type: "cee.room.join",
+      roomId: "1234",
+      payload: { userName: "乙" },
+    });
     await request(service, "first", { id: "start", type: "cee.game.start", payload: {} });
     upstream.broadcast("nonstopProgress", { winners: [{ username: "甲", rank: 1, score: 15 }] });
     upstream.broadcast("gameEnded", {

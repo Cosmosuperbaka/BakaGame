@@ -228,8 +228,38 @@ describe("原版房间对局代数", () => {
     expect(await accounts()).toEqual(expected);
   });
 
+  test("原版房不能单人开局，已准备的旁观者和掉线选手不凑人数", async () => {
+    const h = await setup();
+    const start = () => h.send("one", "cee.game.start", {});
+    expect((await h.sync()).privateState.canStart).toBe(false);
+    await expect(start()).rejects.toMatchObject({ code: "CEE_CANNOT_START" });
+    await h.join("two");
+    const peer = h.upstream.players[1]!;
+    const update = () => h.upstream.broadcast("updatePlayers", { players: h.upstream.players });
+    for (const fields of [{ team: 0 }, { team: null, disconnected: true }]) {
+      Object.assign(peer, fields);
+      update();
+      await expect(start()).rejects.toMatchObject({ code: "CEE_CANNOT_START" });
+    }
+    await h.send("one", "cee.room.settings", {
+      settings: { ...createDefaultCEESettings(), answerMode: "manual" },
+    });
+    await expect(start()).rejects.toMatchObject({ code: "CEE_CANNOT_START" });
+    peer.disconnected = false;
+    update();
+    await start();
+    peer.disconnected = true;
+    update();
+    const playerId = h.upstream.sockets[0]!.id;
+    await expect(h.send("one", "cee.game.chooseSetter", { playerId })).rejects.toMatchObject({
+      code: "CEE_CANNOT_START",
+    });
+    expect(h.upstream.sockets[0]!.sent.map((item) => item.event)).not.toContain("gameStart");
+  });
+
   test("局中加入的人结算后还没准备，房主开不了下一局；他能当场准备，旁观者同理", async () => {
     const h = await setup();
+    await h.join("two");
     h.upstream.broadcast("gameStart", h.start({ id: 900, name: "第一局", appearances: [] }));
     await h.join("late");
     const late = h.upstream.players.at(-1)!;

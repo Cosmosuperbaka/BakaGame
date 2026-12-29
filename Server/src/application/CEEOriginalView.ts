@@ -17,6 +17,9 @@ export function originalPrivateState(session: CEEOriginalSession): CEEPrivateSta
       me.temporaryObserver ||
       ["solved", "teamWon", "exhausted", "surrendered"].includes(me.status));
   const ended = session.phase === "settled";
+  // 上游还会等旁观者准备，但他们和掉线席位都不能凑足开局人数。
+  const enoughPlayers =
+    session.players.filter((player) => player.online && player.membership === "active").length >= 2;
   const ownCorrect = session.guesses.some((guess) => guess.playerId === playerId && guess.correct);
   const teamIds = new Set(
     session.players
@@ -59,12 +62,13 @@ export function originalPrivateState(session: CEEOriginalSession): CEEPrivateSta
     // 手动出题开始后先进入本服务端的选人阶段，出题人不必准备，与增强房同口径。
     canStart:
       !!me?.isHost &&
+      enoughPlayers &&
       ["waiting", "settled"].includes(session.phase) &&
-      (session.settings.answerMode === "manual"
-        ? session.players.some((player) => !player.isHost && player.online)
-        : session.players.every((player) => player.isHost || player.ready || !player.online)),
-    canSetAnswer: session.phase === "answering" && session.setterId === playerId,
+      (session.settings.answerMode === "manual" ||
+        session.players.every((player) => player.isHost || player.ready || !player.online)),
+    canSetAnswer: enoughPlayers && session.phase === "answering" && session.setterId === playerId,
     setterCandidateIds:
+      enoughPlayers &&
       session.confirmed &&
       session.socket.connected &&
       me?.isHost &&

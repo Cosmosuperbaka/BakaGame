@@ -256,7 +256,13 @@ export class CEEOriginalService {
     requireHost(session);
     if (session.phase !== "choosingSetter")
       throw new AppError("INVALID_PHASE", "请先开始游戏再指定出题人");
+    const checkCandidate = () => {
+      if (!originalPrivateState(session).setterCandidateIds.includes(playerId))
+        throw new AppError("CEE_CANNOT_START", "在线参赛人数不足或出题人已离开");
+    };
+    checkCandidate();
     await this.sendToRoom(session, "enterManualMode");
+    checkCandidate();
     const result = await this.sendToRoom(session, "setAnswerSetter", { setterId: playerId });
     // 上游确认出题人后会推 waitForAnswer 切到出题阶段；还没到的话先退出选人阶段，免得停在这里。
     if (session.phase === "choosingSetter") leaveChoosingSetter(session);
