@@ -42,6 +42,7 @@ import { CEETournamentPublisher } from "./CEETournamentPublisher";
 import {
   ceeTournamentWindowOf,
   requireCEETournamentAlive,
+  requireCEETournamentRunning,
   type CEETournamentContext,
   type CEETournamentMatchRuntime,
   type CEETournamentRuntime,
@@ -274,6 +275,7 @@ export class CEETournamentEngine {
   async create(
     draft: Omit<Parameters<typeof createCEETournamentRecord>[0], "now" | "createId">
   ): Promise<CEETournamentRecord> {
+    requireCEETournamentRunning(this.ctx);
     const record = createCEETournamentRecord({ ...draft, now: this.ctx.now(), createId });
     try {
       await this.ctx.store.insert(ceeTournamentRowOf(record, this.ctx.now()));
@@ -292,6 +294,7 @@ export class CEETournamentEngine {
    * 不在内存里的也能删：早就结束的，以及内容坏了、再也读不出来的。
    */
   async remove(id: string): Promise<void> {
+    requireCEETournamentRunning(this.ctx);
     const { runtimes, journal, store, presence, logger } = this.ctx;
     this.removing.add(id);
     // 正好有人在打开它的话，等读完再一起移出去，不然读完又会放回内存。
@@ -301,10 +304,12 @@ export class CEETournamentEngine {
     try {
       // 还排着队的改动先写完，免得删掉之后又被写回来。
       await journal.settled(id);
+      requireCEETournamentRunning(this.ctx);
       await store.remove(id);
     } catch (error) {
       if (runtime) runtimes.set(id, runtime);
       this.arm();
+      if (error instanceof AppError) throw error;
       logger?.error("赛事没有删掉", { tournamentId: id, ...describeError(error) });
       throw new AppError("TOURNAMENT_UNAVAILABLE", "赛事没有删掉，请稍后再试");
     } finally {

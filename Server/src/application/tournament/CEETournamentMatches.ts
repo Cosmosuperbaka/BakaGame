@@ -49,6 +49,8 @@ import {
   ceeTournamentWindowOf,
   lacksCEETournamentDirector,
   requireCEETournamentAlive,
+  requireCEETournamentCurrent,
+  requireCEETournamentRunning,
   requireCEETournamentReferee,
   type CEETournamentMatchContext,
   type CEETournamentDue,
@@ -203,8 +205,7 @@ export class CEETournamentMatches {
     scene: CEETournamentScene,
     { number, force, characterId }: Omit<RulingOf<"start">, "kind">
   ): void {
-    if (this.ctx.stopping)
-      throw new AppError("TOURNAMENT_UNAVAILABLE", "服务正在重启，请稍后再开题");
+    requireCEETournamentRunning(this.ctx);
     const problem = ceeTournamentStartProblem(scene);
     if (problem) throw new AppError("INVALID_PHASE", problem);
     if (number !== (scene.state.play?.question?.number ?? 0) + 1)
@@ -342,7 +343,8 @@ export class CEETournamentMatches {
     const { ctx } = this;
     const occupant = runtime.practice?.occupant(seatId);
     const check = (): CEETournamentPlay => {
-      requireCEETournamentAlive(ctx, runtime);
+      // 停机时已经暂停的题仍按原有作答契约返回 MATCH_PAUSED，写事件前再核对服务状态。
+      requireCEETournamentCurrent(ctx, runtime);
       if (
         (runtime.practice && (!occupant || occupant !== runtime.practice.occupant(seatId))) ||
         (stillCurrent && !stillCurrent())
@@ -355,6 +357,7 @@ export class CEETournamentMatches {
       if (play.question?.number !== number)
         throw new AppError("QUESTION_CHANGED", "比赛已经进到别的题了");
       requireCEETournamentGuess(play, seatId, characterId);
+      requireCEETournamentRunning(ctx);
       return play;
     };
     const { room } = check();

@@ -54,6 +54,50 @@ const memberOf = (client: ArenaClient, label: string) =>
 const playersOf = (client: ArenaClient) => client.tournament!.players.map(({ label }) => label);
 
 describe("赛事服务：建赛", () => {
+  test("停机时挂起的建赛和名单请求不能在排空后落库", async () => {
+    const lookup = Promise.withResolvers<ReadonlyMap<string, string>>();
+    const identifying = Promise.withResolvers<void>();
+    const querying = Promise.withResolvers<void>();
+    const allowCreate = Promise.withResolvers<void>();
+    arena = new CEETournamentArena({
+      accounts: {
+        identify: async (name) => {
+          if (name === "另一位共建者") {
+            identifying.resolve();
+            await allowCreate.promise;
+          }
+          return { name, builder: true, admin: false, qqNumber: null };
+        },
+        findByQqNumbers: () => {
+          querying.resolve();
+          return lookup.promise;
+        },
+      },
+    });
+    const owner = arena.client(ORGANIZER);
+    const tournamentId = await create(owner);
+    await owner.send("cee.tournament.open", { tournamentId });
+    const adding = owner.code("cee.tournament.rosterAdd", {
+      tournamentId,
+      entries: [{ qqNumber: "10002", label: "新人", grant: asPlayer }],
+    });
+    const creating = arena.client("另一位共建者").code("cee.tournament.create", {
+      info: tournamentInfo(),
+    });
+    await Promise.all([identifying.promise, querying.promise]);
+    arena.service.notifyShutdown();
+    await arena.service.drainPendingWrites();
+    const before = structuredClone(arena.disk.rows);
+    lookup.resolve(new Map([["10002", "新人"]]));
+    allowCreate.resolve();
+    expect(await Promise.all([adding, creating])).toEqual([
+      "TOURNAMENT_UNAVAILABLE",
+      "TOURNAMENT_UNAVAILABLE",
+    ]);
+    expect(arena.disk.rows).toEqual(before);
+    expect(memberOf(owner, "新人")).toBeUndefined();
+  });
+
   test("共建者与 BakaGame 管理员能建赛，管理员建的就是官方赛事；别人不行", async () => {
     setup();
     const info = tournamentInfo();

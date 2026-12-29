@@ -152,14 +152,29 @@ export type CEETournamentMatchContext = Omit<CEETournamentContext, "store" | "jo
   readonly journal: Pick<CEETournamentJournal, "append" | "saveStats" | "settled">;
 };
 
-/** 等数据库的这段时间里赛事可能已经删了：改它之前都要先核对还在不在。 */
-export function requireCEETournamentAlive(
-  { runtimes }: Pick<CEETournamentContext, "runtimes">,
+export function requireCEETournamentRunning({
+  stopping,
+}: Pick<CEETournamentContext, "stopping">): void {
+  if (stopping) throw new AppError("TOURNAMENT_UNAVAILABLE", "服务正在重启，请稍后再试");
+}
+
+/** 等数据库的这段时间里赛事可能已经删了，练习房也可能已经重开。 */
+export function requireCEETournamentCurrent(
+  ctx: Pick<CEETournamentContext, "runtimes">,
   runtime: CEETournamentRuntime
 ): void {
-  if (runtimes.get(runtime.record.id) === runtime) return;
+  if (ctx.runtimes.get(runtime.record.id) === runtime) return;
   if (runtime.practice) throw new AppError("MATCH_CHANGED", "练习房已经关闭或从头再来");
   throw new AppError("TOURNAMENT_NOT_FOUND", "这个赛事已经删除");
+}
+
+/** 写入前还要确认服务没有开始停机。 */
+export function requireCEETournamentAlive(
+  ctx: Pick<CEETournamentContext, "runtimes" | "stopping">,
+  runtime: CEETournamentRuntime
+): void {
+  requireCEETournamentCurrent(ctx, runtime);
+  requireCEETournamentRunning(ctx);
 }
 
 export function ceeTournamentMatchState(
