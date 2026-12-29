@@ -1,0 +1,108 @@
+import { useState } from "react";
+import { Check, Copy } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/Select";
+import {
+  ruleCopySources,
+  type RuleCopyExclude,
+  type RuleCopyScope,
+  type RuleCopySource,
+} from "@/lib/tournament/RuleCopy";
+import { RULE_SECTION_TEXT, RULE_SECTIONS } from "@/lib/tournament/Rules";
+import { useCEETournamentScope } from "../CEETournamentScope";
+
+const SCOPE_OPTIONS: readonly { value: RuleCopyScope; label: string }[] = [
+  { value: "all", label: "全部规则" },
+  ...RULE_SECTIONS.map((section) => ({ value: section, label: RULE_SECTION_TEXT[section] })),
+];
+
+/**
+ * 从当前赛事已有的赛事通用规则、阶段或对局中复制数值，支持整份或单段复制。
+ * 没有任何可复制来源时自动隐藏，不占版面。
+ */
+export function CEETournamentRuleCopyBar({
+  excludeStageId,
+  excludeMatchId,
+  includeTournament = true,
+  onCopy,
+}: RuleCopyExclude & {
+  includeTournament?: boolean;
+  onCopy: (source: RuleCopySource, scope: RuleCopyScope) => void;
+}) {
+  const { view } = useCEETournamentScope();
+  const sources = ruleCopySources(view, { excludeStageId, excludeMatchId }).filter(
+    (source) => includeTournament || source.kind !== "tournament"
+  );
+  const [selectedKey, setSelectedKey] = useState<string>("");
+  const [scope, setScope] = useState<RuleCopyScope>("all");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  if (!sources.length) return null;
+
+  const active = sources.find((source) => source.key === selectedKey) ?? sources[0]!;
+  const currentToken = `${active.key}:${scope}`;
+  const copied = copiedKey === currentToken;
+
+  const apply = () => {
+    onCopy(active, scope);
+    setCopiedKey(currentToken);
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="复制已有规则数值"
+      className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/35 p-2.5"
+    >
+      <Select
+        value={active.key}
+        onValueChange={(next) => {
+          setSelectedKey(next);
+          setCopiedKey(null);
+        }}
+      >
+        <SelectTrigger aria-label="复制来源" className="h-8 min-w-36 flex-1 bg-background text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {sources.map((source) => (
+            <SelectItem key={source.key} value={source.key}>
+              {source.group} · {source.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select
+        value={scope}
+        onValueChange={(next) => {
+          setScope(next as RuleCopyScope);
+          setCopiedKey(null);
+        }}
+      >
+        <SelectTrigger aria-label="复制范围" className="h-8 w-32 shrink-0 bg-background text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {SCOPE_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Button type="button" variant="outline" size="sm" className="h-8 shrink-0" onClick={apply}>
+        {copied ? (
+          <Check aria-hidden="true" className="text-success" />
+        ) : (
+          <Copy aria-hidden="true" />
+        )}
+        {copied ? "已复制" : "复制数值"}
+      </Button>
+    </div>
+  );
+}

@@ -153,6 +153,7 @@ export type RuleTopic =
   | "attempts"
   | "timer"
   | "sync"
+  | "nonstop"
   | "clues"
   | "watch"
   | "reveal"
@@ -207,13 +208,14 @@ function ruleLines(
       ];
     }
     case "settings": {
-      const { answerMode, maxAttempts, timeLimit, syncMode } = rules.settings;
+      const { answerMode, maxAttempts, timeLimit, syncMode, nonstopMode } = rules.settings;
       return [
         // 裁判出题时想出谁就出谁，抽题范围不起作用。
         ...(answerMode === "manual" ? [line("picker")("裁判出题")] : scopeLines(rules.settings)),
         figure("attempts", "每题最多猜", maxAttempts, "次"),
         timeLimit ? figure("timer", "每次限时", timeLimit, "秒") : line("timer")("不限时"),
         either("sync", syncMode, "同步作答", "不同步作答"),
+        either("nonstop", !nonstopMode, "首位猜中即结算", "血战模式"),
       ];
     }
     case "clues":

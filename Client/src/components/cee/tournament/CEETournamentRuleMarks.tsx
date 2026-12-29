@@ -58,6 +58,7 @@ export const RULE_TOPIC_ICON: Record<RuleTopic, LucideIcon> = {
   attempts: Repeat,
   timer: Timer,
   sync: Users,
+  nonstop: Flame,
   clues: Lightbulb,
   watch: Eye,
   reveal: Megaphone,

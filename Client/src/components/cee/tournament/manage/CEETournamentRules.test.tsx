@@ -96,6 +96,15 @@ describe("线索与赛场", () => {
     expect(screen.queryByRole("spinbutton", { name: /^作品标签数/ })).toBeNull();
   });
 
+  it("锦标赛规则可开关血战模式并保存", async () => {
+    const { rules } = await open();
+    const initial = rules.settings.nonstopMode;
+    await flip("血战模式");
+    expect((await save()).settings.nonstopMode).toBe(!initial);
+    await flip("血战模式");
+    expect((await save()).settings.nonstopMode).toBe(initial);
+  });
+
   it("让观众实时看作答、等导播公布答案，都写明有什么后果", async () => {
     const { rules } = await open();
     await choose("观众看到作答", "实时");

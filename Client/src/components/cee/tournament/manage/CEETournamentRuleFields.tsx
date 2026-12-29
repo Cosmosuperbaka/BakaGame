@@ -32,8 +32,11 @@ import {
   type RuleContest,
   type RuleSection,
 } from "@/lib/tournament/Rules";
+import { copyRuleOverrides } from "@/lib/tournament/RuleCopy";
+import { CEETournamentRuleCopyBar } from "./CEETournamentRuleCopyBar";
 import {
   CEEAttemptFields,
+  CEENonstopModeField,
   CEESyncModeField,
   CEETagCountFields,
 } from "@/components/cee/CEEGuessFields";
@@ -348,10 +351,11 @@ function QuestionFields({ rules: { settings, clues }, onChange }: FieldProps) {
       </CollapsibleRegion>
       <SettingsSection title="作答">
         <CEEAttemptFields values={settings} onPatch={patch} />
-        <CEESyncModeField
+        <CEESyncModeField values={settings} onPatch={patch} />
+        <CEENonstopModeField
           values={settings}
           onPatch={patch}
-          note="有一方提前答完就是猜中了，对手看得出来。"
+          description="有人猜中后继续，直到所有参赛方都答完本题；关闭时首位猜中即结算本题。"
         />
         {TAG_CLUES.some((clue) => clues.includes(clue)) ? (
           <CEETagCountFields values={settings} onPatch={patch} />
@@ -461,6 +465,8 @@ export function CEETournamentRuleOverrideFields({
   from,
   contest,
   overrides,
+  excludeStageId,
+  excludeMatchId,
   onChange,
 }: {
   /** 上一级生效的规则。 */
@@ -470,12 +476,24 @@ export function CEETournamentRuleOverrideFields({
   /** 这套规则用在一对一还是混战上。 */
   contest: RuleContest;
   overrides: CEETournamentRuleOverrides;
+  excludeStageId?: string;
+  excludeMatchId?: string;
   /** `editing` 是正在改内容的那一段，开关整段时没有。 */
   onChange: (overrides: CEETournamentRuleOverrides, editing?: RuleSection) => void;
 }) {
   const rules = applyRules(base, overrides);
   return (
     <SettingsFields>
+      <CEETournamentRuleCopyBar
+        excludeStageId={excludeStageId}
+        excludeMatchId={excludeMatchId}
+        onCopy={(source, scope) =>
+          onChange(
+            copyRuleOverrides(source, scope, overrides),
+            scope === "all" ? undefined : scope
+          )
+        }
+      />
       {RULE_SECTIONS.map((section) => {
         const own = overrides[section] !== undefined;
         return (

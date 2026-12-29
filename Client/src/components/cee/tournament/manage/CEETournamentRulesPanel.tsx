@@ -5,10 +5,12 @@ import { FormAlert } from "@/components/account/FormAlert";
 import type { CEETournamentDraft } from "@/hooks/UseCEETournamentDraft";
 import { tournamentManagePath } from "@/lib/tournament/Labels";
 import { tournamentRuleExceptions } from "@/lib/tournament/RuleExceptions";
+import { copyFullRules } from "@/lib/tournament/RuleCopy";
 import { RULE_SECTION_TEXT, RULE_SECTIONS, rulesProblem } from "@/lib/tournament/Rules";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentDraftBar } from "./CEETournamentDraftBar";
 import { CEETournamentFieldSection } from "./CEETournamentFieldSection";
+import { CEETournamentRuleCopyBar } from "./CEETournamentRuleCopyBar";
 import { CEETournamentRuleExceptions } from "./CEETournamentRuleExceptions";
 import { CEETournamentRuleFields } from "./CEETournamentRuleFields";
 import { useCEETournamentScope } from "../CEETournamentScope";
@@ -75,6 +77,17 @@ export function CEETournamentRulesPanel({
       </CEETournamentDraftBar>
       <div className="cee-editor">
         <div className="min-w-0 divide-y">
+          <div className="py-4">
+            <CEETournamentRuleCopyBar
+              includeTournament={false}
+              onCopy={(source, scope) =>
+                change(
+                  copyFullRules(source, scope, rules),
+                  scope === "all" ? undefined : scope
+                )
+              }
+            />
+          </div>
           {RULE_SECTIONS.map((section) => (
             <CEETournamentFieldSection
               key={section}

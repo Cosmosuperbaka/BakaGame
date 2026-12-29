@@ -188,6 +188,19 @@ describe("规则的说法", () => {
     expect(rulesProblem({ settings: { ...directory, indexId: 7 } })).toBeNull();
   });
 
+  it("血战模式开启时属常态，关闭时写明首位猜中即结算并算作差异", () => {
+    const nonstop = { ...rules, settings: { ...rules.settings, nonstopMode: true } };
+    const single = { ...rules, settings: { ...rules.settings, nonstopMode: false } };
+    expect(ruleFacts("settings", nonstop, "duel")).not.toContain("血战模式");
+    expect(ruleFacts("settings", single, "duel")).toContain("首位猜中即结算");
+    expect(ruleVariants(nonstop, { settings: single.settings }, "duel")).toEqual([
+      { section: "settings", facts: ["首位猜中即结算"] },
+    ]);
+    expect(ruleVariants(single, { settings: nonstop.settings }, "duel")).toEqual([
+      { section: "settings", facts: ["血战模式"] },
+    ]);
+  });
+
   it("三种获胜条件各有短写", () => {
     expect(winLabel({ mode: "matchPoint", target: 30, clinch: true })).toBe("赛点 30 分");
     expect(winLabel({ mode: "matchPoint", target: 30, clinch: false })).toBe("先到 30 分");

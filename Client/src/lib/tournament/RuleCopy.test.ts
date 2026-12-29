@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { tournamentScene } from "@/stories/fixtures/CEETournament";
+import { copyFullRules, copyRuleOverrides, ruleCopySources } from "./RuleCopy";
+
+const { view } = tournamentScene("playoffs");
+
+describe("规则复制", () => {
+  it("收集赛事、非分组阶段与对局，并排除正在编辑的自身", () => {
+    const stage = view.stages.find(({ format }) => format.kind !== "split")!;
+    const match = view.matches[0]!;
+    const all = ruleCopySources(view);
+    expect(all.some((source) => source.key === "tournament")).toBe(true);
+    expect(all.some((source) => source.key === `stage:${stage.id}`)).toBe(true);
+    expect(all.some((source) => source.key === `match:${match.id}`)).toBe(true);
+    expect(
+      all.some((source) =>
+        view.stages.some(
+          (item) => item.format.kind === "split" && source.key === `stage:${item.id}`
+        )
+      )
+    ).toBe(false);
+
+    const filtered = ruleCopySources(view, {
+      excludeStageId: stage.id,
+      excludeMatchId: match.id,
+    });
+    expect(filtered.some((source) => source.key === `stage:${stage.id}`)).toBe(false);
+    expect(filtered.some((source) => source.key === `match:${match.id}`)).toBe(false);
+  });
+
+  it("按单段深拷贝覆盖项，不牵连其它段，且强制关闭同步模式", () => {
+    const source = ruleCopySources(view).find((item) => item.kind === "stage")!;
+    const withSync = {
+      rules: {
+        ...source.rules,
+        scoring: { ...source.rules.scoring, exactPoints: 9 },
+        settings: { ...source.rules.settings, maxAttempts: 12, syncMode: true },
+      },
+    };
+    const existing = { clues: ["gender" as const] };
+    const onlyScoring = copyRuleOverrides(withSync, "scoring", existing);
+    expect(onlyScoring.clues).toEqual(["gender"]);
+    expect(onlyScoring.scoring?.exactPoints).toBe(9);
+    expect(onlyScoring.settings).toBeUndefined();
+
+    // 改返回值不影响来源对象
+    onlyScoring.scoring!.exactPoints = 1;
+    expect(withSync.rules.scoring.exactPoints).toBe(9);
+
+    const onlySettings = copyRuleOverrides(withSync, "settings", existing);
+    expect(onlySettings.settings?.maxAttempts).toBe(12);
+    expect(onlySettings.settings?.syncMode).toBe(false);
+  });
+
+  it("赛事通用规则可单独或全部复制来源数值", () => {
+    const source = ruleCopySources(view).find((item) => item.kind === "match")!;
+    const patched = {
+      rules: {
+        ...source.rules,
+        scoring: { ...source.rules.scoring, exactPoints: 7 },
+        settings: { ...source.rules.settings, nonstopMode: false, syncMode: true },
+      },
+    };
+    const single = copyFullRules(patched, "scoring", view.rules);
+    expect(single.scoring.exactPoints).toBe(7);
+    expect(single.settings).toBe(view.rules.settings);
+
+    const all = copyFullRules(patched, "all", view.rules);
+    expect(all.scoring.exactPoints).toBe(7);
+    expect(all.settings.nonstopMode).toBe(false);
+    expect(all.settings.syncMode).toBe(false);
+    expect(all.clues).toEqual(source.rules.clues);
+    expect(all.flow).toEqual(source.rules.flow);
+  });
+});

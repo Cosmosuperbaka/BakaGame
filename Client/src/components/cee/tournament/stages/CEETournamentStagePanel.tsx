@@ -312,6 +312,7 @@ export function CEETournamentStagePanel(props: StagePanelProps) {
             from="赛事规则"
             contest={stageContest(stage)}
             overrides={stage.rules}
+            excludeStageId={id}
             onChange={(rules, editing) =>
               put({ ...stage, rules }, editing && `rules:${id}:${editing}`)
             }

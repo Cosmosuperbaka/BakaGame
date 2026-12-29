@@ -104,6 +104,7 @@ export function CEETournamentMatchForm({
   draft,
   sides,
   usualBestOf,
+  excludeMatchId,
   onChange,
   children,
 }: {
@@ -112,6 +113,7 @@ export function CEETournamentMatchForm({
   sides: readonly LineupSide[];
   /** 赛制定的局数；混战只打一局，为 null。 */
   usualBestOf: number | null;
+  excludeMatchId?: string;
   onChange: Change;
   children?: ReactNode;
 }) {
@@ -156,6 +158,7 @@ export function CEETournamentMatchForm({
           from={stage ? "这个阶段的规则" : "赛事规则"}
           contest={contest.mode === "node" && stage ? stageContest(stage) : contestOf(parties)}
           overrides={rules}
+          excludeMatchId={excludeMatchId}
           onChange={(next) => onChange({ rules: next })}
         />
       </Collapsible>
