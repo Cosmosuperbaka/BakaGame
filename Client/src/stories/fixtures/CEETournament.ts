@@ -207,7 +207,24 @@ export function tournamentScene(
 }
 export const matchScene = (moment: MatchMoment, now = Date.now()): CEETournamentMatchView => {
   const view = arrive(matches[moment], now).view;
-  return { ...view, practice: view.practice ?? null };
+  const staff = view.duties.includes("referee") || view.duties.includes("director");
+  const channel =
+    view.chat?.channel !== undefined
+      ? view.chat.channel
+      : view.clientIssue
+        ? null
+        : staff
+          ? "all"
+          : view.seatId === null
+            ? null
+            : !view.result && view.question?.phase === "guessing"
+              ? "team"
+              : "all";
+  return {
+    ...view,
+    practice: view.practice ?? null,
+    chat: view.chat ?? { channel, messages: [] },
+  };
 };
 /** 工作人员看到的裁判记录：每一条都写着是谁裁的。 */
 export const signedRulings = (match: CEETournamentMatchView): CEETournamentMatchView => ({

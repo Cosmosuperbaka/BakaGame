@@ -133,6 +133,7 @@ export function tournamentReplayFrame(
   const ruledBy = (at: number) => match.rulings.filter((entry) => entry.at <= at);
   const base: CEETournamentMatchView = {
     ...match,
+    chat: { channel: null, messages: [] },
     phase: "open",
     seats: match.seats.map((seat) => ({ ...seat, online: true })),
     xray: over || revealed,

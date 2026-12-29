@@ -11,6 +11,7 @@ import { ownMatches } from "@/lib/tournament/OwnMatches";
 import { spotlightMatches } from "@/lib/tournament/Spotlight";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentBroadcast } from "./CEETournamentBroadcast";
+import { CEETournamentMatchChat } from "./CEETournamentMatchChat";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentEmpty } from "../CEETournamentShell";
 import { CEETournamentSync } from "../CEETournamentSync";
@@ -33,7 +34,12 @@ function Broadcast({ match: { id, title: fallback, nodeId } }: { match: CEETourn
       />
     );
   const name = found?.name ?? { tag: null, title: fallback };
-  return <CEETournamentBroadcast match={match} loss={loss} name={name} />;
+  return (
+    <div className="space-y-4">
+      <CEETournamentBroadcast match={match} loss={loss} name={name} />
+      <CEETournamentMatchChat match={match} />
+    </div>
+  );
 }
 
 /** 自己要上场、执裁或转播的那一场从这里进去：进去才算到场，在这里看不算。 */

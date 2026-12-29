@@ -259,3 +259,40 @@ it("导播可切换原视角、按队伍和按个人竖排精简视角，也支�
   await userEvent.keyboard("v");
   expect(await screen.findAllByRole("table")).toHaveLength(2);
 });
+
+it("导播大屏不展示任何对局聊天或私聊消息，防止泄密", () => {
+  open("xray", {
+    state: (scene) =>
+      watched({
+        ...scene(Date.now()),
+        chat: {
+          channel: "all",
+          messages: [
+            {
+              id: "secret-1",
+              createdAt: Date.now(),
+              channel: "team",
+              memberId: "p1",
+              label: "选手甲",
+              role: "player",
+              entrantId: "t1",
+              text: "这是绝密队内报点",
+            },
+            {
+              id: "pub-1",
+              createdAt: Date.now(),
+              channel: "all",
+              memberId: "r1",
+              label: "小岚",
+              role: "referee",
+              entrantId: null,
+              text: "准备开题",
+            },
+          ],
+        },
+      }),
+  });
+  expect(screen.queryByRole("region", { name: "对局聊天" })).toBeNull();
+  expect(screen.queryByText("这是绝密队内报点")).toBeNull();
+  expect(screen.queryByText("准备开题")).toBeNull();
+});

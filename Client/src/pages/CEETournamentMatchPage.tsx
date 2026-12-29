@@ -6,6 +6,7 @@ import type { CEETournamentMatchView } from "@bakagame/shared";
 import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
 import { CEETournamentBroadcast } from "@/components/cee/tournament/match/CEETournamentBroadcast";
 import { CEETournamentDesk } from "@/components/cee/tournament/match/CEETournamentDesk";
+import { CEETournamentMatchChat } from "@/components/cee/tournament/match/CEETournamentMatchChat";
 import { CEETournamentPlay } from "@/components/cee/tournament/match/CEETournamentPlay";
 import { CEETournamentPracticePanel } from "@/components/cee/tournament/match/CEETournamentPracticePanel";
 import {
@@ -74,11 +75,19 @@ function MatchBody({
       }
     />
   );
-  if (!match.practice) return body;
+  const chat = <CEETournamentMatchChat match={match} />;
+  if (!match.practice)
+    return (
+      <div className="space-y-4">
+        {body}
+        {chat}
+      </div>
+    );
   return (
     <div className="space-y-4">
       <CEETournamentPracticePanel match={match} />
       {body}
+      {chat}
     </div>
   );
 }
