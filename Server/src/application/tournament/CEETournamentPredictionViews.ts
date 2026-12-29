@@ -31,12 +31,13 @@ export const ceeTournamentPredictionsView = (
   revision: record.revision,
   coin: record.coin ?? null,
   predictions: [...market.entries.values()].map(
-    ({ prediction, status, closesAt, pools, backers, outcome }) => ({
+    ({ prediction, status, closesAt, pools, combinations, backers, outcome }) => ({
       id: prediction.id,
       spec: prediction.spec,
       createdAt: prediction.createdAt,
       status,
       closesAt,
+      ...(combinations && { combinations }),
       options: [...pools].map(([option, pool]) => ({
         id: option,
         pool: pool.amount,

@@ -12,6 +12,7 @@ import {
   CEE_TOURNAMENT_LIMITS as LIMITS,
   CEE_TOURNAMENT_PURSE,
   type CEETournamentCoin,
+  type CEETournamentCombinationPool,
 } from "./CEETournamentValues";
 
 const integer = (minimum: number, maximum: number) => t.Integer({ minimum, maximum });
@@ -84,6 +85,10 @@ const CEETournamentBetSpecSchema = t.Union([
   t.Object(
     {
       kind: t.Literal("custom"),
+      /** 旧题未填写时仍为单选。判断题用两个互斥的选项，多选题按整组判定。 */
+      selection: t.Optional(
+        t.Union([t.Literal("single"), t.Literal("multiple"), t.Literal("boolean")])
+      ),
       title: text(LIMITS.predictionTitleLength),
       options: t.Array(text(LIMITS.predictionOptionLength), {
         minItems: 2,
@@ -106,6 +111,11 @@ export type CEETournamentPredictionSpec = Static<typeof CEETournamentPredictionS
  * 其余只有高低两边：place 的 over 就是「能进」。
  */
 const option = text(64);
+export const CEETournamentBetChoiceSchema = t.Union([
+  option,
+  t.Array(option, { minItems: 1, maxItems: LIMITS.predictionOptions, uniqueItems: true }),
+]);
+export type CEETournamentBetChoice = Static<typeof CEETournamentBetChoiceSchema>;
 /** 一局定胜负时的五种比分，前两种是第一方赢。多局的写成 `2-1` 这样的局分。 */
 export const CEE_TOURNAMENT_MARGINS = ["wide1", "narrow1", "overtime", "narrow2", "wide2"] as const;
 export type CEETournamentMargin = (typeof CEE_TOURNAMENT_MARGINS)[number];
@@ -159,9 +169,13 @@ export const CEETournamentPredictionPayloadSchemas = {
   ),
   /** 删掉一项还没有结果的预测，押的全部退回。 */
   "cee.tournament.predictionRemove": t.Object(prediction, strict),
-  /** 押一注；同一项只能押一个选项，再押就是加注。 */
+  /** 多选传一组选项，其余传一个。每题只能押一注，重复提交相同选择就是加注。 */
   "cee.tournament.bet": t.Object(
-    { ...prediction, option, stake: integer(CEE_TOURNAMENT_PURSE.minStake, LIMITS.stake) },
+    {
+      ...prediction,
+      option: CEETournamentBetChoiceSchema,
+      stake: integer(CEE_TOURNAMENT_PURSE.minStake, LIMITS.stake),
+    },
     strict
   ),
   /** 保存赛事通行证里一个阶段的选择；截止前随便改，没挑满也能先存。 */
@@ -189,6 +203,8 @@ export interface CEETournamentPredictionView {
    * 赛事通行证列的是候选的各方，pool 恒为 0，backers 是几个人挑了它出线或全胜。
    */
   options: Array<{ id: string; pool: number; backers: number }>;
+  /** 仅多选题有。单项只统计选择人数，金额和倍率按整组算。 */
+  combinations?: CEETournamentCombinationPool;
   /** 几个人参加了。 */
   backers: number;
   /** 押对的选项；赛事通行证是出线的各方。还没有结果为空。 */
@@ -241,7 +257,12 @@ export interface CEETournamentWalletView {
   rank: number | null;
   name: string | null;
   /** payout 是派回多少：没中为 0，退回等于本金，还没有结果为 null。 */
-  bets: Array<{ predictionId: string; option: string; stake: number; payout: number | null }>;
+  bets: Array<{
+    predictionId: string;
+    option: CEETournamentBetChoice;
+    stake: number;
+    payout: number | null;
+  }>;
   /** 手里的硬币；没参加赛事通行证为 null。 */
   coin: CEETournamentCoin | null;
   /** right 是猜对了几个，还没有结果为 null；猜得够多，这个阶段就算过。 */

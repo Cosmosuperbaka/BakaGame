@@ -167,7 +167,13 @@ export class Booth {
   private wallet(name: string): CEETournamentWallet {
     return this.wallets.get(name) ?? blankCEETournamentWallet(name);
   }
-  bet(name: string, predictionId: string, option: string, stake: number, allowed?: string[]) {
+  bet(
+    name: string,
+    predictionId: string,
+    option: string | string[],
+    stake: number,
+    allowed?: string[]
+  ) {
     const bet = { predictionId, option, stake };
     const wallet = betCEETournament(this.market(), this.wallet(name), bet, allowed ?? null);
     this.wallets.set(name, wallet);

@@ -6,6 +6,7 @@ import { warmUpSensitiveText } from "../src/infrastructure/SensitiveText";
 import {
   CEE_TOURNAMENT_LOBBY_EVENT,
   CEE_TOURNAMENT_MATCH_EVENT,
+  CEE_TOURNAMENT_PREDICTIONS_EVENT,
   CEE_TOURNAMENT_SELF_EVENT,
   CEE_TOURNAMENT_STATE_EVENT,
   type CEETournamentCommand,
@@ -212,6 +213,39 @@ async function arrangedMatch() {
   const target = { tournamentId, matchId: matchId! };
   return { connect, owner, first, second, target };
 }
+
+test("多选题真实回执拒绝重复、空组和单选载荷，整组下注只扣一次", async () => {
+  const connect = startSite();
+  const owner = await connect(ORGANIZER);
+  const player = await connect("fan");
+  const tournamentId = await createCup(owner);
+  const spec = {
+    kind: "custom",
+    selection: "multiple",
+    title: "选出两队",
+    options: ["甲", "乙", "丙"],
+    closeAt: Date.now() + 600_000,
+  } as const;
+  expect(
+    (
+      await owner.send("cee.tournament.predictionCreate", {
+        tournamentId,
+        specs: [{ ...spec, options: [...spec.options] }],
+      })
+    ).payload
+  ).toEqual({});
+  await player.send("cee.tournament.open", { tournamentId });
+  await player.send("cee.tournament.panel", { panel: "predictions" });
+  const frame = await player.event(CEE_TOURNAMENT_PREDICTIONS_EVENT, /选出两队/);
+  const predictionId = /"id":"([^"]+)","spec":/.exec(frame)![1]!;
+  const send = (option: string | string[]) =>
+    player.send("cee.tournament.bet", { tournamentId, predictionId, option, stake: 100 });
+  for (const value of [[], ["0", "0"]])
+    expect((await send(value)).error?.code).toBe("INVALID_MESSAGE");
+  expect((await send("0")).error?.code).toBe("INVALID_BET");
+  expect((await send(["1", "0"])).payload).toEqual({});
+  await player.event(CEE_TOURNAMENT_PREDICTIONS_EVENT, /0,1/);
+});
 
 test("聊天经过真实入口校验、敏感词、限流和分角色推送", async () => {
   const { owner, first, second, target } = await arrangedMatch();

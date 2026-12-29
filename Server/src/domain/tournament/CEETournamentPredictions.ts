@@ -199,6 +199,8 @@ function cleanSpec(spec: CEETournamentBetSpec): CEETournamentBetSpec {
   );
   if (new Set(options).size !== options.length)
     throw new AppError("INVALID_PREDICTION", "有两个选项写得一样");
+  if (spec.selection === "boolean" && options.length !== 2)
+    throw new AppError("INVALID_PREDICTION", "判断题需要两个相反的选项");
   return {
     ...spec,
     title: cleanCEETournamentText(spec.title, "预测标题", LIMITS.predictionTitleLength),
@@ -493,6 +495,10 @@ export function answerCEETournamentPrediction(
   const options = currentOptions(record, spec);
   if (answer?.winners.some((option) => !options.includes(option)))
     throw new AppError("INVALID_PREDICTION", "公布的结果不在选项里");
+  if (answer && new Set(answer.winners).size !== answer.winners.length)
+    throw new AppError("INVALID_PREDICTION", "公布的结果里有重复的选项");
+  if (spec.selection === "boolean" && answer && answer.winners.length > 1)
+    throw new AppError("INVALID_PREDICTION", "判断题只能公布一个正确答案");
   const closed = closing(record, prediction, Math.min(now, spec.closeAt));
   return patchPrediction(record, { ...(answer ? closed : prediction), answer });
 }

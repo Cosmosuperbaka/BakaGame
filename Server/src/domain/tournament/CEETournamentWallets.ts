@@ -4,11 +4,16 @@
 import { Type as t, type Static } from "@sinclair/typebox";
 import {
   CEE_TOURNAMENT_PURSE as PURSE,
+  CEETournamentBetChoiceSchema,
   CEETournamentIdSchema,
   CEETournamentPicksSchema,
+  ceeTournamentCombinationKey,
+  ceeTournamentCombinationPayout,
   ceeTournamentPayout,
   tournamentStrict as strict,
+  type CEETournamentBetChoice,
   type CEETournamentCoin,
+  type CEETournamentCombinationPool,
   type CEETournamentPicks,
 } from "../../shared/CEETournament";
 import { beijingDay } from "../BeijingDay";
@@ -34,7 +39,11 @@ import { AppError } from "../Errors";
 
 const text = t.String({ minLength: 1 });
 const BetSchema = t.Object(
-  { predictionId: CEETournamentIdSchema, option: text, stake: t.Integer({ minimum: 1 }) },
+  {
+    predictionId: CEETournamentIdSchema,
+    option: CEETournamentBetChoiceSchema,
+    stake: t.Integer({ minimum: 1 }),
+  },
   strict
 );
 export const CEETournamentWalletSchema = t.Object(
@@ -81,6 +90,7 @@ export interface CEETournamentPool {
 export interface CEETournamentMarketEntry extends CEETournamentPredictionState {
   /** 键是选项，次序同选项。 */
   readonly pools: ReadonlyMap<string, CEETournamentPool>;
+  readonly combinations?: CEETournamentCombinationPool;
   /** 几个人参加了。 */
   backers: number;
 }
@@ -89,6 +99,41 @@ export interface CEETournamentMarket {
   readonly entries: ReadonlyMap<string, CEETournamentMarketEntry>;
   /** 赛事通行证眼下的升级线；没开为 null。 */
   readonly tiers: readonly number[] | null;
+}
+
+const choices = (option: CEETournamentBetChoice): string[] =>
+  Array.isArray(option) ? option : [option];
+const validChoice = (
+  { combinations, pools }: CEETournamentMarketEntry,
+  option: CEETournamentBetChoice
+): boolean => {
+  if (!Array.isArray(option)) return !combinations && pools.has(option);
+  return (
+    !!combinations &&
+    option.length > 0 &&
+    new Set(option).size === option.length &&
+    option.every((id) => pools.has(id))
+  );
+};
+const sameChoice = (left: CEETournamentBetChoice, right: CEETournamentBetChoice): boolean =>
+  Array.isArray(left) && Array.isArray(right)
+    ? ceeTournamentCombinationKey(left) === ceeTournamentCombinationKey(right)
+    : left === right;
+
+function backBet(entry: CEETournamentMarketEntry | undefined, { option, stake }: Bet): void {
+  if (!entry || !validChoice(entry, option)) return;
+  entry.backers += 1;
+  const { combinations, pools } = entry;
+  if (combinations && Array.isArray(option)) {
+    const key = ceeTournamentCombinationKey(option);
+    combinations.total += stake;
+    combinations.stakes[key] = (combinations.stakes[key] ?? 0) + stake;
+  }
+  for (const id of choices(option)) {
+    const pool = pools.get(id)!;
+    if (!combinations) pool.amount += stake;
+    pool.backers += 1;
+  }
 }
 
 export function openCEETournamentMarket(
@@ -100,25 +145,30 @@ export function openCEETournamentMarket(
   const entries = new Map(
     record.predictions.map((prediction): [string, CEETournamentMarketEntry] => {
       const state = readCEETournamentPrediction(record, stats, prediction, now);
-      const amount = prediction.spec.kind === "pickem" ? 0 : PURSE.seed;
+      const { spec } = prediction;
+      const multiple = spec.kind === "custom" && spec.selection === "multiple";
+      const amount = multiple || spec.kind === "pickem" ? 0 : PURSE.seed;
       const pools = new Map(state.options.map((option) => [option, { amount, backers: 0 }]));
-      return [prediction.id, { ...state, pools, backers: 0 }];
+      const entry: CEETournamentMarketEntry = { ...state, pools, backers: 0 };
+      return [
+        prediction.id,
+        multiple
+          ? { ...entry, combinations: { total: PURSE.seed * pools.size, stakes: {} } }
+          : entry,
+      ];
     })
   );
-  const back = (predictionId: string, options: readonly string[], stake: number) => {
+  const backPick = (predictionId: string, options: readonly string[]) => {
     const entry = entries.get(predictionId);
     const pools = options.flatMap((option) => entry?.pools.get(option) ?? []);
     if (!entry || pools.length === 0) return;
     entry.backers += 1;
-    for (const pool of pools) {
-      pool.amount += stake;
-      pool.backers += 1;
-    }
+    for (const pool of pools) pool.backers += 1;
   };
   for (const { bets, picks } of wallets.values()) {
-    for (const { predictionId, option, stake } of bets) back(predictionId, [option], stake);
+    for (const bet of bets) backBet(entries.get(bet.predictionId), bet);
     for (const { predictionId, picks: chosen } of picks)
-      back(predictionId, [...chosen.advance, ...chosen.perfect], 0);
+      backPick(predictionId, [...chosen.advance, ...chosen.perfect]);
   }
   return { entries, tiers: readCEETournamentCoinTiers(record, [...entries.values()]) };
 }
@@ -126,13 +176,16 @@ export function openCEETournamentMarket(
 /**
  * 这一注派回多少：押错为 0，作废或选项没了退回本金，还没有结果为 null。
  */
-function payoutOf(
-  { outcome, pools }: CEETournamentMarketEntry,
-  { option, stake }: Bet
-): number | null {
-  const own = pools.get(option);
-  if (!own || outcome?.status === "void") return stake;
+function payoutOf(entry: CEETournamentMarketEntry, { option, stake }: Bet): number | null {
+  const { outcome, pools, combinations } = entry;
+  if (!validChoice(entry, option) || outcome?.status === "void") return stake;
   if (!outcome) return null;
+  if (Array.isArray(option)) {
+    return ceeTournamentCombinationKey(option) === ceeTournamentCombinationKey(outcome.winners)
+      ? ceeTournamentCombinationPayout(stake, option, combinations!)
+      : 0;
+  }
+  const own = pools.get(option)!;
   if (!outcome.winners.includes(option)) return 0;
   const winners = outcome.winners.filter((winner) => pools.has(winner)).length;
   const total = [...pools.values()].reduce((sum, { amount }) => sum + amount, 0);
@@ -164,7 +217,7 @@ export function readCEETournamentPurse(
   const bets = wallet.bets.flatMap((bet) => {
     const entry = entries.get(bet.predictionId);
     if (!entry) return [];
-    const decided = entry.outcome?.status === "settled" && entry.pools.has(bet.option);
+    const decided = entry.outcome?.status === "settled" && validChoice(entry, bet.option);
     return [{ bet: { ...bet, payout: payoutOf(entry, bet) }, decided }];
   });
   const picks = wallet.picks.flatMap((pick) => {
@@ -279,7 +332,9 @@ export function releaseCEETournamentBets(
     if (gambler.memberId === null && !gambler.manage) continue;
     const bets = wallet.bets.filter(({ predictionId, option }) => {
       const state = stateOf(predictionId);
-      return !state || isCEETournamentBetKept(record, state, gambler, option);
+      return (
+        !state || choices(option).every((id) => isCEETournamentBetKept(record, state, gambler, id))
+      );
     });
     if (bets.length < wallet.bets.length) changed.set(accountId, { ...wallet, bets });
   }
@@ -314,22 +369,27 @@ export function betCEETournament(
   { predictionId, option, stake }: Bet,
   allowed: readonly string[] | null
 ): CEETournamentWallet {
-  const { prediction, pools } = requireOpen(market, predictionId);
-  if (prediction.spec.kind === "pickem" || !pools.has(option))
+  const entry = requireOpen(market, predictionId);
+  if (entry.prediction.spec.kind === "pickem" || !validChoice(entry, option))
     throw new AppError("INVALID_BET", "没有这个选项，请重新选择");
-  if (allowed && !allowed.includes(option))
+  if (!Number.isSafeInteger(stake) || stake < PURSE.minStake)
+    throw new AppError("INVALID_BET", "下注金额无效");
+  if (allowed && choices(option).some((id) => !allowed.includes(id)))
     throw new AppError(
       "BET_NOT_ALLOWED",
       allowed.length > 0 ? "你在这一场里，只能押自己这一方" : "这一项的结果与你有关，不能押"
     );
   const placed = wallet.bets.find((bet) => bet.predictionId === predictionId);
   // 原来押的选项已经不在了，那一注算退回，可以重新押。
-  const kept = placed && pools.has(placed.option) ? placed : null;
-  if (kept && kept.option !== option)
+  const kept = placed && validChoice(entry, placed.option) ? placed : null;
+  if (kept && !sameChoice(kept.option, option))
     throw new AppError("BET_PLACED", "这一项已经押了别的，只能加注，不能改押");
   if (stake > readCEETournamentPurse(market, wallet).balance)
     throw new AppError("BALANCE_SHORT", "余额不够，明天再来捡点钱");
-  const bet = { predictionId, option, stake: (kept?.stake ?? 0) + stake };
+  const selected = Array.isArray(option)
+    ? entry.options.filter((id) => option.includes(id))
+    : option;
+  const bet = { predictionId, option: selected, stake: (kept?.stake ?? 0) + stake };
   return { ...wallet, bets: replaceEntry(market, wallet.bets, predictionId, bet) };
 }
 

@@ -103,6 +103,32 @@ export const ceeTournamentPayout = (
   { total, own, winners }: { total: number; own: number; winners: number }
 ): number => Math.floor(stake * Math.max(1, total / (winners * own)));
 
+/** 多选整组共用一注，每个候选项只垫一次底，不为指数级的所有组合预置底池。 */
+export interface CEETournamentCombinationPool {
+  total: number;
+  /** 只列有人押过的组合，不含底池。 */
+  stakes: Record<string, number>;
+}
+/** 自定义选项的编号是十进制序号，组合与勾选先后无关。 */
+export const ceeTournamentCombinationKey = (options: readonly string[]): string =>
+  [...options].sort((a, b) => Number(a) - Number(b)).join(",");
+
+/** 已下的总注额与当前彩池用于结算。预估时 stake 包含加注，additional 只传还没投进池里的部分。 */
+export const ceeTournamentCombinationPayout = (
+  stake: number,
+  options: readonly string[],
+  pool: CEETournamentCombinationPool,
+  additional = 0
+): number =>
+  ceeTournamentPayout(stake, {
+    total: pool.total + additional,
+    own:
+      CEE_TOURNAMENT_PURSE.seed +
+      (pool.stakes[ceeTournamentCombinationKey(options)] ?? 0) +
+      additional,
+    winners: 1,
+  });
+
 /**
  * 赛事编号的写法，也是赛事链接里的那一段：去掉容易看错的 0、1、I、O，字母一律大写。
  * 邀请码用同一套字母，只是更长，猜不出来。

@@ -15,6 +15,7 @@ import {
 import { rankCEETournamentPurses } from "../src/domain/tournament/CEETournamentWallets";
 import {
   blankCEETournamentStats,
+  ceeTournamentCombinationPayout,
   type CEETournamentBetSpec,
   type CEETournamentGameScore,
   type CEETournamentMatchDraft,
@@ -695,6 +696,74 @@ test("选手只能押自己赢，自己上场的比分与数据不能押；主�
 });
 
 describe("钱包", () => {
+  test("多选一组只扣一次，全对才中，勾选顺序无关；改单、作废与加注实时重算", () => {
+    const booth = bracket();
+    const [item] = booth.open(custom({ selection: "multiple", options: ["甲", "乙", "丙"] }));
+    const id = item!;
+    const answer = (winners: string[]) =>
+      booth.change((record) =>
+        answerCEETournamentPrediction(record, id, { winners, note: null }, booth.now)
+      );
+    for (const invalid of ["0", [], ["0", "0"], ["1", "8"]]) {
+      expect(booth.betCode("玩家", id, invalid, 100)).toBe("INVALID_BET");
+    }
+    expect(booth.betCode("裁判", id, ["0", "2"], 100, [])).toBe("BET_NOT_ALLOWED");
+    booth.bet("甲", id, ["2", "0"], 100);
+    booth.bet("乙", id, ["0"], 150);
+    booth.bet("丙", id, ["0", "1", "2"], 100);
+    expect(booth.balance("甲")).toBe(900);
+    const before = booth.market().entries.get(id)!;
+    expect(before.backers).toBe(3);
+    expect(before.combinations).toEqual({
+      total: 650,
+      stakes: { "0,2": 100, "0": 150, "0,1,2": 100 },
+    });
+    expect([...before.pools.values()].map((p) => p.backers)).toEqual([3, 1, 2]);
+    const preview = ceeTournamentCombinationPayout(200, ["2", "0"], before.combinations!, 100);
+    booth.bet("甲", id, ["0", "2"], 100);
+    expect(booth.wallets.get("甲")!.bets).toEqual([
+      { predictionId: id, option: ["0", "2"], stake: 200 },
+    ]);
+    expect(booth.betCode("甲", id, ["2"], 50)).toBe("BET_PLACED");
+    expect(booth.betCode("甲", id, ["2", "0"], 801)).toBe("BALANCE_SHORT");
+    answer(["2", "0"]);
+    expect(booth.purse("甲")).toMatchObject({
+      balance: 800 + preview,
+      won: 1,
+      settled: 1,
+      staked: 0,
+    });
+    expect(preview).toBe(500);
+    expect(booth.balance("乙")).toBe(850);
+    expect(booth.balance("丙")).toBe(900);
+    answer(["0"]);
+    expect(booth.balance("甲")).toBe(800);
+    expect(booth.purse("乙").won).toBe(1);
+    answer([]);
+    for (const name of ["甲", "乙", "丙"]) expect(booth.balance(name)).toBe(1000);
+  });
+
+  test("判断题固定两项，不能同时公布为真；旧单选仍支持并列答案，不接受多选下注", () => {
+    const booth = bracket();
+    expect(booth.openCode(custom({ selection: "boolean", options: ["是", "否", "不确定"] }))).toBe(
+      "INVALID_PREDICTION"
+    );
+    const [item, old] = booth.open(custom({ selection: "boolean" }), custom({ title: "旧单选" }));
+    for (const id of [item!, old!])
+      expect(booth.betCode("玩家", id, ["0", "1"], 100)).toBe("INVALID_BET");
+    booth.bet("玩家", item!, "1", 100);
+    const announce = (winners: string[]) =>
+      booth.change((record) =>
+        answerCEETournamentPrediction(record, item!, { winners, note: null }, booth.now)
+      );
+    expect(codeOf(() => announce(["0", "1"]))).toBe("INVALID_PREDICTION");
+    expect(codeOf(() => announce(["1", "1"]))).toBe("INVALID_PREDICTION");
+    announce(["1"]);
+    expect(booth.purse("玩家").won).toBe(1);
+    announce([]);
+    expect(booth.balance("玩家")).toBe(1000);
+  });
+
   /** 两个自定义预测，互不相干。 */
   const table = () => {
     const booth = bracket();

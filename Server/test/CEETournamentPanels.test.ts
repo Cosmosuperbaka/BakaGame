@@ -204,6 +204,39 @@ describe("赛事数据", () => {
 });
 
 describe("立刻捡钱", () => {
+  test("多选整组加注、派奖与重启恢复都沿用同一份选择，管理者不能押自己出的题", async () => {
+    const cup = await quick();
+    const [id] = await post(cup, {
+      kind: "custom",
+      selection: "multiple",
+      title: "哪些队会获奖",
+      options: ["一队", "二队", "三队"],
+      closeAt: arena.now + HOUR,
+    });
+    const target = { tournamentId: cup.id, predictionId: id! };
+    const bet = { ...target, option: ["2", "0"], stake: 100 };
+    expect(await cup.owner.code("cee.tournament.bet", bet)).toBe("BET_NOT_ALLOWED");
+    const player = await watch(arena.web("多选"), cup, "predictions");
+    await player.send("cee.tournament.bet", bet);
+    expect(player.wallet!.bets).toEqual([
+      { predictionId: id!, option: ["0", "2"], stake: 100, payout: null },
+    ]);
+    expect(player.predictions!.predictions[0]).toMatchObject({
+      backers: 1,
+      combinations: { total: 400, stakes: { "0,2": 100 } },
+    });
+    await cup.owner.send("cee.tournament.predictionAnswer", {
+      ...target,
+      answer: { winners: ["2", "0"], note: null },
+    });
+    await arena.advance(MERGE);
+    expect(player.wallet!.bets[0]!.payout).toBe(200);
+    await arena.restart("crash");
+    const back = await watch(arena.web("多选"), cup, "predictions");
+    expect(back.wallet).toEqual(player.wallet);
+    expect(back.predictions!.predictions[0]!.spec).toMatchObject({ selection: "multiple" });
+  });
+
   test("只有管理赛事的人能开、能公布；选项、彩池大家都看得到，余额只给本人", async () => {
     const cup = await quick();
     const [id] = await post(cup, custom("会不会加时"));
