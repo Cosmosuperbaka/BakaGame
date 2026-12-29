@@ -196,17 +196,20 @@ const windowShiftOperations = (
   return undefined;
 };
 
-/** 只看顶层数组：三个游戏的聊天、可见猜测集这些窗口都挂在顶层。 */
-const windowedArrays = (
+/** 只探查顶层数组和赛事聊天的消息列表，所有窗口共用一次探查预算。 */
+const patchWindowedArrays = (
   previous: Record<string, unknown>,
   next: Record<string, unknown>
-): { operations: StatePatchOperation[]; keys: string[] } | undefined => {
+): StatePatchOperation[] | undefined => {
   const operations: StatePatchOperation[] = [];
-  const keys: string[] = [];
+  let shadow: { previous: Record<string, unknown>; next: Record<string, unknown> } | undefined;
   const probe = { budget: WINDOW_PROBE_BUDGET };
   for (const key of Object.keys(previous)) {
-    const before = previous[key];
-    const after = next[key];
+    const from = previous[key];
+    const to = next[key];
+    const chat = key === "chat" && isRecord(from) && isRecord(to);
+    const before = chat ? from.messages : from;
+    const after = chat ? to.messages : to;
     if (!Array.isArray(before) || !Array.isArray(after)) continue;
     // 长度没变、末条也一样，就不可能既是挤出又是追加：留给通用差分，别把比较预算花光。
     if (
@@ -214,12 +217,17 @@ const windowedArrays = (
       sameJsonValue(before[before.length - 1] ?? null, after[after.length - 1] ?? null)
     )
       continue;
-    const shifted = windowShiftOperations(`/${key}`, before, after, probe);
+    const path = chat ? "/chat/messages" : `/${key}`;
+    const shifted = windowShiftOperations(path, before, after, probe);
     if (!shifted || shifted.length === 0) continue;
     operations.push(...shifted);
-    keys.push(key);
+    // 只遮住已经处理的数组，频道、权限和其他字段仍交给通用差分。
+    shadow ??= { previous: { ...previous }, next: { ...next } };
+    shadow.previous[key] = chat ? { ...from, messages: SHADOWED_ARRAY } : SHADOWED_ARRAY;
+    shadow.next[key] = chat ? { ...to, messages: SHADOWED_ARRAY } : SHADOWED_ARRAY;
   }
-  return keys.length > 0 ? { operations, keys } : undefined;
+  if (!shadow) return;
+  return [...(compare(shadow.previous, shadow.next) as StatePatchOperation[]), ...operations];
 };
 
 /**
@@ -304,21 +312,8 @@ export function buildStatePatch(previous: unknown, next: unknown): StatePatchOpe
     typeof next === "object"
   ) {
     if (isRecord(previous) && isRecord(next)) {
-      const windowed = windowedArrays(previous, next);
-      if (windowed) {
-        // 已经把窗口数组接下的字段换成同一个引用再交给通用差分：它遇到同一对象就不产出操作，
-        // 其余字段仍按原来的深比较处理，两批操作作用在不同子树上，顺序无关。
-        const shadowPrevious: Record<string, unknown> = { ...previous };
-        const shadowNext: Record<string, unknown> = { ...next };
-        for (const key of windowed.keys) {
-          shadowPrevious[key] = SHADOWED_ARRAY;
-          shadowNext[key] = SHADOWED_ARRAY;
-        }
-        return [
-          ...(compare(shadowPrevious, shadowNext) as StatePatchOperation[]),
-          ...windowed.operations,
-        ];
-      }
+      const windowed = patchWindowedArrays(previous, next);
+      if (windowed) return windowed;
     }
     return compare(previous as object, next as object) as StatePatchOperation[];
   }

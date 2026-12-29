@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { applyPatch } from "fast-json-patch";
 
+import { applyStatePatch } from "../src/shared/StateSync";
 import { createEvent } from "../src/transport/Packets";
 import {
   buildStatePatch,
@@ -73,6 +74,35 @@ test("窗口挤动不再退化成整份重发", () => {
   // 通用差分在这里会产出比整份快照还大的补丁（20 条消息逐个改写下标），于是退回全量；
   // 走窗口快路径后只剩两条操作，仍然发补丁。
   expect(shifted[0]).toMatchObject({ payload: { mode: "patch", operations: { length: 2 } } });
+});
+
+test("赛事聊天满窗后只挤掉旧消息并追加新消息，频道变化仍独立送达", () => {
+  const message = (id: number) => ({ id, text: String(id).repeat(80) });
+  const messages = Array.from({ length: 20 }, (_, index) => message(index));
+  const previous = { chat: { channel: "all", messages } };
+  const next = { chat: { channel: "team", messages: [...messages.slice(1), message(20)] } };
+  const encoder = new DecodingStateSyncEncoder();
+  encoder.encode(createEvent("cee.tournament.match", previous));
+  const shifted = encoder.encode(createEvent("cee.tournament.match", next));
+  const operations = buildStatePatch(previous, next);
+
+  expect(shifted[0]).toMatchObject({ payload: { mode: "patch", operations } });
+  expect(operations).toEqual([
+    { op: "replace", path: "/chat/channel", value: "team" },
+    { op: "remove", path: "/chat/messages/0" },
+    { op: "add", path: "/chat/messages/19", value: message(20) },
+  ]);
+  expect(applyStatePatch(previous, operations)).toEqual(next);
+});
+
+test("赛事聊天可见范围改变时按新视图还原，不能把旧队聊当成重叠窗口留给观众", () => {
+  const team = { id: "team", text: "队聊" };
+  const first = { id: "a", text: "第一条" };
+  const last = { id: "b", text: "第二条" };
+  const previous = { chat: { channel: "team", messages: [first, team, last] } };
+  const next = { chat: { channel: null, messages: [first, last] } };
+  const operations = buildStatePatch(previous, next);
+  expect(applyStatePatch<typeof previous | typeof next>(previous, operations)).toEqual(next);
 });
 
 test("编码器发送首个全量、连续补丁并省略无变化私有状态", () => {
