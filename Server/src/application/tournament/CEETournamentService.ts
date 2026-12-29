@@ -96,7 +96,12 @@ import { isCEETournamentRefereePicking } from "./CEETournamentMatches";
 import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
 import { ceeTournamentVisitorOf, type CEETournamentWatch } from "./CEETournamentPresence";
 import { CEETournamentReplays, type CEETournamentReplay } from "./CEETournamentReplay";
-import { ceeTournamentMatchState, type CEETournamentRuntime } from "./CEETournamentRuntime";
+import {
+  ceeTournamentMatchState,
+  ceeTournamentSceneOf,
+  type CEETournamentRuntime,
+} from "./CEETournamentRuntime";
+import { sendCEETournamentChat } from "./CEETournamentChat";
 import { tellCEENamesakesApart } from "./CEETournamentSearch";
 import type { CEETournamentStore } from "./CEETournamentStore";
 
@@ -592,6 +597,15 @@ export class CEETournamentService {
 
     // ---------- 对局里 ----------
     "cee.tournament.matchOpen": (watch, payload) => this.openMatch(watch, payload),
+    "cee.tournament.chat": async (watch, payload) => {
+      const { runtime, match, role } = this.seatOf(watch);
+      if (role.seatId && !runtime.practice)
+        requireCEEClientAdmission(watch.connection, "tournament");
+      const scene = ceeTournamentSceneOf(this.engine.ctx, runtime, match.id);
+      sendCEETournamentChat(scene, role, payload);
+      this.engine.publisher.match(runtime, match.id);
+      return {};
+    },
     "cee.tournament.matchClose": async (watch) => {
       this.engine.ctx.presence.take(watch, "match");
       this.leaveMatch(watch);

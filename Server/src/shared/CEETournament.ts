@@ -296,6 +296,15 @@ export const CEETournamentPayloadSchemas = {
   /** 进入一场对局并订阅；以下命令都作用在这条连接当前进入的对局上。 */
   "cee.tournament.matchOpen": t.Object(match, strict),
   "cee.tournament.matchClose": empty,
+  /** 带上撰写时的频道；局面变化后拒收，不能把队内消息意外发给全场。 */
+  "cee.tournament.chat": t.Object(
+    {
+      matchId: id,
+      channel: t.Union([t.Literal("team"), t.Literal("all")]),
+      text: text(LIMITS.chatLength),
+    },
+    strict
+  ),
   /** 打完的一场里各选手的数据；正在打的随对局推送。 */
   "cee.tournament.matchStats": t.Object(match, strict),
   /** 打完的对局才有回放；先取有哪些题，再按题号取经过。 */

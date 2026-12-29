@@ -40,6 +40,7 @@ import { AppError } from "../../domain/Errors";
 import type { CEEDataProvider } from "../../infrastructure/CEEData";
 import type { EventLogger } from "../../infrastructure/EventLogger";
 import { ceeTournamentCrewOf } from "./CEETournamentAccess";
+import type { CEETournamentChatEntry } from "./CEETournamentChat";
 import type { CEETournamentJournal } from "./CEETournamentJournal";
 import type { CEETournamentPresence } from "./CEETournamentPresence";
 import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
@@ -66,6 +67,8 @@ export interface CEETournamentMotion {
 }
 export type CEETournamentWindow = "before" | "open" | "draining" | "closed";
 export interface CEETournamentMatchRuntime {
+  /** 聊天只随在场视图推送，不写入赛事实录和回放。 */
+  chat: CEETournamentChatEntry[];
   /** 还没开过题、或已经收起来时为 null。 */
   play: CEETournamentPlay | null;
   /** 正在从库里读这一场的日志。 */
@@ -166,6 +169,7 @@ export function ceeTournamentMatchState(
   const known = matches.get(matchId);
   if (known) return known;
   const state: CEETournamentMatchRuntime = {
+    chat: [],
     play: null,
     loading: null,
     broken: false,

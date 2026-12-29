@@ -599,7 +599,23 @@ export interface CEETournamentPracticeView extends CEETournamentPracticeEntry {
   clientNotice: string;
 }
 
+export interface CEETournamentChatMessage {
+  id: string;
+  createdAt: number;
+  channel: "team" | "all";
+  memberId: string;
+  label: string;
+  role: "player" | "referee" | "director";
+  entrantId: string | null;
+  text: string;
+}
+
 export interface CEETournamentMatchView {
+  /** 服务端按发送时的范围裁剪。channel 指本人此刻能发到哪里，null 表示只读。 */
+  chat: {
+    channel: CEETournamentChatMessage["channel"] | null;
+    messages: CEETournamentChatMessage[];
+  };
   /** 正式对局为 null。练习房的赛果、作答与数据只留到从头再来或关房。 */
   practice: CEETournamentPracticeView | null;
   id: string;

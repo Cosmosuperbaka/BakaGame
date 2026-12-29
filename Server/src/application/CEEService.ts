@@ -254,7 +254,10 @@ export class CEEService implements GameService<CEEClientMessage> {
   /** 派发前的统一筛查：命令额度、聊天限流、敏感词、检索配额，先后顺序与错误码都不变。 */
   private screen(id: string, connection: ConnectionRecord, message: CEEClientMessage): void {
     this.commandQuota.consume(connection);
-    if (message.type === "cee.chat.send") {
+    if (message.type === "cee.tournament.chat") {
+      // 锦标赛按对局与发送身份决定范围，受理规范化后的文本时检测敏感词。
+      this.chatLimiter.consume(id);
+    } else if (message.type === "cee.chat.send") {
       this.chatLimiter.consume(id);
       // 增强房的聊天由房间内核在受理时检测一次（针对规范化、截断之后真正展示的文本）；
       // 原版房的聊天不经内核，只能在这里检测。每条聊天只看一遍。

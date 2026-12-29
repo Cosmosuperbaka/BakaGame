@@ -58,6 +58,33 @@ const fill = async (client: ArenaClient) => {
 };
 const single = withScoring({ win: { mode: "questions", count: 1 } });
 
+test("练习房队聊只给发送时在座的队友，换座不会继承历史，重开清空聊天", async () => {
+  const cup = await openCup(setup(), { players: 2 });
+  const { owner } = cup;
+  const target = await enter(cup);
+  const a = arena.web("甲"),
+    b = arena.web("乙"),
+    next = arena.web("丙");
+  for (const who of [a, b, next]) await who.enter(cup, target.matchId);
+  await seat(a, 0, "sit");
+  await seat(b, 1, "sit");
+  await seat(owner, 2, "bot");
+  await seat(owner, 3, "bot");
+  await owner.start();
+  const message = { matchId: target.matchId, channel: "team", text: "只说给队友" } as const;
+  await a.send("cee.tournament.chat", message);
+  expect(b.match!.chat.messages).toMatchObject([{ text: message.text, label: "昵称-甲" }]);
+  expect(owner.match!.chat.messages).toHaveLength(1);
+  await seat(b, 1, "leave");
+  await seat(next, 1, "sit");
+  expect(next.frames.join("")).not.toContain(message.text);
+  expect(b.match!.chat.messages).toEqual([]);
+  await a.send("cee.tournament.chat", { ...message, text: "欢迎新队友" });
+  expect(next.match!.chat.messages.map((m) => m.text)).toEqual(["欢迎新队友"]);
+  await owner.send("cee.tournament.practiceRestart", target);
+  expect(owner.match!.chat.messages).toEqual([]);
+});
+
 test("自主练习不依赖正式赛程，指定人数、局数与带分，拒绝越界阵容和名次线", async () => {
   const cup = await openCup(setup(), { stages: () => [] });
   const { owner } = cup;

@@ -213,6 +213,26 @@ async function arrangedMatch() {
   return { connect, owner, first, second, target };
 }
 
+test("聊天经过真实入口校验、敏感词、限流和分角色推送", async () => {
+  const { owner, first, second, target } = await arrangedMatch();
+  for (const client of [owner, first, second])
+    await client.send("cee.tournament.matchOpen", target);
+  const payload = { matchId: target.matchId, text: "准备完毕", channel: "all" } as const;
+  const send = (text: string) => first.send("cee.tournament.chat", { ...payload, text });
+  expect((await send("")).error?.code).toBe("INVALID_MESSAGE");
+  expect((await send("操你妈")).error?.code).toBe("TEXT_SENSITIVE");
+  expect((await send(payload.text)).payload).toEqual({});
+  await second.event(CEE_TOURNAMENT_MATCH_EVENT, /准备完毕/);
+  await owner.send("cee.tournament.ruling", { ruling: { kind: "start", number: 1, force: false } });
+  expect((await send("切换前的草稿")).error?.code).toBe("INVALID_PHASE");
+  const team = () =>
+    first.send("cee.tournament.chat", { ...payload, channel: "team", text: "秘密" });
+  expect((await team()).payload).toEqual({});
+  await owner.event(CEE_TOURNAMENT_MATCH_EVENT, /秘密/);
+  for (let i = 0; i < 4; i++) await team();
+  expect((await team()).error?.code).toBe("RATE_LIMITED");
+});
+
 test("选手从客户端连进来才能比赛；关掉页面就算离场，别人立刻看得到", async () => {
   const { connect, owner, first, second, target } = await arrangedMatch();
   const start = () =>

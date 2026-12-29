@@ -54,6 +54,7 @@ import {
   type CEETournamentMatchRole,
 } from "./CEETournamentAccess";
 import { ceeTournamentMotionPending } from "./CEETournamentMotions";
+import { ceeTournamentChatView } from "./CEETournamentChat";
 import {
   ceeTournamentAbsentees,
   ceeTournamentHold,
@@ -226,6 +227,7 @@ export function ceeTournamentMatchView(
     staff ? members.map(({ id, label }) => ({ id, label, online: online.has(id) })) : [];
   return {
     id: match.id,
+    chat: ceeTournamentChatView(scene, role, viewer.clientIssue),
     practice:
       scene.practice?.view(role.seatId, viewer.practiceManage, viewer.practiceSwitch) ?? null,
     tournamentId: record.id,

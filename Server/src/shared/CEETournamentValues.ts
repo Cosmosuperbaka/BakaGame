@@ -15,6 +15,7 @@ export const CEE_TOURNAMENT_LIMITS = {
   stageNameLength: 24,
   labelLength: 48,
   noteLength: 200,
+  chatLength: 200,
   teams: 128,
   members: 512,
   /** 还没用掉的邀请码最多同时留这么多。 */

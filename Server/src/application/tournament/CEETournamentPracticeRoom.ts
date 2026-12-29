@@ -247,7 +247,7 @@ export class CEETournamentPracticeRoom {
     return this.occupants.get(id)?.kind === "bot";
   }
   /** 换人后就算同一账号又坐回来，也有新的入座凭据，旧的作答不再占用位置。 */
-  occupant(id: string): object | undefined {
+  occupant(id: string): Occupant | undefined {
     return this.occupants.get(id);
   }
   private seated(accountId: string): boolean {
