@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Clapperboard,
-  Clock,
   LogIn,
   RotateCw,
   SearchX,
@@ -23,7 +22,6 @@ import { fadeSwap, statusGlyphSwap } from "@/lib/motion/NamedMoves";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import {
   isReplayMissing,
-  isReplayRoomOpen,
   isSignedOut,
   openReplay,
   type OpenedReplay,
@@ -82,7 +80,6 @@ function SignInNotice() {
 type Reading =
   | { kind: "loading" }
   | { kind: "ready"; opened: OpenedReplay }
-  | { kind: "roomOpen"; message: string }
   | { kind: "missing" }
   | { kind: "signedOut" }
   | { kind: "error"; message: string };
@@ -100,11 +97,6 @@ function useReplay(id: string): Reading {
       (cause: unknown) => {
         if (controller.signal.aborted) return;
         if (isSignedOut(cause)) setReading({ kind: "signedOut" });
-        else if (isReplayRoomOpen(cause))
-          setReading({
-            kind: "roomOpen",
-            message: apiErrorMessage(cause, "房间关闭后才能看这场回放，关闭后再来刷新。"),
-          });
         else if (isReplayMissing(cause)) setReading({ kind: "missing" });
         else
           setReading({ kind: "error", message: apiErrorMessage(cause, "网络不太顺，稍后再试。") });
@@ -153,23 +145,17 @@ function Replay({ id, onRetry }: { id: string; onRetry: () => void }) {
             <Loading text="正在读取回放" />
           ) : reading.kind === "signedOut" ? (
             <SignInNotice />
-          ) : reading.kind === "roomOpen" ? (
-            <Notice icon={Clock} title="房间还没有关闭" detail={reading.message}>
-              <Button variant="outline" onClick={onRetry}>
-                <RotateCw aria-hidden="true" />
-                重新查看
-              </Button>
-              <Button variant="ghost" onClick={() => void navigate("/")}>
-                回到首页
-              </Button>
-            </Notice>
           ) : reading.kind === "missing" ? (
             <Notice
               icon={SearchX}
               title="没有找到这场对局"
               detail="可能链接不对、房间还没关闭，或你当时没有登录这个账号参加。"
             >
-              <Button variant="outline" onClick={() => void navigate("/")}>
+              <Button variant="outline" onClick={onRetry}>
+                <RotateCw aria-hidden="true" />
+                重新查看
+              </Button>
+              <Button variant="ghost" onClick={() => void navigate("/")}>
                 回到首页
               </Button>
             </Notice>

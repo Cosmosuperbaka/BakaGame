@@ -158,7 +158,7 @@ test("从猜歌大厅顶栏打开我的对局时默认筛选猜歌并展示房�
   await expect(page).toHaveURL(new RegExp(`${path}$`));
 });
 
-test("直达未关闭房间回放链接时提示等待，关房后可重新查看", async ({ page, pageQuality }) => {
+test("直达未关闭房间回放链接时按 404 提示，关房后可重新查看", async ({ page, pageQuality }) => {
   await signIn(page);
   let closed = false;
   pageQuality.muteResourceNoise(page);
@@ -166,16 +166,16 @@ test("直达未关闭房间回放链接时提示等待，关房后可重新查�
     (url) => isLoopbackUrl(url) && url.pathname === "/api/rpc/replays/get",
     (route) => {
       if (!closed) {
-        pageQuality.expectHttpError(route.request(), 409);
+        pageQuality.expectHttpError(route.request(), 404);
         return route.fulfill({
-          status: 409,
+          status: 404,
           contentType: "application/json",
           json: {
             json: {
               defined: false,
-              code: "ROOM_NOT_CLOSED",
-              status: 409,
-              message: "房间关闭后才能查看回放",
+              code: "NOT_FOUND",
+              status: 404,
+              message: "Not found",
             },
           },
         });
@@ -184,8 +184,8 @@ test("直达未关闭房间回放链接时提示等待，关房后可重新查�
     }
   );
   await page.goto(path);
-  await expect(page.getByRole("heading", { name: "房间还没有关闭" })).toBeVisible();
-  await expect(page.getByText("房间关闭后才能查看回放")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "没有找到这场对局" })).toBeVisible();
+  await expect(page.getByText(/房间还没关闭/)).toBeVisible();
   closed = true;
   await page.getByRole("button", { name: "重新查看" }).click();
   await expect(page.getByRole("region", { name: "放映控制" })).toBeVisible();

@@ -13,17 +13,6 @@ export interface OpenedReplay {
   Theater: typeof MatchReplay;
 }
 
-const ROOM_OPEN_CODES = new Set([
-  "ROOM_NOT_CLOSED",
-  "ROOM_STILL_OPEN",
-  "REPLAY_NOT_READY",
-  "REPLAY_ROOM_OPEN",
-]);
-
-/** 房间尚未关闭：服务端用 409（或对应业务码）告知参与者暂时还不能看回放。 */
-export const isReplayRoomOpen = (cause: unknown): boolean =>
-  cause instanceof ORPCError && (cause.status === 409 || ROOM_OPEN_CODES.has(cause.code));
-
 /** 没有这份记录、不是本人参加过的，或房间未关闭时服务端统一按不存在答复。 */
 export const isReplayMissing = (cause: unknown): boolean =>
   cause instanceof ORPCError && (cause.status === 404 || cause.status === 400);

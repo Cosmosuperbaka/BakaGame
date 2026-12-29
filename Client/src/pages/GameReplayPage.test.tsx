@@ -70,27 +70,16 @@ it("切换记录立即取消旧读取，旧响应晚到不会覆盖新对局", a
   expect(screen.queryByText(/1234/)).toBeNull();
 });
 
-it("临时失败可以重试；看不到的记录给同一句说明，不给重试", async () => {
+it("临时失败可以重试；404 统一提示可能未关房并允许重新查看", async () => {
   get
     .mockRejectedValueOnce(new Error("network"))
-    .mockRejectedValueOnce(new ORPCError("NOT_FOUND", { status: 404 }));
+    .mockRejectedValueOnce(new ORPCError("NOT_FOUND", { status: 404 }))
+    .mockResolvedValueOnce(replay);
   openPage();
   fireEvent.click(await screen.findByRole("button", { name: "再试一次" }));
   expect(await screen.findByRole("heading", { name: "没有找到这场对局" })).toBeInTheDocument();
   expect(screen.getByText(/房间还没关闭/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "再试一次" })).toBeNull();
-});
-
-it("房间尚未关闭时提示等待，点重新查看在关房后进入放映", async () => {
-  get
-    .mockRejectedValueOnce(
-      new ORPCError("ROOM_NOT_CLOSED", { status: 409, message: "房间关闭后才能查看回放" })
-    )
-    .mockResolvedValueOnce(replay);
-  openPage();
-  expect(await screen.findByRole("heading", { name: "房间还没有关闭" })).toBeInTheDocument();
-  expect(screen.getByText("房间关闭后才能查看回放")).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "回放没有读出来" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "重新查看" }));
   expect(await screen.findByRole("region", { name: "放映控制" })).toBeInTheDocument();
 });
