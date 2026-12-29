@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Medal } from "lucide-react";
 import type { CEETournamentBoard, CEETournamentStanding } from "@bakagame/shared";
 import { RankMark } from "@/components/common/RankMark";
@@ -7,6 +7,7 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
 import { playerRelayout } from "@/lib/motion/Choreography";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
 import { rankText } from "@/lib/tournament/Labels";
 import { boardPodium } from "@/lib/tournament/Podium";
 import { reachOf } from "@/lib/tournament/Standings";
@@ -68,6 +69,7 @@ function Reach({ row, staged }: { row: CEETournamentStanding; staged: boolean })
 /** 一张榜。名次还没定的写成区间，打完一场就往里收；行随名次换位置。 */
 function Board({ board, settled }: { board: CEETournamentBoard; settled: boolean }) {
   const { view, self, entrants, own } = useCEETournamentScope();
+  const reduced = useReducedMotion();
   const displayEntrants = useMemo(() => finalEntrants(view, entrants), [view, entrants]);
   const displayOwn = useMemo(() => finalOwnIds(view, self, own), [view, self, own]);
   const replacedByPlayerId = useMemo(
@@ -115,19 +117,30 @@ function Board({ board, settled }: { board: CEETournamentBoard; settled: boolean
           return (
             <motion.li
               key={row.entrantId}
-              layout="position"
+              layout={reduced ? false : "position"}
               transition={playerRelayout}
               className="relative flex min-h-12 items-center gap-3 px-2 py-2"
             >
               {displayOwn.has(row.entrantId) ? <CEETournamentOwnMark /> : null}
               <Rank row={row} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-serif text-base font-semibold">
-                  {entrant?.name ?? "已离开"}
-                </span>
-                {note ? (
-                  <span className="block truncate text-xs text-muted-foreground">{note}</span>
-                ) : null}
+                <AnimatePresence initial={false} mode="wait">
+                  <motion.span
+                    key={`${entrant?.name ?? ""}:${note ?? ""}`}
+                    variants={fadeSwap}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className="block min-w-0"
+                  >
+                    <span className="block truncate font-serif text-base font-semibold">
+                      {entrant?.name ?? "已离开"}
+                    </span>
+                    {note ? (
+                      <span className="block truncate text-xs text-muted-foreground">{note}</span>
+                    ) : null}
+                  </motion.span>
+                </AnimatePresence>
               </span>
               {reached ? <Reach row={row} staged={staged} /> : null}
               <Record row={row} />

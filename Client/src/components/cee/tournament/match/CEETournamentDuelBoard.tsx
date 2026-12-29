@@ -4,7 +4,7 @@ import { Crown } from "lucide-react";
 import type { CEETournamentMatchResult, CEETournamentMatchView } from "@bakagame/shared";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Badge } from "@/components/ui/Badge";
-import { podiumRise, readoutSwap } from "@/lib/motion/NamedMoves";
+import { fadeSwap, podiumRise, readoutSwap } from "@/lib/motion/NamedMoves";
 import type { LiveSide } from "@/lib/tournament/Live";
 import { duelGame } from "@/lib/tournament/Matchup";
 import { formatSeatMember } from "@/lib/tournament/Substitutions";
@@ -34,7 +34,17 @@ function Members({ side, opening }: { side: LiveSide; opening: boolean }) {
             member.original && "text-foreground/85"
           )}
         >
-          {formatSeatMember(member, side.name)}
+          <AnimatePresence initial={false} mode="wait">
+            <motion.span
+              key={`${member.id}:${member.original?.id ?? ""}`}
+              variants={fadeSwap}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+            >
+              {formatSeatMember(member, side.name)}
+            </motion.span>
+          </AnimatePresence>
           {opening ? (
             <CEETournamentArrivalMark present={member.online ? 1 : 0} size={1} brief />
           ) : null}

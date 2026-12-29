@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "framer-motion";
 import { ClientRequiredHint } from "@/components/ClientRequiredHint";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Badge } from "@/components/ui/Badge";
@@ -5,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { useSecondsLeft } from "@/hooks/UseSecondsLeft";
 import { isBakaClient } from "@/lib/BakaChannel";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
 import { tournamentMatchPath } from "@/lib/tournament/Labels";
 import { locateMatch } from "@/lib/tournament/Locate";
 import { matchup, type Matchup, type MatchupRow } from "@/lib/tournament/Matchup";
@@ -145,11 +147,22 @@ export function CEETournamentOwnMatch() {
             <span className="font-semibold text-foreground">
               {playing ? "轮到你上场" : "要你执裁"}
             </span>
-            {sub ? (
-              <Badge variant="subtle" size="xs">
-                替补上场 · 代 {sub.originalLabel}
-              </Badge>
-            ) : null}
+            <AnimatePresence initial={false}>
+              {sub ? (
+                <motion.span
+                  key={sub.originalId}
+                  variants={fadeSwap}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  className="inline-flex shrink-0"
+                >
+                  <Badge variant="subtle" size="xs">
+                    替补上场 · 代 {sub.originalLabel}
+                  </Badge>
+                </motion.span>
+              ) : null}
+            </AnimatePresence>
             <When match={match} caption={caption} />
           </p>
           <Versus live={match.status === "live"} rows={rows} own={own} />

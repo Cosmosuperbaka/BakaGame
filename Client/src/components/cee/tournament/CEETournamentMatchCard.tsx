@@ -3,7 +3,7 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Hint } from "@/components/ui/Tooltip";
 import { playerRelayout } from "@/lib/motion/Choreography";
 import { optionTappable } from "@/lib/motion/Feedback";
-import { readoutSwap } from "@/lib/motion/NamedMoves";
+import { fadeSwap, readoutSwap } from "@/lib/motion/NamedMoves";
 import type { MatchName } from "@/lib/tournament/Locate";
 import { matchupLabel, type Matchup, type MatchupRow } from "@/lib/tournament/Matchup";
 import { cn } from "@/lib/Utils";
@@ -98,11 +98,21 @@ function Row({
           {row.name}
         </motion.span>
       </AnimatePresence>
-      {row.sub ? (
-        <span className="shrink-0 rounded-sm bg-muted px-1 py-px text-2xs leading-tight text-muted-foreground">
-          替 {row.sub}
-        </span>
-      ) : null}
+      <AnimatePresence initial={false}>
+        {row.sub ? (
+          <motion.span
+            key={row.sub}
+            variants={fadeSwap}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            title={`替补：${row.sub}`}
+            className="max-w-20 shrink-0 truncate rounded-sm bg-muted px-1 py-px text-2xs leading-tight text-muted-foreground"
+          >
+            替 {row.sub}
+          </motion.span>
+        ) : null}
+      </AnimatePresence>
       {row.points !== null ? (
         <AnimatedNumber
           value={row.points}

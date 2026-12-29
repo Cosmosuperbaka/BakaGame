@@ -177,4 +177,65 @@ describe("CEETournamentSubstituteEditor", () => {
     expect(screen.getByRole("button", { name: "改派" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "撤销" })).toBeDisabled();
   });
+
+  it("展开态同步 aria-expanded，填写 QQ 模式展示临时指派说明，减弱动效下可正常筛选与撤销", async () => {
+    const manyMembers: CEETournamentMemberView[] = Array.from({ length: 8 }, (_, index) => ({
+      id: `cand-${index}`,
+      label: index === 0 ? "特邀小岚" : `候补${index}`,
+      awaiting: null,
+      player: "approved",
+      staff: [],
+      teamId: null,
+      teamWish: null,
+      seated: false,
+      creator: false,
+    }));
+    render(
+      <MotionConfig reducedMotion="always">
+        <Dialog open>
+          <DialogContent framed>
+            <CEETournamentSubstituteEditor
+              tournamentId="T1"
+              matchId="M1"
+              title="决赛"
+              sides={[
+                {
+                  entrantId: "m1",
+                  entrantName: "原甲",
+                  seats: [
+                    {
+                      originalId: "m1",
+                      originalLabel: "原甲",
+                      entrantId: "m1",
+                      replacement: null,
+                      online: true,
+                    },
+                  ],
+                },
+              ]}
+              members={manyMembers}
+              teams={[]}
+              locked={false}
+              onBack={vi.fn()}
+            />
+          </DialogContent>
+        </Dialog>
+      </MotionConfig>
+    );
+    const trigger = screen.getByRole("button", { name: "指定替补" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("已到场")).toBeInTheDocument();
+
+    const search = screen.getByRole("textbox", { name: "搜索名单" });
+    await userEvent.type(search, "不存在");
+    expect(await screen.findByText("没有匹配的成员。")).toBeInTheDocument();
+    await userEvent.clear(search);
+    await userEvent.type(search, "小岚");
+    expect(await screen.findByRole("button", { name: "特邀小岚" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "填 QQ 号" }));
+    expect(await screen.findByText(/临时指派不会替他报名或授予工作人员身份/)).toBeInTheDocument();
+  });
 });

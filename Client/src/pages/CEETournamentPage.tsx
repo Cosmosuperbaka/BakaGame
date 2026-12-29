@@ -237,9 +237,12 @@ export default function CEETournamentPage() {
   useEffect(() => {
     if (gone) useCEETournamentDraftStore.getState().forget(tournamentId);
   }, [gone, tournamentId]);
-  // 从大厅点进来时名字已经知道了，不必等打开完才写上去。
+  // 从大厅或往届页签点进来时名字已经知道了，不必等打开完才写上去。
   const listed = useCEETournamentStore(
-    (store) => store.lobby.view?.tournaments.find((entry) => entry.id === tournamentId)?.title
+    (store) =>
+      store.lobby.view?.tournaments.find((entry) => entry.id === tournamentId)?.title ??
+      store.archive.all.tournaments.find((entry) => entry.id === tournamentId)?.title ??
+      store.archive.official.tournaments.find((entry) => entry.id === tournamentId)?.title
   );
   const tabs = view ? tournamentTabs(view, self) : null;
   const active = tabs?.find((entry) => entry === tab);

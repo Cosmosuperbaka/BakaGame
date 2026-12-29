@@ -11,6 +11,7 @@ import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import type { StateWatchView } from "@/lib/StateWatch";
 import { usePageTransitionDirection } from "@/hooks/UsePageTransition";
+import { SHELL_BACK_NAVIGATE_EVENT, useShellParentBack } from "@/hooks/UseShellBack";
 import {
   TOURNAMENT_LOBBY_PATH,
   tournamentManagePath,
@@ -308,6 +309,7 @@ describe("赛事页返回大厅的标题连贯过渡", () => {
 
   function TransitionFrame({ children }: { children: ReactNode }) {
     usePageTransitionDirection();
+    useShellParentBack();
     return <TooltipProvider>{children}</TooltipProvider>;
   }
 
@@ -393,5 +395,102 @@ describe("赛事页返回大厅的标题连贯过渡", () => {
     expect(captures.new?.names).toHaveLength(1);
     expect(captures.new?.names[0]?.text).toBe(view.info.title);
     expect(captures.new?.names[0]?.fitClass).toBe(true);
+  });
+
+  it("安卓系统返回键从已结束页签进入的往届赛事子页签返回原页签并衔接卡片", async () => {
+    const [past] = chronicleEntries();
+    const { view } = tournamentScene("finished");
+    const target = { ...past!, id: view.id, title: view.info.title };
+    send.mockResolvedValue(page([target]));
+    const { router } = setupRouter(`${TOURNAMENT_LOBBY_PATH}?tab=finished`);
+    const link = await screen.findByRole("link", { name: new RegExp(target.title) });
+    stubTransition();
+    await userEvent.click(link);
+    await waitFor(() => expect(router.state.location.pathname).toBe(tournamentPath(target.id)));
+    await waitFor(() => expect(document.documentElement.dataset.pageDirection).toBeUndefined());
+
+    // 切到成绩排名子页签后再按安卓系统返回键。
+    await act(async () => {
+      await router.navigate(tournamentPath(target.id, "standings"), { replace: true });
+    });
+    const backCaptures = stubTransition();
+    const navEvent = new CustomEvent(SHELL_BACK_NAVIGATE_EVENT, { cancelable: true });
+    act(() => {
+      window.dispatchEvent(navEvent);
+    });
+    expect(navEvent.defaultPrevented).toBe(true);
+    await waitFor(() => expect(backCaptures.new).toBeDefined());
+    expect(router.state.location.pathname).toBe(TOURNAMENT_LOBBY_PATH);
+    expect(router.state.location.search).toBe("?tab=finished");
+    expect(backCaptures.old?.direction).toBe("back");
+    expect(backCaptures.new?.direction).toBe("back");
+    expect(backCaptures.new?.names.map((item) => item.text)).toEqual([target.title]);
+    expect(backCaptures.new?.names[0]?.opacity).not.toBe("0");
+  });
+
+  it("安卓系统返回键从官方赛事页签进入的往届展示卡返回原页签并衔接标题", async () => {
+    const [past] = chronicleEntries();
+    const { view } = tournamentScene("finished");
+    // 避开进行中列表里同 id 的赛事，确保仅由往届展示卡提供 room-title 配对。
+    const target = { ...past!, id: "PASTOFF1", title: "往届官方邀请赛", official: true };
+    send.mockResolvedValue(page([target]));
+    const { router } = setupRouter(`${TOURNAMENT_LOBBY_PATH}?tab=official`);
+    const link = await screen.findByRole("link", { name: target.title });
+    useCEETournamentStore.setState({
+      tournament: watched({
+        ...view,
+        id: target.id,
+        info: { ...view.info, title: target.title },
+      }),
+    });
+    stubTransition();
+    await userEvent.click(link);
+    await waitFor(() => expect(router.state.location.pathname).toBe(tournamentPath(target.id)));
+    await waitFor(() => expect(document.documentElement.dataset.pageDirection).toBeUndefined());
+
+    const backCaptures = stubTransition();
+    const navEvent = new CustomEvent(SHELL_BACK_NAVIGATE_EVENT, { cancelable: true });
+    act(() => {
+      window.dispatchEvent(navEvent);
+    });
+    expect(navEvent.defaultPrevented).toBe(true);
+    await waitFor(() => expect(backCaptures.new).toBeDefined());
+    expect(router.state.location.pathname).toBe(TOURNAMENT_LOBBY_PATH);
+    expect(router.state.location.search).toBe("?tab=official");
+    expect(backCaptures.old?.direction).toBe("back");
+    expect(backCaptures.new?.direction).toBe("back");
+    expect(backCaptures.new?.names.map((item) => item.text)).toEqual([target.title]);
+    expect(backCaptures.new?.names[0]?.opacity).not.toBe("0");
+  });
+
+  it("从往届页签进入赛事且 view 尚未到达时，顶栏首帧直接显示 archive 标题", () => {
+    const [past] = chronicleEntries();
+    const { loadArchive } = useCEETournamentStore.getInitialState();
+    presetCEETournament({
+      lobby: watched(lobbyScene().lobby),
+      tournament: watched(null),
+      self: null,
+    });
+    useCEETournamentStore.setState({
+      loadArchive,
+      retryLobby,
+      archive: {
+        all: { tournaments: [past!], next: null, status: "ready" },
+        official: { tournaments: [], next: null, status: "idle" },
+      },
+    });
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[tournamentPath(past!.id)]}>
+          <Routes>
+            <Route
+              path={`${TOURNAMENT_LOBBY_PATH}/:tournamentId/:tab?/:part?`}
+              element={<CEETournamentPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    );
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(past!.title);
   });
 });
