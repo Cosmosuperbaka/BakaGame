@@ -246,7 +246,7 @@ test("返回键：有浮层先合成 Escape 关掉它，不往下走", async () 
   assert.deepEqual(h.navigation, []);
 });
 
-test("返回键：浮层关不掉（如必须先填写的弹窗）时继续交给页面或后退", async () => {
+test("返回键：浮层关不掉（如必须先填写的弹窗）时继续交给页面或回到上级页面", async () => {
   const h = shellHarness({ pathname: "/cee/room/1234", historyIdx: 2 });
   h.flush();
   h.overlays.open = 1;
@@ -254,7 +254,8 @@ test("返回键：浮层关不掉（如必须先填写的弹窗）时继续交�
   h.back();
   assert.deepEqual(h.navigation, [], "Escape 之后要等一会儿再判断");
   h.flush();
-  assert.deepEqual(h.navigation, ["back"]);
+  assert.deepEqual(h.navigation, ["replace:/cee", "popstate"]);
+  assert.equal(h.location.pathname, "/cee");
 });
 
 test("返回键：页面接手（房间页弹离开确认）时不后退、不退到后台", async () => {
@@ -273,17 +274,36 @@ test("返回键：页面接手（房间页弹离开确认）时不后退、不�
   assert.ok(!h.backCalls.some(([name]) => name === "moveToBack"));
 });
 
-test("返回键：非首页退回上一页；冷启动落在深链上没有上一页时改写成首页并通知路由", async () => {
-  const withHistory = shellHarness({ pathname: "/abouts", historyIdx: 1 });
-  withHistory.flush();
-  withHistory.back();
-  assert.deepEqual(withHistory.navigation, ["back"]);
+test("返回键：非首页优先交给页面导航事件，否则按层级兜底回到上级页面", async () => {
+  const handled = shellHarness({ pathname: "/cee/tournament/ABCD/match/M1", historyIdx: 1 });
+  handled.flush();
+  let routed = 0;
+  handled.sandbox.window.addEventListener("bakagame:shell-back-navigate", (event) => {
+    event.preventDefault();
+    routed += 1;
+  });
+  handled.back();
+  assert.equal(routed, 1);
+  assert.deepEqual(handled.navigation, []);
 
-  const deepLink = shellHarness({ pathname: "/abouts", historyIdx: 0 });
-  deepLink.flush();
-  deepLink.back();
-  assert.deepEqual(deepLink.navigation, ["replace:/", "popstate"]);
-  assert.equal(deepLink.location.pathname, "/");
+  const cases = [
+    ["/cee/tournament/ABCD/match/M1/screen", "/cee/tournament/ABCD/match/M1"],
+    ["/cee/tournament/ABCD/match/M1", "/cee/tournament/ABCD/bracket"],
+    ["/cee/tournament/ABCD/stats", "/cee/tournament"],
+    ["/cee/tournament", "/"],
+    ["/cee/ranked", "/"],
+    ["/cee/room/1234", "/cee"],
+    ["/whoisfaker/room/1234", "/whoisfaker"],
+    ["/songuessr/solo", "/songuessr"],
+    ["/abouts/privacy", "/"],
+  ];
+  for (const [from, to] of cases) {
+    const h = shellHarness({ pathname: from, historyIdx: 2 });
+    h.flush();
+    h.back();
+    assert.deepEqual(h.navigation, [`replace:${to}`, "popstate"], `${from} -> ${to}`);
+    assert.equal(h.location.pathname, to);
+  }
 });
 
 test("返回键：首页且没有浮层时请原生退到后台", async () => {
@@ -301,7 +321,12 @@ test("返回事件名与客户端钩子同一份契约", () => {
     "utf8"
   );
   const bridge = fs.readFileSync(path.resolve(here, "../bridge/baka-bridge.js"), "utf8");
-  for (const name of ["SHELL_BACK_EVENT", "SHELL_BACK_PROBE_EVENT", "SHELL_BACK_CHANGE_EVENT"]) {
+  for (const name of [
+    "SHELL_BACK_EVENT",
+    "SHELL_BACK_NAVIGATE_EVENT",
+    "SHELL_BACK_PROBE_EVENT",
+    "SHELL_BACK_CHANGE_EVENT",
+  ]) {
     const clientName = new RegExp(`export const ${name} = "([^"]+)"`).exec(hook)?.[1];
     const bridgeName = new RegExp(`var ${name} = "([^"]+)"`).exec(bridge)?.[1];
     assert.ok(clientName, `客户端缺 ${name}`);

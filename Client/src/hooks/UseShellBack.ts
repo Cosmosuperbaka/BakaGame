@@ -1,13 +1,22 @@
 import { useEffect, useRef } from "react";
+import { useLocation } from "react-router";
+import { usePageNavigate } from "@/hooks/UsePageTransition";
+import { parentRouteOf } from "@/lib/ParentRoute";
 
 /**
  * 移动壳把系统返回键交给页面时派发的事件（安卓壳桥接 `Mobile/bridge/baka-bridge.js`）。
  * 名称是两端契约：桥接按字面量派发，Mobile 的脚本测试核对两处一致。
  *
  * 桥接的处理顺序：先关浮层（合成 Escape）；没有浮层时派发本事件，有监听者 `preventDefault()`
- * 就算页面接手；都没有接手时在非首页退回上一页，在首页把应用退到后台。网页端没有壳，不会收到它。
+ * 就算页面接手；都没有接手时派发 {@link SHELL_BACK_NAVIGATE_EVENT} 退回上级页面，在首页退到后台。
  */
 export const SHELL_BACK_EVENT = "bakagame:shell-back";
+
+/**
+ * 桥接在没有浮层、也没人拦截离开时派发：请求页面导航到当前路由的上级页面。
+ * 不参与 {@link SHELL_BACK_PROBE_EVENT}，预测式返回因此保持 `navigate` 整页预演。
+ */
+export const SHELL_BACK_NAVIGATE_EVENT = "bakagame:shell-back-navigate";
 
 /**
  * 桥接在玩家按返回**之前**询问「页面会不会接手」：接手方只 `preventDefault()`，不执行任何动作。
@@ -53,4 +62,30 @@ export function useShellBack(onBack: () => void, enabled = true): void {
       notifyChange();
     };
   }, [enabled]);
+}
+
+/**
+ * 根布局接手安卓系统返回时的默认导航：按路由层级回到上级页面（而不是浏览器历史上一页）。
+ * 不监听 probe，保证预测式返回继续播放 `navigate` 预演动画。
+ */
+export function useShellParentBack(): void {
+  const { pathname } = useLocation();
+  const navigate = usePageNavigate();
+  const latest = useRef({ pathname, navigate });
+  useEffect(() => {
+    latest.current = { pathname, navigate };
+  });
+  useEffect(() => {
+    const handle = (event: Event) => {
+      if (event.defaultPrevented) return;
+      const target = parentRouteOf(latest.current.pathname);
+      if (!target) return;
+      event.preventDefault();
+      void latest.current.navigate(target, { replace: true });
+    };
+    window.addEventListener(SHELL_BACK_NAVIGATE_EVENT, handle);
+    return () => {
+      window.removeEventListener(SHELL_BACK_NAVIGATE_EVENT, handle);
+    };
+  }, []);
 }

@@ -650,7 +650,7 @@
   // 原生（MainActivity）收到返回后调用 window.__BAKA_SHELL_BACK__，这里按顺序处理：
   //   1. 有打开的浮层（Radix 的对话框、抽屉、菜单、下拉）：合成一次 Escape 关掉最上层；
   //   2. 派发可取消的 SHELL_BACK_EVENT，页面接手（如房间页弹离开确认）就到此为止；
-  //   3. 不在首页：退回上一页（应用内没有上一页时回首页）；
+  //   3. 不在首页：通知页面或按路由层级回到上级页面；
   //   4. 在首页：请原生把应用退到后台（不销毁，回来时对局与连接都还在）。
   // 事件名与 Client/src/hooks/UseShellBack.ts 是同一份契约。
   //
@@ -658,6 +658,7 @@
   // 预先告诉原生（BakaShell.setBackMode）：overlay / claim / navigate / root。原生在 root 时
   // 不再拦截，系统播放回到桌面的动画；navigate 时整页跟手预演；其余两种照常拦截、不预演。
   var SHELL_BACK_EVENT = "bakagame:shell-back";
+  var SHELL_BACK_NAVIGATE_EVENT = "bakagame:shell-back-navigate";
   var SHELL_BACK_PROBE_EVENT = "bakagame:shell-back-probe";
   var SHELL_BACK_CHANGE_EVENT = "bakagame:shell-back-change";
   var OPEN_OVERLAY_SELECTOR =
@@ -697,26 +698,59 @@
     return dispatchCancelable(SHELL_BACK_PROBE_EVENT);
   }
 
-  // 应用内有上一页就后退（React Router 在 history.state.idx 里记着第几页）；
-  // 冷启动直接落在深链上时没有上一页，改写成首页并通知路由，不整页重载。
-  function navigateBack() {
-    var state = window.history && window.history.state;
-    if (state && typeof state.idx === "number" && state.idx > 0) {
-      window.history.back();
+  // 与 Client/src/lib/ParentRoute.ts 对齐：页面没接手时也按层级回到上级页面，不沿历史往返打转。
+  function parentPathOf(pathname) {
+    var clean = String(pathname || "/").replace(/\/+$/, "") || "/";
+    if (clean === "/") return null;
+    var segments = clean.split("/").filter(Boolean);
+    var first = segments[0];
+    var second = segments[1];
+    var third = segments[2];
+    var fourth = segments[3];
+    var fifth = segments[4];
+    if (first === "cee") {
+      if (second === "tournament") {
+        if (third && fourth === "match" && fifth) {
+          if (segments[5] === "screen") return "/cee/tournament/" + third + "/match/" + fifth;
+          return "/cee/tournament/" + third + "/bracket";
+        }
+        if (third) return "/cee/tournament";
+        return "/";
+      }
+      if (second === "room" && third) return "/cee";
+      return "/";
+    }
+    if (first === "whoisfaker") {
+      if (second === "room" && third) return "/whoisfaker";
+      return "/";
+    }
+    if (first === "songuessr") {
+      if ((second === "room" && third) || second === "solo") return "/songuessr";
+      return "/";
+    }
+    return "/";
+  }
+
+  // 优先交给页面的 React Router 按上级路径切换（保留页面过渡动画）；未接手时原地改写地址并通知路由。
+  function navigateToParent() {
+    if (dispatchCancelable(SHELL_BACK_NAVIGATE_EVENT)) return;
+    var target = parentPathOf(location.pathname);
+    if (!target) {
+      callShell("moveToBack", {});
       return;
     }
     try {
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", target);
       window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
     } catch (e) {
-      location.assign("/");
+      location.assign(target);
     }
   }
 
   function continueBack() {
     if (pageClaimsBack()) return;
     if (!atHome()) {
-      navigateBack();
+      navigateToParent();
       return;
     }
     callShell("moveToBack", {});

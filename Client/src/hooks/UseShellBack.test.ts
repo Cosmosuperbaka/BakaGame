@@ -1,10 +1,14 @@
-import { renderHook } from "@testing-library/react";
+import { createElement } from "react";
+import { act, render, renderHook, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import {
   SHELL_BACK_CHANGE_EVENT,
   SHELL_BACK_EVENT,
+  SHELL_BACK_NAVIGATE_EVENT,
   SHELL_BACK_PROBE_EVENT,
   useShellBack,
+  useShellParentBack,
 } from "./UseShellBack";
 
 const pressBack = () => {
@@ -79,5 +83,50 @@ describe("useShellBack", () => {
     } finally {
       window.removeEventListener(SHELL_BACK_CHANGE_EVENT, changes);
     }
+  });
+});
+
+function ParentBackHost() {
+  useShellParentBack();
+  return null;
+}
+
+describe("useShellParentBack", () => {
+  it("监听默认导航事件跳回上级页面，且不响应 probe", async () => {
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/cee/tournament/ABCD/match/M1"] },
+        createElement(ParentBackHost),
+        createElement(
+          Routes,
+          null,
+          createElement(Route, {
+            path: "/cee/tournament/ABCD/match/M1",
+            element: createElement("p", null, "对局页"),
+          }),
+          createElement(Route, {
+            path: "/cee/tournament/ABCD/bracket",
+            element: createElement("p", null, "赛事对阵图"),
+          })
+        )
+      )
+    );
+    expect(probe()).toBe(false);
+    const navEvent = new CustomEvent(SHELL_BACK_NAVIGATE_EVENT, { cancelable: true });
+    act(() => {
+      window.dispatchEvent(navEvent);
+    });
+    expect(navEvent.defaultPrevented).toBe(true);
+    expect(await screen.findByText("赛事对阵图")).toBeInTheDocument();
+  });
+
+  it("在首页不拦截导航事件", () => {
+    render(
+      createElement(MemoryRouter, { initialEntries: ["/"] }, createElement(ParentBackHost))
+    );
+    const navEvent = new CustomEvent(SHELL_BACK_NAVIGATE_EVENT, { cancelable: true });
+    window.dispatchEvent(navEvent);
+    expect(navEvent.defaultPrevented).toBe(false);
   });
 });
