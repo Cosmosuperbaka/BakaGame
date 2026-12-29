@@ -69,8 +69,9 @@ export function projectCEETournamentReplay(
 ): CEETournamentReplay {
   const { match } = scene;
   const play = createCEETournamentPlay(match.id, match.frozen!, events[0]!.at);
-  const scopeNow = () =>
-    ceeTournamentMatchScope({ ...scene, state: { ...scene.state, play, resume: null } }, stats);
+  // 回放只重现日志里的内容，不能把现场还留着的聊天带进共享缓存。
+  const replayScene = { ...scene, state: { ...scene.state, play, resume: null, chat: [] } };
+  const scopeNow = () => ceeTournamentMatchScope(replayScene, stats);
   const questions = new Map<number, CEETournamentQuestionLog>();
   const summaries: CEETournamentMatchLog["questions"] = [];
 

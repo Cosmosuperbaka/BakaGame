@@ -52,6 +52,21 @@ describe("赛事回放", () => {
     return { reading: entered.promise, release: gate.resolve };
   }
 
+  test("赛后现场仍能聊天，首次回放和缓存回放都不带现场消息", async () => {
+    const { target, owner, a } = await finished();
+    await owner.send("cee.tournament.chat", {
+      matchId: target.matchId,
+      channel: "all",
+      text: "辛苦了",
+    });
+    expect(a.match!.chat.messages.at(-1)?.text).toBe("辛苦了");
+    for (const viewer of [arena.client(), owner]) {
+      const { match } = await viewer.send("cee.tournament.matchLog", target);
+      expect(match.chat).toEqual({ channel: null, messages: [] });
+    }
+    expect(owner.match!.chat.messages.at(-1)?.text).toBe("辛苦了");
+  });
+
   test("共用一次日志读取，改为仅成员后只给仍有资格的人看回放和单题", async () => {
     const { target, owner, a } = await finished();
     const viewer = arena.client();
