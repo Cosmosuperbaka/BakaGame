@@ -104,6 +104,7 @@ function Headline({ title, place, match, matchup: shown }: Detail) {
 
 const ACTION_TEXT: Record<MatchAction, string> = {
   arrange: "修改安排",
+  substitute: "替补",
   crew: "裁判与导播",
   extend: "延长时间",
   award: "裁定赛果",

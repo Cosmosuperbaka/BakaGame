@@ -1,0 +1,481 @@
+import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowLeft, ArrowLeftRight, Lock, Undo2, UserPlus } from "lucide-react";
+import type { CEETournamentMemberView, CEETournamentTeam } from "@bakagame/shared";
+import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
+import { FormAlert } from "@/components/account/FormAlert";
+import { SettingTextField } from "@/components/common/room/settings/TextFields";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { CollapsibleRegion } from "@/components/ui/Collapsible";
+import { DialogBody, DialogDescription, DialogFooter, DialogHeader } from "@/components/ui/Dialog";
+import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { Spinner } from "@/components/ui/Spinner";
+import { ToggleChip } from "@/components/ui/ToggleChip";
+import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
+import { phaseSwap, playerRelayout } from "@/lib/motion/Choreography";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
+import {
+  isWrongSubQq,
+  subQqProblem,
+  substituteCandidates,
+  type SubstituteCandidate,
+  type SubstituteSeat,
+  type SubstituteSide,
+} from "@/lib/tournament/Substitutions";
+import { cn } from "@/lib/Utils";
+import { useCEEStore } from "@/stores/UseCEEStore";
+import { CEETournamentDialogTitle } from "./CEETournamentDialogTitle";
+import { CEETournamentSearchInput } from "./CEETournamentSearchInput";
+
+type PickMode = "roster" | "qq";
+
+const MODE_OPTIONS: { value: PickMode; label: string }[] = [
+  { value: "roster", label: "从名单选" },
+  { value: "qq", label: "填 QQ 号" },
+];
+const SEARCH_THRESHOLD = 6;
+
+function RosterPicker({
+  candidates,
+  selectedId,
+  loading,
+  onSelect,
+}: {
+  candidates: readonly SubstituteCandidate[];
+  selectedId: string | null;
+  loading: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  if (loading && !candidates.length) {
+    return (
+      <p role="status" className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
+        <Spinner className="size-4" />
+        正在读取赛事名单
+      </p>
+    );
+  }
+  if (!candidates.length) {
+    return (
+      <p className="py-1 text-sm text-muted-foreground">
+        名单里没有可调度的已绑定账号，请切换到「填 QQ 号」直接指定站内账号。
+      </p>
+    );
+  }
+  const wanted = query.trim().toLowerCase();
+  const shown = wanted
+    ? candidates.filter(
+        ({ label, note }) =>
+          label.toLowerCase().includes(wanted) || (note?.toLowerCase().includes(wanted) ?? false)
+      )
+    : candidates;
+  return (
+    <div className="space-y-2.5">
+      {candidates.length > SEARCH_THRESHOLD ? (
+        <div className="flex max-w-xs">
+          <CEETournamentSearchInput label="搜索名单" value={query} onChange={setQuery} />
+        </div>
+      ) : null}
+      {shown.length ? (
+        <div role="group" aria-label="选择替补成员" className="flex flex-wrap gap-1.5">
+          {shown.map(({ id, label, note }) => (
+            <ToggleChip key={id} pressed={selectedId === id} onPressedChange={() => onSelect(id)}>
+              <span>{label}</span>
+              {note ? (
+                <span className="ml-1 text-xs font-normal text-muted-foreground">{note}</span>
+              ) : null}
+            </ToggleChip>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">没有匹配的成员。</p>
+      )}
+    </div>
+  );
+}
+
+function QqFields({
+  qqNumber,
+  label,
+  onQqChange,
+  onLabelChange,
+}: {
+  qqNumber: string;
+  label: string;
+  onQqChange: (value: string) => void;
+  onLabelChange: (value: string) => void;
+}) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <SettingTextField
+        label="QQ 号"
+        value={qqNumber}
+        onChange={onQqChange}
+        placeholder="站内账号绑定的 QQ"
+        inputMode="numeric"
+        error={isWrongSubQq(qqNumber, label) ? "QQ 号是 5 到 11 位数字" : null}
+      />
+      <SettingTextField
+        label="本场显示名（可选）"
+        value={label}
+        onChange={onLabelChange}
+        placeholder="留空用站内昵称"
+        maxLength={LIMITS.labelLength}
+      />
+    </div>
+  );
+}
+
+function SeatPicker({
+  tournamentId,
+  matchId,
+  seat,
+  candidates,
+  loadingRoster,
+  locked,
+  onDone,
+  onCancel,
+}: {
+  tournamentId: string;
+  matchId: string;
+  seat: SubstituteSeat;
+  candidates: readonly SubstituteCandidate[];
+  loadingRoster: boolean;
+  locked: boolean;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [mode, setMode] = useState<PickMode>("roster");
+  const [memberId, setMemberId] = useState<string | null>(seat.replacement?.memberId ?? null);
+  const [qqNumber, setQqNumber] = useState("");
+  const [label, setLabel] = useState("");
+  const form = useCEETournamentForm(() => {
+    useCEEStore.getState().showToast(seat.replacement ? "替补已改派" : "替补已指定", "success");
+    onDone();
+  });
+
+  const problem = mode === "roster" ? (memberId ? null : "先选一名成员") : subQqProblem(qqNumber);
+
+  const submit = async () => {
+    if (locked || problem) return;
+    const replacement =
+      mode === "roster"
+        ? { memberId: memberId! }
+        : {
+            qqNumber: qqNumber.trim(),
+            ...(label.trim() ? { label: label.trim() } : {}),
+          };
+    await form.submit("cee.tournament.substitute", {
+      tournamentId,
+      matchId,
+      originalId: seat.originalId,
+      replacement,
+    });
+  };
+
+  return (
+    <form
+      className="space-y-3 rounded-md border border-border/80 bg-muted/30 p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <SegmentedControl
+        size="sm"
+        aria-label={`为${seat.originalLabel}选择替补方式`}
+        value={mode}
+        options={MODE_OPTIONS}
+        onValueChange={(next) => {
+          form.reset();
+          setMode(next);
+        }}
+      />
+      <PresenceBoundary>
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.div
+            key={mode}
+            variants={phaseSwap}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            {mode === "roster" ? (
+              <RosterPicker
+                candidates={candidates}
+                selectedId={memberId}
+                loading={loadingRoster}
+                onSelect={(id) => {
+                  form.reset();
+                  setMemberId(id);
+                }}
+              />
+            ) : (
+              <QqFields
+                qqNumber={qqNumber}
+                label={label}
+                onQqChange={(next) => {
+                  form.reset();
+                  setQqNumber(next);
+                }}
+                onLabelChange={(next) => {
+                  form.reset();
+                  setLabel(next);
+                }}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </PresenceBoundary>
+      {form.error ? <FormAlert className="text-sm">{form.error}</FormAlert> : null}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {problem ? (
+          <p className="mr-auto text-xs text-muted-foreground" aria-live="polite">
+            {problem}
+          </p>
+        ) : null}
+        <Button type="button" variant="ghost" size="sm" disabled={form.busy} onClick={onCancel}>
+          取消
+        </Button>
+        <Button type="submit" size="sm" loading={form.busy} disabled={locked || problem !== null}>
+          {seat.replacement ? "确认改派" : "确认指定"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function SeatRow({
+  tournamentId,
+  matchId,
+  seat,
+  candidates,
+  loadingRoster,
+  locked,
+  editing,
+  onToggleEdit,
+  onCloseEdit,
+}: {
+  tournamentId: string;
+  matchId: string;
+  seat: SubstituteSeat;
+  candidates: readonly SubstituteCandidate[];
+  loadingRoster: boolean;
+  locked: boolean;
+  editing: boolean;
+  onToggleEdit: () => void;
+  onCloseEdit: () => void;
+}) {
+  const revoke = useCEETournamentForm(() => {
+    useCEEStore.getState().showToast("已撤销替补", "success");
+    onCloseEdit();
+  });
+  const handleRevoke = () => {
+    if (locked) return;
+    void revoke.submit("cee.tournament.substitute", {
+      tournamentId,
+      matchId,
+      originalId: seat.originalId,
+      replacement: null,
+    });
+  };
+  return (
+    <motion.li
+      layout="position"
+      transition={playerRelayout}
+      className="space-y-2 border-t py-2.5 first:border-t-0"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <AnimatePresence initial={false} mode="wait">
+            {seat.replacement ? (
+              <motion.div
+                key={`sub-${seat.replacement.memberId}`}
+                variants={fadeSwap}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1"
+              >
+                <Badge variant="active" size="xs" className="shrink-0">
+                  替补
+                </Badge>
+                <span className="font-serif text-base font-semibold">{seat.replacement.label}</span>
+                <span className="text-xs text-muted-foreground">代 {seat.originalLabel}</span>
+                {seat.online !== undefined ? (
+                  <span
+                    className={cn(
+                      "text-xs",
+                      seat.online ? "text-success" : "text-muted-foreground"
+                    )}
+                  >
+                    {seat.online ? "已到场" : "未到场"}
+                  </span>
+                ) : null}
+              </motion.div>
+            ) : (
+              <motion.div
+                key="orig"
+                variants={fadeSwap}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1"
+              >
+                <span className="font-serif text-base font-medium">{seat.originalLabel}</span>
+                {seat.online !== undefined ? (
+                  <span
+                    className={cn(
+                      "text-xs",
+                      seat.online ? "text-success" : "text-muted-foreground"
+                    )}
+                  >
+                    {seat.online ? "已到场" : "未到场"}
+                  </span>
+                ) : null}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={locked || revoke.busy}
+            onClick={onToggleEdit}
+          >
+            {seat.replacement ? (
+              <>
+                <ArrowLeftRight aria-hidden="true" />
+                改派
+              </>
+            ) : (
+              <>
+                <UserPlus aria-hidden="true" />
+                指定替补
+              </>
+            )}
+          </Button>
+          {seat.replacement ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              loading={revoke.busy}
+              disabled={locked}
+              onClick={handleRevoke}
+            >
+              <Undo2 aria-hidden="true" />
+              撤销
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {revoke.error ? <FormAlert className="text-sm">{revoke.error}</FormAlert> : null}
+      <CollapsibleRegion open={editing && !locked}>
+        <SeatPicker
+          key={seat.replacement?.memberId ?? "new"}
+          tournamentId={tournamentId}
+          matchId={matchId}
+          seat={seat}
+          candidates={candidates}
+          loadingRoster={loadingRoster}
+          locked={locked}
+          onDone={onCloseEdit}
+          onCancel={onCloseEdit}
+        />
+      </CollapsibleRegion>
+    </motion.li>
+  );
+}
+
+/** 管理员为单场每席指定、改派或撤销替补；可从赛事名单选择或填站内账号 QQ 号，第一题开出后锁定。 */
+export function CEETournamentSubstituteEditor({
+  tournamentId,
+  matchId,
+  title,
+  sides,
+  members,
+  teams,
+  loadingRoster = false,
+  locked,
+  backLabel = "返回",
+  onBack,
+}: {
+  tournamentId: string;
+  matchId: string;
+  title: string;
+  sides: readonly SubstituteSide[];
+  members: readonly CEETournamentMemberView[];
+  teams: readonly CEETournamentTeam[];
+  loadingRoster?: boolean;
+  locked: boolean;
+  backLabel?: string;
+  onBack: () => void;
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  return (
+    <div className="flex min-h-0 min-w-0 flex-col gap-4">
+      <DialogHeader>
+        <CEETournamentDialogTitle title="单场替补" />
+        <DialogDescription>
+          只替「{title}」这一场，第一题开出后锁定；不改变报名、身份或其它场次。
+        </DialogDescription>
+      </DialogHeader>
+      <DialogBody>
+        <CollapsibleRegion open={locked}>
+          <p
+            role="status"
+            className="mb-3 flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+          >
+            <Lock aria-hidden="true" className="size-4 shrink-0 text-warning" />
+            第一题已开出或本场已结束，替补已锁定，不能再修改。
+          </p>
+        </CollapsibleRegion>
+        <div className="space-y-4">
+          {sides.map((side) => (
+            <section
+              key={side.entrantId}
+              aria-label={side.entrantName}
+              className="rounded-md border bg-card px-3.5 py-2.5"
+            >
+              <h3 className="pb-1 font-ui text-xs font-semibold text-muted-foreground">
+                {side.entrantName}
+              </h3>
+              <ul>
+                {side.seats.map((seat) => (
+                  <SeatRow
+                    key={seat.originalId}
+                    tournamentId={tournamentId}
+                    matchId={matchId}
+                    seat={seat}
+                    candidates={substituteCandidates(members, teams, sides, seat.originalId)}
+                    loadingRoster={loadingRoster}
+                    locked={locked}
+                    editing={editingId === seat.originalId}
+                    onToggleEdit={() =>
+                      setEditingId((current) =>
+                        current === seat.originalId ? null : seat.originalId
+                      )
+                    }
+                    onCloseEdit={() => setEditingId(null)}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onBack}>
+          {backLabel === "返回" ? <ArrowLeft aria-hidden="true" /> : null}
+          {backLabel}
+        </Button>
+      </DialogFooter>
+    </div>
+  );
+}

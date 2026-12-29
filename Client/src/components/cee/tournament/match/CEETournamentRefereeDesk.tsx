@@ -1,5 +1,14 @@
 import { useState, type MouseEvent } from "react";
-import { Ban, Gavel, LockOpen, Play, SkipForward, UserCog, type LucideIcon } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Ban,
+  Gavel,
+  LockOpen,
+  Play,
+  SkipForward,
+  UserCog,
+  type LucideIcon,
+} from "lucide-react";
 import type {
   CEETournamentCrewMember,
   CEETournamentMatchView,
@@ -15,6 +24,7 @@ import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { absenceText, nextRuling, refereePicks, rulingText } from "@/lib/tournament/Live";
 import { reportTournamentError, tournamentErrorMessage } from "@/lib/tournament/Practice";
 import {
+  CEETournamentMatchSubstituteStep,
   CEETournamentPickStep,
   CEETournamentRulingAwardStep,
   CEETournamentSwapCrewStep,
@@ -108,7 +118,7 @@ function NextStep({ match }: { match: CEETournamentMatchView }) {
 type Step =
   | { kind: "void"; number: number }
   | { kind: "resetBans"; number: number }
-  | { kind: "award" | "crew" };
+  | { kind: "award" | "crew" | "substitute" };
 
 /** 出了岔子或要换人才用的几个，都先问一次。 */
 function MoreSteps({ match }: { match: CEETournamentMatchView }) {
@@ -122,6 +132,7 @@ function MoreSteps({ match }: { match: CEETournamentMatchView }) {
     { step: { kind: "void", number }, icon: Ban, text: "作废本题" },
     { step: { kind: "resetBans", number }, icon: LockOpen, text: "清空已锁系列" },
     { step: { kind: "award" }, icon: Gavel, text: "裁定赛果" },
+    { step: { kind: "substitute" }, icon: ArrowLeftRight, text: "安排替补" },
     { step: { kind: "crew" }, icon: UserCog, text: "换裁判与导播" },
   ];
   const { open = false, step } = asking ?? {};
@@ -170,6 +181,9 @@ function MoreSteps({ match }: { match: CEETournamentMatchView }) {
           ) : null}
           {step?.kind === "crew" && crew ? (
             <CEETournamentSwapCrewStep match={match} crew={crew} onDone={close} />
+          ) : null}
+          {step?.kind === "substitute" ? (
+            <CEETournamentMatchSubstituteStep match={match} onDone={close} />
           ) : null}
         </DialogContent>
       </Dialog>

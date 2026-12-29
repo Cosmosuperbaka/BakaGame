@@ -29,9 +29,19 @@ export function ownMatches(
   const { live, next } = spotlightMatches(matches);
   return [...live, ...next].flatMap((match) => {
     if (!enter.has(match.id)) return [];
-    const playing = match.exhibition
-      ? match.exhibition.sides.some(({ memberIds }) => member && memberIds.includes(member.id))
-      : match.entrantIds.some((id) => own.has(id));
+    const subIn =
+      member !== null &&
+      (match.substitutions?.some(({ memberId }) => memberId === member.id) ?? false);
+    const subOut =
+      member !== null &&
+      (match.substitutions?.some(({ originalId }) => originalId === member.id) ?? false);
+    const playing = subIn
+      ? true
+      : subOut
+        ? false
+        : match.exhibition
+          ? match.exhibition.sides.some(({ memberIds }) => member && memberIds.includes(member.id))
+          : match.entrantIds.some((id) => own.has(id));
     return playing || crew ? [{ match, playing }] : [];
   });
 }

@@ -306,4 +306,15 @@ describe("训练房入口收敛", () => {
     expect(arrange.getByRole("heading", { name: "安排「败者组第 3 轮」" })).toBeInTheDocument();
     expect(arrange.queryByRole("button", { name: "开练习房" })).toBeNull();
   });
+
+  it("未开题场次管理员可点替补进入单场替补管理", async () => {
+    const { view } = tournamentScene("playoffs", "manager");
+    const waiting = view.matches.find((match) => !match.begun && !match.result)!;
+    const { dialog } = openTarget("playoffs", "manager", {
+      nodeId: waiting.nodeId,
+      matchId: waiting.id,
+    });
+    await userEvent.click(dialog.getByRole("button", { name: "替补" }));
+    expect(await dialog.findByRole("heading", { name: "单场替补" })).toBeInTheDocument();
+  });
 });

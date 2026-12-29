@@ -55,6 +55,22 @@ describe("本人接下来要进场的对局", () => {
     const matches = [match("谢幕赛", ["左", "右"], { exhibition: { stageId: null, sides } })];
     expect(names(ownMatches(matches, self(["谢幕赛"]), new Set()))).toEqual(["谢幕赛上场"]);
   });
+
+  it("替补出场算本人上场，被替下的那一场不再算本人上场", () => {
+    const subInMatch = match("替补局", ["甲", "乙"], {
+      substitutions: [
+        { originalId: "甲", originalLabel: "甲", memberId: "我", label: "我", entrantId: "甲" },
+      ],
+    });
+    const subOutMatch = match("被替局", ["我", "乙"], {
+      substitutions: [
+        { originalId: "我", originalLabel: "我", memberId: "外援", label: "外援", entrantId: "我" },
+      ],
+    });
+    expect(names(ownMatches([subInMatch, subOutMatch], self(["替补局", "被替局"]), own))).toEqual([
+      "替补局上场",
+    ]);
+  });
 });
 
 describe("参赛的人接下来等什么", () => {

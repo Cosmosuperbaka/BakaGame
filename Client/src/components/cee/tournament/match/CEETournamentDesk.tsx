@@ -34,8 +34,11 @@ export function CEETournamentDesk({
   onGuessViewChange?: (next: DirectorGuessView) => void;
 }) {
   const { duties, result, crew } = match;
-  // 能换人的管理员没在执裁，也要有裁判台；出了赛果或仅当导播时不再显示裁判台。
-  const judging = !directorOnly && !result && (duties.includes("referee") || crew !== null);
+  // 能换人或安排替补的管理员没在执裁，也要有裁判台；出了赛果或仅当导播时不再显示裁判台。
+  const judging =
+    !directorOnly &&
+    !result &&
+    (duties.includes("referee") || crew !== null || Boolean(match.actions.substitute));
   const directing = directorOnly || duties.includes("director") || crew !== null;
   return (
     <div className="cee-desk space-y-3">

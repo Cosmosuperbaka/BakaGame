@@ -15,12 +15,14 @@ import { CEETournamentAwardStep } from "./CEETournamentAwardStep";
 import { CEETournamentCrewStep } from "./CEETournamentCrewStep";
 import { CEETournamentExtendStep } from "./CEETournamentExtendStep";
 import { CEETournamentMatchDetail } from "./CEETournamentMatchDetail";
+import { CEETournamentSubstituteStep } from "./CEETournamentSubstituteStep";
 import { CEETournamentForceDialog } from "../CEETournamentForceDialog";
 import { useCEETournamentScope, type TournamentMatchTarget } from "../CEETournamentScope";
 
 type Step = Exclude<MatchAction, "remove">;
 const STEPS = {
   arrange: CEETournamentArrangeStep,
+  substitute: CEETournamentSubstituteStep,
   crew: CEETournamentCrewStep,
   extend: CEETournamentExtendStep,
   award: CEETournamentAwardStep,

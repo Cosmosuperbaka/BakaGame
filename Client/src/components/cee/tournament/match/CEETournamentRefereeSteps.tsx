@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type {
   CEECharacterSummary,
@@ -13,9 +13,12 @@ import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
 import { readoutSwap } from "@/lib/motion/NamedMoves";
 import { absenceText } from "@/lib/tournament/Live";
 import { awardDraft, awardProblem, rankingOf } from "@/lib/tournament/Schedule";
+import { liveSubstituteSides } from "@/lib/tournament/Substitutions";
+import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
 import { CEETournamentAwardFields } from "../manage/CEETournamentAwardFields";
 import { CEETournamentCrewFields } from "../manage/CEETournamentCrewFields";
 import { CEETournamentStepFrame } from "../CEETournamentStepFrame";
+import { CEETournamentSubstituteEditor } from "../CEETournamentSubstituteEditor";
 import { CEETournamentPickedCharacter } from "./CEETournamentPickedCharacter";
 
 // 裁判台上要先填点什么的几步，各是弹窗里的一页。裁判不止一位时，提交的是一项等人表态的裁决。
@@ -201,5 +204,38 @@ export function CEETournamentSwapCrewStep({
     >
       <CEETournamentCrewFields staff={staff} crew={crew} onChange={setCrew} />
     </CEETournamentStepFrame>
+  );
+}
+
+/** 对局页准备阶段的替补弹窗：打开期间若尚未同步赛事完整名单，临时订阅以支持从名单挑选。 */
+export function CEETournamentMatchSubstituteStep({
+  match,
+  onDone,
+}: {
+  match: CEETournamentMatchView;
+  onDone: () => void;
+}) {
+  const tournament = useCEETournamentStore((state) =>
+    state.tournament.view?.id === match.tournamentId ? state.tournament.view : null
+  );
+  const watchTournament = useCEETournamentStore((state) => state.watchTournament);
+  useEffect(() => {
+    if (tournament) return;
+    return watchTournament(match.tournamentId);
+  }, [match.tournamentId, tournament, watchTournament]);
+  const locked = !match.actions.substitute;
+  return (
+    <CEETournamentSubstituteEditor
+      tournamentId={match.tournamentId}
+      matchId={match.id}
+      title={match.title}
+      sides={liveSubstituteSides(match)}
+      members={tournament?.members ?? []}
+      teams={tournament?.teams ?? []}
+      loadingRoster={!tournament}
+      locked={locked}
+      backLabel="关闭"
+      onBack={onDone}
+    />
   );
 }

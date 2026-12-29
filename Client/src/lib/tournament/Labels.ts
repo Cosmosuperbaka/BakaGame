@@ -133,6 +133,7 @@ export const TOURNAMENT_DUTY_TEXT: Record<CEETournamentDuty, string> = {
   referee: "裁判",
   director: "导播",
   player: "选手",
+  substitute: "替补",
   applicant: "报名待审核",
 };
 /** 一个邀请码给什么身份、进哪支队伍。 */

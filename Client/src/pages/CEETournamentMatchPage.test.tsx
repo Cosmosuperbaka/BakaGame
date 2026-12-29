@@ -299,4 +299,25 @@ describe("练习房与正式对局隔离", () => {
       matchId: match.id,
     });
   });
+
+  it("准备阶段有 substitute 权限时管理员可打开安排替补，第一题锁定后自动消失", async () => {
+    const match = open("before", (current) => ({
+      ...current,
+      duties: ["admin", "referee"],
+      actions: { ...current.actions, substitute: true },
+    }));
+    const button = screen.getByRole("button", { name: "安排替补" });
+    await userEvent.click(button);
+    expect(await screen.findByRole("heading", { name: "单场替补" })).toBeInTheDocument();
+    act(() =>
+      useCEETournamentStore.setState({
+        match: watched({
+          ...match,
+          actions: { ...match.actions, substitute: false },
+        }),
+      })
+    );
+    expect(await screen.findByText(/第一题已开出或本场已结束，替补已锁定/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "安排替补" })).toBeNull();
+  });
 });

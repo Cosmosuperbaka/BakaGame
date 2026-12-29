@@ -89,7 +89,15 @@ it("局数真的变了，才说猜比分的会退回", () => {
 
 it("每个时刻能做的事", () => {
   const result = {} as NonNullable<Parameters<typeof matchActions>[0]["result"]>;
-  expect(matchActions({ begun: false, result: null })).toEqual([
+  expect(matchActions({ begun: false, result: null, status: "waiting" })).toEqual([
+    "arrange",
+    "substitute",
+    "crew",
+    "extend",
+    "award",
+    "remove",
+  ]);
+  expect(matchActions({ begun: false, result: null, status: "expired" })).toEqual([
     "arrange",
     "crew",
     "extend",

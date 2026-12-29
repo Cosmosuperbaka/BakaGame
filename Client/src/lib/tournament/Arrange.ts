@@ -141,18 +141,25 @@ export function refundNotice(
 
 // ---------- 能对一场对局做什么 ----------
 
-const MATCH_ACTIONS = ["arrange", "crew", "extend", "award", "remove"] as const;
+const MATCH_ACTIONS = ["arrange", "substitute", "crew", "extend", "award", "remove"] as const;
 export type MatchAction = (typeof MATCH_ACTIONS)[number];
 /**
- * 开题之后不能再改安排与删除；有了赛果只能改判，没开过题的裁定可以整场删掉重来。
+ * 开题之后不能再改安排、替补与删除；有了赛果只能改判，没开过题的裁定可以整场删掉重来。
  * 站点管理员开过题的也能删，删之前会列出跟着作废的。
  */
 export const matchActions = (
-  { begun, result }: Pick<CEETournamentMatchEntry, "begun" | "result">,
+  {
+    begun,
+    result,
+    status,
+  }: Pick<CEETournamentMatchEntry, "begun" | "result"> & {
+    status?: CEETournamentMatchEntry["status"];
+  },
   admin = false
 ): MatchAction[] =>
   MATCH_ACTIONS.filter((action) => {
     if (action === "award") return true;
     if (action === "remove") return !begun || admin;
+    if (action === "substitute") return !begun && !result && status !== "expired";
     return !result && (action !== "arrange" || !begun);
   });
