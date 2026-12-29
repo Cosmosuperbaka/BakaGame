@@ -20,10 +20,7 @@ import { Button } from "@/components/ui/Button";
 import { DotSeparated } from "@/components/ui/DotSeparated";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { fadeSwap } from "@/lib/motion/NamedMoves";
-import {
-  parseDirectorGuessView,
-  type DirectorGuessView,
-} from "@/lib/tournament/CompactGuesses";
+import { parseDirectorGuessView, type DirectorGuessView } from "@/lib/tournament/CompactGuesses";
 import { TOURNAMENT_DUTY_TEXT, tournamentMatchPath, tournamentPath } from "@/lib/tournament/Labels";
 import { hasPlayerView, type LiveLoss } from "@/lib/tournament/Live";
 import { matchNameText, matchViewName } from "@/lib/tournament/Locate";

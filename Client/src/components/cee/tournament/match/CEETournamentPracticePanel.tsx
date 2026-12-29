@@ -95,7 +95,9 @@ export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatc
     return null;
   };
   const directorOnly =
-    practice.actions.switchRole && !match.duties.includes("referee") && match.duties.includes("director");
+    practice.actions.switchRole &&
+    !match.duties.includes("referee") &&
+    match.duties.includes("director");
   const webSeated = match.seatId !== null && !isBakaClient();
   return (
     <section

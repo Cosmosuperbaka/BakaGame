@@ -1,15 +1,6 @@
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import {
-  Check,
-  Clock,
-  EyeOff,
-  Lightbulb,
-  Link2,
-  Timer,
-  WifiOff,
-  XCircle,
-} from "lucide-react";
+import { Check, Clock, EyeOff, Lightbulb, Link2, Timer, WifiOff, XCircle } from "lucide-react";
 import type { CEECharacterView, CEETournamentMatchView } from "@bakagame/shared";
 import {
   CEE_COMPARISON,
@@ -58,11 +49,7 @@ function ColumnCountdown({
 }) {
   const secondsLeft = useSecondsLeft(deadlineAt);
   const shown =
-    deadlineAt !== null
-      ? secondsLeft
-      : remainingMs !== null
-        ? Math.ceil(remainingMs / 1000)
-        : null;
+    deadlineAt !== null ? secondsLeft : remainingMs !== null ? Math.ceil(remainingMs / 1000) : null;
   if (shown === null) return null;
   return (
     <span className="inline-flex items-center gap-0.5 tabular-nums text-muted-foreground">
@@ -112,7 +99,11 @@ function guessOutcomeMark(guess: CompactGuessItem["guess"]): string | null {
   return guess.partial ? "作品命中" : null;
 }
 
-function CompactGuessPortrait({ character }: { character: CompactGuessItem["guess"]["character"] }) {
+function CompactGuessPortrait({
+  character,
+}: {
+  character: CompactGuessItem["guess"]["character"];
+}) {
   if (character) return <CEECharacterImage character={character} className="h-10 w-8 shrink-0" />;
   return (
     <span
@@ -245,10 +236,7 @@ function CompactGuessCard({
           className="absolute inset-y-0 left-0 w-[3px] bg-success"
         />
       ) : null}
-      <motion.div
-        variants={fresh ? clueFlipName : undefined}
-        className="flex items-start gap-2"
-      >
+      <motion.div variants={fresh ? clueFlipName : undefined} className="flex items-start gap-2">
         <CompactGuessPortrait character={character} />
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex items-baseline justify-between gap-1.5">

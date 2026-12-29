@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { rememberTournamentLobby } from "@/lib/tournament/Lobby";
 import {
   SHELL_BACK_CHANGE_EVENT,
   SHELL_BACK_EVENT,
@@ -122,11 +123,55 @@ describe("useShellParentBack", () => {
   });
 
   it("在首页不拦截导航事件", () => {
-    render(
-      createElement(MemoryRouter, { initialEntries: ["/"] }, createElement(ParentBackHost))
-    );
+    render(createElement(MemoryRouter, { initialEntries: ["/"] }, createElement(ParentBackHost)));
     const navEvent = new CustomEvent(SHELL_BACK_NAVIGATE_EVENT, { cancelable: true });
     window.dispatchEvent(navEvent);
     expect(navEvent.defaultPrevented).toBe(false);
+  });
+
+  it("从非默认大厅页签进入赛事后按系统返回回到原页签", async () => {
+    rememberTournamentLobby("finished");
+    try {
+      const {
+        MemoryRouter: Router,
+        Route: R,
+        Routes: Rs,
+        useLocation,
+      } = await import("react-router");
+      function Where() {
+        const location = useLocation();
+        return createElement(
+          "output",
+          { "data-testid": "where" },
+          location.pathname + location.search
+        );
+      }
+      render(
+        createElement(
+          Router,
+          { initialEntries: ["/cee/tournament/ABCD"] },
+          createElement(ParentBackHost),
+          createElement(Where),
+          createElement(
+            Rs,
+            null,
+            createElement(R, {
+              path: "/cee/tournament/ABCD",
+              element: createElement("p", null, "赛事页"),
+            }),
+            createElement(R, { path: "/cee/tournament", element: createElement("p", null, "大厅") })
+          )
+        )
+      );
+      const navEvent = new CustomEvent(SHELL_BACK_NAVIGATE_EVENT, { cancelable: true });
+      act(() => {
+        window.dispatchEvent(navEvent);
+      });
+      expect(navEvent.defaultPrevented).toBe(true);
+      expect(await screen.findByText("大厅")).toBeInTheDocument();
+      expect(screen.getByTestId("where")).toHaveTextContent("/cee/tournament?tab=finished");
+    } finally {
+      rememberTournamentLobby("running");
+    }
   });
 });

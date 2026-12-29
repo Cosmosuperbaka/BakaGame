@@ -69,7 +69,13 @@ describe("CEE 设置草稿与服务端同步", () => {
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         "cee.room.settings",
-        { settings: expect.objectContaining({ nonstopMode: true, globalPick: true, syncMode: false }) },
+        {
+          settings: expect.objectContaining({
+            nonstopMode: true,
+            globalPick: true,
+            syncMode: false,
+          }),
+        },
         expect.any(Object)
       )
     );

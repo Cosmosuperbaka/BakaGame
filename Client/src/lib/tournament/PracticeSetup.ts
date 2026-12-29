@@ -12,13 +12,9 @@ import { RULE_SECTION_TEXT, RULE_SECTIONS, type RuleSection } from "./Rules";
 // ==================== 自定义训练房设置与模板复制 ====================
 // 与服务端 `CEETournamentPractice.ts` `customTemplate` 保持同一套校验与规范化规则。
 
-export type PracticeTemplateSource = CEETournamentPayload<"cee.tournament.practiceTemplate">["source"];
-export type PracticeCopyScope =
-  | "all"
-  | "sides"
-  | "bestOf"
-  | "pauseWithoutDirector"
-  | RuleSection;
+export type PracticeTemplateSource =
+  CEETournamentPayload<"cee.tournament.practiceTemplate">["source"];
+export type PracticeCopyScope = "all" | "sides" | "bestOf" | "pauseWithoutDirector" | RuleSection;
 
 export interface PracticeTemplateOption {
   key: string;
@@ -38,7 +34,10 @@ export const PRACTICE_COPY_SCOPES: readonly { value: PracticeCopyScope; label: s
   ...RULE_SECTIONS.map((section) => ({ value: section, label: RULE_SECTION_TEXT[section] })),
 ];
 
-export const PRACTICE_BEST_OF_OPTIONS: readonly { value: `${CEETournamentBestOf}`; label: string }[] = [
+export const PRACTICE_BEST_OF_OPTIONS: readonly {
+  value: `${CEETournamentBestOf}`;
+  label: string;
+}[] = [
   { value: "1", label: "BO1" },
   { value: "3", label: "BO3" },
   { value: "5", label: "BO5" },

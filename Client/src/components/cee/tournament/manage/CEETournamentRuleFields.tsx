@@ -488,10 +488,7 @@ export function CEETournamentRuleOverrideFields({
         excludeStageId={excludeStageId}
         excludeMatchId={excludeMatchId}
         onCopy={(source, scope) =>
-          onChange(
-            copyRuleOverrides(source, scope, overrides),
-            scope === "all" ? undefined : scope
-          )
+          onChange(copyRuleOverrides(source, scope, overrides), scope === "all" ? undefined : scope)
         }
       />
       {RULE_SECTIONS.map((section) => {

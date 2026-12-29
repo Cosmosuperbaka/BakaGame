@@ -81,10 +81,7 @@ export function CEETournamentRulesPanel({
             <CEETournamentRuleCopyBar
               includeTournament={false}
               onCopy={(source, scope) =>
-                change(
-                  copyFullRules(source, scope, rules),
-                  scope === "all" ? undefined : scope
-                )
+                change(copyFullRules(source, scope, rules), scope === "all" ? undefined : scope)
               }
             />
           </div>

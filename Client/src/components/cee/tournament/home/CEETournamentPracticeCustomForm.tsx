@@ -99,7 +99,10 @@ function TemplateCopyBar({
             setFeedback(null);
           }}
         >
-          <SelectTrigger aria-label="模板来源" className="h-8 min-w-40 flex-1 bg-background text-xs">
+          <SelectTrigger
+            aria-label="模板来源"
+            className="h-8 min-w-40 flex-1 bg-background text-xs"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -117,7 +120,10 @@ function TemplateCopyBar({
             setFeedback(null);
           }}
         >
-          <SelectTrigger aria-label="模板复制项" className="h-8 w-36 shrink-0 bg-background text-xs">
+          <SelectTrigger
+            aria-label="模板复制项"
+            className="h-8 w-36 shrink-0 bg-background text-xs"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

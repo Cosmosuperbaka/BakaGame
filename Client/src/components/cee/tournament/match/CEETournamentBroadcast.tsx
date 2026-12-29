@@ -58,7 +58,11 @@ export function CEETournamentBroadcast({
       <PresenceBoundary>
         <AnimatePresence initial={false} mode="wait">
           <motion.div
-            key={guessView === "classic" || !match.question || match.question.hidden ? "classic" : guessView}
+            key={
+              guessView === "classic" || !match.question || match.question.hidden
+                ? "classic"
+                : guessView
+            }
             variants={fadeSwap}
             initial="initial"
             animate="animate"

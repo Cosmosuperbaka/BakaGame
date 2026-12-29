@@ -341,7 +341,12 @@ describe("等待页的房间设置草稿", () => {
       sessionToken: "t",
       snapshot,
     });
-    render(<CEEWaiting snapshot={snapshot} privateState={ceePrivateState({ playerId: "me", canStart: true })} />);
+    render(
+      <CEEWaiting
+        snapshot={snapshot}
+        privateState={ceePrivateState({ playerId: "me", canStart: true })}
+      />
+    );
     expect(screen.getByRole("button", { name: "等待玩家加入" })).toBeDisabled();
     expect(screen.getByText("原版兼容房至少需要 2 名在线玩家才能开局")).toBeInTheDocument();
   });
