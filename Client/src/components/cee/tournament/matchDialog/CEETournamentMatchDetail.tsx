@@ -1,5 +1,4 @@
-import { FlaskConical } from "lucide-react";
-import type { CEETournamentMatchEntry, CEETournamentPayload } from "@bakagame/shared";
+import type { CEETournamentMatchEntry } from "@bakagame/shared";
 import { FormAlert } from "@/components/account/FormAlert";
 import { Button } from "@/components/ui/Button";
 import {
@@ -9,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/Dialog";
-import { useCreatePractice } from "@/hooks/UseCEEPracticeCreate";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { matchActions, type MatchAction } from "@/lib/tournament/Arrange";
 import { matchEntrants } from "@/lib/tournament/Entrants";
@@ -21,7 +19,6 @@ import {
 } from "@/lib/tournament/Labels";
 import { begunAfter, locateMatch } from "@/lib/tournament/Locate";
 import { awardText, matchup, nodeMatchup, type Matchup } from "@/lib/tournament/Matchup";
-import { practiceSourceOf } from "@/lib/tournament/Practice";
 import { applyRules, matchRuleVariants, splitWinRule, winText } from "@/lib/tournament/Rules";
 import { tournamentTimeZone } from "@/lib/tournament/Time";
 import { cn } from "@/lib/Utils";
@@ -224,43 +221,28 @@ function OfficialDoors({
   );
 }
 
-/** 能去哪里：正在打的可以观战，轮到自己的可以进场；打完的以看回放为主，对局页退到其次；有权限的随时可开练习房。 */
+/** 能去哪里：正在打的可以观战，轮到自己的可以进场；打完的以看回放为主，对局页退到其次。 */
 function Doors({
   match,
-  source,
   onClose,
 }: {
   match: CEETournamentMatchEntry | undefined;
-  source: CEETournamentPayload<"cee.tournament.practiceCreate">["source"] | null;
   onClose: () => void;
 }) {
-  const { view, self } = useCEETournamentScope();
+  const { self } = useCEETournamentScope();
   const navigate = usePageNavigate();
-  const practice = useCreatePractice(view.id, onClose);
-  const practiceSource = self?.canCreatePractice ? source : null;
   const enter = Boolean(match && self?.enter.includes(match.id));
   const official = Boolean(
     match && (enter || match.status === "live" || (match.result !== null && match.begun))
   );
-  if (!official && !practiceSource) return null;
+  if (!match || !official) return null;
   const go = (path: string) => {
     onClose();
     void navigate(path);
   };
   return (
     <DialogFooter>
-      {practiceSource ? (
-        <Button
-          variant="outline"
-          loading={practice.busy}
-          className={official ? "cee-footer-start" : undefined}
-          onClick={() => void practice.create(practiceSource)}
-        >
-          <FlaskConical aria-hidden="true" />
-          开练习房
-        </Button>
-      ) : null}
-      {match && official ? <OfficialDoors match={match} enter={enter} onGo={go} /> : null}
+      <OfficialDoors match={match} enter={enter} onGo={go} />
     </DialogFooter>
   );
 }
@@ -316,11 +298,7 @@ export function CEETournamentMatchDetail({
           <ManageActions match={match} busy={busy} error={error} onAction={onAction} />
         ) : null}
       </DialogBody>
-      <Doors
-        match={match}
-        source={practiceSourceOf({ nodeId: detail.node?.id, title: detail.title, match })}
-        onClose={onClose}
-      />
+      <Doors match={match} onClose={onClose} />
     </>
   );
 }

@@ -608,3 +608,31 @@ describe("切页签", () => {
     expect(address()).toBe(tournamentWatchPath(view.id, chosen));
   });
 });
+
+describe("唯一训练房入口", () => {
+  it("有开房资格时页首显示唯一的训练房按钮，点开可创建训练房", async () => {
+    const { view, self } = tournamentScene("playoffs", "referee");
+    presetCEE({ connected: true });
+    useCEEStore.setState({ showToast });
+    presetCEETournament({
+      tournament: watched(view),
+      self: { ...self, canCreatePractice: true },
+    });
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[tournamentPath(view.id, "home")]}>
+          <Routes>
+            <Route
+              path={`${TOURNAMENT_LOBBY_PATH}/:tournamentId/:tab?/:part?`}
+              element={<CEETournamentPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    );
+    const triggers = screen.getAllByRole("button", { name: "训练房" });
+    expect(triggers).toHaveLength(1);
+    await userEvent.click(triggers[0]!);
+    expect(await screen.findByRole("dialog", { name: "创建训练房" })).toBeInTheDocument();
+  });
+});

@@ -10,7 +10,11 @@ export function useCreatePractice(tournamentId: string, onCreated?: () => void) 
   const { run, busy, isPending } = useCEETournamentAction();
   const navigate = usePageNavigate();
   const keyOf = (source: PracticeSource) =>
-    "nodeId" in source ? `practice:node:${source.nodeId}` : `practice:match:${source.matchId}`;
+    "custom" in source
+      ? "practice:custom"
+      : "nodeId" in source
+        ? `practice:node:${source.nodeId}`
+        : `practice:match:${source.matchId}`;
   const create = async (source: PracticeSource) => {
     const reply = await run(
       "cee.tournament.practiceCreate",

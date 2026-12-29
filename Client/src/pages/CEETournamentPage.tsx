@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Eye } from "lucide-react";
+import { Eye, FlaskConical } from "lucide-react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import type { CEETournamentSelfView, CEETournamentView } from "@bakagame/shared";
 import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
@@ -10,6 +10,7 @@ import { CEETournamentChronicleStage } from "@/components/cee/tournament/chronic
 import { CEETournamentChronicleStandings } from "@/components/cee/tournament/chronicle/CEETournamentChronicleStandings";
 import { CEETournamentCopyLink } from "@/components/cee/tournament/CEETournamentCopyLink";
 import { CEETournamentHomeTab } from "@/components/cee/tournament/home/CEETournamentHomeTab";
+import { CEETournamentPracticeDialog } from "@/components/cee/tournament/home/CEETournamentPracticeDialog";
 import { CEETournamentLiveDot } from "@/components/cee/tournament/CEETournamentMatchCard";
 import { CEETournamentMatchDialog } from "@/components/cee/tournament/matchDialog/CEETournamentMatchDialog";
 import { CEETournamentOfficialMark } from "@/components/cee/tournament/CEETournamentOfficialMark";
@@ -28,6 +29,7 @@ import { CEETournamentSync } from "@/components/cee/tournament/CEETournamentSync
 import { CEETournamentTabs } from "@/components/cee/tournament/CEETournamentTabs";
 import { CEETournamentWatchTab } from "@/components/cee/tournament/match/CEETournamentWatchTab";
 import { useCEETournament } from "@/components/cee/tournament/UseCEETournamentSync";
+import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tabs, TabsContent, TabsKeepAlive } from "@/components/ui/Tabs";
 import { useCEETournamentDraftNotice } from "@/hooks/UseCEETournamentDraft";
@@ -205,6 +207,11 @@ export default function CEETournamentPage() {
   const active = tabs?.find((entry) => entry === tab);
   const place = (next: string) => `${tournamentId} ${next}`;
   const lastAddress = useAddressMemory(active ? place(active) : null);
+  const [practiceDialog, setPracticeDialog] = useState<{
+    open: boolean;
+    origin: OriginPoint | null;
+  }>({ open: false, origin: null });
+  const canCreatePractice = Boolean(view && !view.chronicle && self?.canCreatePractice);
   // 身份比赛事页晚到一步：地址写着管理页时先等一等，确认不能管理再回主页。
   if (tabs && !active && (tab !== "manage" || self))
     return <BackHome tournamentId={tournamentId} denied={tab === "manage"} />;
@@ -234,7 +241,23 @@ export default function CEETournamentPage() {
         }
         back={LOBBY}
         actions={
-          view ? <CEETournamentCopyLink path={tournamentPath(view.id)} label="复制链接" /> : null
+          view ? (
+            <>
+              {canCreatePractice ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={(event) =>
+                    setPracticeDialog({ open: true, origin: originOfEvent(event) })
+                  }
+                >
+                  <FlaskConical aria-hidden="true" />
+                  训练房
+                </Button>
+              ) : null}
+              <CEETournamentCopyLink path={tournamentPath(view.id)} label="复制链接" />
+            </>
+          ) : null
         }
         meta={view ? <Meta view={view} /> : null}
         nav={
@@ -259,6 +282,14 @@ export default function CEETournamentPage() {
           />
         )}
       </CEETournamentShell>
+      {view && canCreatePractice ? (
+        <CEETournamentPracticeDialog
+          view={view}
+          open={practiceDialog.open}
+          origin={practiceDialog.origin}
+          onClose={() => setPracticeDialog((current) => ({ ...current, open: false }))}
+        />
+      ) : null}
     </Tabs>
   );
 }

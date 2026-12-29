@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -255,7 +255,7 @@ describe("改判", () => {
   });
 });
 
-describe("开练习房入口", () => {
+describe("训练房入口收敛", () => {
   function DialogHost({
     view,
     self,
@@ -289,64 +289,21 @@ describe("开练习房入口", () => {
     return { view, dialog: within(screen.getByRole("dialog")) };
   }
 
-  it.each(["guest", "player", "director"] as const)("%s 没有资格时不出现开练习房按钮", (role) => {
-    const { view } = tournamentScene("playoffs", role);
+  it("对局详情与安排步骤不再各自挂开练习房按钮", () => {
+    const { view } = tournamentScene("playoffs", "manager");
     const live = view.matches.find(({ status }) => status === "live")!;
-    const { dialog } = openTarget("playoffs", role, { nodeId: live.nodeId, matchId: live.id });
+    const { dialog } = openTarget("playoffs", "manager", { nodeId: live.nodeId, matchId: live.id });
     expect(dialog.queryByRole("button", { name: "开练习房" })).toBeNull();
-  });
-
-  it("裁判在未排期场次、进行中对局与表演赛都能开练习房，成功后直接进入", async () => {
-    const created = () =>
-      send.mock.calls
-        .filter(([type]) => type === "cee.tournament.practiceCreate")
-        .map(([, payload]) => payload);
-    send.mockResolvedValue({ matchId: "PRAC9001" });
-    const { view: signupView, dialog: pendingDialog } = openTarget("signup", "referee", {
-      nodeId: "p-f1-0",
-      matchId: null,
-    });
-    expect(pendingDialog.getByRole("heading", { name: "总决赛" })).toBeInTheDocument();
-    await userEvent.click(pendingDialog.getByRole("button", { name: "开练习房" }));
-    expect(created()).toEqual([
-      {
-        tournamentId: signupView.id,
-        source: { nodeId: "p-f1-0", title: "总决赛" },
-      },
-    ]);
-    await waitFor(() => expect(screen.getByText("已进入练习房")).toBeInTheDocument());
 
     cleanup();
-    const { view: finishedView } = tournamentScene("finished", "referee");
-    const exhibition = finishedView.matches.find(({ exhibition }) => exhibition)!;
-    const { dialog: exhDialog } = openTarget("finished", "referee", {
-      nodeId: null,
-      matchId: exhibition.id,
-    });
-    await userEvent.click(exhDialog.getByRole("button", { name: "开练习房" }));
-    expect(created().at(-1)).toEqual({
-      tournamentId: finishedView.id,
-      source: { matchId: exhibition.id },
-    });
-    await waitFor(() => expect(screen.getByText("已进入练习房")).toBeInTheDocument());
-  });
-
-  it("管理员点开待安排场次的安排步骤也有开练习房入口", async () => {
-    send.mockResolvedValue({ matchId: "PRAC9002" });
-    const { view } = tournamentScene("playoffs", "manager");
     const ready = view.stages
       .flatMap(({ nodes }) => nodes)
       .find(({ status }) => status === "ready")!;
-    const { dialog } = openTarget("playoffs", "manager", { nodeId: ready.id, matchId: null });
-    expect(dialog.getByRole("heading", { name: "安排「败者组第 3 轮」" })).toBeInTheDocument();
-    await userEvent.click(dialog.getByRole("button", { name: "开练习房" }));
-    const calls = send.mock.calls.filter(([type]) => type === "cee.tournament.practiceCreate");
-    expect(calls.map(([, payload]) => payload)).toEqual([
-      {
-        tournamentId: view.id,
-        source: { nodeId: ready.id, title: "败者组第 3 轮" },
-      },
-    ]);
-    await waitFor(() => expect(screen.getByText("已进入练习房")).toBeInTheDocument());
+    const { dialog: arrange } = openTarget("playoffs", "manager", {
+      nodeId: ready.id,
+      matchId: null,
+    });
+    expect(arrange.getByRole("heading", { name: "安排「败者组第 3 轮」" })).toBeInTheDocument();
+    expect(arrange.queryByRole("button", { name: "开练习房" })).toBeNull();
   });
 });
