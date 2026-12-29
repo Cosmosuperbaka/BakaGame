@@ -1020,6 +1020,38 @@ test("换人拦住在途作答，重开拦住在途开题，旧回调不能覆�
   expect(owner.match!.question!.guesses).toEqual([]);
 });
 
+test("自动抽题期间练习房腾空一方要等补位，重开后的旧抽题也不能推进新房间", async () => {
+  const cup = await openCup(setup(), {
+    rules: withScoring({}, { autoStart: true, pauseOnDisconnect: false }),
+  });
+  const { owner } = cup;
+  const target = await enter(cup);
+  await fill(owner);
+  const pick = deferred<ReturnType<typeof tournamentCharacter>>();
+  arena.data.chooseRandomCharacter = () => pick.promise;
+  await arena.advance(AUTO);
+  expect(owner.match!.startBlock).toBe("正在抽题");
+  await seat(owner, 0, "clear");
+  pick.resolve(tournamentCharacter(101));
+  await arena.advance(AUTO);
+  expect(owner.match).toMatchObject({ question: null, autoStartAt: null });
+
+  const next = deferred<ReturnType<typeof tournamentCharacter>>();
+  arena.data.chooseRandomCharacter = () => next.promise;
+  await seat(owner, 0, "bot");
+  await arena.advance(AUTO);
+  expect(owner.match!.startBlock).toBe("正在抽题");
+  await owner.send("cee.tournament.practiceRestart", target);
+  const restartAt = arena.now + AUTO;
+  next.resolve(tournamentCharacter(201));
+  await settle();
+  expect(owner.match).toMatchObject({ question: null, autoStartAt: restartAt });
+  arena.data.chooseRandomCharacter = async () => tournamentCharacter(301);
+  await arena.advance(AUTO);
+  await owner.send("cee.tournament.xray", { on: true });
+  expect(owner.match!.question!.answer!.id).toBe(301);
+});
+
 test("唯一导播坐下后只算选手，检索受限制，缺导播超过宽限后暂停，回到导播台能继续", async () => {
   const cup = await openCup(setup(), {
     rules: (rules) => ({ ...rules, settings: { ...rules.settings, subjectSearch: false } }),

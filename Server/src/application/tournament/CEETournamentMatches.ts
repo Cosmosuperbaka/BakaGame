@@ -203,6 +203,8 @@ export class CEETournamentMatches {
     scene: CEETournamentScene,
     { number, force, characterId }: Omit<RulingOf<"start">, "kind">
   ): void {
+    if (this.ctx.stopping)
+      throw new AppError("TOURNAMENT_UNAVAILABLE", "服务正在重启，请稍后再开题");
     const problem = ceeTournamentStartProblem(scene);
     if (problem) throw new AppError("INVALID_PHASE", problem);
     if (number !== (scene.state.play?.question?.number ?? 0) + 1)
@@ -252,9 +254,17 @@ export class CEETournamentMatches {
       state.picking = false;
       requireCEETournamentAlive(ctx, runtime);
       const scene = this.sceneOf(runtime, matchId);
-      if (authorId) requireCEETournamentReferee(scene, authorId);
+      const current = ceeTournamentRulesOf(scene.record, scene.match);
+      if (authorId !== undefined) requireCEETournamentReferee(scene, authorId);
+      // 自动倒数结束后还要等题库。期间缺人就收回这次开题，到齐后再倒数。
+      else if (
+        !current.flow.autoStart ||
+        ceeTournamentAbsentees(scene).length > 0 ||
+        autoStepOf(scene) !== "start"
+      )
+        return ctx.changed(runtime, matchId);
       this.requireStartable(scene, ruling);
-      if (ceeTournamentRulesOf(scene.record, scene.match).settings !== settings)
+      if (current.settings !== settings)
         throw new AppError("MATCH_CHANGED", "规则刚刚改过，请重新开题");
       const change = scene.match.frozen
         ? {}
@@ -269,6 +279,7 @@ export class CEETournamentMatches {
       state.picking = false;
       // 抽题期间这一场可能已经删了，那就没有页面要更新。
       if (
+        !ctx.stopping &&
         ctx.runtimes.get(runtime.record.id) === runtime &&
         runtime.record.matches.some((entry) => entry.id === matchId)
       )
@@ -404,6 +415,7 @@ export class CEETournamentMatches {
     if (step !== "start") return;
     const number = (state.play?.question?.number ?? 0) + 1;
     this.start(runtime, match.id, { number, force: false }, []).catch((error: unknown) => {
+      if (this.ctx.stopping) return;
       // 抽题失败后会重新倒数再试，这里只留记录。
       this.ctx.logger?.warn("赛事自动开题失败", { matchId: match.id, error: String(error) });
     });

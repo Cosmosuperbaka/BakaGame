@@ -483,6 +483,47 @@ describe("赛事对局：并发与裁定", () => {
     return gate;
   };
 
+  for (const pauseOnDisconnect of [true, false])
+    test(`自动抽题时一方离场，${pauseOnDisconnect ? "开启" : "关闭"}掉线暂停都要回场后重新倒数`, async () => {
+      const cup = await openCup(setup(), {
+        rules: withFlow({ autoStart: true, pauseOnDisconnect }),
+      });
+      const matchId = await openMatch(cup);
+      const gate = holdAnswer();
+      await arena.advance(AUTO);
+      expect(cup.owner.match!.startBlock).toBe("正在抽题");
+      const absent = cup.teams[0]![0]!;
+      absent.disconnect();
+      gate.resolve();
+      await arena.advance(AUTO);
+      expect(cup.owner.match).toMatchObject({ question: null, autoStartAt: null });
+      expect(arena.disk.events.has(matchId)).toBe(false);
+      await arena.client(absent.userId).enter(cup, matchId);
+      expect(cup.owner.match!.autoStartAt).toBe(arena.now + AUTO);
+      await arena.advance(AUTO - 1);
+      expect(cup.owner.match!.question).toBeNull();
+      await arena.advance(1);
+      expect(cup.owner.match!.question).toMatchObject({ number: 1, phase: "guessing" });
+      expect(arena.disk.events.get(matchId)!.log).toHaveLength(1);
+    });
+
+  for (const autoStart of [true, false])
+    test(`停机排空后才返回的${autoStart ? "自动" : "人工"}开题不写入新事件`, async () => {
+      const cup = await openCup(setup(), { rules: withFlow({ autoStart }) });
+      const matchId = await openMatch(cup);
+      const gate = holdAnswer();
+      const pending = autoStart ? null : cup.owner.startCode();
+      await arena.advance(autoStart ? AUTO : 0);
+      expect(cup.owner.match!.startBlock).toBe("正在抽题");
+      arena.service.notifyShutdown();
+      await arena.service.drainPendingWrites();
+      gate.resolve();
+      if (pending) expect(await pending).toBe("TOURNAMENT_UNAVAILABLE");
+      await arena.advance(0);
+      expect(cup.owner.match!.question).toBeNull();
+      expect(arena.disk.events.has(matchId)).toBe(false);
+    });
+
   test("查角色资料期间本题被作废，这次猜测不算数；同一个人不能连发两次", async () => {
     const { owner, a } = await playing();
     const gate = holdCharacters();
