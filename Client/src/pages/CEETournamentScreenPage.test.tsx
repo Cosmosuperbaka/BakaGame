@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { StateWatchView } from "@/lib/StateWatch";
 import { tournamentMatchPath, tournamentPath, tournamentScreenPath } from "@/lib/tournament/Labels";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
 import {
   crowded,
@@ -295,4 +296,69 @@ it("导播大屏不展示任何对局聊天或私聊消息，防止泄密", () =
   expect(screen.queryByRole("region", { name: "对局聊天" })).toBeNull();
   expect(screen.queryByText("这是绝密队内报点")).toBeNull();
   expect(screen.queryByText("准备开题")).toBeNull();
+});
+
+it("练习房直播画面同样不展示任何对局聊天或私聊消息", () => {
+  const match = practiceMatchScene("director", {
+    patch: {
+      chat: {
+        channel: "all",
+        messages: [
+          {
+            id: "prac-secret-1",
+            createdAt: Date.now(),
+            channel: "team",
+            memberId: "p1",
+            label: "选手甲",
+            role: "player",
+            entrantId: "t1",
+            text: "练习房绝密队聊",
+          },
+          {
+            id: "prac-pub-1",
+            createdAt: Date.now(),
+            channel: "all",
+            memberId: "r1",
+            label: "小岚",
+            role: "referee",
+            entrantId: null,
+            text: "练习房公开公告",
+          },
+        ],
+      },
+    },
+  });
+  presetCEE({ connected: true });
+  presetCEETournament({ match: watched(match) });
+  render(
+    <MemoryRouter initialEntries={[tournamentScreenPath(match.tournamentId, match.id)]}>
+      <Routes>
+        <Route
+          path={tournamentScreenPath(":tournamentId", ":matchId")}
+          element={<CEETournamentScreenPage />}
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.queryByRole("region", { name: "对局聊天" })).toBeNull();
+  expect(screen.queryByText("练习房绝密队聊")).toBeNull();
+  expect(screen.queryByText("练习房公开公告")).toBeNull();
+});
+
+it("减弱动效下导播切换竖排精简视角仍立即生效且无残留表格", async () => {
+  stubMatchMedia(true);
+  try {
+    open("xray");
+    const viewSwitch = within(screen.getByRole("radiogroup", { name: "猜测视角" }));
+    await userEvent.click(viewSwitch.getByRole("radio", { name: "按队伍" }));
+    await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
+    expect(document.querySelector("[data-compact-view='team']")).not.toBeNull();
+
+    await userEvent.click(viewSwitch.getByRole("radio", { name: "按个人" }));
+    await waitFor(() =>
+      expect(document.querySelector("[data-compact-view='player']")).not.toBeNull()
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

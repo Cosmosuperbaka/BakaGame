@@ -217,4 +217,19 @@ describe("席位与房间操作", () => {
       ["cee.tournament.practiceRole", { matchId: match.id, role: "director" }],
     ]);
   });
+
+  it("关闭练习房失败时保留在当前页并在确认弹窗展示错误原因", async () => {
+    send.mockImplementationOnce(() =>
+      rejectedProtocol({ code: "INTERNAL_ERROR", message: "关房失败，请稍后重试" })
+    );
+    const match = practiceMatchScene("referee", { manage: true });
+    show(match);
+
+    await userEvent.click(screen.getByRole("button", { name: "关闭练习房" }));
+    const closeDialog = within(await screen.findByRole("dialog", { name: "关闭练习房？" }));
+    await userEvent.click(closeDialog.getByRole("button", { name: "关闭练习房" }));
+
+    expect(await closeDialog.findByText("关房失败，请稍后重试")).toBeInTheDocument();
+    expect(screen.queryByText("回到赛事主页")).toBeNull();
+  });
 });

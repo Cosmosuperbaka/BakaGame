@@ -251,6 +251,8 @@ describe("练习房与正式对局隔离", () => {
     );
     expect(screen.getByText("这间练习房已经关闭或过期。")).toBeInTheDocument();
     expect(screen.queryByText(/主办方撤掉/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "练习房" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "对局聊天" })).toBeNull();
   });
 
   it("没登录的人凭链接打开时提示先登录并可唤起登录弹窗", async () => {

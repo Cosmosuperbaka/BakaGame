@@ -74,6 +74,12 @@ function TemplateCopyBar({
     latestSetupRef.current = setup;
   }, [setup]);
 
+  useEffect(() => {
+    return () => {
+      requestSeqRef.current += 1;
+    };
+  }, []);
+
   if (!sources.length) return null;
 
   const active = sources.find((item) => item.key === selectedKey) ?? sources[0]!;

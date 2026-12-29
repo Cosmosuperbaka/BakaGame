@@ -1,4 +1,8 @@
+import { createElement } from "react";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
+import { CEETournamentReplayStage } from "@/components/cee/tournament/replay/CEETournamentReplayStage";
 import { replayScene } from "@/stories/fixtures/CEETournament";
 import {
   arrangeTournamentQuestion,
@@ -116,5 +120,66 @@ describe("锦标赛回放", () => {
     expect(usedAt(first!, 4)).toBeGreaterThan(usedAt(first!, 3));
     expect(usedAt(first!, 4)).toBe(first!.steps[3]!.at - first!.startedAt);
     expect(usedAt(second!, 1)).toBe(usedAt(first!, lastStep(first!)));
+  });
+
+  it("即使源记录包含队聊或全场消息，回放帧也显式清空 chat 且画面绝不渲染聊天", () => {
+    const leakyLog = {
+      ...duel.log,
+      match: {
+        ...duel.log.match,
+        chat: {
+          channel: "all" as const,
+          messages: [
+            {
+              id: "leak-team",
+              createdAt: Date.now(),
+              channel: "team" as const,
+              memberId: "p1",
+              label: "选手甲",
+              role: "player" as const,
+              entrantId: duel.log.match.entrants[0]!.id,
+              text: "绝密回放队聊",
+            },
+            {
+              id: "leak-all",
+              createdAt: Date.now(),
+              channel: "all" as const,
+              memberId: "r1",
+              label: "小岚",
+              role: "referee" as const,
+              entrantId: null,
+              text: "全场回放公告",
+            },
+          ],
+        },
+      },
+    };
+    const [first] = arranged({ log: leakyLog, questions: duel.questions });
+    const frame = tournamentReplayFrame(leakyLog, first!, 2, false);
+    expect(frame.chat).toEqual({ channel: null, messages: [] });
+
+    const chapters = tournamentChapters(leakyLog, () => first!.steps);
+    render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(CEETournamentReplayStage, {
+          view: {
+            chapter: chapters[0]!,
+            index: 0,
+            step: 2,
+            revealed: false,
+            running: false,
+          },
+          log: leakyLog,
+          number: first!.log.number,
+          question: first!,
+          onLeave: () => {},
+        })
+      )
+    );
+    expect(screen.queryByRole("region", { name: "对局聊天" })).toBeNull();
+    expect(screen.queryByText("绝密回放队聊")).toBeNull();
+    expect(screen.queryByText("全场回放公告")).toBeNull();
   });
 });

@@ -159,6 +159,69 @@ describe("PracticeSetup", () => {
       rules: { ...base.rules, settings: { ...base.rules.settings, timeLimit: 99 } },
     };
     expect(hasPracticeScopeChanged(snapTime, timeEdited, "settings.timeLimit")).toBe(true);
+
+    const snapNonstop = capturePracticeScope(base, "settings.nonstopMode");
+    expect(hasPracticeScopeChanged(snapNonstop, timeEdited, "settings.nonstopMode")).toBe(false);
+    expect(
+      hasPracticeScopeChanged(
+        snapNonstop,
+        {
+          ...base,
+          rules: {
+            ...base.rules,
+            settings: { ...base.rules.settings, nonstopMode: !base.rules.settings.nonstopMode },
+          },
+        },
+        "settings.nonstopMode"
+      )
+    ).toBe(true);
+
+    const snapExact = capturePracticeScope(base, "scoring.exactPoints");
+    const otherScoreEdited = {
+      ...base,
+      rules: {
+        ...base.rules,
+        scoring: { ...base.rules.scoring, franchisePoints: base.rules.scoring.franchisePoints + 1 },
+      },
+    };
+    expect(hasPracticeScopeChanged(snapExact, otherScoreEdited, "scoring.exactPoints")).toBe(false);
+
+    const snapSpectate = capturePracticeScope(base, "flow.spectate");
+    expect(
+      hasPracticeScopeChanged(
+        snapSpectate,
+        {
+          ...base,
+          rules: { ...base.rules, flow: { ...base.rules.flow, spectate: "live" } },
+        },
+        "flow.spectate"
+      )
+    ).toBe(base.rules.flow.spectate !== "live");
+  });
+
+  it("单项复制 exactPoints 若低于当前 franchisePoints 会钳制至不小于系列分且不改写系列分", () => {
+    const { view } = tournamentScene("playoffs", "referee");
+    const base = {
+      ...defaultPracticeSetup(view),
+      rules: {
+        ...view.rules,
+        scoring: { ...view.rules.scoring, exactPoints: 8, franchisePoints: 6 },
+        settings: { ...view.rules.settings, syncMode: false, timeLimit: 35 },
+      },
+    };
+    const template = {
+      ...base,
+      rules: {
+        ...base.rules,
+        scoring: { ...base.rules.scoring, exactPoints: 4, franchisePoints: 2 },
+        settings: { ...base.rules.settings, syncMode: true, timeLimit: 90 },
+      },
+    };
+    const next = applyPracticeTemplate(base, template, "scoring.exactPoints");
+    expect(next.rules.scoring.exactPoints).toBe(6);
+    expect(next.rules.scoring.franchisePoints).toBe(6);
+    expect(next.rules.settings.timeLimit).toBe(35);
+    expect(next.rules.settings.syncMode).toBe(false);
   });
 
   it("validatePracticeSetup 拦截空标题、重名、超上限总席位与混战多局", () => {

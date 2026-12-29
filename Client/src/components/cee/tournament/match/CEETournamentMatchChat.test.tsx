@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CEETournamentChatMessage, CEETournamentMatchView } from "@bakagame/shared";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import { matchScene, practiceMatchScene } from "@/stories/fixtures/CEETournament";
 import { CEETournamentMatchChat } from "./CEETournamentMatchChat";
 
@@ -212,5 +213,54 @@ describe("CEETournamentMatchChat", () => {
       "暂存的队聊草稿"
     );
     await waitFor(() => expect(screen.queryByLabelText("1 条未读消息")).toBeNull());
+  });
+
+  it("减弱动效下遇 INVALID_PHASE 仍立即收回草稿并支持折叠与未读提示", async () => {
+    stubMatchMedia(true);
+    try {
+      send.mockImplementationOnce(() =>
+        rejectedProtocol({ code: "INVALID_PHASE", message: "聊天范围已经改变" })
+      );
+      const player = matchScene("player");
+      const { rerender } = render(<CEETournamentMatchChat match={withChat(player, "team")} />);
+
+      const input = screen.getByRole("textbox", { name: "对局聊天消息" });
+      await userEvent.type(input, "减弱动效收回测试{Enter}");
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+
+      rerender(<CEETournamentMatchChat match={withChat(player, "all")} />);
+      await waitFor(() => expect(input).toHaveValue("减弱动效收回测试"));
+      expect(await screen.findByText(/刚写的队聊草稿已暂停发送/)).toBeInTheDocument();
+
+      const toggle = screen.getByRole("button", { name: /^对局聊天/ });
+      await userEvent.click(toggle);
+      await waitFor(() =>
+        expect(screen.queryByRole("textbox", { name: "对局聊天消息" })).toBeNull()
+      );
+
+      rerender(
+        <CEETournamentMatchChat
+          match={withChat(player, "all", [
+            {
+              id: "reduced-unread",
+              createdAt: Date.now(),
+              channel: "all",
+              memberId: "r1",
+              label: "小岚",
+              role: "referee",
+              entrantId: null,
+              text: "已进入结算",
+            },
+          ])}
+        />
+      );
+      expect(await screen.findByLabelText("1 条未读消息")).toBeInTheDocument();
+      await userEvent.click(toggle);
+      expect(await screen.findByRole("textbox", { name: "对局聊天消息" })).toHaveValue(
+        "减弱动效收回测试"
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
