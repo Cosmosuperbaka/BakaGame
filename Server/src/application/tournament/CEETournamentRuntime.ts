@@ -309,7 +309,10 @@ export function ceeTournamentAbsentees(scene: CEETournamentScene): CEETournament
     // 练习房可以中途换身份。最后一位导播一旦坐下就已不在工作人员名单里。
     const last = scene.practice?.lastDirector;
     const directors = last ? [last] : ceeTournamentCrewOf(record, match, "director");
-    absent.push(...directors.filter(({ id }) => missing.has(id)));
+    // 只需一位导播在场。此前的轮换不消耗最后一位离岗后的宽限。
+    const away = directors.filter(({ id }) => missing.has(id));
+    const lastAt = Math.max(...away.map(({ id }) => missing.get(id)!));
+    absent.push(...away.filter(({ id }) => missing.get(id) === lastAt));
   }
   return absent;
 }

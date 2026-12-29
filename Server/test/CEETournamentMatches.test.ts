@@ -165,6 +165,36 @@ describe("赛事对局：掉线与暂停", () => {
     await arena.advance(RESUME);
     expect(owner.match!.pause).toBeNull();
   });
+
+  test("导播可以轮换，无人执导的宽限从最后一位离岗算起，选手仍单独计时", async () => {
+    const cup = await openCup(setup(), { directors: 2 });
+    const { owner } = cup;
+    const [first, last] = cup.directors as [ArenaClient, ArenaClient];
+    const directorIds = ["导播1", "导播2"].map(cup.memberId);
+    const matchId = await openMatch(cup, { crew: { directorIds, pauseWithoutDirector: true } });
+    await first.enter(cup, matchId);
+    await last.enter(cup, matchId);
+    await owner.start();
+    first.disconnect();
+    await arena.advance(GRACE * 2);
+    expect(owner.match).toMatchObject({ waitingFor: [], pause: null });
+    last.disconnect();
+    await arena.advance(GRACE - 1);
+    expect(owner.match).toMatchObject({ waitingFor: ["导播2"], pause: null });
+    await arena.advance(1);
+    expect(owner.match!.pause).toEqual({ resumeAt: null });
+    // 先走的导播回来同样可以恢复，之后选手先掉线就按选手的宽限暂停。
+    const back = arena.client(first.userId);
+    await back.enter(cup, matchId);
+    await owner.rule(RESUME_NOW);
+    await arena.advance(RESUME);
+    cup.teams[0]![0]!.disconnect();
+    await arena.advance(GRACE - 1);
+    back.disconnect();
+    expect(owner.match!.pause).toBeNull();
+    await arena.advance(1);
+    expect(owner.match!.pause).toEqual({ resumeAt: null });
+  });
 });
 
 describe("赛事对局：选手要用客户端", () => {
