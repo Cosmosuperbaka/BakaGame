@@ -8,6 +8,13 @@ import {
 } from "../config/env/Observability";
 import { AppError } from "../domain/Errors";
 import { SENTRY_TUNNEL_PATH } from "../shared/Telemetry";
+import {
+  DATABASE_FAILURE,
+  databaseErrorFields,
+  databaseFailureSummary,
+  hasQueryText,
+  isDatabaseError,
+} from "./logging/DatabaseDiagnostics";
 import { resolveServerRelease } from "./Release";
 import { createSentrySender } from "./SentryTransport";
 
@@ -101,17 +108,19 @@ export const sanitizeLogText = (text: string, maxLength = 500): string => {
   );
 };
 
-// 文本只清理可识别的凭据赋值与媒体直链签名；不可解析的入站正文应在边界不记录。
+// Drizzle 文案里的参数没有键名、还可能包含换行，无法从格式化后的字符串中安全切分。
 export const redactLogText = (text: string): string =>
-  redactMediaUrlText(
-    text
-      .replace(/\b(authorization\s*[:=]\s*)(?:Bearer|Basic)\s+[^\s,;}]+/gi, "$1***[REDACTED]")
-      .replace(/\b(Bearer|Basic)\s+[a-zA-Z0-9+/=_-]{8,}/g, "$1 ***[REDACTED]")
-      .replace(
-        /((?:["']?(?:cookie|cookies|token|session[_-]?token|access[_-]?token|refresh[_-]?token|password|authorization|secret|login[_-]?code|verify[_-]?code|auth[_-]?code|otp|captcha|ticket|channel[_-]?ticket)["']?)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&,;}]+)/gi,
-        "$1***[REDACTED]"
-      )
-  );
+  hasQueryText(text)
+    ? DATABASE_FAILURE
+    : redactMediaUrlText(
+        text
+          .replace(/\b(authorization\s*[:=]\s*)(?:Bearer|Basic)\s+[^\s,;}]+/gi, "$1***[REDACTED]")
+          .replace(/\b(Bearer|Basic)\s+[a-zA-Z0-9+/=_-]{8,}/g, "$1 ***[REDACTED]")
+          .replace(
+            /((?:["']?(?:cookie|cookies|token|session[_-]?token|access[_-]?token|refresh[_-]?token|password|authorization|secret|login[_-]?code|verify[_-]?code|auth[_-]?code|otp|captcha|ticket|channel[_-]?ticket)["']?)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&,;}]+)/gi,
+            "$1***[REDACTED]"
+          )
+      );
 
 /** 敏感键表按归一后的形状索引：小写、去路径前缀、去分隔符。 */
 const normalizePropertyKey = (key: string): string =>
@@ -142,6 +151,7 @@ const BEARER_TOKEN_KEYS = ["accesstoken", "refreshtoken"];
  * 音频直链只摘查询串；其余敏感串保留前 4 位供定位故障；普通字段递归下去。
  */
 const redactProperty = (key: string, value: unknown, recurse: () => unknown): unknown => {
+  if (/^db\.(?:statement|query\.(?:text|parameter(?:\..*)?))$/i.test(key)) return "[OMITTED_SQL]";
   if (key === "sample" && typeof value === "string") return "[OMITTED_RAW_PAYLOAD]";
   const normalizedKey = normalizePropertyKey(key);
   if (FULL_MASK_KEYS.has(normalizedKey)) return "***[REDACTED]";
@@ -167,9 +177,9 @@ const redactScalarAttributes = (attributes: Record<string, unknown>): Record<str
       const scrubbed = typeof value === "string" ? redactUrlQuery(redactLogText(value)) : value;
       return [
         key,
-        scrubbed && typeof scrubbed === "object"
-          ? redactData(scrubbed)
-          : redactProperty(key, scrubbed, () => scrubbed),
+        redactProperty(key, scrubbed, () =>
+          scrubbed && typeof scrubbed === "object" ? redactData(scrubbed) : scrubbed
+        ),
       ];
     })
   );
@@ -188,7 +198,8 @@ const toPlainSource = (value: object): object =>
 
 export const redactData = (data: unknown, depth = 0, maxProperties = 32): unknown => {
   const ancestors = new WeakSet<object>();
-  const visit = (value: unknown, level: number): unknown => {
+  const visit = (value: unknown, level: number, databaseCause = false): unknown => {
+    if (databaseCause && value != null && typeof value !== "object") return DATABASE_FAILURE;
     if (typeof value === "string") return redactLogText(value);
     if (value == null || typeof value !== "object") return value;
     if (ancestors.has(value)) return "[CIRCULAR]";
@@ -197,11 +208,14 @@ export const redactData = (data: unknown, depth = 0, maxProperties = 32): unknow
     try {
       if (Array.isArray(value))
         return value.slice(0, maxProperties).map((item) => visit(item, level + 1));
-      const entries = Object.entries(toPlainSource(value));
+      const database = databaseCause || isDatabaseError(value);
+      const entries = Object.entries(database ? databaseErrorFields(value) : toPlainSource(value));
       const result: Record<string, unknown> = {};
       for (const [key, item] of entries.slice(0, maxProperties)) {
         Object.defineProperty(result, key, {
-          value: redactProperty(key, item, () => visit(item, level + 1)),
+          value: redactProperty(key, item, () =>
+            visit(item, level + 1, database && key === "cause")
+          ),
           enumerable: true,
           configurable: true,
         });
@@ -295,11 +309,18 @@ const redactEventRequest = (event: Event): void => {
 };
 
 /** 异常文本、栈帧里的变量表与文件名都走同一条脱敏链。 */
-const redactEventExceptions = (event: Event): void => {
-  for (const exception of event.exception?.values ?? []) {
-    if (exception.value) exception.value = redactLogText(exception.value);
+const redactEventExceptions = (event: Event, original: unknown): void => {
+  const values = event.exception?.values ?? [];
+  // LinkedErrors 已把 driver cause 与 Drizzle 外层错误拆成并列记录，底层消息也可能带原值。
+  const database =
+    databaseFailureSummary(original) ??
+    (values.some((entry) => hasQueryText(entry.value ?? "")) ? DATABASE_FAILURE : undefined);
+  if (database && event.message) event.message = database;
+  for (const exception of values) {
+    if (exception.value) exception.value = database ?? redactLogText(exception.value);
     for (const frame of exception.stacktrace?.frames ?? []) {
-      if (frame.vars) frame.vars = redactData(frame.vars) as typeof frame.vars;
+      if (database) delete frame.vars;
+      else if (frame.vars) frame.vars = redactData(frame.vars) as typeof frame.vars;
       if (frame.filename) frame.filename = redactUrlQuery(redactLogText(frame.filename));
     }
   }
@@ -313,9 +334,17 @@ const redactEventBreadcrumbs = (event: Event): void => {
 };
 
 /** span 的描述与属性表：自动埋点带整串请求目标，事务事件里的子跨度与独立 span 出口共用这一份。 */
-const redactSpanJson = <T extends { description?: string; data?: unknown }>(span: T): T => ({
+const redactSpanJson = <T extends { op?: string; description?: string; data?: unknown }>(
+  span: T
+): T => ({
   ...span,
-  ...(span.description ? { description: redactUrlQuery(redactLogText(span.description)) } : {}),
+  ...(span.description
+    ? {
+        description: /^db(?:\.|$)/.test(span.op ?? "")
+          ? "[OMITTED_SQL]"
+          : redactUrlQuery(redactLogText(span.description)),
+      }
+    : {}),
   data: redactScalarAttributes((span.data ?? {}) as Record<string, unknown>),
 });
 
@@ -397,9 +426,9 @@ export const initServerSentry = (env: AppEnv): void => {
           },
         };
       }),
-    beforeSend(event) {
+    beforeSend(event, hint) {
       redactEventFields(event);
-      redactEventExceptions(event);
+      redactEventExceptions(event, hint?.originalException);
       redactEventBreadcrumbs(event);
       return event;
     },

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as Sentry from "@sentry/bun";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import * as Release from "../src/infrastructure/Release";
 import { EventLogger, describeError, redactData } from "../src/infrastructure/EventLogger";
 import type { OtelLogRecord } from "../src/infrastructure/logging/OtelLog";
@@ -97,6 +98,53 @@ test("控制台 / 文件 / OTLP / Sentry 共用脱敏且保留错误 cause 诊�
     logs.mockRestore();
     captures.mockRestore();
     scoped.mockRestore();
+  }
+});
+
+test("赛事写入失败只输出数据库诊断，位置参数、SQL 和驱动消息不进日志", async () => {
+  const output: string[] = [];
+  const bodies: string[] = [];
+  const { records, sink } = memorySink();
+  exporter = new OtlpExporter({
+    endpoint: "https://collector.example.com",
+    fetcher: async (_input: string | URL | Request, options?: RequestInit) => {
+      bodies.push(requestBodyText(options));
+      return new Response("{}");
+    },
+  });
+  const driver = Object.assign(new Error("Duplicate entry 'driver-private'"), {
+    sql: "insert into private_table values ('expanded-private')",
+    sqlMessage: "Duplicate entry 'driver-private'",
+    code: "ER_DUP_ENTRY",
+    errno: 1062,
+    sqlState: "23000",
+  });
+  const error = new DrizzleQueryError(
+    "insert into private_table values (?, ?)",
+    ["bound-private", "多行\n    at second-private"],
+    driver
+  );
+  const logger = new EventLogger((line) => output.push(line), Date.now, exporter, undefined, {
+    sinks: [sink],
+  });
+  logger.error("赛事写入失败", { tournamentId: "t-safe", ...describeError(error) });
+  logger.error("赛事写入失败", { tournamentId: "t-safe", error });
+  await exporter.flush();
+  expect(records).toHaveLength(2);
+  expect(bodies.length).toBeGreaterThan(0);
+  for (const channel of [output, records, bodies]) {
+    expect(JSON.stringify(channel)).not.toMatch(
+      /private_table|(?:bound|second|driver|expanded)-private/
+    );
+  }
+  for (const record of records) {
+    expect(record.attributes.tournamentId).toBe("t-safe");
+    expect(record.attributes["exception.stacktrace"]).toContain("EventLogger.test.ts");
+    expect(record.attributes["exception.cause"]).toMatchObject({
+      code: "ER_DUP_ENTRY",
+      errno: 1062,
+      sqlState: "23000",
+    });
   }
 });
 

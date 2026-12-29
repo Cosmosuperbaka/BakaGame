@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach, spyOn } from "bun:test";
 import * as Sentry from "@sentry/bun";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import type { AppEnv } from "../src/config/Env";
 import { DEFAULT_DEPLOYMENT_ENVIRONMENT } from "../src/config/env/Observability";
 import { readEnv } from "../src/config/Env";
@@ -410,6 +411,86 @@ describe("服务端遥测统一脱敏出口", () => {
       expect(JSON.stringify(cleaned)).not.toContain(secret);
     expect(cleaned.url).toContain("song=1");
     expect(describeError(error).cause).toBe("[CIRCULAR]");
+  });
+
+  it("数据库诊断清理位置参数、序列化副本和 SDK 展开的底层异常", async () => {
+    const options = captureInitOptions();
+    const cause = Object.assign(new Error("duplicate driver-private"), { code: "ER_DUP_ENTRY" });
+    const error = new DrizzleQueryError(
+      "insert into private_table values (?)",
+      ["raw-private"],
+      cause
+    );
+    const extra = {
+      nested: { error },
+      plain: { ...error, errorMessage: error.message, stack: error.stack },
+      text: `写入失败 ${String(error)}`,
+    };
+    const event = await options.beforeSend!(
+      {
+        type: undefined,
+        extra,
+        exception: {
+          values: [
+            { type: "Error", value: cause.message },
+            {
+              type: "Error",
+              value: error.message,
+              stacktrace: { frames: [{ function: "write", vars: { values: ["raw-private"] } }] },
+            },
+          ],
+        },
+      },
+      { originalException: error }
+    );
+    const driver = Object.assign(new Error("duplicate driver-private"), {
+      sql: "insert into private_table values ('raw-private')",
+      sqlMessage: cause.message,
+      code: "ER_DUP_ENTRY",
+    });
+    const direct = await options.beforeSend!(
+      {
+        type: undefined,
+        message: driver.message,
+        exception: { values: [{ type: "Error", value: driver.message }] },
+      },
+      { originalException: driver }
+    );
+    const log = options.beforeSendLog!({
+      level: "warn",
+      message: error.message,
+      attributes: extra,
+    });
+    const span = options.beforeSendSpan!({
+      span_id: "aaaaaaaaaaaaaaaa",
+      trace_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      start_timestamp: 1,
+      op: "db.sql.query",
+      description: driver.sql,
+      data: {
+        "db.statement": driver.sql,
+        "db.query.text": error.query,
+        "db.query.parameter.0": "raw-private",
+        "db.operation": "INSERT",
+      },
+    } as any);
+    for (const result of [
+      event,
+      direct,
+      span,
+      log,
+      describeError(driver),
+      redactLogText(error.message),
+    ]) {
+      expect(result).toBeTruthy();
+      expect(JSON.stringify(result)).not.toMatch(/private_table|(?:raw|driver)-private/);
+    }
+    expect(event?.exception?.values?.[1].stacktrace?.frames?.[0].function).toBe("write");
+    expect(direct?.message).toContain("ER_DUP_ENTRY");
+    expect(span.data?.["db.operation"]).toBe("INSERT");
+    expect(JSON.stringify(event?.extra)).toContain("ER_DUP_ENTRY");
+    expect(error.params).toEqual(["raw-private"]);
+    expect(cause.message).toBe("duplicate driver-private");
   });
 
   it("登录验证码与口令同级 100% 掩码，身份凭证仍保留前 4 位", () => {
