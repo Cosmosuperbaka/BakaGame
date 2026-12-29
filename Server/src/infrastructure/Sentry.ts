@@ -15,6 +15,7 @@ import {
   hasQueryText,
   isDatabaseError,
 } from "./logging/DatabaseDiagnostics";
+import { acceptTraceId } from "./logging/TraceId";
 import { resolveServerRelease } from "./Release";
 import { createSentrySender } from "./SentryTransport";
 
@@ -112,14 +113,16 @@ export const sanitizeLogText = (text: string, maxLength = 500): string => {
 export const redactLogText = (text: string): string =>
   hasQueryText(text)
     ? DATABASE_FAILURE
-    : redactMediaUrlText(
-        text
-          .replace(/\b(authorization\s*[:=]\s*)(?:Bearer|Basic)\s+[^\s,;}]+/gi, "$1***[REDACTED]")
-          .replace(/\b(Bearer|Basic)\s+[a-zA-Z0-9+/=_-]{8,}/g, "$1 ***[REDACTED]")
-          .replace(
-            /((?:["']?(?:cookie|cookies|token|session[_-]?token|access[_-]?token|refresh[_-]?token|password|authorization|secret|login[_-]?code|verify[_-]?code|auth[_-]?code|otp|captcha|ticket|channel[_-]?ticket)["']?)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&,;}]+)/gi,
-            "$1***[REDACTED]"
-          )
+    : redactUrlQuery(
+        redactMediaUrlText(
+          text
+            .replace(/\b(authorization\s*[:=]\s*)(?:Bearer|Basic)\s+[^\s,;}]+/gi, "$1***[REDACTED]")
+            .replace(/\b(Bearer|Basic)\s+[a-zA-Z0-9+/=_-]{8,}/g, "$1 ***[REDACTED]")
+            .replace(
+              /((?:["']?(?:cookie|cookies|token|session[_-]?token|access[_-]?token|refresh[_-]?token|password|authorization|secret|login[_-]?code|verify[_-]?code|auth[_-]?code|otp|captcha|ticket|channel[_-]?ticket)["']?)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&,;}]+)/gi,
+              "$1***[REDACTED]"
+            )
+        )
       );
 
 /** 敏感键表按归一后的形状索引：小写、去路径前缀、去分隔符。 */
@@ -135,16 +138,17 @@ const SENSITIVE_QUERY_KEYS = new Set([
 ]);
 
 const QUERY_PAIR_PATTERN = /(^|[?&])([A-Za-z0-9_.%[\]-]+)=([^&;\s"'\\]*)/g;
+const isSensitiveQueryKey = (key: string): boolean =>
+  SENSITIVE_QUERY_KEYS.has(normalizePropertyKey(decodeQueryKey(key)));
 
 /** 逐参数清洗 URL 或请求目标里的凭据值；非敏感参数原样保留（含 `&` 分隔结构）。 */
 export const redactUrlQuery = (value: string): string =>
   value.replace(QUERY_PAIR_PATTERN, (pair, prefix: string, rawKey: string) =>
-    SENSITIVE_QUERY_KEYS.has(normalizePropertyKey(decodeQueryKey(rawKey)))
-      ? `${prefix}${rawKey}=***[REDACTED]`
-      : pair
+    isSensitiveQueryKey(rawKey) ? `${prefix}${rawKey}=***[REDACTED]` : pair
   );
 
 const BEARER_TOKEN_KEYS = ["accesstoken", "refreshtoken"];
+const RAW_TRACE_HEADERS = new Set(["traceparent", "sentrytrace", "tracestate", "baggage"]);
 
 /**
  * 单个属性值的脱敏口径：`sample` 是原始上报正文整段丢弃；顶级凭据一律全掩码；
@@ -154,6 +158,12 @@ const redactProperty = (key: string, value: unknown, recurse: () => unknown): un
   if (/^db\.(?:statement|query\.(?:text|parameter(?:\..*)?))$/i.test(key)) return "[OMITTED_SQL]";
   if (key === "sample" && typeof value === "string") return "[OMITTED_RAW_PAYLOAD]";
   const normalizedKey = normalizePropertyKey(key);
+  // Bun 会把 HTTP 头另存为下划线形式的跨度属性，Cookie 还会按名称拆成多项。
+  if (/^http\.(?:request|response)\.header\.(?:set[_-]?)?cookie(?:\.|$)/i.test(key))
+    return "***[REDACTED]";
+  if (normalizedKey === "xtraceid" || normalizedKey === "xrequestid")
+    return (typeof value === "string" && acceptTraceId(value)) || "***[REDACTED]";
+  if (normalizedKey === "setcookie" || RAW_TRACE_HEADERS.has(normalizedKey)) return "***[REDACTED]";
   if (FULL_MASK_KEYS.has(normalizedKey)) return "***[REDACTED]";
   // 键名直接点名音频直链时不看路径形状：解灰音源的代理地址常常没有扩展名。
   if (AUDIO_URL_KEYS.has(normalizedKey) && typeof value === "string") return stripUrlQuery(value);
@@ -165,16 +175,16 @@ const redactProperty = (key: string, value: unknown, recurse: () => unknown): un
 };
 
 /**
- * SDK 自动埋点产出的属性表是扁平标量（span `data`、metric `attributes`、解析后的查询串）。
- * 这里不用 `redactData`：它会按 32 个属性截断并压平嵌套，span 属性被静默丢掉比泄露更难查。
- * 字符串值先过查询串清洗再过文本脱敏，键名命中敏感表的按整条链口径掩码。
+ * SDK 的跨度、指标和日志有独立的扁平属性表。普通对象的键数上限会截掉后面的追踪号。
+ * 嵌套对象与展开的数据库报错仍走有深度上限的统一脱敏。
  */
-const redactScalarAttributes = (attributes: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(
+const redactScalarAttributes = (attributes: Record<string, unknown>): Record<string, unknown> => {
+  if (isDatabaseError(attributes)) return redactData(attributes) as Record<string, unknown>;
+  return Object.fromEntries(
     Object.entries(attributes).map(([key, value]) => {
       // 先按值清洗（查询串与文本链），再按键名定掩码强度；两者顺序不能颠倒，
       // 否则非敏感键会拿到未清洗的原值。
-      const scrubbed = typeof value === "string" ? redactUrlQuery(redactLogText(value)) : value;
+      const scrubbed = typeof value === "string" ? redactLogText(value) : value;
       return [
         key,
         redactProperty(key, scrubbed, () =>
@@ -183,6 +193,7 @@ const redactScalarAttributes = (attributes: Record<string, unknown>): Record<str
       ];
     })
   );
+};
 
 /** Error 的诊断字段不可枚举；cause 与自有字段仍走统一脱敏。 */
 const toPlainSource = (value: object): object =>
@@ -267,16 +278,32 @@ export const _resetServerSentryForTest = (): void => {
  */
 const redactEventFields = (event: Event): void => {
   if (event.extra) event.extra = redactData(event.extra) as typeof event.extra;
-  if (event.contexts) event.contexts = redactData(event.contexts) as typeof event.contexts;
+  if (event.contexts) {
+    // 根跨度和独立跨度共用属性清洗，原始属性表不能先被通用对象的键数上限截断。
+    const data = event.contexts.trace?.data;
+    event.contexts = redactData(event.contexts) as typeof event.contexts;
+    if (event.contexts.trace && data)
+      event.contexts = {
+        ...event.contexts,
+        trace: { ...event.contexts.trace, data: redactScalarAttributes(data) },
+      };
+  }
   if (event.user) event.user = redactData(event.user) as typeof event.user;
   if (event.tags) event.tags = redactData(event.tags) as typeof event.tags;
   if (event.request) redactEventRequest(event);
   if (event.message) event.message = redactLogText(event.message);
+  if (event.transaction) event.transaction = redactLogText(event.transaction);
 };
 
 /** 头部值恒为字符串：按键名复用同一条掩码链，返回值保持字符串形状。 */
 const maskHeaderValue = (key: string, value: string): string =>
-  redactProperty(key, value, () => value) as string;
+  redactProperty(key, value, () => redactLogText(value)) as string;
+
+/** SDK 也会传对象或有重复键的键值对数组。只解码键名作判断，保留原键与顺序。 */
+const redactQueryPair = ([key, value]: [string, string]): [string, string] => [
+  key,
+  isSensitiveQueryKey(key) ? "***[REDACTED]" : maskHeaderValue(decodeQueryKey(key), value),
+];
 
 /**
  * SDK 自动采集的 `request` 上下文：整串 URL 与查询串是独立字段，不走键表，
@@ -286,15 +313,16 @@ const maskHeaderValue = (key: string, value: string): string =>
 const redactEventRequest = (event: Event): void => {
   const request = event.request;
   if (!request) return;
-  if (request.url) request.url = redactUrlQuery(redactLogText(request.url));
+  // RequestData 会在 headers.cookie 之外再解析一份独立字典，清洗原头不会同步到这里。
+  delete request.cookies;
+  if (request.url) request.url = redactLogText(request.url);
   if (typeof request.data === "string") request.data = redactLogText(request.data);
   else if (request.data) request.data = redactData(request.data) as typeof request.data;
   const query = request.query_string;
-  if (typeof query === "string") request.query_string = redactUrlQuery(redactLogText(query));
+  if (typeof query === "string") request.query_string = redactLogText(query);
+  else if (Array.isArray(query)) request.query_string = query.map(redactQueryPair);
   else if (query && typeof query === "object")
-    request.query_string = redactScalarAttributes(
-      query as Record<string, unknown>
-    ) as typeof request.query_string;
+    request.query_string = Object.fromEntries(Object.entries(query).map(redactQueryPair));
   const headers = request.headers as Record<string, string> | [string, string][] | undefined;
   if (headers) {
     // SDK 的类型声明里 headers 恒为 Record，但 Node 侧某些集成会给出键值对数组：
@@ -321,7 +349,7 @@ const redactEventExceptions = (event: Event, original: unknown): void => {
     for (const frame of exception.stacktrace?.frames ?? []) {
       if (database) delete frame.vars;
       else if (frame.vars) frame.vars = redactData(frame.vars) as typeof frame.vars;
-      if (frame.filename) frame.filename = redactUrlQuery(redactLogText(frame.filename));
+      if (frame.filename) frame.filename = redactLogText(frame.filename);
     }
   }
 };
@@ -342,27 +370,16 @@ const redactSpanJson = <T extends { op?: string; description?: string; data?: un
     ? {
         description: /^db(?:\.|$)/.test(span.op ?? "")
           ? "[OMITTED_SQL]"
-          : redactUrlQuery(redactLogText(span.description)),
+          : redactLogText(span.description),
       }
     : {}),
   data: redactScalarAttributes((span.data ?? {}) as Record<string, unknown>),
 });
 
-/**
- * 事务事件除通用字段外还有三处自带请求目标：事务名、根跨度属性（contexts.trace.data）
- * 与子跨度列表。通用字段那一路按键名与文本脱敏，认不出查询串形态，所以这里逐项补洗。
- */
+/** 事务事件还携带单独的子跨度列表。 */
 const redactTransactionEvent = (event: Event): void => {
   redactEventFields(event);
   redactEventBreadcrumbs(event);
-  if (event.transaction) event.transaction = redactUrlQuery(redactLogText(event.transaction));
-  // redactData 产出的对象属性只读，根跨度属性要整体重建而不是就地赋值。
-  const trace = event.contexts?.trace;
-  if (event.contexts && trace?.data)
-    event.contexts = {
-      ...event.contexts,
-      trace: { ...trace, data: redactScalarAttributes(trace.data) as typeof trace.data },
-    };
   if (event.spans) event.spans = event.spans.map(redactSpanJson);
 };
 
@@ -436,7 +453,7 @@ export const initServerSentry = (env: AppEnv): void => {
       return {
         ...log,
         message: redactLogText(log.message),
-        attributes: redactData(log.attributes) as typeof log.attributes,
+        attributes: log.attributes ? redactScalarAttributes(log.attributes) : undefined,
       };
     },
     // 自动埋点的 span 与 metric 同样带整串请求目标：查询串里的凭据必须在离开进程前洗掉。

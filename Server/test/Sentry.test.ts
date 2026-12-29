@@ -647,6 +647,111 @@ describe("一次性建连凭据 ticket 不进任何采集出口", () => {
     expect(event?.request?.query_string).toBe(expected);
   });
 
+  it("真实 RequestData 拆出的 Cookie、自动头部和 URL 副本逐一清洗", async () => {
+    const options = captureInitOptions();
+    const trace = "a".repeat(32);
+    const headers = {
+      cookie: "app.session_token=cookie-private; ui=preference-private",
+      "x-trace-id": "trace-private",
+      "x-request-id": "request-private",
+      referer: "https://example.invalid/?ticket=ref-private&room=1",
+      "user-agent": "fixture",
+    };
+    // 使用实际 SDK 拆分 Header，不初始化客户端，不安装网络传输。
+    const integration = Sentry.requestDataIntegration();
+    const raw: Sentry.Event = {
+      sdkProcessingMetadata: {
+        normalizedRequest: { headers, method: "GET", url: "https://example.invalid/fixture" },
+      },
+    };
+    const client = {
+      getDataCollectionOptions: () => ({
+        cookies: true,
+        httpHeaders: { request: true },
+        urlQueryParams: true,
+        userInfo: false,
+      }),
+    } as Parameters<NonNullable<typeof integration.processEvent>>[2];
+    await integration.processEvent!(raw, {}, client);
+    expect(raw.request?.cookies?.["app.session_token"]).toBe("cookie-private");
+    const url = "https://example.invalid/test?%74icket=encoded-private&page=2";
+    const data = {
+      ...Sentry.httpHeadersToSpanAttributes(headers, false),
+      "http.response.header.set_cookie.ui": "preference-private",
+      "http.request.header.sentry_trace": "sentry-private",
+      "http.request.header.traceparent": "w3c-private",
+      "http.request.header.baggage": "baggage-private",
+      "url.full": url,
+      ...Object.fromEntries(Array.from({ length: 35 }, (_, i) => [`field.${i}`, i])),
+      "trace.id": trace,
+    };
+    const input = {
+      request: raw.request,
+      breadcrumbs: [{ message: url, data: { url, context: 'otp="first second-private"' } }],
+      contexts: { trace: { data, trace_id: trace, span_id: "b".repeat(16) } },
+      extra: { nested: { url } },
+    };
+    const event = await options.beforeSend!({ ...structuredClone(input), type: undefined }, {});
+    const transaction = await options.beforeSendTransaction!(
+      { ...structuredClone(input), type: "transaction" },
+      {}
+    );
+    const span = options.beforeSendSpan!({
+      span_id: "b".repeat(16),
+      trace_id: trace,
+      start_timestamp: 1,
+      description: url,
+      data,
+    } as any);
+    const log = options.beforeSendLog!({ level: "warn", message: url, attributes: data });
+    const metric = options.beforeSendMetric!({
+      name: "fixture",
+      type: "distribution",
+      value: 1,
+      attributes: data,
+    } as any);
+    for (const sent of [event, transaction, span, log, metric]) {
+      expect(sent).toBeTruthy();
+      const text = JSON.stringify(sent);
+      expect(text).not.toContain("-private");
+      expect(text).toContain("page=2");
+      expect(text).toContain(trace);
+    }
+    expect(event?.request?.cookies).toBeUndefined();
+    expect(event?.contexts?.trace?.data?.["trace.id"]).toBe(trace);
+    expect(transaction?.contexts?.trace?.data?.["trace.id"]).toBe(trace);
+    expect(event?.request?.headers?.["user-agent"]).toBe("fixture");
+    expect(event?.request?.headers?.referer).toContain("room=1");
+  });
+
+  it("结构化查询保留对象、重复键值对及正常参数，按解码后的键全量屏蔽票据", async () => {
+    const options = captureInitOptions();
+    const pairs: [string, string][] = [
+      ["%74icket", TICKET],
+      ["page", "1"],
+      ["page", "2"],
+    ];
+    const send = async (query: typeof pairs | Record<string, string>) =>
+      (await options.beforeSend!({ type: undefined, request: { query_string: query } }, {}))
+        ?.request?.query_string;
+    expect(await send(pairs)).toEqual([
+      ["%74icket", "***[REDACTED]"],
+      ["page", "1"],
+      ["page", "2"],
+    ]);
+    expect(
+      await send({
+        "%74icket": TICKET,
+        page: "1",
+        audioUrl: "https://example.invalid/stream?sig=private",
+      })
+    ).toEqual({
+      "%74icket": "***[REDACTED]",
+      page: "1",
+      audioUrl: "https://example.invalid/stream?***[REDACTED_QUERY]",
+    });
+  });
+
   it("beforeSend 重写 request 的整串 URL 与查询串，span 与 metric 出口同样清洗", async () => {
     const options = captureInitOptions();
 
