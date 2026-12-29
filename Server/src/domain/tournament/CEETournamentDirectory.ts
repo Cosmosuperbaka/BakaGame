@@ -13,7 +13,7 @@ import {
   type CEETournamentRuleOverrides,
   type CEETournamentStage,
 } from "../../shared/CEETournament";
-import { validateCEESettings } from "../CEERules";
+import { settingsForNewCEEGame, validateCEESettings } from "../CEERules";
 import {
   ceeTournamentLockedStages,
   isCEETournamentLocked,
@@ -71,17 +71,16 @@ function cleanInfo(info: CEETournamentInfo): CEETournamentInfo {
 
 /**
  * 整份规则或只写了几段的覆盖都走这里。赛事里固定下来的房间开关：对手的猜测是保密的，
- * 全局 BP 与标签 BP 会把它泄露出去；每一方都要答完自己的次数，所以固定为血战；
- * 提示与线索由赛事规则另行规定。出题方式留给主办方选。
+ * 全局 BP 与标签 BP 会把它泄露出去；提示与线索由赛事规则另行规定。
+ * 血战与出题方式留给主办方选。
  */
 export function cleanCEETournamentRules<T extends CEETournamentRuleOverrides>(rules: T): T {
   if (rules.scoring && rules.scoring.exactPoints < rules.scoring.franchisePoints)
     throw new AppError("INVALID_SETTINGS", "猜中答案的分不能低于猜到同系列的分");
   if (!rules.settings) return rules;
-  const { competitionClues: _roomOnly, ...chosen } = rules.settings;
+  const { competitionClues: _roomOnly, ...chosen } = settingsForNewCEEGame(rules.settings);
   const settings: CEETournamentMatchRules["settings"] = {
     ...chosen,
-    nonstopMode: true,
     globalPick: false,
     tagBan: false,
     useHints: [],
@@ -116,7 +115,7 @@ export const createCEETournamentRecord = (input: {
   rules: cleanCEETournamentRules<CEETournamentMatchRules>({
     scoring: CEE_TOURNAMENT_SCORING,
     clues: [...CEE_TOURNAMENT_CLUES],
-    settings: createDefaultCEESettings(new Date(input.now).getFullYear()),
+    settings: { ...createDefaultCEESettings(new Date(input.now).getFullYear()), nonstopMode: true },
     flow: CEE_TOURNAMENT_FLOW,
   }),
   teams: [],

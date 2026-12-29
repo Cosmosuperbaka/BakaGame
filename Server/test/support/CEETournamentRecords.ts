@@ -45,7 +45,7 @@ export const tournamentRules = (
   cleanCEETournamentRules({
     scoring: { ...CEE_TOURNAMENT_SCORING, ...changes.scoring },
     clues: changes.clues ?? [...CEE_TOURNAMENT_CLUES],
-    settings: { ...createDefaultCEESettings(), ...changes.settings },
+    settings: { ...createDefaultCEESettings(), nonstopMode: true, ...changes.settings },
     flow: { ...CEE_TOURNAMENT_FLOW, ...changes.flow },
   });
 /** 一场开打后定下的内容：各方为 `team1`…，选手为 `team1-1`…。 */

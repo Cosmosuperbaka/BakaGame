@@ -2,6 +2,7 @@ import { ConnectionRegistry } from "./ConnectionRegistry";
 import { requireCEEClientAdmission } from "./CEEClientAdmission";
 import { ADMIN_CLOSE_MESSAGE, ADMIN_KICK_MESSAGE, type AdminRoomView } from "../domain/AdminRoom";
 import { AppError } from "../domain/Errors";
+import { settingsForNewCEEGame } from "../domain/CEERules";
 import { NOOP_GAME_RECORDER, type GameRecorder } from "../domain/GameRecord";
 import { TEST_ROOMS_DISABLED, type TestRoomPolicy } from "../domain/TestRooms";
 import { type CEEPlayerRecord, type CEERoom } from "../domain/CEEModel";
@@ -574,7 +575,10 @@ export class CEERooms {
       { savedAt, now: this.now() },
       {
         adopt: expandRoom,
-        onRestored: (room) => this.recording.adoptRestored(room),
+        onRestored: (room) => {
+          room.settings = settingsForNewCEEGame(room.settings);
+          this.recording.adoptRestored(room);
+        },
         onError: (raw, error) =>
           this.logger?.warn("增强房快照恢复失败，已丢弃该房间", {
             roomId: raw?.id,

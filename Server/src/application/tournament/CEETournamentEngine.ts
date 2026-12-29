@@ -5,7 +5,10 @@ import {
   nextCEETournamentDrawAt,
   type CEETournamentRandom,
 } from "../../domain/tournament/CEETournamentDraws";
-import { createCEETournamentRecord } from "../../domain/tournament/CEETournamentDirectory";
+import {
+  cleanCEETournamentRules,
+  createCEETournamentRecord,
+} from "../../domain/tournament/CEETournamentDirectory";
 import type { CEETournamentFranchise } from "../../domain/tournament/CEETournamentEvents";
 import { syncCEETournamentPredictions } from "../../domain/tournament/CEETournamentPredictions";
 import {
@@ -169,6 +172,23 @@ export class CEETournamentEngine {
     { record, stats, wallets }: CEETournamentSaved,
     archived: boolean
   ): CEETournamentRuntime {
+    // 存量赛事的可编辑规则同样服从新开局限制，已开打的对局只读自己的冻结规则。
+    record = {
+      ...record,
+      rules: cleanCEETournamentRules(record.rules),
+      stages: record.stages.map((stage) => ({
+        ...stage,
+        rules: cleanCEETournamentRules(stage.rules),
+      })),
+      matches: record.matches.map((match) =>
+        match.frozen
+          ? match
+          : {
+              ...match,
+              draft: { ...match.draft, rules: cleanCEETournamentRules(match.draft.rules) },
+            }
+      ),
+    };
     ceeTournamentScheduleOf(record);
     const runtime: CEETournamentRuntime = {
       record,

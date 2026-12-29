@@ -219,6 +219,27 @@ const errorRequest = (client: TransportClient, token: string) =>
   });
 
 describe("角色游戏真实双来源传输", () => {
+  for (const source of ["native", "original"] as const) {
+    test(`${source} 设置带同步模式时只关闭同步，保留其余配置`, async () => {
+      const fixture = setup();
+      const host = await fixture.connect();
+      await create(host, source);
+      await host.command("cee.room.settings", {
+        settings: {
+          ...createDefaultCEESettings(),
+          syncMode: true,
+          nonstopMode: true,
+          maxAttempts: 8,
+        },
+      });
+      expect(host.snapshot().settings).toMatchObject({
+        syncMode: false,
+        nonstopMode: true,
+        maxAttempts: 8,
+      });
+    });
+  }
+
   test("统一房号下双来源房间隔离聊天与凭据，连接切换后重新发送全量状态，停机通知无重复", async () => {
     const fixture = setup();
     const nativeHost = await fixture.connect(),

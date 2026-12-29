@@ -100,6 +100,17 @@ const MISS = [901, 902, 903];
 const [A, B] = ["team1-1", "team2-1"] as const;
 
 describe("赛事对局：计分", () => {
+  test("关闭血战后首位命中立即结题，同系列照计，其他方不能继续提交", () => {
+    const rules = tournamentRules({ settings: { nonstopMode: false } });
+    const match = new Match(2, 1, {}, { rules });
+    match.start(101);
+    match.guess(B, 102);
+    match.guess(A, 101);
+    expect(match.play.question!.phase).toBe("settled");
+    expect(scoresOf(match)).toEqual([3, 1]);
+    expect(canCEETournamentGuess(match.play, B)).toBe(false);
+  });
+
   test("每题每方只取最好的一次：猜中三分，同系列一分，两者不叠加", () => {
     const match = new Match(2, 1);
     match.question(101, { [A]: [102, 101], [B]: [103, 104, 105] });

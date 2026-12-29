@@ -5,6 +5,7 @@ import {
   COMMAND_RATE_LIMIT_WINDOW_MS,
 } from "../config/Constants";
 import type { AdminRoomView } from "../domain/AdminRoom";
+import { settingsForNewCEEGame } from "../domain/CEERules";
 import type { GameService } from "./GameService";
 import { normalizeRoomId } from "../domain/Rules";
 import { assertTextAllowed } from "../infrastructure/SensitiveText";
@@ -237,6 +238,11 @@ export class CEEService implements GameService<CEEClientMessage> {
     const connection = this.connections.get(id);
     if (!connection) throw new AppError("CONNECTION_NOT_FOUND", "连接已经断开");
     this.screen(id, connection, message);
+    if (message.type === "cee.room.settings")
+      return this.route(id, connection, {
+        ...message,
+        payload: { settings: settingsForNewCEEGame(message.payload.settings) },
+      });
     return this.route(id, connection, message);
   }
   /** 派发前的统一筛查：命令额度、聊天限流、敏感词、检索配额，先后顺序与错误码都不变。 */

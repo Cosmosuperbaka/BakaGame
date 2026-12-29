@@ -7,6 +7,10 @@ import type {
 } from "../shared/CEE";
 import { AppError } from "./Errors";
 
+// TODO(CEE)：同步模式重新开放时移除此限制。只约束新开局，不能改写进行中对局和回放的冻结规则。
+export const settingsForNewCEEGame = (settings: CEESettings): CEESettings =>
+  settings.syncMode ? { ...settings, syncMode: false } : settings;
+
 export function validateCEESettings(settings: CEESettings): void {
   if (settings.startYear > settings.endYear)
     throw new AppError("INVALID_SETTINGS", "起始年份不能晚于结束年份");

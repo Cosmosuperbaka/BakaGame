@@ -973,7 +973,7 @@ test("自动开题、人齐倒数、平分加时与跨题作品锁沿用正式�
   expect(owner.match!.result).toMatchObject({ reason: "played", wins: [1, 0] });
 });
 
-test("模拟选手遵守同步轮、暂停和次数，能猜同系列，撤下后不再作答", async () => {
+test("同步暂停开放时练习房沿用非同步规则，模拟选手遵守暂停和次数，撤下后不再作答", async () => {
   const rolls = [0, 0.2, 0];
   const cup = await openCup(
     setup(() => rolls.shift() ?? 0.8),
@@ -990,7 +990,8 @@ test("模拟选手遵守同步轮、暂停和次数，能猜同系列，撤下�
   arena.data.getSubjectCharacters = async () => [tournamentCharacter(102)];
   arena.answers = [101, ...MISS];
   await owner.start();
-  await arena.advance(12_000);
+  expect(owner.match!.rules.settings.syncMode).toBe(false);
+  await arena.advance(2_000);
   expect(owner.match!.question!.guesses).toHaveLength(1);
   expect(owner.match!.question!.guesses[0]).toMatchObject({
     franchise: true,

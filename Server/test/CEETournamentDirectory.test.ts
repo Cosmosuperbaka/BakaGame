@@ -165,6 +165,12 @@ describe("赛事信息与规则", () => {
       tagBan: false,
       useHints: [],
     });
+    expect(
+      changeCEETournamentRules(record, 1, {
+        ...record.rules,
+        settings: { ...settings, nonstopMode: false, syncMode: true },
+      }).rules.settings
+    ).toMatchObject({ nonstopMode: false, syncMode: false });
     expect(codeOf(() => tournamentRules({ scoring: { franchisePoints: 5 } }))).toBe(
       "INVALID_SETTINGS"
     );

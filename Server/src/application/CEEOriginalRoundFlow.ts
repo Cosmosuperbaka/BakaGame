@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AppError } from "../domain/Errors";
-import { buildCEEFeedback } from "../domain/CEERules";
+import { buildCEEFeedback, settingsForNewCEEGame } from "../domain/CEERules";
 import {
   encodeOriginalCharacter,
   toOriginalCharacter,
@@ -151,7 +151,7 @@ export async function startRound(
     return await upstreamRequest(ctx, session.socket, "gameStart", {
       roomId: session.roomId,
       character: answer,
-      settings: toOriginalSettings(operation.settings),
+      settings: toOriginalSettings(settingsForNewCEEGame(operation.settings)),
     });
   } finally {
     if (session.preparation?.id === operation.id) {

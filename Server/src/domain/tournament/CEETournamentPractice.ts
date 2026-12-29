@@ -7,6 +7,7 @@ import type {
   CEETournamentSlot,
 } from "../../shared/CEETournament";
 import { AppError } from "../Errors";
+import { cleanCEETournamentRules } from "./CEETournamentDirectory";
 import {
   ceeTournamentFormatOf,
   ceeTournamentLineupOf,
@@ -155,7 +156,8 @@ export function snapshotCEETournamentPractice(
   endAt: number
 ) {
   const template = resolve(record, target);
-  const { source, frozen, pauseWithoutDirector } = template;
+  const { source, pauseWithoutDirector } = template;
+  const frozen = { ...template.frozen, rules: cleanCEETournamentRules(template.frozen.rules) };
   const seats = practiceLineup(template);
   const sides = frozen.entrants.map(({ id, name }) => ({
     name,
