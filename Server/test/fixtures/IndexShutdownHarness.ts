@@ -152,6 +152,7 @@ export async function createIndexShutdownHarness(
     "./infrastructure/db/Database": {
       createDatabase: () => ({
         ready: Promise.resolve(),
+        onReady: (callback: () => void) => queueMicrotask(callback),
         db: {},
         close: () => Promise.resolve(),
       }),
@@ -161,7 +162,7 @@ export async function createIndexShutdownHarness(
       // 三款游戏共用的对局记录队列：停机的 `drain.records` 排空的就是它（等价于 close 的等待语义）。
       GameRecordService: class {
         constructor() {
-          return { close: () => execute("drain.records") };
+          return { close: () => execute("drain.records"), reconcileReplays() {} };
         }
       },
     },

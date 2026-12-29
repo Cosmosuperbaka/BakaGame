@@ -59,7 +59,15 @@ export function restoreSnapshots(
     { savedAt, now: ctx.now() },
     {
       adopt: (raw, now, pausedMs) => adoptSnapshot(raw, now, pausedMs),
-      onRestored: (room) => ctx.ids.absorb(room),
+      onRestored: (room) => {
+        ctx.ids.absorb(room);
+        if (room.roundSummary && "record" in room.roundSummary) delete room.roundSummary.record;
+        ctx.options.gameRecorder?.restoreRoom?.({
+          game: "song",
+          roomId: room.id,
+          roomCreatedAt: room.createdAt,
+        });
+      },
       onError: (raw, error) =>
         ctx.options.eventLogger?.warn("猜歌房间快照恢复失败，已跳过该房间", {
           roomId: raw.id,

@@ -1,6 +1,13 @@
-import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, not, or, sql, type SQL } from "drizzle-orm";
 
-import type { GameRecordEvent, GameRecordPlayer, RecordedGame } from "../../domain/GameRecord";
+import type {
+  GameRecordEvent,
+  GameRecordPlayer,
+  GameRoomEnd,
+  GameRoomIdentity,
+  RecordedGame,
+} from "../../domain/GameRecord";
+import { DEFAULT_DEPLOYMENT_ENVIRONMENT } from "../../config/env/Observability";
 import type { Database } from "./Database";
 import { beijingDayOf } from "./SqlHelpers";
 import { gameRecord, gameRecordPlayer, gameRecordRound } from "./Schema";
@@ -99,6 +106,23 @@ export interface GameRecordRepository {
   dailyCounts(since: Date): Promise<GameDailyCount[]>;
 }
 
+/** 重启后，快照接续的房间仍须等真正关房才能公开上个进程写下的回合。 */
+export interface GameRecordRecovery {
+  reconcileReplays(
+    games: readonly RecordedGame[],
+    since: Date,
+    active: GameRoomIdentity[]
+  ): Promise<void>;
+  finishRestoredRoom(room: GameRoomEnd): Promise<void>;
+}
+
+const sameRoom = (room: GameRoomIdentity) =>
+  and(
+    eq(gameRecord.game, room.game),
+    eq(gameRecord.roomId, room.roomId),
+    eq(gameRecord.startedAt, new Date(room.roomCreatedAt))
+  )!;
+
 /** UTC 落库时间 → 北京时间自然日；与站点访问统计同一口径。 */
 const beijingDay = beijingDayOf(gameRecord.endedAt);
 
@@ -118,11 +142,54 @@ const playedRound = (ids: string[], userId: string): SQL =>
     sql`JSON_CONTAINS(${gameRecordRound.players}, JSON_OBJECT('userId', ${userId}))`
   )!;
 
-export class DatabaseGameRecordRepository implements GameRecordRepository, GameReplayRepository {
-  constructor(private readonly database: Database) {}
+export class DatabaseGameRecordRepository
+  implements GameRecordRepository, GameReplayRepository, GameRecordRecovery
+{
+  constructor(
+    private readonly database: Database,
+    private readonly environment = DEFAULT_DEPLOYMENT_ENVIRONMENT
+  ) {}
+
+  async reconcileReplays(
+    games: readonly RecordedGame[],
+    since: Date,
+    active: GameRoomIdentity[]
+  ): Promise<void> {
+    if (!games.length) return;
+    const db = await this.database.client();
+    const restored = or(...active.filter((room) => games.includes(room.game)).map(sameRoom));
+    // 首次升级时，旧版结算写下的行还没有封存标记。精确命中已恢复的那一间才补记。
+    if (restored) {
+      await db
+        .update(gameRecord)
+        .set({ replayPending: this.environment })
+        .where(and(isNull(gameRecord.replayPending), restored));
+    }
+    // 仅收尾本环境、本进程承载的游戏中，上次停机后未恢复的房间。数据库可能迟于监听就绪。
+    await db
+      .update(gameRecord)
+      .set({ replayPending: null })
+      .where(
+        and(
+          eq(gameRecord.replayPending, this.environment),
+          inArray(gameRecord.game, [...games]),
+          lt(gameRecord.startedAt, since),
+          restored && not(restored)
+        )
+      );
+  }
+
+  async finishRestoredRoom(room: GameRoomEnd): Promise<void> {
+    const db = await this.database.client();
+    await db
+      .update(gameRecord)
+      .set({ replayPending: null, endedAt: new Date(room.endedAt) })
+      .where(and(eq(gameRecord.replayPending, this.environment), sameRoom(room)));
+  }
 
   async save(record: StoredGameRecord, round?: StoredGameRecordRound): Promise<void> {
     const db = await this.database.client();
+    const replayPending = round ? this.environment : null;
     await db.transaction(async (tx) => {
       await tx
         .insert(gameRecord)
@@ -134,6 +201,7 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
           startedAt: record.startedAt,
           endedAt: record.endedAt,
           playerCount: record.players.length,
+          replayPending,
         })
         .onDuplicateKeyUpdate({
           // 会话身份（id / game / room_id / started_at）不随回合变化，只更新聚合态。
@@ -141,6 +209,7 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
             roundCount: record.roundCount,
             endedAt: record.endedAt,
             playerCount: record.players.length,
+            replayPending,
           },
         });
       await tx.delete(gameRecordPlayer).where(eq(gameRecordPlayer.recordId, record.id));
@@ -178,9 +247,10 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
   }
 
   /** 一页对局的聚合行与总数。 */
-  private async recordPage(filter: GameRecordFilter) {
+  private async recordPage(filter: GameRecordFilter, closedOnly = false) {
     const db = await this.database.client();
     const conditions: SQL[] = [];
+    if (closedOnly) conditions.push(isNull(gameRecord.replayPending));
     if (filter.game) conditions.push(eq(gameRecord.game, filter.game));
     if (filter.roomId) conditions.push(eq(gameRecord.roomId, filter.roomId));
     if (filter.since) conditions.push(gte(gameRecord.endedAt, filter.since));
@@ -259,7 +329,7 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
    * 直接按回合筛要把整张回合表的大字段读一遍。
    */
   async listReplays({ userId, ...page }: GameReplayFilter) {
-    const { rows, total } = await this.recordPage({ ...page, userId });
+    const { rows, total } = await this.recordPage({ ...page, userId }, true);
     if (!rows.length) return { items: [], total };
     const db = await this.database.client();
     const rounds = await db
@@ -303,7 +373,7 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
       })
       .from(gameRecordRound)
       .innerJoin(gameRecord, eq(gameRecord.id, gameRecordRound.recordId))
-      .where(playedRound([id], userId))
+      .where(and(isNull(gameRecord.replayPending), playedRound([id], userId)))
       .orderBy(gameRecordRound.number);
     const first = rows[0];
     if (!first) return null;
@@ -320,7 +390,13 @@ export class DatabaseGameRecordRepository implements GameRecordRepository, GameR
       .select({ game: gameRecord.game, round: gameRecordRound })
       .from(gameRecordRound)
       .innerJoin(gameRecord, eq(gameRecord.id, gameRecordRound.recordId))
-      .where(and(playedRound([id], userId), eq(gameRecordRound.number, number)))
+      .where(
+        and(
+          isNull(gameRecord.replayPending),
+          playedRound([id], userId),
+          eq(gameRecordRound.number, number)
+        )
+      )
       .limit(1);
     return row ? { game: row.game as RecordedGame, round: toStoredRound(row.round) } : null;
   }

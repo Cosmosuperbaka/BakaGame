@@ -6,6 +6,8 @@ import {
   skipTestRooms,
   type GameRecorder,
   type GameRoomEnd,
+  type GameRoomIdentity,
+  type RecordedGame,
   type GameRoundRecord,
 } from "../src/domain/GameRecord";
 import { SonGuessrService } from "../src/application/SonGuessrService";
@@ -42,7 +44,28 @@ import {
 /** 仅测试使用的内存仓储：按房间聚合行 + 回合行还原真实读写。 */
 class MemoryGameRecordRepository implements GameRecordRepository, GameReplayRepository {
   readonly rows = new Map<string, StoredGameRecordDetail>();
+  readonly pending = new Set<string>();
   failNext = false;
+
+  async reconcileReplays(games: readonly RecordedGame[], before: Date, rooms: GameRoomIdentity[]) {
+    for (const row of this.rows.values()) {
+      if (!games.includes(row.game) || row.startedAt >= before) continue;
+      if (rooms.some((room) => this.sameRoom(row, room))) this.pending.add(row.id);
+      else this.pending.delete(row.id);
+    }
+  }
+
+  async finishRestoredRoom(room: GameRoomEnd) {
+    for (const row of this.rows.values()) if (this.sameRoom(row, room)) this.pending.delete(row.id);
+  }
+
+  private sameRoom(row: StoredGameRecordDetail, room: GameRoomIdentity) {
+    return (
+      row.game === room.game &&
+      row.roomId === room.roomId &&
+      row.startedAt.getTime() === room.roomCreatedAt
+    );
+  }
 
   async save(record: StoredGameRecord, round?: StoredGameRecordRound): Promise<void> {
     if (this.failNext) {
@@ -55,7 +78,11 @@ class MemoryGameRecordRepository implements GameRecordRepository, GameReplayRepo
       rounds: existing ? existing.rounds : [],
     };
     this.rows.set(record.id, detail);
-    if (!round) return;
+    if (!round) {
+      this.pending.delete(record.id);
+      return;
+    }
+    this.pending.add(record.id);
     const copy = structuredClone(round);
     const index = detail.rounds.findIndex((item) => item.number === round.number);
     if (index >= 0) detail.rounds[index] = copy;
@@ -83,8 +110,9 @@ class MemoryGameRecordRepository implements GameRecordRepository, GameReplayRepo
 
   /** 与真实仓储同一条路：按累计玩家行找到是哪几局，再只留本人打过的回合。 */
   async listReplays({ userId, limit, offset }: GameReplayFilter) {
-    const matched = [...this.rows.values()].filter(({ players }) =>
-      players.some((player) => player.userId === userId)
+    const matched = [...this.rows.values()].filter(
+      ({ id, players }) =>
+        !this.pending.has(id) && players.some((player) => player.userId === userId)
     );
     const items = matched.slice(offset, offset + limit).map((row) => ({
       ...row,
@@ -94,6 +122,7 @@ class MemoryGameRecordRepository implements GameRecordRepository, GameReplayRepo
   }
 
   async listReplayRounds(id: string, userId: string) {
+    if (this.pending.has(id)) return null;
     const row = this.rows.get(id);
     const rounds = row ? this.ownRounds(row, userId) : [];
     return row && rounds.length > 0
@@ -105,8 +134,11 @@ class MemoryGameRecordRepository implements GameRecordRepository, GameReplayRepo
       : null;
   }
 
-  async getReplayRound() {
-    return null;
+  async getReplayRound(id: string, userId: string, number: number) {
+    const row = this.rows.get(id);
+    if (!row || this.pending.has(id)) return null;
+    const own = this.ownRounds(row, userId).find((round) => round.number === number);
+    return own ? { game: row.game, round: own } : null;
   }
 
   private ownRounds({ rounds }: StoredGameRecordDetail, userId: string) {
@@ -118,10 +150,7 @@ const capture = () => {
   const records: GameRoundRecord[] = [];
   const finishes: GameRoomEnd[] = [];
   const recorder: GameRecorder = {
-    record: (round) => ({
-      id: `record-${records.push(structuredClone(round))}`,
-      round: round.roundNumber,
-    }),
+    record: (round) => records.push(structuredClone(round)),
     finishRoom: (room) => finishes.push(structuredClone(room)),
   };
   return { records, finishes, recorder };
@@ -232,9 +261,8 @@ describe("GameRecordService", () => {
       repository,
       logger: new EventLogger((message) => logs.push(message)),
     });
-    const ref = service.record(round());
-    expect(ref).toEqual({ id: expect.any(String), round: 1 });
-    expect(service.record(round())).toBeNull();
+    service.record(round());
+    service.record(round());
     service.finishRoom({
       game: "faker",
       roomId: "1234",
@@ -242,9 +270,8 @@ describe("GameRecordService", () => {
       endedAt: 3_000,
     });
     await service.close();
-    expect(service.record(round({ roundNumber: 2, endedAt: 4_000 }))).toBeNull();
+    service.record(round({ roundNumber: 2, endedAt: 4_000 }));
     await service.close();
-    expect(repository.rows.has(ref!.id)).toBe(true);
 
     expect(repository.rows.size).toBe(1);
     expect(only(repository).rounds).toHaveLength(1);
@@ -254,6 +281,48 @@ describe("GameRecordService", () => {
   });
 
   describe("我的对局", () => {
+    test("结算、进程排空和同号新房都不公开回放，恢复后无新回合仍在关房时开放", async () => {
+      const repository = new MemoryGameRecordRepository();
+      const options = { repository, logger: new EventLogger(() => {}) };
+      const old = new GameRecordService(options);
+      const room = round({ players: [{ playerId: "p1", userId: "u", name: "玩家", score: 1 }] });
+      old.record(room);
+      await old.close();
+      const id = only(repository).id;
+      const page = { userId: "u", limit: 10, offset: 0 };
+      expect(await repository.get(id)).not.toBeNull();
+      expect(await repository.listReplays(page)).toEqual({ items: [], total: 0 });
+      expect(await repository.listReplayRounds(id, "u")).toBeNull();
+      expect(await repository.getReplayRound(id, "u", 1)).toBeNull();
+      const restored = new GameRecordService(options);
+      restored.restoreRoom(room);
+      restored.reconcileReplays(["faker"], 4_000);
+      restored.finishRoom({ ...room, roomCreatedAt: 5_000, endedAt: 6_000 });
+      await restored.close();
+      expect(await repository.listReplays(page)).toEqual({ items: [], total: 0 });
+      restored.finishRoom({ ...room, endedAt: 7_000 });
+      await restored.close();
+      expect((await repository.listReplays(page)).total).toBe(1);
+      expect(await repository.listReplayRounds(id, "u")).not.toBeNull();
+      expect(await repository.getReplayRound(id, "u", 1)).not.toBeNull();
+      expect(await repository.getReplayRound(id, "other", 1)).toBeNull();
+    });
+
+    test("未恢复的上次房间只由负责该游戏的进程收尾，不影响本次新建的房间", async () => {
+      const repository = new MemoryGameRecordRepository();
+      const service = new GameRecordService({ repository, logger: new EventLogger(() => {}) });
+      service.record(round());
+      service.record(round({ roomCreatedAt: 6_000, startedAt: 7_000, endedAt: 8_000 }));
+      await service.close();
+      service.reconcileReplays(["cee"], 4_000);
+      await service.close();
+      expect(repository.pending.size).toBe(2);
+      service.reconcileReplays(["faker"], 4_000);
+      await service.close();
+      expect(repository.pending.size).toBe(1);
+      expect(repository.pending.has(only(repository).id)).toBe(false);
+    });
+
     const seat = (playerId: string, userId: string | null, name: string, score: number) => ({
       playerId,
       userId,
@@ -274,6 +343,12 @@ describe("GameRecordService", () => {
           })
         )
       );
+      service.finishRoom({
+        game: "faker",
+        roomId: "1234",
+        roomCreatedAt: ROOM_CREATED_AT,
+        endedAt: 10_000,
+      });
       await service.close();
       const replays = new GameReplayService({
         records: repository,
@@ -405,7 +480,7 @@ describe("各游戏结算写入对局记录", () => {
     );
     expect(record!.summary.questionerId).toBe(questionerId);
     const settled = getLastEventPayload<WhoIsFakerRoomSnapshot>(players[0]!, "room.snapshot");
-    expect(settled?.summary?.record).toEqual({ id: "record-1", round: 1 });
+    expect(settled?.summary).not.toHaveProperty("record");
 
     await service.adminCloseRoom(roomId);
     expect(finishes).toHaveLength(1);
@@ -444,7 +519,7 @@ describe("各游戏结算写入对局记录", () => {
     expect(record!.players.find((player) => player.name === "玩家")?.userId).toBe("user-guest");
     expect(record!.timeline.map((event) => event.type)).toEqual(["guess", "guess"]);
     expect(record!.timeline.at(-1)).toMatchObject({ name: "房主", characterId: 1, correct: true });
-    expect(h.snapshot(host).roundSummary?.record).toEqual({ id: "record-1", round: 1 });
+    expect(h.snapshot(host).roundSummary).not.toHaveProperty("record");
     expect(record!.summary.seats).toHaveLength(2);
   });
 
@@ -473,7 +548,7 @@ describe("各游戏结算写入对局记录", () => {
       back = await comeBack(host);
       expect(h.snapshot(back).phase).toBe("settled");
       expect(records).toHaveLength(1);
-      expect(h.snapshot(back).roundSummary?.record).toEqual({ id: "record-1", round: 1 });
+      expect(h.snapshot(back).roundSummary).not.toHaveProperty("record");
     }
 
     const other = await comeBack(guest);

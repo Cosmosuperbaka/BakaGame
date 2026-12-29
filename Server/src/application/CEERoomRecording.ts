@@ -52,6 +52,12 @@ export class CEERoomRecording {
   }
   /** 快照恢复的房间停在结算阶段时，这一回合停机前已经交过：摘要是新对象，要重新登记才认得出来。 */
   adoptRestored(room: CEERoom): void {
+    this.gameRecorder.restoreRoom?.({
+      game: "cee",
+      roomId: room.id,
+      roomCreatedAt: room.createdAt,
+    });
+    if (room.summary && "record" in room.summary) delete room.summary.record;
     if (room.phase === "settled" && room.summary) this.recordedSummaries.add(room.summary);
   }
   recordSettled(room: CEERoom): void {
@@ -60,7 +66,7 @@ export class CEERoomRecording {
     this.recordedSummaries.add(summary);
     const signals = this.guessSignals.get(room.id) ?? new Map<string, CEEGuessSignal>();
     const nameOf = (playerId: string) => ceeScoringSeat(room, playerId)?.name ?? playerId;
-    const ref = this.gameRecorder.record({
+    this.gameRecorder.record({
       game: "cee",
       roomId: room.id,
       roomCreatedAt: room.createdAt,
@@ -131,7 +137,6 @@ export class CEERoomRecording {
         };
       }),
     });
-    if (ref) summary.record = ref;
     this.collectReviews(room, summary.guesses, signals);
     this.guessSignals.delete(room.id);
   }

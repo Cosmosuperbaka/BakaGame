@@ -58,6 +58,13 @@ export const restoreSnapshots = (
         // 倒计时只在房间真正登记时才重挂：被判重复而跳过的房间不能留下孤儿定时器。
         const timer = room.round?.phaseTimer;
         if (timer) armPhaseTimer(ctx, room, timer, timer.endsAt - ctx.now());
+        const summary = room.round?.summary;
+        if (summary && "record" in summary) delete summary.record;
+        ctx.options.gameRecorder?.restoreRoom?.({
+          game: "faker",
+          roomId: room.id,
+          roomCreatedAt: room.createdAt,
+        });
       },
       onError: (raw, error) =>
         ctx.options.eventLogger?.warn("房间快照恢复失败，已跳过该房间", {

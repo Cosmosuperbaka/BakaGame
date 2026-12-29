@@ -264,11 +264,14 @@ export const gameRecord = mysqlTable(
     /** 房间销毁时刻；进程重启等未走销毁流程时停在最后一个回合的结束时刻。 */
     endedAt: datetime("ended_at", { mode: "date", fsp: 3 }).notNull(),
     playerCount: int("player_count").notNull(),
+    /** 尚未关房时标记负责收尾的环境；空值才可向玩家提供回放。 */
+    replayPending: varchar("replay_pending", { length: 24 }),
   },
   (table) => [
     index("game_record_ended_idx").on(table.endedAt),
     index("game_record_game_ended_idx").on(table.game, table.endedAt),
     index("game_record_room_idx").on(table.roomId),
+    index("game_record_pending_idx").on(table.replayPending, table.game, table.startedAt),
   ]
 );
 

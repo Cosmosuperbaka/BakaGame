@@ -1,6 +1,6 @@
 import { schemaUnion } from "./SchemaUnion";
 import { Type as t, type Static } from "@sinclair/typebox";
-import type { ChatMessage, PlayerAccount, RoomVisibility, RoundRecordRef } from "./Model";
+import type { ChatMessage, PlayerAccount, RoomVisibility } from "./Model";
 import type { ClientEnvelope } from "./Protocol";
 import {
   CEERankedPayloadSchemas,
@@ -166,8 +166,6 @@ export interface CEERoundSummary {
   scores: CEEScoreDetail[];
   guesses: CEEGuess[];
   winners: Array<{ playerId: string; rank: number; score: number }>;
-  /** 原版房不落库，恒为空。 */
-  record?: RoundRecordRef;
 }
 export interface CEESpectateRequest {
   playerId: string;

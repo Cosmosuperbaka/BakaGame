@@ -1,4 +1,3 @@
-import type { RoundRecordRef } from "../shared/Model";
 import { GAME_IDS, type GameId } from "../shared/Protocol";
 import type { TestRoomPolicy } from "./TestRooms";
 
@@ -47,34 +46,39 @@ export interface GameRoundRecord {
   timeline: GameRecordEvent[];
 }
 
-/** 房间生命周期结束：把这一局从「进行中」收尾到「已销毁」。 */
-export interface GameRoomEnd {
+/** 房间号可复用，必须和游戏、创建时刻一起定位同一间房。 */
+export interface GameRoomIdentity {
   game: RecordedGame;
   roomId: string;
   roomCreatedAt: number;
+}
+
+/** 房间生命周期结束：把这一局从「进行中」收尾到「已销毁」。 */
+export interface GameRoomEnd extends GameRoomIdentity {
   endedAt: number;
 }
 
 export interface GameRecorder {
-  /**
-   * 交一个回合，返回它记在哪份记录的第几回合，供结算画面引出回放；没有收下（测试房、未接数据库、
-   * 重复或迟到的回合）返回 null。落库是异步的，拿到引用不代表已经读得到。
-   */
-  record(round: GameRoundRecord): RoundRecordRef | null;
+  /** 只交记录。玩家回放在房间关闭后由账号历史提供。 */
+  record(round: GameRoundRecord): void;
+  restoreRoom?(room: GameRoomIdentity): void;
   finishRoom(room: GameRoomEnd): void;
 }
 
 /** 未配置数据库或隔离测试时使用：丢弃记录。 */
-export const NOOP_GAME_RECORDER: GameRecorder = { record: () => null, finishRoom() {} };
+export const NOOP_GAME_RECORDER: GameRecorder = { record() {}, finishRoom() {} };
 
 /**
  * 测试房的记录与关房收尾直接丢弃：测试房用于手动调试，局面不代表真实对局，
  * 写进永久保留的复盘与统计只会污染数据。每次现问策略，开关的开合立即生效。
  */
 export const skipTestRooms = (recorder: GameRecorder, policy: TestRoomPolicy): GameRecorder => ({
+  restoreRoom(room) {
+    if (!policy.isTestRoom(room.roomId)) recorder.restoreRoom?.(room);
+  },
   record(round) {
-    if (policy.isTestRoom(round.roomId)) return null;
-    return recorder.record(round);
+    if (policy.isTestRoom(round.roomId)) return;
+    recorder.record(round);
   },
   finishRoom(room) {
     if (policy.isTestRoom(room.roomId)) return;

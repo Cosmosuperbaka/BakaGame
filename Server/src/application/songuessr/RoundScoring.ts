@@ -1,7 +1,6 @@
 import { NOOP_GAME_RECORDER } from "../../domain/GameRecord";
 import { computeSongDifficulty, computeSongSubmitterScore } from "../../domain/SongRules";
 import type {
-  RoundRecordRef,
   SonGuessrRoundMark,
   SonGuessrRoundSummary,
   SonGuessrScoreBreakdown,
@@ -133,10 +132,10 @@ export function recordRound(
   round: SonGuessrRoundRecord,
   summary: SonGuessrRoundSummary,
   skipped: boolean
-): RoundRecordRef | null {
+): void {
   const nameOf = (playerId: string) => room.players[playerId]?.name ?? playerId;
   const { song, anime } = summary;
-  return (ctx.options.gameRecorder ?? NOOP_GAME_RECORDER).record({
+  (ctx.options.gameRecorder ?? NOOP_GAME_RECORDER).record({
     game: "song",
     roomId: room.id,
     roomCreatedAt: room.createdAt,

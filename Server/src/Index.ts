@@ -56,7 +56,10 @@ database?.ready.then(
   (error: unknown) => logger.error("数据库连接失败，账号与记录功能不可用", describeError(error))
 );
 const gameRecords = database
-  ? new GameRecordService({ repository: new DatabaseGameRecordRepository(database), logger })
+  ? new GameRecordService({
+      repository: new DatabaseGameRecordRepository(database, env.otelDeploymentEnvironment),
+      logger,
+    })
   : undefined;
 // 运行期设置在此创建：测试房开关要在三款玩法构造之前就位（组合根装配时取用），三款共用同一份策略。
 // 缺省关闭——策略现读开关，关闭时测试房号是非法房号。
@@ -156,6 +159,7 @@ const snapshotTargets: RoomSnapshotTargets = {
 };
 // 必须在 listen 之前：先恢复房间，再开始收连接，避免第一条 join 撞上空房间表。
 const restoreSummary = restoreRoomSnapshots(snapshotTargets);
+database?.onReady(() => gameRecords?.reconcileReplays(snapshotTargets.games, startupStartedAt));
 if (Object.keys(restoreSummary.restored).length || restoreSummary.discarded.length) {
   logger.info("房间快照恢复完成", {
     restored: restoreSummary.restored,

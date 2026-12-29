@@ -5,7 +5,6 @@ import {
   RoomVisibilitySchema,
   type ChatMessage,
   type PlayerAccount,
-  type RoundRecordRef,
   type PlayerMembership,
   type RoomVisibility,
 } from "./Model";
@@ -328,7 +327,6 @@ export interface RoundSummary {
   voteHistory?: VoteHistoryRecord[];
   /** 按时间顺序的全局历史（描述阶段除外）。 */
   history?: RoundHistoryEntry[];
-  record?: RoundRecordRef;
 }
 
 // 单局游戏的全部运行态。

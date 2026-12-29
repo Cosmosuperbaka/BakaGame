@@ -60,9 +60,9 @@ describe("对局记录仓储（连接桩）", () => {
     expect(statements.at(-1)).toBe("commit");
     expect(statements[1]).toContain("insert into `game_record`");
     expect(statements[1]).toContain("on duplicate key update");
-    // 会话身份不随回合变化：只更新聚合态三列。
+    // 会话身份不随回合变化，封存标记与回合在同一个事务写入。
     expect(statements[1].split("on duplicate key update")[1]).toBe(
-      " `round_count` = ?, `ended_at` = ?, `player_count` = ?"
+      " `round_count` = ?, `ended_at` = ?, `player_count` = ?, `replay_pending` = ?"
     );
     expect(statements[2]).toContain("delete from `game_record_player`");
     expect(statements[3]).toContain("insert into `game_record_player`");
@@ -77,8 +77,13 @@ describe("对局记录仓储（连接桩）", () => {
       stamp(T1),
       2,
     ]);
-    // 冲突时重复的三条聚合值随 on duplicate key update 再进一次占位符。
-    expect(stub.queryAt(1).params.slice(7)).toEqual([2, stamp(T1), 2]);
+    expect(stub.queryAt(1).params.slice(7)).toEqual([
+      "development",
+      2,
+      stamp(T1),
+      2,
+      "development",
+    ]);
     // 玩家行整批重写，按 (recordId, playerId) 落库。
     expect(stub.queryAt(3).params).toEqual([
       "rec-1",
@@ -121,9 +126,30 @@ describe("对局记录仓储（连接桩）", () => {
 
     const statements = stub.queries.map((query) => query.statement);
     expect(statements).toHaveLength(4);
+    expect(stub.queryAt(1).params.at(-1)).toBeNull();
     expect(statements.some((sql) => sql.includes("game_record_round"))).toBe(false);
     expect(statements[2]).toContain("delete from `game_record_player`");
     expect(statements[3]).toBe("commit");
+  });
+
+  test("重启只收尾本环境、本分片、启动前且未恢复的房间，同号房间靠创建时刻区分", async () => {
+    const stub = createDrizzleStub();
+    const repo = new DatabaseGameRecordRepository(stub.database, "test-a");
+    const room = { game: "song", roomId: "1234", roomCreatedAt: T0 } as const;
+    await repo.reconcileReplays(["song"], new Date(T1), [room]);
+    expect(stub.queryAt(0).params).toEqual(["test-a", "song", "1234", stamp(T0)]);
+    expect(stub.queryAt(1).statement).toContain("not (");
+    expect(stub.queryAt(1).params).toEqual([
+      null,
+      "test-a",
+      "song",
+      stamp(T1),
+      "song",
+      "1234",
+      stamp(T0),
+    ]);
+    await repo.finishRestoredRoom({ ...room, endedAt: T1 });
+    expect(stub.queryAt(2).params).toEqual([stamp(T1), null, "test-a", "song", "1234", stamp(T0)]);
   });
 
   test("事务内任一步失败即回滚，不留半局数据", async () => {
@@ -222,6 +248,7 @@ describe("对局记录仓储（连接桩）", () => {
     });
     expect(stub.queryAt(0).params).toEqual(["song", "u1", 2, 4]);
     expect(stub.queryAt(1).params).toEqual(["song", "u1"]);
+    for (const i of [0, 1]) expect(stub.queryAt(i).statement).toContain("`replay_pending` is null");
     const rounds = stub.queryAt(2);
     expect(rounds.statement).toContain("JSON_CONTAINS(`game_record_round`.`players`");
     expect(rounds.statement).not.toContain("timeline");
@@ -294,6 +321,7 @@ describe("对局记录仓储（连接桩）", () => {
     });
     const query = stub.queryAt(0);
     expect(query.statement).not.toContain("timeline");
+    expect(query.statement).toContain("`replay_pending` is null");
     expect(query.statement).toContain(
       "JSON_CONTAINS(`game_record_round`.`players`, JSON_OBJECT('userId', ?))"
     );
@@ -306,6 +334,7 @@ describe("对局记录仓储（连接桩）", () => {
       round: { ...round(), startedAt: new Date(T0) },
     });
     const single = stub.queryAt(2);
+    expect(single.statement).toContain("`replay_pending` is null");
     expect(single.statement).toContain("JSON_CONTAINS(");
     expect(single.params).toEqual(["rec-1", "u1", 1, 1]);
     expect(await repository.getReplayRound("rec-1", "u2", 1)).toBeNull();
