@@ -43,8 +43,9 @@ const retryAfterMs = (
   now: number
 ): number | undefined => {
   // 429 由 rateLimitHeaders() 同时给出 retry-after（秒）与 x-ratelimit-reset（绝对 epoch 秒）。
-  const retryAfter = Number(response.headers.get("retry-after"));
-  if (Number.isFinite(retryAfter) && retryAfter >= 0) return Math.ceil(retryAfter * 1000);
+  const seconds = response.headers.get("retry-after")?.trim();
+  if (seconds && /^\d+$/.test(seconds) && Number.isSafeInteger(Number(seconds)))
+    return Number(seconds) * 1000;
   const reset = Number(response.headers.get("x-ratelimit-reset"));
   if (Number.isFinite(reset) && reset > 0) return Math.max(0, reset * 1000 - now);
   return undefined;
@@ -105,13 +106,13 @@ const probeSubscriptions = async (
 ): Promise<string | undefined> => {
   const results = await Promise.allSettled(
     [
-      ["/api/whoisfaker/ws", "lobby.subscribeRooms"],
-      ["/api/songuessr/ws", "song.lobby.subscribeRooms"],
-      ["/api/cee/ws", "cee.lobby.subscribeRooms"],
+      ["faker", "lobby.subscribeRooms"],
+      ["song", "song.lobby.subscribeRooms"],
+      ["cee", "cee.lobby.subscribeRooms"],
     ].map(
-      ([path, requestType]) =>
+      ([game, requestType]) =>
         new Promise<void>((resolve, reject) => {
-          const socket = new WebSocket(`${baseUrl.replace(/^http/, "ws")}${path}`);
+          const socket = new WebSocket(`${baseUrl.replace(/^http/, "ws")}/api/ws`);
           const id = crypto.randomUUID();
           let settled = false;
           const finish = (error?: Error) => {
@@ -125,18 +126,29 @@ const probeSubscriptions = async (
           };
           const onAbort = () => finish(new Error("部署探针已取消"));
           signal?.addEventListener("abort", onAbort, { once: true });
-          const timer = setTimeout(() => finish(new Error(`订阅 ACK 超时: ${path}`)), remaining());
+          const timer = setTimeout(
+            () => finish(new Error(`订阅 ACK 超时: ${requestType}`)),
+            remaining()
+          );
           socket.addEventListener(
             "open",
-            () => socket.send(JSON.stringify({ id, type: requestType, payload: {} })),
+            () => socket.send(JSON.stringify({ id, game, type: requestType, payload: {} })),
             { once: true }
           );
-          socket.addEventListener("error", () => finish(new Error(`协议连接失败: ${path}`)), {
-            once: true,
-          });
-          socket.addEventListener("close", () => finish(new Error(`协议提前关闭: ${path}`)), {
-            once: true,
-          });
+          socket.addEventListener(
+            "error",
+            () => finish(new Error(`协议连接失败: ${requestType}`)),
+            {
+              once: true,
+            }
+          );
+          socket.addEventListener(
+            "close",
+            () => finish(new Error(`协议提前关闭: ${requestType}`)),
+            {
+              once: true,
+            }
+          );
           socket.addEventListener("message", (event) => {
             let packet: { id?: string; type?: string; requestType?: string };
             try {
@@ -146,7 +158,7 @@ const probeSubscriptions = async (
             }
             if (packet.id !== id) return;
             if (packet.type !== "ack" || packet.requestType !== requestType)
-              return finish(new Error(`订阅 ACK 无效: ${path}`));
+              return finish(new Error(`订阅 ACK 无效: ${requestType}`));
             finish();
           });
         })

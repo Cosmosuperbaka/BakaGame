@@ -5,6 +5,7 @@ import { mkdtemp, rm, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isolatedEnvironment, availablePort, startIsolatedServer } from "./IsolatedServer";
+import { UNIFIED_WS_PATH } from "../src/transport/UnifiedSocket";
 import {
   probeDeployment,
   HEALTH_QUOTA_REQUESTS,
@@ -326,6 +327,37 @@ const fakeClock = () => {
 };
 
 const healthCalls = (paths: string[]): number => paths.filter((p) => p === "/health").length;
+
+for (const [name, headers, earliest] of [
+  ["未给退避提示", {}, HEALTH_WINDOW_MS / 2],
+  ["只给重置时刻", { "x-ratelimit-reset": "150" }, 50_000],
+  ["空提示不覆盖重置时刻", { "retry-after": " ", "x-ratelimit-reset": "150" }, 50_000],
+  ["明确允许立即重试", { "retry-after": "0", "x-ratelimit-reset": "150" }, HEALTH_MIN_INTERVAL_MS],
+] as const)
+  test(`部署探针遇到限流时按有效的退避提示重试：${name}`, async () => {
+    const { clock, io } = fakeClock();
+    const start = (clock.now = 100_000);
+    const attempts: number[] = [];
+    const fetcher = (async (input: string | URL | Request) => {
+      if (new URL(input instanceof Request ? input.url : String(input)).pathname === "/health") {
+        attempts.push(clock.now - start);
+        if (attempts.length === 1) return new Response(null, { status: 429, headers });
+      }
+      return Response.json({ status: "ok", ready: true });
+    }) as typeof fetch;
+    const restore = installAckWebSocket();
+    try {
+      await probeDeployment("http://127.0.0.1:9", earliest + 2_000, undefined, {
+        fetch: fetcher,
+        ...io,
+      });
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]).toBeGreaterThanOrEqual(earliest);
+      expect(attempts[1]).toBeLessThan(earliest + 1_000);
+    } finally {
+      restore();
+    }
+  });
 
 test("F82：/health 被限流 429 时探针继续等待而不是判失败，且提问次数受额度自我限速约束", async () => {
   const restore = installAckWebSocket();
@@ -677,21 +709,27 @@ test("维护通知只向合成回环发送 Bearer，缺 token/拒绝均失败且
   }
 });
 
-for (const valid of [true, false])
-  test(`三协议部署 ACK ${valid ? "成功" : "拒绝"}夹具`, async () => {
+for (const mode of ["成功", "拒绝", "仅旧地址可用"] as const)
+  test(`统一入口三款游戏部署 ACK ${mode}`, async () => {
+    const received: string[] = [];
     const fixture = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       fetch(request, server) {
-        if (request.headers.get("upgrade") === "websocket" && server.upgrade(request)) return;
+        if (request.headers.get("upgrade") === "websocket") {
+          const unified = new URL(request.url).pathname === UNIFIED_WS_PATH;
+          if (unified === (mode === "仅旧地址可用")) return new Response(null, { status: 503 });
+          if (server.upgrade(request)) return;
+        }
         return Response.json({ status: "ok", ready: true });
       },
       websocket: {
         message(socket, message) {
           const request = JSON.parse(String(message));
+          received.push(`${request.game}:${request.type}`);
           socket.send(
             JSON.stringify({
-              type: valid ? "ack" : "error",
+              type: mode === "拒绝" && request.game === "cee" ? "error" : "ack",
               id: request.id,
               requestType: request.type,
             })
@@ -700,9 +738,19 @@ for (const valid of [true, false])
       },
     });
     try {
-      const probe = probeDeployment(`http://127.0.0.1:${fixture.port}`, 100);
-      if (valid) await probe;
-      else await expect(probe).rejects.toThrow("订阅 ACK 无效");
+      const probe = probeDeployment(`http://127.0.0.1:${fixture.port}`, 300);
+      if (mode === "仅旧地址可用") {
+        await expect(probe).rejects.toThrow(/协议连接失败|协议提前关闭/);
+        expect(received).toHaveLength(0);
+        return;
+      }
+      if (mode === "成功") await probe;
+      else await expect(probe).rejects.toThrow(/订阅 ACK 无效.*cee/);
+      expect(received.sort()).toEqual([
+        "cee:cee.lobby.subscribeRooms",
+        "faker:lobby.subscribeRooms",
+        "song:song.lobby.subscribeRooms",
+      ]);
     } finally {
       await fixture.stop(true);
     }
