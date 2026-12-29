@@ -1,13 +1,15 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MotionConfig } from "framer-motion";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import {
   tournamentScene,
   type TournamentMoment,
   type TournamentRole,
 } from "@/stories/fixtures/CEETournament";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import {
   CEETournamentScopeContext,
   useCEETournamentScopeValue,
@@ -15,15 +17,21 @@ import {
 } from "../CEETournamentScope";
 import { CEETournamentBracketTab } from "./CEETournamentBracketTab";
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 function renderBracket(
   moment: TournamentMoment,
   {
     role = "guest",
     query = "",
+    reducedMotion = "user",
     onOpenMatch = () => {},
   }: {
     role?: TournamentRole;
     query?: string;
+    reducedMotion?: "always" | "never" | "user";
     onOpenMatch?: (target: TournamentMatchTarget) => void;
   } = {}
 ) {
@@ -31,13 +39,15 @@ function renderBracket(
   function Scope() {
     const scope = useCEETournamentScopeValue(scene.view, scene.self, onOpenMatch);
     return (
-      <TooltipProvider>
-        <MemoryRouter initialEntries={[`/${query}`]}>
-          <CEETournamentScopeContext.Provider value={scope}>
-            <CEETournamentBracketTab />
-          </CEETournamentScopeContext.Provider>
-        </MemoryRouter>
-      </TooltipProvider>
+      <MotionConfig reducedMotion={reducedMotion}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={[`/${query}`]}>
+            <CEETournamentScopeContext.Provider value={scope}>
+              <CEETournamentBracketTab />
+            </CEETournamentScopeContext.Provider>
+          </MemoryRouter>
+        </TooltipProvider>
+      </MotionConfig>
     );
   }
   return { scene, ...render(<Scope />) };
@@ -104,20 +114,108 @@ describe("CEETournamentFlowBoard", () => {
     expect(onOpenMatch).toHaveBeenCalledTimes(1);
   });
 
-  it("点击流程图阶段头切换当前阶段，分段控件在完整流程与仅当前阶段间切换", async () => {
+  it("点击待排队伍可锁定跨阶段聚光，再次点击、按 Escape 或点清除高亮均可解除", async () => {
+    const { scene } = renderBracket("placed");
+    const flowRoot = screen.getByRole("region", { name: "完整对阵流程图" });
+    const losersStage = scene.view.stages.find(({ id }) => id === "l")!;
+    const teamId = losersStage.seats[0]!.entrantId!;
+    const losersZone = within(flowRoot.querySelector<HTMLElement>('[data-flow-stage="l"]')!);
+    const chip = losersZone.getAllByRole("button", { pressed: false })[0]!;
+    const pinnedId = chip.dataset.entrant!;
+
+    await userEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(
+      flowRoot.querySelectorAll(`[data-entrants~="${pinnedId}"][data-lit]`).length
+    ).toBeGreaterThan(0);
+    expect(
+      flowRoot.querySelectorAll(`[data-entrant="${pinnedId}"][data-lit]`).length
+    ).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole("button", { name: /^清除高亮/ })).toBeInTheDocument();
+
+    // 悬停别处后移开，锁定高亮仍在。
+    fireEvent.pointerLeave(flowRoot.firstElementChild!);
+    expect(
+      flowRoot.querySelectorAll(`[data-entrant="${pinnedId}"][data-lit]`).length
+    ).toBeGreaterThanOrEqual(2);
+
+    // 按 Escape 解除锁定。
+    await userEvent.keyboard("{Escape}");
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^清除高亮/ })).toBeNull());
+    expect(flowRoot.querySelectorAll("[data-lit]")).toHaveLength(0);
+
+    // 再次锁定后点「清除高亮」解除。
+    await userEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: /^清除高亮/ }));
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    expect(flowRoot.querySelectorAll(`[data-entrant="${teamId}"][data-lit]`)).toHaveLength(0);
+
+    // 再次点击同一个队伍按钮也可切换解除。
+    await userEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("点击流程图阶段头切换当前阶段，分段控件在完整流程与仅当前阶段间平滑切换", async () => {
     renderBracket("unplaced");
     const flowRoot = screen.getByRole("region", { name: "完整对阵流程图" });
     const finalStageBtn = flowRoot.querySelector<HTMLButtonElement>(
-      '[data-flow-stage="f"] > button'
+      '[data-flow-stage="f"] button'
     )!;
     await userEvent.click(finalStageBtn);
     expect(screen.getByRole("heading", { level: 2, name: "决赛" })).toBeInTheDocument();
 
     const modeGroup = within(screen.getByRole("radiogroup", { name: "对阵视图" }));
     await userEvent.click(modeGroup.getByRole("radio", { name: "仅当前阶段" }));
-    expect(screen.queryByRole("region", { name: "完整对阵流程图" })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "完整对阵流程图" })).toBeNull()
+    );
     await userEvent.click(modeGroup.getByRole("radio", { name: "完整流程" }));
-    expect(screen.getByRole("region", { name: "完整对阵流程图" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "完整对阵流程图" })).toBeInTheDocument();
+  });
+
+  it("窄屏应用 cee-flow-narrow 并展示上一/下一阶段导航按钮", async () => {
+    stubMatchMedia(false);
+    renderBracket("unplaced");
+    const flowRoot = screen.getByRole("region", { name: "完整对阵流程图" });
+    expect(flowRoot).toHaveClass("cee-flow-narrow");
+
+    const nav = within(screen.getByRole("toolbar", { name: "流程图导航" }));
+    const prevBtn = nav.getByRole("button", { name: "上一阶段" });
+    const nextBtn = nav.getByRole("button", { name: "下一阶段" });
+    expect(prevBtn).toBeDisabled();
+    expect(nextBtn).toBeEnabled();
+    expect(nav.getByText("1 / 5 · 第一阶段")).toBeInTheDocument();
+
+    await userEvent.click(nextBtn);
+    expect(nav.getByText("2 / 5 · 第二阶段·胜者组")).toBeInTheDocument();
+    expect(prevBtn).toBeEnabled();
+
+    await userEvent.click(prevBtn);
+    expect(nav.getByText("1 / 5 · 第一阶段")).toBeInTheDocument();
+  });
+
+  it("减弱动效下阶段切换、锁定聚光与视图切换仍完整可用", async () => {
+    renderBracket("placed", { reducedMotion: "always" });
+    const flowRoot = screen.getByRole("region", { name: "完整对阵流程图" });
+    const losersZone = within(flowRoot.querySelector<HTMLElement>('[data-flow-stage="l"]')!);
+    const chip = losersZone.getAllByRole("button", { pressed: false })[0]!;
+
+    await userEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+
+    const modeGroup = within(screen.getByRole("radiogroup", { name: "对阵视图" }));
+    await userEvent.click(modeGroup.getByRole("radio", { name: "仅当前阶段" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "完整对阵流程图" })).toBeNull()
+    );
+    await userEvent.click(modeGroup.getByRole("radio", { name: "完整流程" }));
+    expect(await screen.findByRole("region", { name: "完整对阵流程图" })).toBeInTheDocument();
   });
 
   it("独立单阶段赛道不显示对阵视图切换控件也不渲染流程图", () => {

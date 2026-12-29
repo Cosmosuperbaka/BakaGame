@@ -39,14 +39,45 @@
   scroll-margin: 1rem 3rem;
 }
 
+.cee-flow-narrow {
+  --scroll-fade-size: 0.5rem;
+}
+
+.cee-flow-narrow .cee-flow-stage {
+  scroll-margin: 0.75rem 1.25rem;
+}
+
+.cee-flow-pan {
+  cursor: grab;
+}
+
+.cee-flow-pan[data-panning="true"] {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .cee-flow-arrow {
   transition: color var(--motion-duration-quick) var(--motion-ease-out);
+}
+
+.cee-flow-pill {
+  transition:
+    color var(--motion-duration-quick) var(--motion-ease-out),
+    border-color var(--motion-duration-quick) var(--motion-ease-out),
+    background-color var(--motion-duration-quick) var(--motion-ease-out);
 }
 
 .cee-spotlight .cee-flow-pill[data-lit] {
   color: var(--foreground);
   border-color: color-mix(in oklab, var(--foreground) 35%, transparent);
   background-color: var(--card);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cee-flow-arrow,
+  .cee-flow-pill {
+    transition-duration: 0ms;
+  }
 }
 
 /* 占满一行里余下的宽：写得下就写字，写不下字折到下一行去、被裁掉，只剩图标。 */

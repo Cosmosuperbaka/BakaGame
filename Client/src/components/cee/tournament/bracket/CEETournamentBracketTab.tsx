@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Network } from "lucide-react";
 import type { CEETournamentDrawView, CEETournamentStageView } from "@bakagame/shared";
@@ -7,6 +7,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useMinWidth } from "@/hooks/UseMinWidth";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
 import { phaseSwap } from "@/lib/motion/Choreography";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
 import { stageDraw } from "@/lib/tournament/Draws";
 import { flowTrack } from "@/lib/tournament/Flow";
 import { headStartTexts, stageFacts, TOURNAMENT_FORMAT_TEXT } from "@/lib/tournament/Labels";
@@ -62,6 +63,32 @@ function useStageDraw(stage: CEETournamentStageView | undefined): CEETournamentD
   const drawing = current?.status === "drawing";
   if (drawing && keyOf(current) !== watched) setWatched(keyOf(current));
   return drawing ? current : (stage.draws.find((draw) => keyOf(draw) === watched) ?? current);
+}
+
+/** 阶段标题与右侧稳定不闪烁的视图切换控件。 */
+function StageHeader({ card, switcher }: { card: StageCard; switcher: ReactNode }) {
+  return (
+    <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="min-w-0 flex-1">
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.div
+            key={card.id}
+            variants={phaseSwap}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1"
+          >
+            <h2 className="min-w-0 truncate text-lg font-semibold">{card.name}</h2>
+            <div className="min-w-0 font-ui text-sm text-muted-foreground tabular-nums">
+              {[TOURNAMENT_FORMAT_TEXT[card.format.kind], ...stageFacts(card)].join(" · ")}
+            </div>
+          </motion.div>
+        </AnimatePresence>
+      </div>
+      {switcher ? <div className="ml-auto flex shrink-0 items-center">{switcher}</div> : null}
+    </div>
+  );
 }
 
 /** 抽签台加上这个阶段的对阵（完整流程模式下只摆抽签台与排对阵控制）。 */
@@ -139,61 +166,41 @@ export function CEETournamentBracketTab() {
       onValueChange={setViewMode}
     />
   ) : null;
-  const content = (
-    <section key="stage" className="space-y-3">
-      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <AnimatePresence initial={false} mode="popLayout">
-            <motion.div
-              key={card.id}
-              variants={phaseSwap}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="flex flex-wrap items-center gap-x-3 gap-y-1"
-            >
-              <h2 className="min-w-0 truncate text-lg font-semibold">{card.name}</h2>
-              <div className="min-w-0 font-ui text-sm text-muted-foreground tabular-nums">
-                {[TOURNAMENT_FORMAT_TEXT[card.format.kind], ...stageFacts(card)].join(" · ")}
-              </div>
-            </motion.div>
-          </AnimatePresence>
-        </div>
-        {switcher ? <div className="ml-auto flex shrink-0 items-center">{switcher}</div> : null}
-      </div>
-      <AnimatePresence initial={false} mode="popLayout">
-        <motion.div
-          key={card.id}
-          variants={phaseSwap}
-          initial="initial"
-          animate="animate"
-          exit="exit"
-          className="space-y-3"
-        >
-          <PresenceBoundary>
-            {special.length ? (
-              <p className="font-ui text-sm text-muted-foreground tabular-nums">
-                这个阶段另有规定。{special.map(variantText).join("；")}
-              </p>
-            ) : null}
-            {headStarts.length ? (
-              <p className="font-ui text-sm tabular-nums">{headStarts.join("；")}</p>
-            ) : null}
-            <StageContent stage={stage} draw={draw} showBoard={!showFlow} />
-            {!showFlow && card.exhibitions.length ? (
-              <div className="flex flex-wrap justify-end gap-2">
-                {card.exhibitions.map((match) => (
-                  <CEETournamentExhibitionTag key={match.id} match={match} className="rounded-md" />
-                ))}
-              </div>
-            ) : null}
-          </PresenceBoundary>
-        </motion.div>
-      </AnimatePresence>
-    </section>
+  const hasTable =
+    (stage.format.kind === "swiss" || stage.format.kind === "league") && stage.table.length > 0;
+  const stageBody = (
+    <AnimatePresence initial={false} mode="popLayout">
+      <motion.div
+        key={card.id}
+        variants={phaseSwap}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        className="space-y-3"
+      >
+        <PresenceBoundary>
+          {special.length ? (
+            <p className="font-ui text-sm text-muted-foreground tabular-nums">
+              这个阶段另有规定。{special.map(variantText).join("；")}
+            </p>
+          ) : null}
+          {headStarts.length ? (
+            <p className="font-ui text-sm tabular-nums">{headStarts.join("；")}</p>
+          ) : null}
+          <StageContent stage={stage} draw={draw} showBoard={!showFlow} />
+          {!showFlow && card.exhibitions.length ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              {card.exhibitions.map((match) => (
+                <CEETournamentExhibitionTag key={match.id} match={match} className="rounded-md" />
+              ))}
+            </div>
+          ) : null}
+        </PresenceBoundary>
+      </motion.div>
+    </AnimatePresence>
   );
-  const flowBoard = showFlow ? (
-    <div key="flow" className="space-y-8">
+  const flowBoard = (
+    <div className="space-y-8">
       <CEETournamentFlowBoard
         track={track}
         cards={cards}
@@ -201,17 +208,46 @@ export function CEETournamentBracketTab() {
         activeDrawStageId={draw ? stage.id : null}
         onSelectStage={selectStage}
       />
-      {(stage.format.kind === "swiss" || stage.format.kind === "league") && stage.table.length ? (
-        <CEETournamentTable stage={stage} />
-      ) : null}
+      <AnimatePresence initial={false} mode="popLayout">
+        {hasTable ? (
+          <motion.div
+            key={stage.id}
+            variants={fadeSwap}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            <PresenceBoundary>
+              <CEETournamentTable stage={stage} />
+            </PresenceBoundary>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
+  );
+  const content = (
+    <section key="stage" className="space-y-3">
+      <StageHeader card={card} switcher={switcher} />
+      {!hasFlow || showFlow ? stageBody : null}
+    </section>
+  );
+  const body = hasFlow ? (
+    <AnimatePresence key="view" initial={false} mode="popLayout">
+      <motion.div
+        key={showFlow ? "flow" : "stage"}
+        variants={phaseSwap}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+      >
+        <PresenceBoundary>{showFlow ? flowBoard : stageBody}</PresenceBoundary>
+      </motion.div>
+    </AnimatePresence>
   ) : null;
   // 窄屏上签和它要落进去的格子得同屏：快开抽时赛制图就让到后面，不等开抽那一刻才挪。
   const drawFirst =
     !wide && draw !== null && (draw.status !== "scheduled" || draw.at! - now <= LEAD_MS);
   return (
-    <div className="space-y-6">
-      {drawFirst ? [content, flowBoard, chart] : [chart, content, flowBoard]}
-    </div>
+    <div className="space-y-6">{drawFirst ? [content, body, chart] : [chart, content, body]}</div>
   );
 }
