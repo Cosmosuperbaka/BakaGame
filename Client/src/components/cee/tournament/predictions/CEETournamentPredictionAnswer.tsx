@@ -1,14 +1,16 @@
 import { useId, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check } from "lucide-react";
-import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
+import {
+  CEE_TOURNAMENT_LIMITS as LIMITS,
+  ceeTournamentCombinationKey,
+} from "@bakagame/shared/values";
 import { SettingTextArea } from "@/components/common/room/settings/TextFields";
 import { Dialog, DialogContent } from "@/components/ui/Dialog";
 import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
 import { optionTappable } from "@/lib/motion/Feedback";
 import { fadeSwap } from "@/lib/motion/NamedMoves";
 import type { OriginPoint } from "@/lib/motion/Origin";
-import { combinationKey } from "@/lib/tournament/Betting";
 import {
   customSelection,
   predictionOption,
@@ -103,7 +105,7 @@ function MultipleAnswerPreview({
   backers: number;
 }) {
   if (!combinations || orderedChosen.length === 0) return null;
-  const key = combinationKey(orderedChosen);
+  const key = ceeTournamentCombinationKey(orderedChosen);
   const hitStake = combinations.stakes[key] ?? 0;
   const message =
     hitStake > 0
@@ -208,7 +210,7 @@ function AnswerForm({
         <AnimatePresence mode="wait" initial={false}>
           {isMultiple && !drawn ? (
             <MultipleAnswerPreview
-              key={combinationKey(orderedChosen)}
+              key={ceeTournamentCombinationKey(orderedChosen)}
               combinations={combinations}
               orderedChosen={orderedChosen}
               backers={backers}

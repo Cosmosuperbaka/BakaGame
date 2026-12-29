@@ -6,7 +6,12 @@ import type {
   CEETournamentStageView,
   CEETournamentWalletView,
 } from "@bakagame/shared";
-import { CEE_TOURNAMENT_PURSE as PURSE, ceeTournamentPayout } from "@bakagame/shared/values";
+import {
+  CEE_TOURNAMENT_PURSE as PURSE,
+  ceeTournamentCombinationKey,
+  ceeTournamentCombinationPayout,
+  ceeTournamentPayout,
+} from "@bakagame/shared/values";
 import type { BetPrediction } from "./Predictions";
 
 // ==================== 「立刻捡钱」：参加的人这边 ====================
@@ -55,17 +60,13 @@ export function isChoiceValid(
   );
 }
 
-/** 与 Server/src/shared/CEETournamentValues.ts 的 ceeTournamentCombinationKey 等价；待 Values.ts re-export 后可直接改回引用。 */
-export const combinationKey = (options: readonly string[]): string =>
-  [...options].sort((a, b) => Number(a) - Number(b)).join(",");
-
 /** 两组选择是否指向同一注（多选忽略勾选先后）。 */
 export const isSameChoice = (
   left: CEETournamentBetChoice,
   right: CEETournamentBetChoice
 ): boolean =>
   Array.isArray(left) && Array.isArray(right)
-    ? combinationKey(left) === combinationKey(right)
+    ? ceeTournamentCombinationKey(left) === ceeTournamentCombinationKey(right)
     : left === right;
 
 /** 多选题每个选项被几个人选进过组合，以及占总参与人数的比例。 */
@@ -89,11 +90,11 @@ export function combinationStanding(
   pool: CEETournamentCombinationPool,
   options: readonly string[]
 ): { staked: number; odds: number } {
-  const staked = pool.stakes[combinationKey(options)] ?? 0;
+  const staked = pool.stakes[ceeTournamentCombinationKey(options)] ?? 0;
   return { staked, odds: Math.max(1, pool.total / (PURSE.seed + staked)) };
 }
 
-/** 再押 `stake` 后押中一共派回多少。自己押进去的也会压低倍率，多选按与服务端一致的整组底池规则算。 */
+/** 再押 `stake` 后押中一共派回多少。自己押进去的也会压低倍率，多选走共享组合派彩。 */
 export function expectedPayout(
   prediction: Pick<Prediction, "options" | "combinations">,
   option: CEETournamentBetChoice,
@@ -102,11 +103,7 @@ export function expectedPayout(
 ): number {
   if (Array.isArray(option)) {
     if (!prediction.combinations || option.length === 0) return held + stake;
-    return ceeTournamentPayout(held + stake, {
-      total: prediction.combinations.total + stake,
-      own: PURSE.seed + (prediction.combinations.stakes[combinationKey(option)] ?? 0) + stake,
-      winners: 1,
-    });
+    return ceeTournamentCombinationPayout(held + stake, option, prediction.combinations, stake);
   }
   const pool = prediction.options.find(({ id }) => id === option)?.pool ?? 0;
   return ceeTournamentPayout(held + stake, {
