@@ -685,6 +685,62 @@ describe("赛事服务：权限", () => {
     expect(await rename(admin, "还想改")).toBe("FORBIDDEN");
   });
 
+  for (const action of ["加人", "改绑"] as const)
+    test(`查账号期间管理员被降为裁判，不能继续${action}`, async () => {
+      const querying = Promise.withResolvers<void>();
+      const lookup = Promise.withResolvers<ReadonlyMap<string, string>>();
+      const manager = "管理员";
+      const accounts = new Map([
+        ["10001", manager],
+        ["10002", "新人"],
+      ]);
+      let delay = false;
+      arena = new CEETournamentArena({
+        accounts: {
+          identify: async (name) => ({
+            name,
+            builder: name === ORGANIZER,
+            admin: false,
+            qqNumber: null,
+          }),
+          findByQqNumbers: async () => {
+            if (!delay) return accounts;
+            querying.resolve();
+            return lookup.promise;
+          },
+        },
+      });
+      const owner = arena.client(ORGANIZER);
+      const target = { tournamentId: await create(owner) };
+      await owner.send("cee.tournament.open", target);
+      await owner.send("cee.tournament.rosterAdd", {
+        ...target,
+        entries: [{ qqNumber: "10001", label: manager, grant: asStaff("admin") }],
+      });
+      const admin = arena.client(manager);
+      const member = {
+        ...target,
+        memberId: memberOf(owner, manager)!.id,
+        label: manager,
+        player: "none" as const,
+        teamId: null,
+      };
+      delay = true;
+      const pending =
+        action === "加人"
+          ? admin.code("cee.tournament.rosterAdd", {
+              ...target,
+              entries: [{ qqNumber: "10002", label: "新人", grant: asStaff("director") }],
+            })
+          : admin.code("cee.tournament.member", { ...member, qqNumber: "10001", staff: ["admin"] });
+      await querying.promise;
+      await owner.send("cee.tournament.member", { ...member, qqNumber: null, staff: ["referee"] });
+      lookup.resolve(accounts);
+      expect(await pending).toBe("FORBIDDEN");
+      expect(memberOf(owner, manager)!.staff).toEqual(["referee"]);
+      expect(memberOf(owner, "新人")).toBeUndefined();
+    });
+
   test("管理员撤不掉自己的身份，也不能把自己移出名单；换别的管理员来就行", async () => {
     const { owner, target, admin, site } = await staffed();
     const own = memberOf(owner, "管理员")!;

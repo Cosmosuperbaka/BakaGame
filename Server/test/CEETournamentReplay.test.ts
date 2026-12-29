@@ -38,6 +38,82 @@ const question =
     client.send("cee.tournament.matchQuestion", { ...target, number });
 
 describe("赛事回放", () => {
+  /** 读到日志但还没交还给调用者时，允许另一条连接先改赛事。 */
+  function holdLog() {
+    const read = arena.store.events.bind(arena.store);
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    arena.store.events = async (matchId) => {
+      const events = await read(matchId);
+      entered.resolve();
+      await gate.promise;
+      return events;
+    };
+    return { reading: entered.promise, release: gate.resolve };
+  }
+
+  test("共用一次日志读取，改为仅成员后只给仍有资格的人看回放和单题", async () => {
+    const { target, owner, a } = await finished();
+    const viewer = arena.client();
+    const gate = holdLog();
+    const pending = Promise.all([
+      viewer.code("cee.tournament.matchLog", target),
+      viewer.code("cee.tournament.matchQuestion", { ...target, number: 1 }),
+      a.code("cee.tournament.matchLog", target),
+    ]);
+    await gate.reading;
+    const { info, revision } = owner.tournament!;
+    await owner.send("cee.tournament.info", {
+      tournamentId: target.tournamentId,
+      revision,
+      info: { ...info, visibility: "members" },
+    });
+    gate.release();
+    expect(await pending).toEqual(["MATCH_NOT_FOUND", "MATCH_NOT_FOUND", null]);
+    expect(arena.store.calls.events).toBe(1);
+  });
+
+  test("读日志期间整届赛事被删除，不能再交付旧实例的回放", async () => {
+    const { target } = await finished();
+    const gate = holdLog();
+    const pending = arena.client().code("cee.tournament.matchLog", target);
+    await gate.reading;
+    await arena.service.admin.remove(target.tournamentId);
+    gate.release();
+    expect(await pending).toBe("MATCH_NOT_FOUND");
+  });
+
+  test("等待读回比分时管理员已被撤下，不得改判", async () => {
+    const { target, owner, cup, a, b } = await finished();
+    await owner.send("cee.tournament.rosterAdd", {
+      tournamentId: cup.id,
+      entries: [
+        {
+          qqNumber: arena.qqOf("管理员"),
+          label: "管理员",
+          grant: { staff: ["admin"], player: false, teamId: null },
+        },
+      ],
+    });
+    for (const client of [owner, a, b]) await client.send("cee.tournament.matchClose", {});
+    await arena.housekeep();
+    const gate = holdLog();
+    const before = owner.tournament!.matches[0]!.result;
+    const pending = arena.client("管理员").code("cee.tournament.matchAward", {
+      ...target,
+      ranking: [...cup.entrantIds].reverse().map((id) => [id]),
+      note: "复核赛果",
+    });
+    await gate.reading;
+    await owner.send("cee.tournament.memberRemove", {
+      tournamentId: cup.id,
+      memberId: cup.memberId("管理员"),
+    });
+    gate.release();
+    expect(await pending).toBe("FORBIDDEN");
+    expect(owner.tournament!.matches[0]!.result).toEqual(before);
+  });
+
   test("没打完不给；打完后观众也能看，先列出各题，再按题号取经过", async () => {
     const { target, early, cup } = await finished();
     expect(early).toBe("MATCH_NOT_FINISHED");

@@ -101,6 +101,7 @@ import { CEETournamentReplays, type CEETournamentReplay } from "./CEETournamentR
 import {
   ceeTournamentMatchState,
   ceeTournamentSceneOf,
+  requireCEETournamentAlive,
   type CEETournamentRuntime,
 } from "./CEETournamentRuntime";
 import { sendCEETournamentChat } from "./CEETournamentChat";
@@ -407,14 +408,17 @@ export class CEETournamentService {
         ...row,
         accountId: accounts.get(row.qqNumber) ?? null,
       }));
-      return this.commit(runtime, (record) => fillCEETournamentRoster(record, rows, createId));
+      return this.commitManaged(watch, runtime, (record) =>
+        fillCEETournamentRoster(record, rows, createId)
+      );
     },
     "cee.tournament.member": async (watch, { tournamentId, qqNumber, ...change }) => {
       const runtime = await this.managed(watch, tournamentId);
       const accounts = qqNumber === null ? null : await this.accounts.findByQqNumbers([qqNumber]);
       const rebind =
         qqNumber === null ? null : { qqNumber, accountId: accounts!.get(qqNumber) ?? null };
-      return this.commit(
+      return this.commitManaged(
+        watch,
         runtime,
         keepingSelf(watch, (record) => changeCEETournamentMember(record, change, rebind))
       );
@@ -438,7 +442,7 @@ export class CEETournamentService {
 
     // ---------- 赛事资料与赛制 ----------
     "cee.tournament.info": async (watch, { tournamentId, revision, info }) =>
-      this.commit(await this.authorized(watch, tournamentId), (record) =>
+      this.commitManaged(watch, await this.authorized(watch, tournamentId), (record) =>
         changeCEETournamentInfo(record, revision, info)
       ),
     "cee.tournament.rules": (watch, { tournamentId, revision, rules }) =>
@@ -487,7 +491,7 @@ export class CEETournamentService {
     "cee.tournament.matchCreate": async (watch, { tournamentId, matches }) => {
       const runtime = await this.managed(watch, tournamentId);
       const known = runtime.record.matches.length;
-      this.commit(runtime, (record) =>
+      this.commitManaged(watch, runtime, (record) =>
         arrangeCEETournamentMatches(record, matches, this.now(), createId)
       );
       return { matchIds: runtime.record.matches.slice(known).map((match) => match.id) };
@@ -510,6 +514,7 @@ export class CEETournamentService {
       const runtime = await this.managed(watch, tournamentId);
       // 比分照当时打到的记，所以先把日志读回来。
       await this.engine.loadMatch(runtime, requireCEETournamentMatch(runtime.record, matchId));
+      this.requireManager(watch, runtime);
       const by = signerOf(watch, runtime);
       this.engine.matches.award(runtime, matchId, award, by, authorityOf(watch, force));
       return {};
@@ -538,7 +543,7 @@ export class CEETournamentService {
       ),
     "cee.tournament.predictionRemove": async (watch, { tournamentId, predictionId }) => {
       const runtime = await this.managed(watch, tournamentId);
-      return this.commit(runtime, (record) =>
+      return this.commitManaged(watch, runtime, (record) =>
         removeCEETournamentPrediction(record, runtime.stats, predictionId)
       );
     },
@@ -742,7 +747,8 @@ export class CEETournamentService {
     const accountId = requireAccount(watch);
     // 主办方已经按 QQ 号填过他的，先对上，不再多报一份。
     this.link(watch, runtime);
-    return this.commit(runtime, (record) => change(record, accountId));
+    this.engine.commit(runtime, (record) => change(record, accountId));
+    return {};
   }
   /** 改自己钱包的共同写法。本人马上看到新的余额，别人那里的彩池合并着推。 */
   private async gamble(
@@ -780,7 +786,7 @@ export class CEETournamentService {
     const before = runtime.record;
     const match = requireCEETournamentMatch(before, matchId);
     if (!replacement)
-      return this.commit(runtime, (record) =>
+      return this.commitManaged(watch, runtime, (record) =>
         substituteCEETournamentMember(record, matchId, originalId, null, this.now())
       );
     const member =
@@ -795,9 +801,7 @@ export class CEETournamentService {
     if (!accountId || !account || (qqNumber !== null && account.qqNumber !== qqNumber))
       throw new AppError("MEMBER_NOT_FOUND", "没有找到可出场的站内账号");
     const label = ("label" in replacement && replacement.label) || account.name;
-    return this.commit(runtime, (record) => {
-      if (!accessCEETournament(record, ceeTournamentVisitorOf(watch)).manage)
-        throw new AppError("FORBIDDEN", "只有赛事管理员可以安排替补");
+    return this.commitManaged(watch, runtime, (record) => {
       if (requireCEETournamentMatch(record, matchId) !== match || record.members !== before.members)
         throw new AppError("INVALID_LINEUP", "对局或名单已经变化，请重新选择替补");
       const registered = registerCEETournamentSubstitute(
@@ -821,7 +825,7 @@ export class CEETournamentService {
     tournamentId: string,
     change: (record: CEETournamentRecord) => CEETournamentRecord
   ): Promise<Done> {
-    return this.commit(await this.managed(watch, tournamentId), change);
+    return this.commitManaged(watch, await this.managed(watch, tournamentId), change);
   }
   private async managed(
     watch: CEETournamentWatch,
@@ -837,15 +841,23 @@ export class CEETournamentService {
     requireAccount(watch);
     await this.identify(watch, IDENTITY_MAX_AGE_MS);
     const runtime = await this.acquire(watch, tournamentId);
-    if (accessCEETournament(runtime.record, ceeTournamentVisitorOf(watch)).manage) return runtime;
+    this.requireManager(watch, runtime);
+    return runtime;
+  }
+  /** 查账号、读日志期间，赛事可能已删除，发起人也可能已被撤下。 */
+  private requireManager(watch: CEETournamentWatch, runtime: CEETournamentRuntime): void {
+    requireCEETournamentAlive(this.engine.ctx, runtime);
+    if (accessCEETournament(runtime.record, ceeTournamentVisitorOf(watch)).manage) return;
     // 刚查到身份没了的，开着的页面也跟着收起管理入口。
     if (this.openedBy(watch) === runtime) this.engine.publisher.tournament(runtime, watch);
     throw new AppError("FORBIDDEN", "只有赛事管理员可以这样做");
   }
-  private commit(
+  private commitManaged(
+    watch: CEETournamentWatch,
     runtime: CEETournamentRuntime,
     change: (record: CEETournamentRecord) => CEETournamentRecord
   ): Done {
+    this.requireManager(watch, runtime);
     this.engine.commit(runtime, change);
     return {};
   }
@@ -975,7 +987,11 @@ export class CEETournamentService {
     if (!match.frozen || (runtime.practice && !runtime.matches.get(match.id)?.play))
       throw new AppError("MATCH_NOT_PLAYED", "这场没有开打，没有可看的回放");
     const checkRoom = () => {
-      if (runtime.practice && this.requirePractice(watch, payload).runtime !== runtime)
+      if (!runtime.practice) {
+        this.requireViewable(watch, runtime, match.id);
+        return;
+      }
+      if (this.requirePractice(watch, payload).runtime !== runtime)
         throw new AppError("MATCH_CHANGED", "练习房已经从头再来");
     };
     checkRoom();
@@ -988,11 +1004,16 @@ export class CEETournamentService {
   /** 没权限看与不存在同一个回应，免得拿编号试出有没有这一场。 */
   private requireViewable(
     watch: CEETournamentWatch,
-    { record }: CEETournamentRuntime,
+    runtime: CEETournamentRuntime,
     matchId: string
   ): CEETournamentMatchRecord {
+    const { record } = runtime;
     const match = record.matches.find(({ id }) => id === matchId);
-    if (!match || !accessCEETournament(record, ceeTournamentVisitorOf(watch)).open)
+    if (
+      !match ||
+      this.engine.ctx.runtimes.get(record.id) !== runtime ||
+      !accessCEETournament(record, ceeTournamentVisitorOf(watch)).open
+    )
       throw new AppError("MATCH_NOT_FOUND", "对局不存在，或者你没有观看权限");
     return match;
   }
