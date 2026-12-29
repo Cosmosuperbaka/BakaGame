@@ -663,3 +663,32 @@ html:has(.cee-screen) {
 .cee-practice-scroll {
   max-block-size: 28rem;
 }
+
+/* ---------- 导播竖排精简猜测视角（按队伍 / 按个人） ---------- */
+.cee-compact-grid {
+  grid-template-columns: repeat(var(--cee-compact-cols), minmax(14.5rem, 1fr));
+  align-items: start;
+}
+
+.cee-screen .cee-compact-grid {
+  align-items: stretch;
+}
+
+.cee-compact-grid-scroll {
+  width: max-content;
+  min-width: 100%;
+  grid-template-columns: repeat(var(--cee-compact-cols), minmax(14.5rem, 16rem));
+}
+
+@media (width < 48rem) {
+  .cee-compact-board {
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+  }
+
+  .cee-compact-grid {
+    width: max-content;
+    min-width: 100%;
+    grid-template-columns: repeat(var(--cee-compact-cols), minmax(14.5rem, 17rem));
+  }
+}

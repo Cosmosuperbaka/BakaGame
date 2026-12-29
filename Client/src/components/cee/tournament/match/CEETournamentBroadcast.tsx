@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import type { CEETournamentMatchView } from "@bakagame/shared";
+import type { DirectorGuessView } from "@/lib/tournament/CompactGuesses";
 import type { LiveLoss } from "@/lib/tournament/Live";
 import type { MatchName } from "@/lib/tournament/Locate";
 import { CEETournamentAnswer } from "./CEETournamentAnswer";
+import { CEETournamentCompactGuesses } from "./CEETournamentCompactGuesses";
 import { CEETournamentGuesses } from "./CEETournamentGuesses";
 import { CEETournamentMatchNotes } from "./CEETournamentMatchNotes";
 import { CEETournamentScoreboard } from "./CEETournamentScoreboard";
@@ -17,6 +19,7 @@ export function CEETournamentBroadcast({
   desk,
   loss = null,
   replay = false,
+  guessView = "classic",
 }: {
   match: CEETournamentMatchView;
   name?: MatchName;
@@ -24,6 +27,8 @@ export function CEETournamentBroadcast({
   loss?: LiveLoss | null;
   /** 放的是打完的对局，不是正在打的。 */
   replay?: boolean;
+  /** 导播选择的猜测视角；原视角使用表格，按队伍/按个人使用竖排精简列。 */
+  guessView?: DirectorGuessView;
 }) {
   const notes = <CEETournamentMatchNotes match={match} staff={Boolean(desk)} replay={replay} />;
   const board = (
@@ -47,7 +52,11 @@ export function CEETournamentBroadcast({
         </div>
       ) : null}
       <CEETournamentAnswer match={match} />
-      <CEETournamentGuesses match={match} following={replay} />
+      {guessView === "classic" || !match.question || match.question.hidden ? (
+        <CEETournamentGuesses match={match} following={replay} />
+      ) : (
+        <CEETournamentCompactGuesses match={match} mode={guessView} />
+      )}
     </div>
   );
   if (match.entrants.length > 2)

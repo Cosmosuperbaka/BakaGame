@@ -227,3 +227,14 @@ it("导播开 X 光；只有导播身份的人没有裁判操作", async () => {
   await userEvent.click(screen.getByRole("switch", { name: /X 光/ }));
   expect(sent()).toEqual([["cee.tournament.xray", { on: true }]]);
 });
+
+it("仅当导播时隐藏裁判操作台与合议卡片，只保留导播台", () => {
+  render(
+    <MemoryRouter>
+      <CEETournamentDesk match={matchScene("motion")} directorOnly />
+    </MemoryRouter>
+  );
+  expect(screen.queryByRole("region", { name: "裁判操作" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "同意" })).toBeNull();
+  expect(screen.getByRole("region", { name: "导播操作" })).toBeInTheDocument();
+});

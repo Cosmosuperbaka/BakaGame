@@ -148,3 +148,22 @@ it("X 光开着时裁判区与导播区都写明，关着或打完了不写", ()
   show({ ...match, duties: ["director"], xray: false }, true);
   expect(on()).toBeNull();
 });
+
+it("切换为按队伍或按个人精简视角时渲染竖排猜测列", () => {
+  const match = matchScene("xray");
+  const { unmount } = render(
+    <MemoryRouter>
+      <CEETournamentBroadcast match={match} guessView="team" />
+    </MemoryRouter>
+  );
+  expect(document.querySelector("[data-compact-view='team']")).not.toBeNull();
+  expect(screen.queryByRole("table")).toBeNull();
+  unmount();
+
+  render(
+    <MemoryRouter>
+      <CEETournamentBroadcast match={match} guessView="player" />
+    </MemoryRouter>
+  );
+  expect(document.querySelector("[data-compact-view='player']")).not.toBeNull();
+});

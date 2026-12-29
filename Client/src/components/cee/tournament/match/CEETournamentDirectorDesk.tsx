@@ -2,9 +2,14 @@ import { useId } from "react";
 import { Eye, EyeOff, MonitorPlay, ScanEye, TriangleAlert } from "lucide-react";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Switch } from "@/components/ui/Switch";
 import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
+import {
+  DIRECTOR_GUESS_VIEW_OPTIONS,
+  type DirectorGuessView,
+} from "@/lib/tournament/CompactGuesses";
 import { tournamentScreenPath } from "@/lib/tournament/Labels";
 import { CEETournamentTips, type CEETournamentTip } from "../CEETournamentTips";
 
@@ -21,12 +26,24 @@ function closedTips({ question, rules, entrants }: CEETournamentMatchView): CEET
   ];
 }
 
-/** 导播的两样东西：给观众开关 X 光，与投出去的那一整屏画面。 */
-export function CEETournamentDirectorDesk({ match }: { match: CEETournamentMatchView }) {
+/** 导播的两样东西：给观众开关 X 光，与切换视角/投出去的那一整屏画面。 */
+export function CEETournamentDirectorDesk({
+  match,
+  guessView,
+  onGuessViewChange,
+}: {
+  match: CEETournamentMatchView;
+  guessView?: DirectorGuessView;
+  onGuessViewChange?: (next: DirectorGuessView) => void;
+}) {
   const { run, busy } = useCEETournamentAction();
   const navigate = usePageNavigate();
   const id = useId();
   const { xray, actions, tournamentId } = match;
+  const screenPath =
+    guessView && guessView !== "classic"
+      ? `${tournamentScreenPath(tournamentId, match.id)}?view=${guessView}`
+      : tournamentScreenPath(tournamentId, match.id);
   return (
     <section
       aria-label="导播操作"
@@ -52,14 +69,24 @@ export function CEETournamentDirectorDesk({ match }: { match: CEETournamentMatch
           </div>
         </div>
       </div>
-      <Button
-        variant="outline"
-        className="max-sm:w-full"
-        onClick={() => void navigate(tournamentScreenPath(tournamentId, match.id))}
-      >
-        <MonitorPlay aria-hidden="true" />
-        打开直播画面
-      </Button>
+      <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+        {guessView && onGuessViewChange ? (
+          <SegmentedControl
+            aria-label="猜测视角"
+            value={guessView}
+            options={DIRECTOR_GUESS_VIEW_OPTIONS}
+            onValueChange={onGuessViewChange}
+          />
+        ) : null}
+        <Button
+          variant="outline"
+          className="max-sm:w-full"
+          onClick={() => void navigate(screenPath)}
+        >
+          <MonitorPlay aria-hidden="true" />
+          打开直播画面
+        </Button>
+      </div>
     </section>
   );
 }

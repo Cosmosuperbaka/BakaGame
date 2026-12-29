@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { FlaskConical, LogIn, X } from "lucide-react";
-import { Navigate, useParams } from "react-router";
+import { Navigate, useParams, useSearchParams } from "react-router";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
 import { CEETournamentAnswerStrip } from "@/components/cee/tournament/match/CEETournamentAnswer";
+import { CEETournamentCompactGuesses } from "@/components/cee/tournament/match/CEETournamentCompactGuesses";
 import { CEETournamentGuessTable } from "@/components/cee/tournament/match/CEETournamentGuesses";
 import { CEETournamentMatchRules } from "@/components/cee/tournament/match/CEETournamentMatchNotes";
 import { CEETournamentScoreboard } from "@/components/cee/tournament/match/CEETournamentScoreboard";
@@ -16,11 +17,18 @@ import { useCEETournamentMatch } from "@/components/cee/tournament/UseCEETournam
 import { Seo } from "@/components/common/Seo";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Switch } from "@/components/ui/Switch";
 import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { useScrollFade } from "@/hooks/UseScrollFade";
 import { fadeSwap } from "@/lib/motion/NamedMoves";
+import {
+  DIRECTOR_GUESS_VIEW_OPTIONS,
+  nextDirectorGuessView,
+  parseDirectorGuessView,
+  type DirectorGuessView,
+} from "@/lib/tournament/CompactGuesses";
 import { tournamentMatchPath, tournamentPath, tournamentScreenPath } from "@/lib/tournament/Labels";
 import { hasPlayerView, type LiveLoss } from "@/lib/tournament/Live";
 import { matchNameText } from "@/lib/tournament/Locate";
@@ -50,23 +58,52 @@ function usePointerIdle(): boolean {
   return idle;
 }
 
-/** 动一动鼠标才出来的操作：开关 X 光与退出。按 X 键也能开关，画面里不会露出鼠标。 */
-function Controls({ match, onExit }: { match: CEETournamentMatchView | null; onExit: () => void }) {
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || /^(TEXTAREA|SELECT)$/.test(target.tagName)) return true;
+  if (target instanceof HTMLInputElement) return !/^(radio|checkbox|button)$/.test(target.type);
+  return false;
+}
+
+/** 动一动鼠标才出来的操作：切换视角、开关 X 光与退出。按 X 键开关 X 光，按 V 键切换视角。 */
+function Controls({
+  match,
+  viewMode,
+  onViewModeChange,
+  onExit,
+}: {
+  match: CEETournamentMatchView | null;
+  viewMode: DirectorGuessView;
+  onViewModeChange: (next: DirectorGuessView) => void;
+  onExit: () => void;
+}) {
   const { run, busy } = useCEETournamentAction();
   const idle = usePointerIdle();
   const xray = match?.xray ?? false;
   const able = match?.actions.xray ?? false;
+  const canSwitchView = match !== null;
   const toggle = () => void run("cee.tournament.xray", { on: !xray });
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key.toLowerCase() !== "x" || event.repeat || event.ctrlKey || event.metaKey) return;
-    if (able) toggle();
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isTypingTarget(event.target)) return;
+    const key = event.key.toLowerCase();
+    if (key === "x" && able) toggle();
+    else if (key === "v" && canSwitchView) onViewModeChange(nextDirectorGuessView(viewMode));
   });
   useEffect(() => {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   return (
-    <div data-idle={idle || undefined} className="cee-screen-controls">
+    <div data-idle={idle || undefined} className="cee-screen-controls flex-wrap">
+      {canSwitchView ? (
+        <SegmentedControl
+          aria-label="猜测视角"
+          value={viewMode}
+          options={DIRECTOR_GUESS_VIEW_OPTIONS}
+          onValueChange={onViewModeChange}
+        />
+      ) : null}
       {able ? (
         <label className="flex cursor-pointer items-center gap-2 px-2 text-sm">
           <Switch checked={xray} disabled={busy} onCheckedChange={toggle} />X 光（按 X 键）
@@ -111,8 +148,14 @@ function GuessColumns({ match: { entrants }, match }: { match: CEETournamentMatc
   );
 }
 
-/** 还没有作答可看时放大题号与各方的时间、次数，有人猜了再换成作答表。 */
-function Guesses({ match }: { match: CEETournamentMatchView }) {
+/** 还没有作答可看时放大题号与各方的时间、次数，有人猜了再换成作答表或竖排精简列。 */
+function Guesses({
+  match,
+  viewMode,
+}: {
+  match: CEETournamentMatchView;
+  viewMode: DirectorGuessView;
+}) {
   const { question } = match;
   if (!question) return null;
   const { hidden, phase, guesses } = question;
@@ -120,7 +163,7 @@ function Guesses({ match }: { match: CEETournamentMatchView }) {
   return (
     <AnimatePresence initial={false} mode="wait">
       <motion.div
-        key={standby ? "standby" : "guesses"}
+        key={standby ? "standby" : viewMode}
         variants={fadeSwap}
         initial="initial"
         animate="animate"
@@ -129,15 +172,25 @@ function Guesses({ match }: { match: CEETournamentMatchView }) {
       >
         {standby ? (
           <CEETournamentStandby match={match} note={hidden ? "这一题结束后公开作答" : undefined} />
-        ) : (
+        ) : viewMode === "classic" ? (
           <GuessColumns match={match} />
+        ) : (
+          <CEETournamentCompactGuesses match={match} mode={viewMode} screen />
         )}
       </motion.div>
     </AnimatePresence>
   );
 }
 
-function Screen({ match, loss }: { match: CEETournamentMatchView; loss: LiveLoss | null }) {
+function Screen({
+  match,
+  loss,
+  viewMode,
+}: {
+  match: CEETournamentMatchView;
+  loss: LiveLoss | null;
+  viewMode: DirectorGuessView;
+}) {
   const { question, entrants, result } = match;
   const board = <CEETournamentScoreboard match={match} size="screen" loss={loss} />;
   const opening = !question && !result;
@@ -157,7 +210,7 @@ function Screen({ match, loss }: { match: CEETournamentMatchView; loss: LiveLoss
           screen
         />
       ) : null}
-      <Guesses match={match} />
+      <Guesses match={match} viewMode={viewMode} />
     </>
   );
   if (entrants.length > 2)
@@ -186,6 +239,19 @@ function Screen({ match, loss }: { match: CEETournamentMatchView; loss: LiveLoss
  */
 export default function CEETournamentScreenPage() {
   const { tournamentId = "", matchId = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const viewMode = parseDirectorGuessView(params.get("view"));
+  const setViewMode = (next: DirectorGuessView) => {
+    setParams(
+      (current) => {
+        const updated = new URLSearchParams(current);
+        if (next === "classic") updated.delete("view");
+        else updated.set("view", next);
+        return updated;
+      },
+      { replace: true }
+    );
+  };
   const navigate = usePageNavigate();
   const accountStatus = useAccountStore((store) => store.status);
   const {
@@ -220,7 +286,12 @@ export default function CEETournamentScreenPage() {
         description="那个游戏锦标赛的直播画面。"
         indexable={false}
       />
-      <Controls match={match} onExit={() => void navigate(back.to)} />
+      <Controls
+        match={match}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        onExit={() => void navigate(back.to)}
+      />
       {match ? (
         <CEEDataSourceContext.Provider value={tournamentCEEDataSource}>
           <header className="flex items-baseline gap-5">
@@ -238,7 +309,7 @@ export default function CEETournamentScreenPage() {
               <CEETournamentStaleNotice stale={!live} failure={error} onRetry={retry} />
             </div>
           </header>
-          <Screen match={match} loss={loss} />
+          <Screen match={match} loss={loss} viewMode={viewMode} />
         </CEEDataSourceContext.Provider>
       ) : needsLogin ? (
         <CEETournamentEmpty

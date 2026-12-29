@@ -198,4 +198,23 @@ describe("席位与房间操作", () => {
     ]);
     await waitFor(() => expect(screen.getByText("回到赛事主页")).toBeInTheDocument());
   });
+
+  it("有 switchRole 权限时显示仅当导播开关并发出 practiceRole 命令", async () => {
+    const base = practiceMatchScene("referee", { manage: true });
+    const match = {
+      ...base,
+      duties: ["referee" as const, "director" as const],
+      practice: {
+        ...base.practice!,
+        actions: { ...base.practice!.actions, switchRole: true },
+      },
+    };
+    show(match);
+    const toggle = screen.getByRole("switch", { name: "仅当导播" });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    expect(sent()).toEqual([
+      ["cee.tournament.practiceRole", { matchId: match.id, role: "director" }],
+    ]);
+  });
 });

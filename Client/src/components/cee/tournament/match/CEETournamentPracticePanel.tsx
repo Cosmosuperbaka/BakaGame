@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
+import { Switch } from "@/components/ui/Switch";
 import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { useCEETournamentConfirm } from "@/hooks/UseCEETournamentForm";
 import { useCopyFeedback } from "@/hooks/UseCopyFeedback";
@@ -91,6 +92,8 @@ export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatc
     void navigate(tournamentPath(match.tournamentId, "home"), { replace: true });
     return null;
   };
+  const directorOnly =
+    practice.actions.switchRole && !match.duties.includes("referee") && match.duties.includes("director");
   const webSeated = match.seatId !== null && !isBakaClient();
   return (
     <section
@@ -116,6 +119,23 @@ export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatc
           <DisclosureChevron open={open} />
         </Button>
         <div className="flex flex-wrap items-center gap-0.5 sm:gap-1">
+          {practice.actions.switchRole ? (
+            <label className="mr-1 flex cursor-pointer items-center gap-1.5 px-2 font-ui text-xs text-muted-foreground">
+              <Switch
+                checked={directorOnly}
+                disabled={isPending("practiceRole")}
+                onCheckedChange={(on) =>
+                  void run(
+                    "cee.tournament.practiceRole",
+                    { matchId: match.id, role: on ? "director" : "referee" },
+                    { key: "practiceRole" }
+                  )
+                }
+                aria-label="仅当导播"
+              />
+              仅当导播
+            </label>
+          ) : null}
           <Button
             variant="ghost"
             size="sm"

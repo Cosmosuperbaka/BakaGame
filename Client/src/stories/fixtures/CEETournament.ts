@@ -435,6 +435,7 @@ export interface PracticeSceneOptions {
   manage?: boolean;
   sit?: boolean;
   leave?: boolean;
+  switchRole?: boolean;
   occupants?: CEETournamentPracticeView["occupants"];
   status?: CEETournamentPracticeEntry["status"];
   clientNotice?: string;
@@ -451,6 +452,7 @@ export function practiceMatchScene(
     manage = true,
     sit,
     leave,
+    switchRole = false,
     occupants,
     status,
     clientNotice = "练习房可以用网页作答，正式比赛须使用官方客户端。",
@@ -500,6 +502,7 @@ export function practiceMatchScene(
       sit: sit ?? (base.seatId === null && occupied < base.seats.length),
       leave: leave ?? base.seatId !== null,
       manage,
+      switchRole,
     },
     clientNotice,
   };

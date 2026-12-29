@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -241,4 +241,21 @@ it("练习房直播画面按单/多阶段与表演赛口径显示副标题，不
   const header = screen.getByRole("banner");
   expect(header).toHaveTextContent("表演赛 · 开幕赛");
   expect(header).not.toHaveTextContent("淘汰赛");
+});
+
+it("导播可切换原视角、按队伍和按个人竖排精简视角，也支持按 V 键循环切换", async () => {
+  open("xray");
+  expect(screen.getAllByRole("table").length).toBe(2);
+  const viewSwitch = within(screen.getByRole("radiogroup", { name: "猜测视角" }));
+  await userEvent.click(viewSwitch.getByRole("radio", { name: "按队伍" }));
+  await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
+  expect(document.querySelector("[data-compact-view='team']")).not.toBeNull();
+
+  await userEvent.click(viewSwitch.getByRole("radio", { name: "按个人" }));
+  await waitFor(() =>
+    expect(document.querySelector("[data-compact-view='player']")).not.toBeNull()
+  );
+
+  await userEvent.keyboard("v");
+  expect(await screen.findAllByRole("table")).toHaveLength(2);
 });

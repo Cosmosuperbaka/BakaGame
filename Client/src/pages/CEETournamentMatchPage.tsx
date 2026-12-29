@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FlaskConical, LogIn, Medal } from "lucide-react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
 import { CEETournamentBroadcast } from "@/components/cee/tournament/match/CEETournamentBroadcast";
@@ -18,6 +18,10 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { DotSeparated } from "@/components/ui/DotSeparated";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
+import {
+  parseDirectorGuessView,
+  type DirectorGuessView,
+} from "@/lib/tournament/CompactGuesses";
 import { TOURNAMENT_DUTY_TEXT, tournamentMatchPath, tournamentPath } from "@/lib/tournament/Labels";
 import { hasPlayerView, type LiveLoss } from "@/lib/tournament/Live";
 import { matchNameText, matchViewName } from "@/lib/tournament/Locate";
@@ -27,7 +31,24 @@ import { useAccountStore } from "@/stores/UseAccountStore";
 import { useCEEStore } from "@/stores/UseCEEStore";
 
 /** 同一场对局按身份给不同的正文：选手作答，裁判、导播与管理员在比分下面多一块操作台，其余人只看。 */
-function MatchBody({ match, loss }: { match: CEETournamentMatchView; loss: LiveLoss | null }) {
+function MatchBody({
+  match,
+  loss,
+  guessView,
+  onGuessViewChange,
+}: {
+  match: CEETournamentMatchView;
+  loss: LiveLoss | null;
+  guessView: DirectorGuessView;
+  onGuessViewChange: (next: DirectorGuessView) => void;
+}) {
+  const directorOnly =
+    Boolean(match.practice?.actions.switchRole) &&
+    !match.duties.includes("referee") &&
+    match.duties.includes("director");
+  const directing =
+    match.seatId === null &&
+    (directorOnly || match.duties.includes("director") || match.crew !== null);
   const body = hasPlayerView(match) ? (
     <CEETournamentPlay match={match} loss={loss} />
   ) : match.seatId !== null ? (
@@ -41,7 +62,17 @@ function MatchBody({ match, loss }: { match: CEETournamentMatchView; loss: LiveL
     <CEETournamentBroadcast
       match={match}
       loss={loss}
-      desk={match.duties.length ? <CEETournamentDesk match={match} /> : undefined}
+      guessView={directing ? guessView : "classic"}
+      desk={
+        match.duties.length ? (
+          <CEETournamentDesk
+            match={match}
+            directorOnly={directorOnly}
+            guessView={directing ? guessView : undefined}
+            onGuessViewChange={directing ? onGuessViewChange : undefined}
+          />
+        ) : undefined
+      }
     />
   );
   if (!match.practice) return body;
@@ -55,9 +86,15 @@ function MatchBody({ match, loss }: { match: CEETournamentMatchView; loss: LiveL
 
 function MatchBadge({ match }: { match: CEETournamentMatchView | null }) {
   if (!match) return null;
+  const directorOnly =
+    Boolean(match.practice?.actions.switchRole) &&
+    !match.duties.includes("referee") &&
+    match.duties.includes("director");
   const dutyBadge = match.duties.length ? (
     <Badge variant="subtle" className="shrink-0 font-ui max-sm:hidden">
-      {match.duties.map((duty) => TOURNAMENT_DUTY_TEXT[duty]).join("、")}
+      {directorOnly
+        ? "仅导播"
+        : match.duties.map((duty) => TOURNAMENT_DUTY_TEXT[duty]).join("、")}
     </Badge>
   ) : null;
   if (!match.practice) return dutyBadge;
@@ -123,6 +160,19 @@ function matchMetaItems(match: CEETournamentMatchView, title: string, practiceTa
 /** 一场对局：选手、裁判、导播与管理员从这里进场。 */
 export default function CEETournamentMatchPage() {
   const { tournamentId = "", matchId = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const guessView = parseDirectorGuessView(params.get("view"));
+  const setGuessView = (next: DirectorGuessView) => {
+    setParams(
+      (current) => {
+        const updated = new URLSearchParams(current);
+        if (next === "classic") updated.delete("view");
+        else updated.set("view", next);
+        return updated;
+      },
+      { replace: true }
+    );
+  };
   const accountStatus = useAccountStore((store) => store.status);
   const {
     view: match,
@@ -180,7 +230,12 @@ export default function CEETournamentMatchPage() {
     >
       {match ? (
         <CEEDataSourceContext.Provider value={tournamentCEEDataSource}>
-          <MatchBody match={match} loss={loss} />
+          <MatchBody
+            match={match}
+            loss={loss}
+            guessView={guessView}
+            onGuessViewChange={setGuessView}
+          />
         </CEEDataSourceContext.Provider>
       ) : needsLogin ? (
         <LoginGate explicit={error?.code === "LOGIN_REQUIRED"} back={back} />
