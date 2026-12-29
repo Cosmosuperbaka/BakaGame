@@ -9,16 +9,20 @@ import { useCEEEntrantSpotlight } from "./UseCEEEntrantSpotlight";
 export function CEETournamentRoundsScroller({
   label,
   wrapped = false,
+  embedded = false,
   children,
 }: {
   label: string;
   /** 各列之间没有承接、只是按天排开的：放得下几列就几列，其余换行；手机上仍横滑。 */
   wrapped?: boolean;
+  /** 嵌入跨阶段完整流程图时，不自建滚动区与聚光容器。 */
+  embedded?: boolean;
   children: ReactNode;
 }) {
   const [scrollerRef, ref] = useScrollFade<HTMLDivElement>("x");
   useOpenAtCurrent(scrollerRef);
   const spotlight = useCEEEntrantSpotlight<HTMLDivElement>();
+  if (embedded) return <div className="flex w-max items-stretch gap-4">{children}</div>;
   return (
     <div
       ref={ref}

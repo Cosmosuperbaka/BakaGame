@@ -1,7 +1,9 @@
 import { useRef, type PointerEvent } from "react";
 
-const nodesOf = (root: Element, id: string) =>
-  root.querySelectorAll(`[data-entrant="${CSS.escape(id)}"]`);
+const nodesOf = (root: Element, id: string) => {
+  const safe = CSS.escape(id);
+  return root.querySelectorAll(`[data-entrant="${safe}"], [data-entrants~="${safe}"]`);
+};
 
 /**
  * 指着某一方时，同一张图里他出现过的场次与走过的连线一起亮起来（`data-[lit]:` 样式）。

@@ -34,6 +34,21 @@
   transition: color var(--motion-duration-quick) var(--motion-ease-out);
 }
 
+/* ---------- 跨阶段完整流程图 ---------- */
+.cee-flow-stage {
+  scroll-margin: 1rem 3rem;
+}
+
+.cee-flow-arrow {
+  transition: color var(--motion-duration-quick) var(--motion-ease-out);
+}
+
+.cee-spotlight .cee-flow-pill[data-lit] {
+  color: var(--foreground);
+  border-color: color-mix(in oklab, var(--foreground) 35%, transparent);
+  background-color: var(--card);
+}
+
 /* 占满一行里余下的宽：写得下就写字，写不下字折到下一行去、被裁掉，只剩图标。 */
 .cee-mark-fit {
   display: flex;

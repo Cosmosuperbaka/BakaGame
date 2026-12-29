@@ -7,7 +7,14 @@ import { CEETournamentOwnMark } from "../CEETournamentOwnMark";
 import { useCEETournamentScope } from "../CEETournamentScope";
 
 /** 分组阶段：各组名单。抽签抽到一半时，没揭晓的位置留着。 */
-export function CEETournamentGroups({ stage }: { stage: CEETournamentStageView }) {
+export function CEETournamentGroups({
+  stage,
+  stacked = false,
+}: {
+  stage: CEETournamentStageView;
+  /** 嵌入跨阶段完整流程图时竖排各组。 */
+  stacked?: boolean;
+}) {
   const { view, entrants, own } = useCEETournamentScope();
   if (stage.format.kind !== "split") return null;
   const sizes = shareCEETournament(stage.seats.length, stage.format.groups);
@@ -16,9 +23,13 @@ export function CEETournamentGroups({ stage }: { stage: CEETournamentStageView }
     : (stage.draws[0]?.groups ?? []);
   const titles = groupTitles(stage.id, sizes, view.stages);
   return (
-    <div className="cee-groups grid gap-4">
+    <div className={stacked ? "flex flex-col gap-3" : "cee-groups grid gap-4"}>
       {sizes.map((size, group) => (
-        <section key={group} className="overflow-hidden rounded-md border bg-card shadow-sm">
+        <section
+          key={group}
+          data-group={group}
+          className="overflow-hidden rounded-md border bg-card shadow-sm"
+        >
           <h4 className="border-b px-4 py-2 font-serif text-base font-semibold">{titles[group]}</h4>
           <motion.ol
             variants={listContainer(size)}

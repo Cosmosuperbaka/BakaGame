@@ -11,25 +11,33 @@ import { CEETournamentEarlierRounds } from "./CEETournamentEarlierRounds";
 import { useCEEEarlierRounds } from "./UseCEEEarlierRounds";
 
 /** 淘汰树：一对一、按种子排的单败与双败。打开就停在正在打的那一轮，手机上从那一轮画起。 */
-export function CEETournamentBracket({ stage }: { stage: CEETournamentStageView }) {
+export function CEETournamentBracket({
+  stage,
+  embedded = false,
+}: {
+  stage: CEETournamentStageView;
+  embedded?: boolean;
+}) {
   const { view, entrants, own, now, openMatch } = useCEETournamentScope();
   const whole = useMemo(() => stageBracket(stage), [stage]);
   const current = whole.cells.find(({ node }) => node.status !== "done");
   const earlier = useCEEEarlierRounds(current?.column ?? 0);
+  const hidden = embedded ? 0 : earlier.hidden;
   const layout = useMemo(
-    () => (earlier.hidden ? stageBracket(stage, earlier.hidden) : whole),
-    [stage, whole, earlier.hidden]
+    () => (hidden ? stageBracket(stage, hidden) : whole),
+    [stage, whole, hidden]
   );
   const matches = new Map(view.matches.map((match) => [match.id, match]));
   const matchOf = (matchId: string | null) => (matchId === null ? undefined : matches.get(matchId));
   return (
     <div className="space-y-3">
-      <CEETournamentEarlierRounds {...earlier} />
+      {embedded ? null : <CEETournamentEarlierRounds {...earlier} />}
       <CEETournamentBracketTree
-        key={earlier.hidden}
+        key={hidden}
         label={`${stage.name}对阵图`}
         layout={layout}
-        current={earlier.open ? null : current?.node.id}
+        embedded={embedded}
+        current={embedded || earlier.open ? null : current?.node.id}
         winnerOf={({ matchId }) => matchOf(matchId)?.result?.ranking[0]?.[0] ?? null}
       >
         {(node) => {

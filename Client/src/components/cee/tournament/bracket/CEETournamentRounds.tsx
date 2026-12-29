@@ -1,4 +1,6 @@
+import { Fragment } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { ChevronRight } from "lucide-react";
 import type { CEETournamentNode, CEETournamentStageView } from "@bakagame/shared";
 import { Badge } from "@/components/ui/Badge";
 import { listItem } from "@/lib/motion/Choreography";
@@ -107,7 +109,13 @@ function SwissExitCard({ exit, parting }: { exit: SwissExit | null; parting: boo
   );
 }
 
-export function CEETournamentSwiss({ stage }: { stage: CEETournamentStageView }) {
+export function CEETournamentSwiss({
+  stage,
+  embedded = false,
+}: {
+  stage: CEETournamentStageView;
+  embedded?: boolean;
+}) {
   const { view } = useCEETournamentScope();
   if (stage.format.kind !== "swiss") return null;
   const { wins, losses } = stage.format;
@@ -128,12 +136,12 @@ export function CEETournamentSwiss({ stage }: { stage: CEETournamentStageView })
     return up ? "胜者晋级" : down ? "败者淘汰" : "";
   };
   return (
-    <CEETournamentRoundsScroller label={`${stage.name}对阵图`}>
+    <CEETournamentRoundsScroller label={`${stage.name}对阵图`} embedded={embedded}>
       {columns.map(({ round, pools, advanced, eliminated }) => (
         <CEETournamentRoundColumn
           key={round}
           title={pools.length ? `第 ${round} 轮` : "去向"}
-          current={round === playing}
+          current={!embedded && round === playing}
         >
           <div className="cee-round-linked flex flex-1 flex-col gap-5">
             <SwissExitCard exit={advanced} parting={parting} />
@@ -173,43 +181,71 @@ const isOpen = ({ status }: CEETournamentNode) => status !== "done" && status !=
 function EliminationRegion({
   stage,
   region: { title, columns },
+  embedded = false,
 }: {
   stage: CEETournamentStageView;
   region: RoundRegion;
+  embedded?: boolean;
 }) {
   const playing = columns.findIndex(({ nodes }) => nodes.some(isOpen));
   const earlier = useCEEEarlierRounds(Math.max(0, playing));
+  const hidden = embedded ? 0 : earlier.hidden;
+  const visible = columns.slice(hidden);
   return (
     <section className="space-y-3">
-      {title || earlier.count ? (
+      {title || (!embedded && earlier.count) ? (
         <div className="flex items-center justify-between gap-3">
           {title ? <h4 className="font-serif text-base font-semibold">{title}</h4> : null}
-          <CEETournamentEarlierRounds {...earlier} />
+          {embedded ? null : <CEETournamentEarlierRounds {...earlier} />}
         </div>
       ) : null}
-      <CEETournamentRoundsScroller key={earlier.hidden} label={`${stage.name}${title ?? ""}对阵图`}>
-        {columns.slice(earlier.hidden).map((column) => (
-          <CEETournamentRoundColumn
-            key={column.key}
-            title={column.title}
-            note={column.note}
-            current={!earlier.open && column === columns[playing]}
-          >
-            <div className="cee-round-linked flex flex-1 flex-col">
-              <Matches stage={stage} nodes={column.nodes} byes={column.byes} />
-            </div>
-          </CEETournamentRoundColumn>
+      <CEETournamentRoundsScroller
+        key={hidden}
+        label={`${stage.name}${title ?? ""}对阵图`}
+        embedded={embedded}
+      >
+        {visible.map((column, index) => (
+          <Fragment key={column.key}>
+            {embedded && index > 0 ? (
+              <span
+                aria-hidden="true"
+                className="flex shrink-0 items-center self-stretch text-muted-foreground/60"
+              >
+                <ChevronRight className="size-4" />
+              </span>
+            ) : null}
+            <CEETournamentRoundColumn
+              title={column.title}
+              note={column.note}
+              current={!embedded && !earlier.open && column === columns[playing]}
+            >
+              <div className="cee-round-linked flex flex-1 flex-col">
+                <Matches stage={stage} nodes={column.nodes} byes={column.byes} />
+              </div>
+            </CEETournamentRoundColumn>
+          </Fragment>
         ))}
       </CEETournamentRoundsScroller>
     </section>
   );
 }
 
-export function CEETournamentElimination({ stage }: { stage: CEETournamentStageView }) {
+export function CEETournamentElimination({
+  stage,
+  embedded = false,
+}: {
+  stage: CEETournamentStageView;
+  embedded?: boolean;
+}) {
   return (
-    <div className="space-y-8">
+    <div className={embedded ? "space-y-5" : "space-y-8"}>
       {eliminationRegions(stage).map((region) => (
-        <EliminationRegion key={region.title ?? "rounds"} stage={stage} region={region} />
+        <EliminationRegion
+          key={region.title ?? "rounds"}
+          stage={stage}
+          region={region}
+          embedded={embedded}
+        />
       ))}
     </div>
   );
@@ -217,16 +253,22 @@ export function CEETournamentElimination({ stage }: { stage: CEETournamentStageV
 
 // ---------- 循环赛 ----------
 
-export function CEETournamentLeagueRounds({ stage }: { stage: CEETournamentStageView }) {
+export function CEETournamentLeagueRounds({
+  stage,
+  embedded = false,
+}: {
+  stage: CEETournamentStageView;
+  embedded?: boolean;
+}) {
   const rounds = leagueRounds(stage);
   const playing = currentRound(rounds);
   return (
-    <CEETournamentRoundsScroller label={`${stage.name}赛程`}>
+    <CEETournamentRoundsScroller label={`${stage.name}赛程`} embedded={embedded}>
       {rounds.map(({ round, nodes, byes }) => (
         <CEETournamentRoundColumn
           key={round}
           title={`第 ${round} / ${rounds.length} 轮`}
-          current={round === playing}
+          current={!embedded && round === playing}
         >
           <Matches stage={stage} nodes={nodes} byes={byes} />
         </CEETournamentRoundColumn>

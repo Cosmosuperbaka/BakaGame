@@ -198,6 +198,51 @@ export function cutAfter(places: readonly number[], line: number): number {
   return sorted.lastIndexOf(sorted[line - 1]!) + 1;
 }
 
+/** 多场尚未排定对阵时，按轮次与配对方式给空席位一个看得懂的占位说明。 */
+function pendingSlotText(
+  node: CEETournamentNode,
+  stage: Pick<CEETournamentStageView, "pairing">
+): string {
+  if (node.lane === "lower" && node.round === 1) return "胜者组落败方";
+  if (node.lane === "final") return "前轮晋级";
+  if (node.round > 1) return "上一轮晋级";
+  if (stage.pairing === "manual") return "待排席位";
+  return stage.pairing === "draw" ? "待抽签" : "待定";
+}
+
+function unplacedSlotRow(
+  slot: CEETournamentNode["slots"][number],
+  fallbackSeat: { seat: CEETournamentStageView["seats"][number]; index: number } | undefined,
+  node: CEETournamentNode,
+  stage: Pick<CEETournamentStageView, "format" | "pairing" | "nodes" | "seats">,
+  stages: readonly Pick<CEETournamentStageView, "id" | "name">[],
+  entrants: TournamentEntrants,
+  singleMatch: boolean
+): MatchupRow {
+  if (slot.entrantId) {
+    return {
+      ...BLANK,
+      entrantId: slot.entrantId,
+      name: entrants.get(slot.entrantId)?.name ?? slotText(slot.source, stage, stages),
+    };
+  }
+  if (slot.source) {
+    return { ...BLANK, entrantId: null, name: slotText(slot.source, stage, stages) };
+  }
+  if (singleMatch && fallbackSeat) {
+    const id = fallbackSeat.seat.entrantId;
+    if (id) {
+      return { ...BLANK, entrantId: id, name: entrants.get(id)?.name ?? "待定" };
+    }
+    return {
+      ...BLANK,
+      entrantId: null,
+      name: slotText({ seed: fallbackSeat.index }, stage, stages),
+    };
+  }
+  return { ...BLANK, entrantId: null, name: pendingSlotText(node, stage) };
+}
+
 /** 赛程里的一场；`match` 是已经排好的对局，没排为 undefined；`now` 用来认出过了点还没开的。 */
 export function nodeMatchup(
   node: CEETournamentNode,
@@ -209,13 +254,24 @@ export function nodeMatchup(
 ): Matchup {
   if (match) return matchup(match, entrants, now, node.up);
   const status = node.status === "undrawn" || node.status === "ready" ? node.status : "pending";
+  const activeNodes = stage.nodes.filter(
+    ({ status: nodeStatus }) => nodeStatus !== "bye" && nodeStatus !== "skipped"
+  );
+  const singleMatch = activeNodes.length === 1 && node.slots.length === stage.seats.length;
+  const used = new Set(node.slots.flatMap(({ entrantId }) => (entrantId ? [entrantId] : [])));
+  const freeSeats = singleMatch
+    ? stage.seats
+        .map((seat, index) => ({ seat, index }))
+        .filter(({ seat }) => !seat.entrantId || !used.has(seat.entrantId))
+    : [];
+  let seatCursor = 0;
   return {
     status,
-    rows: node.slots.map(({ entrantId, source }) => ({
-      ...BLANK,
-      entrantId,
-      name: (entrantId && entrants.get(entrantId)?.name) ?? slotText(source, stage, stages),
-    })),
+    rows: node.slots.map((slot) => {
+      const fallback =
+        singleMatch && !slot.entrantId && !slot.source ? freeSeats[seatCursor++] : undefined;
+      return unplacedSlotRow(slot, fallback, node, stage, stages, entrants, singleMatch);
+    }),
     cut: node.slots.length > 2 && node.up > 0 ? node.up : null,
     bestOf: node.bestOf,
     game: null,

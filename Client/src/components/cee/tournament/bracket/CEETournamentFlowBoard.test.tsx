@@ -1,0 +1,128 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/Tooltip";
+import {
+  tournamentScene,
+  type TournamentMoment,
+  type TournamentRole,
+} from "@/stories/fixtures/CEETournament";
+import {
+  CEETournamentScopeContext,
+  useCEETournamentScopeValue,
+  type TournamentMatchTarget,
+} from "../CEETournamentScope";
+import { CEETournamentBracketTab } from "./CEETournamentBracketTab";
+
+function renderBracket(
+  moment: TournamentMoment,
+  {
+    role = "guest",
+    query = "",
+    onOpenMatch = () => {},
+  }: {
+    role?: TournamentRole;
+    query?: string;
+    onOpenMatch?: (target: TournamentMatchTarget) => void;
+  } = {}
+) {
+  const scene = tournamentScene(moment, role);
+  function Scope() {
+    const scope = useCEETournamentScopeValue(scene.view, scene.self, onOpenMatch);
+    return (
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[`/${query}`]}>
+          <CEETournamentScopeContext.Provider value={scope}>
+            <CEETournamentBracketTab />
+          </CEETournamentScopeContext.Provider>
+        </MemoryRouter>
+      </TooltipProvider>
+    );
+  }
+  return { scene, ...render(<Scope />) };
+}
+
+describe("CEETournamentFlowBoard", () => {
+  it("五阶段未开打时完整展示所有阶段、场次卡、席位来源与跨阶段晋级标签", () => {
+    renderBracket("unplaced");
+    const flowRoot = screen.getByRole("region", { name: "完整对阵流程图" });
+    const flow = within(flowRoot);
+    for (const [id, name] of [
+      ["o", "第一阶段"],
+      ["w", "第二阶段·胜者组"],
+      ["l", "第二阶段·0-1"],
+      ["t", "第三阶段·1-1"],
+      ["f", "决赛"],
+    ] as const) {
+      const zone = flowRoot.querySelector<HTMLElement>(`[data-flow-stage="${id}"]`)!;
+      expect(zone.querySelector("button")).toHaveTextContent(name);
+    }
+    // 五个阶段共 3 + 1 + 3 + 2 + 1 = 10 场对局卡片。
+    const matchCards = flow
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-label")?.includes("："));
+    expect(matchCards).toHaveLength(10);
+
+    // 决赛卡片明确写出三个上游名次来源。
+    const finalBox = within(flowRoot.querySelector<HTMLElement>('[data-flow-stage="f"]')!);
+    expect(finalBox.getByText("第二阶段·胜者组第 1 名")).toBeInTheDocument();
+    expect(finalBox.getByText("第三阶段·1-1 第 1 名")).toBeInTheDocument();
+    expect(finalBox.getByText("第三阶段·1-1 第 2 名")).toBeInTheDocument();
+
+    // 跨阶段连线名次标签与带分提示（第一阶段→胜者组、第二阶段·0-1→第三阶段·1-1 均为前 3 名）。
+    expect(flow.getAllByText("前 3 名")).toHaveLength(2);
+    expect(flow.getByText("第 4–9 名")).toBeInTheDocument();
+    expect(flow.getByText("第 1 名")).toBeInTheDocument();
+    expect(flow.getByText("· 带 10 分")).toBeInTheDocument();
+    expect(flow.getByText("第 2–3 名")).toBeInTheDocument();
+    expect(flow.getByText("前 2 名")).toBeInTheDocument();
+  });
+
+  it("首轮打完后显示已入围待排队伍，悬停队伍可跨阶段聚光场次与连线", () => {
+    const onOpenMatch = vi.fn();
+    const { scene } = renderBracket("placed", { onOpenMatch });
+    const flowRoot = screen.getByRole("region", { name: "完整对阵流程图" });
+    const losersZone = flowRoot.querySelector<HTMLElement>('[data-flow-stage="l"]')!;
+    expect(within(losersZone).getByText(/^已入围待排 · 6/)).toBeInTheDocument();
+
+    // 找一支晋级到第二阶段·胜者组的队伍，悬停它在流程图里的席位。
+    const winnersStage = scene.view.stages.find(({ id }) => id === "w")!;
+    const teamId = winnersStage.seats[0]!.entrantId!;
+    const entrantEl = flowRoot.querySelector<HTMLElement>(`[data-entrant="${teamId}"]`)!;
+    fireEvent.pointerOver(entrantEl);
+    const litLinks = flowRoot.querySelectorAll(`[data-entrants~="${teamId}"][data-lit]`);
+    expect(litLinks.length).toBeGreaterThan(0);
+    const litEntrants = flowRoot.querySelectorAll(`[data-entrant="${teamId}"][data-lit]`);
+    expect(litEntrants.length).toBeGreaterThanOrEqual(2);
+
+    // 点场次卡触发 openMatch。
+    const matchBtn = within(flowRoot.querySelector<HTMLElement>('[data-flow-stage="w"]')!)
+      .getAllByRole("button")
+      .find((button) => button.getAttribute("aria-label")?.includes("："))!;
+    fireEvent.click(matchBtn);
+    expect(onOpenMatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("点击流程图阶段头切换当前阶段，分段控件在完整流程与仅当前阶段间切换", async () => {
+    renderBracket("unplaced");
+    const flowRoot = screen.getByRole("region", { name: "完整对阵流程图" });
+    const finalStageBtn = flowRoot.querySelector<HTMLButtonElement>(
+      '[data-flow-stage="f"] > button'
+    )!;
+    await userEvent.click(finalStageBtn);
+    expect(screen.getByRole("heading", { level: 2, name: "决赛" })).toBeInTheDocument();
+
+    const modeGroup = within(screen.getByRole("radiogroup", { name: "对阵视图" }));
+    await userEvent.click(modeGroup.getByRole("radio", { name: "仅当前阶段" }));
+    expect(screen.queryByRole("region", { name: "完整对阵流程图" })).toBeNull();
+    await userEvent.click(modeGroup.getByRole("radio", { name: "完整流程" }));
+    expect(screen.getByRole("region", { name: "完整对阵流程图" })).toBeInTheDocument();
+  });
+
+  it("独立单阶段赛道不显示对阵视图切换控件也不渲染流程图", () => {
+    renderBracket("playoffs", { query: "?stage=s" });
+    expect(screen.queryByRole("radiogroup", { name: "对阵视图" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "完整对阵流程图" })).toBeNull();
+  });
+});

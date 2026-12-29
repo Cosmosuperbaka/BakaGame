@@ -50,6 +50,7 @@ export function CEETournamentBracketTree<Node extends BracketNode>({
   label,
   layout,
   current = null,
+  embedded = false,
   winnerOf,
   children,
 }: {
@@ -57,6 +58,8 @@ export function CEETournamentBracketTree<Node extends BracketNode>({
   layout: BracketLayout<Node>;
   /** 眼下该看的那一场；都打完了没有。 */
   current?: string | null;
+  /** 嵌入跨阶段完整流程图时，不自建滚动区与聚光容器。 */
+  embedded?: boolean;
   winnerOf: (node: Node) => string | null;
   children: (node: Node) => ReactNode;
 }) {
@@ -70,7 +73,80 @@ export function CEETournamentBracketTree<Node extends BracketNode>({
   const header = ROUND_TITLE + (double ? REGION_TITLE : 0);
   const width = leftOf(layout.columns) - GAP.x;
   const height = header + layout.rows * ROW;
-  const tree = (
+  const canvas = (
+    <div
+      className={cn(!embedded && "cee-spotlight", "relative")}
+      style={{ width: rem(width), height: rem(height) }}
+      {...(embedded ? undefined : spotlight)}
+    >
+      {layout.regions.map((region) => (
+        <div key={region.title ?? "tree"} aria-hidden="true">
+          {region.rounds.map((round) => (
+            <p
+              key={round.column}
+              className="absolute flex items-baseline justify-between gap-2 px-1 font-ui text-sm"
+              style={{
+                top: rem(region.top * ROW + (double ? REGION_TITLE : 0)),
+                left: rem(leftOf(round.column)),
+                width: rem(CARD.width),
+              }}
+            >
+              <span className="truncate">{round.title}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{round.note}</span>
+            </p>
+          ))}
+        </div>
+      ))}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ width: rem(width), height: rem(height) }}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={LINE}
+      >
+        {layout.links.map((link) => {
+          const winner = winnerOf(link.from.node);
+          const path = linkPath(link, header);
+          return (
+            <g key={`${link.from.node.id}-${link.to.node.id}`}>
+              <path d={path} className="cee-link" />
+              <motion.path
+                d={path}
+                data-entrant={winner ?? undefined}
+                initial={false}
+                animate={winner ? bracketAdvance.passed : bracketAdvance.waiting}
+                transition={reduced ? bracketAdvance.still : bracketAdvance.transition}
+                className={cn("cee-link-passed", winner && own.has(winner) && "text-primary")}
+              />
+            </g>
+          );
+        })}
+      </svg>
+      <ol>
+        {layout.cells.map(({ node, column, row }) => (
+          <li
+            key={node.id}
+            data-current={node.id === current ? "" : undefined}
+            // 没有日期可写的卡片矮一行，摆在格子正中才对得上连线。
+            className="absolute flex flex-col justify-center"
+            style={{
+              left: rem(leftOf(column)),
+              top: rem(header + row * ROW - CARD.height / 2),
+              width: rem(CARD.width),
+              height: rem(CARD.height),
+            }}
+          >
+            {children(node)}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+  const tree = embedded ? (
+    canvas
+  ) : (
     <div
       ref={ref}
       role="region"
@@ -78,75 +154,7 @@ export function CEETournamentBracketTree<Node extends BracketNode>({
       tabIndex={0}
       className="scrollbar-hidden scroll-fade-x pb-2"
     >
-      <div
-        className="cee-spotlight relative"
-        style={{ width: rem(width), height: rem(height) }}
-        {...spotlight}
-      >
-        {layout.regions.map((region) => (
-          <div key={region.title ?? "tree"} aria-hidden="true">
-            {region.rounds.map((round) => (
-              <p
-                key={round.column}
-                className="absolute flex items-baseline justify-between gap-2 px-1 font-ui text-sm"
-                style={{
-                  top: rem(region.top * ROW + (double ? REGION_TITLE : 0)),
-                  left: rem(leftOf(round.column)),
-                  width: rem(CARD.width),
-                }}
-              >
-                <span className="truncate">{round.title}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{round.note}</span>
-              </p>
-            ))}
-          </div>
-        ))}
-        <svg
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          viewBox={`0 0 ${width} ${height}`}
-          style={{ width: rem(width), height: rem(height) }}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={LINE}
-        >
-          {layout.links.map((link) => {
-            const winner = winnerOf(link.from.node);
-            const path = linkPath(link, header);
-            return (
-              <g key={`${link.from.node.id}-${link.to.node.id}`}>
-                <path d={path} className="cee-link" />
-                <motion.path
-                  d={path}
-                  data-entrant={winner ?? undefined}
-                  initial={false}
-                  animate={winner ? bracketAdvance.passed : bracketAdvance.waiting}
-                  transition={reduced ? bracketAdvance.still : bracketAdvance.transition}
-                  className={cn("cee-link-passed", winner && own.has(winner) && "text-primary")}
-                />
-              </g>
-            );
-          })}
-        </svg>
-        <ol>
-          {layout.cells.map(({ node, column, row }) => (
-            <li
-              key={node.id}
-              data-current={node.id === current ? "" : undefined}
-              // 没有日期可写的卡片矮一行，摆在格子正中才对得上连线。
-              className="absolute flex flex-col justify-center"
-              style={{
-                left: rem(leftOf(column)),
-                top: rem(header + row * ROW - CARD.height / 2),
-                width: rem(CARD.width),
-                height: rem(CARD.height),
-              }}
-            >
-              {children(node)}
-            </li>
-          ))}
-        </ol>
-      </div>
+      {canvas}
     </div>
   );
   if (!double) return tree;

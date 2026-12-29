@@ -297,3 +297,60 @@ it("一局的总分是常规时间加上加时；赢家只看加时，总分低�
   expect(duelGame({ scores: [4, 6], extra: null })).toEqual({ totals: [4, 6], winner: 1 });
   expect(duelGame({ scores: [5, 5], extra: null })).toEqual({ totals: [5, 5], winner: null });
 });
+
+describe("未开打的非树形阶段席位来源", () => {
+  const { nodeAt } = read("unplaced");
+
+  it("单场阶段按席位映射出上游阶段与名次", () => {
+    expect(nodeAt("w-f1-0").rows.map(({ name }) => name)).toEqual([
+      "第一阶段第 1 名",
+      "第一阶段第 2 名",
+      "第一阶段第 3 名",
+    ]);
+    expect(nodeAt("f-f1-0").rows.map(({ name }) => name)).toEqual([
+      "第二阶段·胜者组第 1 名",
+      "第三阶段·1-1 第 1 名",
+      "第三阶段·1-1 第 2 名",
+    ]);
+  });
+
+  it("多场手动排对阵的首轮显示待排席位", () => {
+    expect(nodeAt("l-u1-0").rows.map(({ name }) => name)).toEqual(["待排席位", "待排席位"]);
+  });
+
+  it("多场后续轮次与抽签首轮给出对应占位说明", () => {
+    const { view, entrants } = read("unplaced");
+    const manual = view.stages.find(({ id }) => id === "l")!;
+    const base = manual.nodes[0]!;
+    const round2 = nodeMatchup(
+      { ...base, round: 2 },
+      undefined,
+      manual,
+      view.stages,
+      entrants,
+      NOW
+    );
+    expect(round2.rows.map(({ name }) => name)).toEqual(["上一轮晋级", "上一轮晋级"]);
+    const lower = nodeMatchup(
+      { ...base, lane: "lower", round: 1 },
+      undefined,
+      manual,
+      view.stages,
+      entrants,
+      NOW
+    );
+    expect(lower.rows.map(({ name }) => name)).toEqual(["胜者组落败方", "胜者组落败方"]);
+    const finalNode = nodeMatchup(
+      { ...base, lane: "final", round: 1 },
+      undefined,
+      manual,
+      view.stages,
+      entrants,
+      NOW
+    );
+    expect(finalNode.rows.map(({ name }) => name)).toEqual(["前轮晋级", "前轮晋级"]);
+    const drawStage = { ...manual, pairing: "draw" as const };
+    const drawNode = nodeMatchup(base, undefined, drawStage, view.stages, entrants, NOW);
+    expect(drawNode.rows.map(({ name }) => name)).toEqual(["待抽签", "待抽签"]);
+  });
+});
