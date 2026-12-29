@@ -27,7 +27,7 @@ afterEach(async () => {
   for (const service of services.splice(0)) await service.close();
 });
 
-function setup() {
+function setup(beforeFetch?: (attempt: number) => Promise<void>) {
   let clock = 1_000_000;
   let fetches = 0;
   let failSockets = false;
@@ -66,6 +66,7 @@ function setup() {
     },
     fetcher: async () => {
       fetches++;
+      if (beforeFetch) await beforeFetch(fetches);
       return Response.json(upstreamRooms);
     },
   });
@@ -78,11 +79,16 @@ function setup() {
   services.push(service);
   const tokens = new Map<string, string>();
   const outbox = new Map<string, unknown[]>();
-  const connect = (id: string) => {
+  const connect = (id: string, onSend?: (packet: unknown) => void) => {
     const sent: unknown[] = [];
     outbox.set(id, sent);
     service.registerConnection(
-      createTestConnection(id, { send: (packet) => sent.push(structuredClone(packet)) })
+      createTestConnection(id, {
+        send: (packet) => {
+          sent.push(structuredClone(packet));
+          onSend?.(packet);
+        },
+      })
     );
   };
   const send = async <T extends CEECommand>(
@@ -110,6 +116,12 @@ function setup() {
   return {
     service,
     upstream,
+    lobbies: (id: string) =>
+      outbox
+        .get(id)!
+        .map((packet) => packet as { event?: string; payload: CEERoomSummary[] })
+        .filter((packet) => packet.event === "cee.lobby.rooms")
+        .map((packet) => packet.payload),
     connect,
     send,
     snapshot,
@@ -141,6 +153,50 @@ const createOriginal = (roomId: string, name = "原版新房") => ({
 });
 
 describe("CEE 统一房号路由", () => {
+  test("原版列表挂起时先展示增强房，重复订阅只补一次，断线换连接不补发", async () => {
+    const gate = Promise.withResolvers<void>();
+    const h = setup(async (attempt) => {
+      if (attempt === 2) await gate.promise;
+    });
+    for (const id of ["host", "watching", "gone"]) h.connect(id);
+    const filled = Promise.withResolvers<void>();
+    h.connect("new", () => {
+      if (h.lobbies("new").length === 3) filled.resolve();
+    });
+    await h.send("host", "cee.room.create", createNative("1234"));
+    await h.send("watching", "cee.lobby.subscribeRooms", {});
+    h.advance(5_001);
+    const previews = await Promise.all(
+      ["new", "gone", "new"].map((id) => h.send(id, "cee.lobby.subscribeRooms", {}))
+    );
+    for (const preview of previews)
+      expect(preview).toMatchObject({ rooms: [{ roomId: "1234" }], originalAvailable: true });
+    expect(h.fetches()).toBe(2);
+    expect(h.lobbies("new").map((rooms) => rooms.length)).toEqual([1, 1]);
+    await h.service.unregisterConnection("gone");
+    h.connect("gone");
+    gate.resolve();
+    await filled.promise;
+    expect(h.lobbies("new").map((rooms) => rooms.length)).toEqual([1, 1, 3]);
+    expect(h.lobbies("new").at(-1)).toEqual(h.lobbies("watching")[0]);
+    expect(h.lobbies("watching")).toHaveLength(1);
+    expect(h.lobbies("gone")).toHaveLength(0);
+  });
+
+  test("首屏返回后仍可直接解析原版房号，已入增强房的连接不再接收补发", async () => {
+    const gate = Promise.withResolvers<void>();
+    const h = setup(() => gate.promise);
+    h.connect("host");
+    h.connect("friend");
+    await h.send("host", "cee.lobby.subscribeRooms", {});
+    await h.send("host", "cee.room.create", createNative("1234"));
+    const joining = h.send("friend", "cee.room.join", { userName: "好友" }, "4321");
+    expect(h.fetches()).toBe(1);
+    gate.resolve();
+    expect(await joining).toMatchObject({ roomId: "4321", source: "original" });
+    expect(h.lobbies("host")).toEqual([[]]);
+  });
+
   test("大厅合并增强房与原版公开房，UUID 房显示 4 位别名，非公开房不进大厅，确认包不含服务器标识", async () => {
     const h = setup();
     h.connect("host");

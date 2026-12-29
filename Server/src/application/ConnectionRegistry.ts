@@ -170,8 +170,10 @@ export class ConnectionRegistry {
 
   private failedBroadcasts = 0;
 
-  broadcastToLobby(payload: unknown): void {
-    for (const conn of this.lobbySubscribers) {
+  broadcastToLobby(payload: unknown, recipients?: ReadonlySet<ConnectionRecord>): void {
+    for (const conn of recipients ?? this.lobbySubscribers) {
+      // 延迟补发期间可能已经进房、断线或换成同编号的新连接。
+      if (recipients && !this.lobbySubscribers.has(conn)) continue;
       try {
         conn.send(payload);
       } catch {

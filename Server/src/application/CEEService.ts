@@ -43,6 +43,17 @@ import { ChatLimiter } from "./room/ChatLog";
 
 /** 上游房间列表的缓存时长；失败后同样等待该时长再重试，避免每次房号未命中都回源。 */
 const REMOTE_ROOMS_TTL_MS = 5000;
+/** 只限制大厅首屏的等待时间，入房解析仍等到完整的上游结果。 */
+const LOBBY_PREVIEW_MS = 120;
+
+function firstLobbyPage(refresh: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout>;
+  const preview = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, LOBBY_PREVIEW_MS);
+    timer.unref();
+  });
+  return Promise.race([refresh, preview]).finally(() => clearTimeout(timer));
+}
 
 /** 统一入口的排位命令：`cee.ranked.` 前缀在类型层与运行层都用同一条判据分流。 */
 type CEERankedClientMessage = Extract<CEEClientMessage, { type: CEERankedCommand }>;
@@ -151,6 +162,9 @@ export class CEEService implements GameService<CEEClientMessage> {
   private remoteRooms: CEEUpstreamRoom[] = [];
   private remoteFetchedAt = Number.NEGATIVE_INFINITY;
   private remoteRequest: Promise<void> | null = null;
+  private lobbyPreview: Promise<void> | null = null;
+  private readonly waitingForRemote = new Set<ConnectionRecord>();
+  private closed = false;
   private lastLobby = "";
   constructor(
     private readonly options: {
@@ -236,6 +250,7 @@ export class CEEService implements GameService<CEEClientMessage> {
   }
   async unregisterConnection(id: string): Promise<void> {
     const connection = this.connections.get(id);
+    if (connection) this.waitingForRemote.delete(connection);
     const isOriginal = Boolean(connection?.roomId?.startsWith("original:"));
     if (isOriginal && connection) this.native.state.connections.detach(connection);
     this.original.unregisterConnection(id);
@@ -274,6 +289,20 @@ export class CEEService implements GameService<CEEClientMessage> {
     // 三条检索命令在入口统一配额：回源之后才检查会让并发请求在挂起窗口内全部穿透。
     if (isCEESearchCommand(message.type)) this.searchQuota.require(message.type, connection);
   }
+  private async subscribeLobby(connection: ConnectionRecord) {
+    if (connection.roomId) throw new AppError("ALREADY_IN_ROOM", "请先离开当前房间");
+    const refresh = this.refreshRemote();
+    // 同一轮回源共用一个截止时间。后来的订阅者也不必再等一轮。
+    if (refresh) await (this.lobbyPreview ??= firstLobbyPage(refresh));
+    const partial = this.remoteRequest !== null;
+    const rooms = partial ? this.native.listRooms() : this.listRooms();
+    if (!this.closed && this.connections.get(connection.id) === connection && !connection.roomId) {
+      connection.lobbySubscribed = true;
+      if (partial) this.waitingForRemote.add(connection);
+      connection.send(createEvent(CEE_LOBBY_ROOMS_EVENT, rooms));
+    }
+    return { rooms, originalAvailable: this.original.configured };
+  }
   private async route(
     id: string,
     connection: ConnectionRecord,
@@ -284,14 +313,7 @@ export class CEEService implements GameService<CEEClientMessage> {
       if (!this.tournament) throw new AppError("TOURNAMENT_DISABLED", "锦标赛没有开启");
       return this.tournament.execute(connection, message);
     }
-    if (message.type === "cee.lobby.subscribeRooms") {
-      if (connection.roomId) throw new AppError("ALREADY_IN_ROOM", "请先离开当前房间");
-      connection.lobbySubscribed = true;
-      await this.refreshRemote();
-      const rooms = this.listRooms();
-      connection.send(createEvent(CEE_LOBBY_ROOMS_EVENT, rooms));
-      return { rooms, originalAvailable: this.original.configured };
-    }
+    if (message.type === "cee.lobby.subscribeRooms") return this.subscribeLobby(connection);
     if (
       message.type === "cee.room.create" ||
       message.type === "cee.room.join" ||
@@ -402,6 +424,8 @@ export class CEEService implements GameService<CEEClientMessage> {
     return this.native.restoreSnapshots(rooms, savedAt);
   }
   async close(): Promise<void> {
+    this.closed = true;
+    this.waitingForRemote.clear();
     this.ranked.close();
     this.tournament?.close();
     this.native.close();
@@ -474,13 +498,14 @@ export class CEEService implements GameService<CEEClientMessage> {
     this.lobbyFanout.request();
   }
   /** 只有成功的列表才对齐别名：上游暂时不可达时保留现有别名，大厅暂不展示原版房。 */
-  private async refreshRemote(): Promise<void> {
+  private refreshRemote(): Promise<void> | undefined {
     if (!this.original.configured || this.now() - this.remoteFetchedAt < REMOTE_ROOMS_TTL_MS)
       return;
     if (this.remoteRequest) return this.remoteRequest;
     this.remoteRequest = this.original
       .listUpstreamRooms()
       .then((rooms) => {
+        if (this.closed) return;
         this.directory.syncUpstream(
           rooms.map((room) => room.id),
           this.original.activeUpstreamRoomIds()
@@ -496,6 +521,14 @@ export class CEEService implements GameService<CEEClientMessage> {
       .finally(() => {
         this.remoteFetchedAt = this.now();
         this.remoteRequest = null;
+        this.lobbyPreview = null;
+        if (this.waitingForRemote.size && this.remoteRooms.some((room) => room.isPublic)) {
+          this.native.state.connections.broadcastToLobby(
+            createEvent(CEE_LOBBY_ROOMS_EVENT, this.listRooms()),
+            this.waitingForRemote
+          );
+        }
+        this.waitingForRemote.clear();
       });
     return this.remoteRequest;
   }
