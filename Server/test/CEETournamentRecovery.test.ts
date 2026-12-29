@@ -426,17 +426,46 @@ describe("赛事恢复：写库", () => {
     expect(arena.disk.events.size).toBe(0);
   });
 
-  test("停机时等改动写完；写不进去也不会一直等，日志留下是哪些赛事", async () => {
+  test("停机时写不进去要让排空失败，日志留下是哪些赛事，不再重试", async () => {
     const { cup, a } = await playing();
     await arena.advance(0);
     arena.failWrites();
     await a.guess(102);
     arena.service.notifyShutdown();
-    const draining = arena.service.drainPendingWrites();
+    const draining = Promise.allSettled([arena.service.drainPendingWrites()]);
+    const fired = arena.fired;
     await arena.advance(3_000);
-    await draining;
+    expect(await draining).toMatchObject([{ status: "rejected" }]);
+    expect(arena.fired).toBe(fired);
     expect(arena.contexts.at(-1)).toEqual({ tournaments: [cup.id] });
     expect(arena.takeErrors().at(-1)).toBe("停机时还有赛事改动没写进数据库");
+  });
+
+  test("超过停机期限的写入即使后来失败也不再访问数据库", async () => {
+    const { cup, a } = await playing();
+    await arena.advance(0);
+    const gate = Promise.withResolvers<void>();
+    const save = spyOn(arena.store, "save").mockImplementation(() => gate.promise);
+    await a.guess(102);
+    arena.service.notifyShutdown();
+    const draining = Promise.allSettled([arena.service.drainPendingWrites()]);
+    await arena.advance(3_000);
+    const result = await draining;
+    expect(arena.contexts.at(-1)).toEqual({ tournaments: [cup.id] });
+    gate.reject(new Error("连接已关闭"));
+    await arena.advance(60_000);
+    arena.takeErrors();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject([{ status: "rejected" }]);
+  });
+
+  test("正常排空后立即取消停机期限计时器", async () => {
+    await playing();
+    arena.service.notifyShutdown();
+    await arena.service.drainPendingWrites();
+    const fired = arena.fired;
+    await arena.advance(60_000);
+    expect(arena.fired).toBe(fired);
   });
 });
 

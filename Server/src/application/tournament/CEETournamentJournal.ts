@@ -48,6 +48,7 @@ export interface CEETournamentJournalOptions {
 export class CEETournamentJournal {
   /** 只留着还有东西没写完的赛事。 */
   private readonly queues = new Map<string, Queue>();
+  private phase: "running" | "draining" | "closed" = "running";
 
   constructor(private readonly options: CEETournamentJournalOptions) {}
 
@@ -74,6 +75,7 @@ export class CEETournamentJournal {
   /** 等这个赛事写完；没写成就抛出原因，改动仍留在队列里。 */
   async settled(tournamentId: string): Promise<void> {
     for (let queue = this.queues.get(tournamentId); queue; queue = this.queues.get(tournamentId)) {
+      if (this.phase === "closed") throw new Error("赛事写入队列已经关闭");
       this.pump(tournamentId, queue);
       await queue.writing;
       if (queue.failures > 0) throw new Error("赛事改动没有写进数据库");
@@ -81,17 +83,26 @@ export class CEETournamentJournal {
   }
   /** 停机前最后写一次。写不进去的留下编号，不再重试。 */
   async drain(timeoutMs: number): Promise<void> {
-    const ids = [...this.queues.keys()];
-    const timeout = new Promise<void>((resolve) => this.options.setTimer(resolve, timeoutMs));
-    await Promise.race([Promise.allSettled(ids.map((id) => this.settled(id))), timeout]);
-    for (const queue of this.queues.values()) queue.cancelRetry?.();
-    if (this.queues.size > 0)
+    this.phase = "draining";
+    const timeout = Promise.withResolvers<void>();
+    const cancel = this.options.setTimer(timeout.resolve, timeoutMs);
+    try {
+      const writes = [...this.queues.keys()].map((id) => this.settled(id));
+      await Promise.race([Promise.allSettled(writes), timeout.promise]);
+    } finally {
+      this.phase = "closed";
+      cancel();
+    }
+    if (this.queues.size > 0) {
       this.options.logger?.error("停机时还有赛事改动没写进数据库", {
         tournaments: [...this.queues.keys()],
       });
+      throw new Error("停机时赛事写入没有完成");
+    }
   }
 
   private add(tournamentId: string, change: Partial<Pending>): void {
+    if (this.phase !== "running") throw new Error("赛事写入队列已停止接收改动");
     const known = this.queues.get(tournamentId);
     if (known) {
       known.pending = join(known.pending, change);
@@ -108,13 +119,14 @@ export class CEETournamentJournal {
     queueMicrotask(() => this.pump(tournamentId, queue));
   }
   private pump(tournamentId: string, queue: Queue): void {
-    if (queue.writing || this.queues.get(tournamentId) !== queue) return;
+    if (this.phase === "closed" || queue.writing || this.queues.get(tournamentId) !== queue) return;
     queue.cancelRetry?.();
     queue.cancelRetry = null;
     queue.writing = this.write(tournamentId, queue).finally(() => {
       queue.writing = null;
-      if (queue.failures > 0) this.retryLater(tournamentId, queue);
-      else if (queue.pending !== NOTHING) this.pump(tournamentId, queue);
+      if (queue.failures > 0) {
+        if (this.phase === "running") this.retryLater(tournamentId, queue);
+      } else if (queue.pending !== NOTHING) this.pump(tournamentId, queue);
       else this.queues.delete(tournamentId);
     });
   }
@@ -134,13 +146,15 @@ export class CEETournamentJournal {
       // 放回去，期间又有的接在后面。
       queue.pending = join(pending, queue.pending);
       queue.failures += 1;
-      logger?.error("赛事改动没写进数据库，稍后重试", {
+      const reason =
+        this.phase === "running" ? "赛事改动没写进数据库，稍后重试" : "停机时赛事写入失败";
+      logger?.error(reason, {
         tournamentId,
         failures: queue.failures,
         ...describeError(error),
       });
     }
-    if (wasFailing !== queue.failures > 0) onHealth(tournamentId);
+    if (this.phase === "running" && wasFailing !== queue.failures > 0) onHealth(tournamentId);
   }
   private retryLater(tournamentId: string, queue: Queue): void {
     const wait = Math.min(RETRY_MS * 2 ** (queue.failures - 1), MAX_RETRY_MS);
