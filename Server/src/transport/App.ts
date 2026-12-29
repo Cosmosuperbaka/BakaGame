@@ -197,6 +197,10 @@ export const createApp = ({
   const app = new Elysia({
     normalize: false,
     websocket: {
+      // Bun 在空闲超时（秒）前先发 Ping，给对端留出回 Pong 的时间。
+      // 由网络栈保活，玩家思考时无需发送业务命令或重新订阅房间。
+      idleTimeout: 32,
+      sendPings: true,
       // 部分 iOS WebKit 版本会在 permessage-deflate 协商后立即断开连接。
       // Bun 的协商配置是服务器级别，无法按 UA 稳定切换，因此全局关闭压缩。
       perMessageDeflate: false,

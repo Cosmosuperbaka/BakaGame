@@ -15,6 +15,7 @@
     "test:music:real": "bun test ./integration/NeteaseMusicProvider.integration.ts",
     "test:music:login": "bun test ./integration/NeteaseLogin.integration.ts",
     "test:integration:cee": "bun test ./integration/CEEOriginal.integration.ts",
+    "test:integration:ws": "bun --no-env-file test ./integration/WebSocketIdle.integration.ts",
     "test:coverage": "bun test --parallel=3 --no-isolate --max-concurrency=3 --coverage --coverage-reporter=lcov --coverage-dir=coverage && bun run scripts/CheckCoverage.ts",
     "test:ci": "node --test \"test/ci/*.mjs\"",
     "test:isolated-smoke": "bun run scripts/IsolatedSmoke.ts",
