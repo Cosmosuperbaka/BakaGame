@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import type { CEETournamentMatchView } from "@bakagame/shared";
+import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
 import type { DirectorGuessView } from "@/lib/tournament/CompactGuesses";
 import type { LiveLoss } from "@/lib/tournament/Live";
 import type { MatchName } from "@/lib/tournament/Locate";
@@ -52,11 +55,23 @@ export function CEETournamentBroadcast({
         </div>
       ) : null}
       <CEETournamentAnswer match={match} />
-      {guessView === "classic" || !match.question || match.question.hidden ? (
-        <CEETournamentGuesses match={match} following={replay} />
-      ) : (
-        <CEETournamentCompactGuesses match={match} mode={guessView} />
-      )}
+      <PresenceBoundary>
+        <AnimatePresence initial={false} mode="wait">
+          <motion.div
+            key={guessView === "classic" || !match.question || match.question.hidden ? "classic" : guessView}
+            variants={fadeSwap}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            {guessView === "classic" || !match.question || match.question.hidden ? (
+              <CEETournamentGuesses match={match} following={replay} />
+            ) : (
+              <CEETournamentCompactGuesses match={match} mode={guessView} />
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </PresenceBoundary>
     </div>
   );
   if (match.entrants.length > 2)

@@ -39,20 +39,24 @@ export function CEETournamentDesk({
   const directing = directorOnly || duties.includes("director") || crew !== null;
   return (
     <div className="cee-desk space-y-3">
-      {directorOnly ? null : <CEETournamentMotionCard match={match} />}
+      <CollapsibleRegion open={!directorOnly}>
+        <CEETournamentMotionCard match={match} />
+      </CollapsibleRegion>
       {judging || directing ? (
         <div className="overflow-hidden rounded-md border bg-panel">
           <XrayState on={match.xray && !result} />
-          <div className="divide-y">
-            {judging ? <CEETournamentRefereeDesk match={match} /> : null}
-            {directing ? (
+          <CollapsibleRegion open={judging}>
+            <CEETournamentRefereeDesk match={match} />
+          </CollapsibleRegion>
+          {directing ? (
+            <div className={judging ? "border-t" : undefined}>
               <CEETournamentDirectorDesk
                 match={match}
                 guessView={guessView}
                 onGuessViewChange={onGuessViewChange}
               />
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

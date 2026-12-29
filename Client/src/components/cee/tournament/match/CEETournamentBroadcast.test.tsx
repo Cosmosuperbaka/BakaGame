@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { expect, it } from "vitest";
@@ -149,21 +149,29 @@ it("X 光开着时裁判区与导播区都写明，关着或打完了不写", ()
   expect(on()).toBeNull();
 });
 
-it("切换为按队伍或按个人精简视角时渲染竖排猜测列", () => {
+it("切换为按队伍或按个人精简视角时渲染竖排猜测列", async () => {
   const match = matchScene("xray");
-  const { unmount } = render(
+  const { rerender } = render(
+    <MemoryRouter>
+      <CEETournamentBroadcast match={match} guessView="classic" />
+    </MemoryRouter>
+  );
+  expect(screen.getAllByRole("table").length).toBeGreaterThan(0);
+
+  rerender(
     <MemoryRouter>
       <CEETournamentBroadcast match={match} guessView="team" />
     </MemoryRouter>
   );
+  await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
   expect(document.querySelector("[data-compact-view='team']")).not.toBeNull();
-  expect(screen.queryByRole("table")).toBeNull();
-  unmount();
 
-  render(
+  rerender(
     <MemoryRouter>
       <CEETournamentBroadcast match={match} guessView="player" />
     </MemoryRouter>
   );
-  expect(document.querySelector("[data-compact-view='player']")).not.toBeNull();
+  await waitFor(() =>
+    expect(document.querySelector("[data-compact-view='player']")).not.toBeNull()
+  );
 });

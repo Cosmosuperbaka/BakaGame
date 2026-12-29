@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { FlaskConical, LogIn, Medal } from "lucide-react";
 import { useParams, useSearchParams } from "react-router";
 import type { CEETournamentMatchView } from "@bakagame/shared";
@@ -18,6 +19,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { DotSeparated } from "@/components/ui/DotSeparated";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
 import {
   parseDirectorGuessView,
   type DirectorGuessView,
@@ -90,11 +92,22 @@ function MatchBadge({ match }: { match: CEETournamentMatchView | null }) {
     Boolean(match.practice?.actions.switchRole) &&
     !match.duties.includes("referee") &&
     match.duties.includes("director");
+  const dutyText = directorOnly
+    ? "仅导播"
+    : match.duties.map((duty) => TOURNAMENT_DUTY_TEXT[duty]).join("、");
   const dutyBadge = match.duties.length ? (
     <Badge variant="subtle" className="shrink-0 font-ui max-sm:hidden">
-      {directorOnly
-        ? "仅导播"
-        : match.duties.map((duty) => TOURNAMENT_DUTY_TEXT[duty]).join("、")}
+      <AnimatePresence initial={false} mode="wait">
+        <motion.span
+          key={dutyText}
+          variants={fadeSwap}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+        >
+          {dutyText}
+        </motion.span>
+      </AnimatePresence>
     </Badge>
   ) : null;
   if (!match.practice) return dutyBadge;

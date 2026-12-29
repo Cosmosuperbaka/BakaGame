@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Check, Link2, RotateCcw, Users, X } from "lucide-react";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { protocolErrorCode } from "@bakagame/shared/values";
@@ -14,6 +15,7 @@ import { useCopyFeedback } from "@/hooks/UseCopyFeedback";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { isBakaClient } from "@/lib/BakaChannel";
+import { iconToggle } from "@/lib/motion/NamedMoves";
 import { siteOrigin } from "@/lib/SiteOrigin";
 import { tournamentMatchPath, tournamentPath } from "@/lib/tournament/Labels";
 import { emptyPracticeSeatIds, reportTournamentError } from "@/lib/tournament/Practice";
@@ -142,11 +144,22 @@ export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatc
             className="gap-1.5 px-2 text-muted-foreground"
             onClick={() => void share()}
           >
-            {copied ? (
-              <Check aria-hidden="true" className="text-success" />
-            ) : (
-              <Link2 aria-hidden="true" />
-            )}
+            <AnimatePresence initial={false} mode="wait">
+              <motion.span
+                key={copied ? "check" : "link"}
+                variants={iconToggle}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="inline-flex"
+              >
+                {copied ? (
+                  <Check aria-hidden="true" className="text-success" />
+                ) : (
+                  <Link2 aria-hidden="true" />
+                )}
+              </motion.span>
+            </AnimatePresence>
             <span aria-live="polite">{copied ? "已复制" : "复制链接"}</span>
           </Button>
           {practice.actions.manage ? (

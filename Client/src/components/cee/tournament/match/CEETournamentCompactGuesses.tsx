@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Check,
   Clock,
@@ -18,9 +20,23 @@ import {
 } from "@/components/cee/CEEComparison";
 import { CEECharacterImage } from "@/components/cee/CEECharacterImage";
 import { CEEGenderMark } from "@/components/cee/CEEGenderMark";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Badge } from "@/components/ui/Badge";
+import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { useScrollFade } from "@/hooks/UseScrollFade";
 import { useSecondsLeft } from "@/hooks/UseSecondsLeft";
+import { listContainer, listItem, skeletonFade } from "@/lib/motion/Choreography";
+import {
+  clueFlip,
+  clueFlipChip,
+  clueFlipFade,
+  clueFlipName,
+  clueFlipRow,
+  clueHammer,
+  clueHammerBar,
+  statusGlyphSwap,
+} from "@/lib/motion/NamedMoves";
+import { spring } from "@/lib/motion/Transitions";
 import {
   compactClueValues,
   directorGuessColumns,
@@ -66,19 +82,26 @@ function StatusChip({ status }: { status: CompactGuessColumn["status"] }) {
           ? Clock
           : null;
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-0.5 font-ui text-2xs",
-        status === "solved"
-          ? "text-success"
-          : status === "missed"
-            ? "text-destructive"
-            : "text-muted-foreground"
-      )}
-    >
-      {Icon ? <Icon aria-hidden="true" className="size-3 shrink-0" /> : null}
-      {TOURNAMENT_ENTRANT_STATUS_TEXT[status]}
-    </span>
+    <AnimatePresence initial={false} mode="wait">
+      <motion.span
+        key={status}
+        variants={statusGlyphSwap}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        className={cn(
+          "inline-flex items-center gap-0.5 font-ui text-2xs",
+          status === "solved"
+            ? "text-success"
+            : status === "missed"
+              ? "text-destructive"
+              : "text-muted-foreground"
+        )}
+      >
+        {Icon ? <Icon aria-hidden="true" className="size-3 shrink-0" /> : null}
+        {TOURNAMENT_ENTRANT_STATUS_TEXT[status]}
+      </motion.span>
+    </AnimatePresence>
   );
 }
 
@@ -104,14 +127,17 @@ function CompactGuessPortrait({ character }: { character: CompactGuessItem["gues
 function CompactValueChip({
   field,
   data,
+  flip,
 }: {
   field: CEEValueField;
   data: ReturnType<typeof compactClueValues>[number]["data"];
+  flip: boolean;
 }) {
   const { label, icon: Icon, tone } = CEE_COMPARISON[data.comparison];
   const missing = data.value === "" || data.value === "?" || data.value === CEE_UNKNOWN_NUMBER;
   return (
-    <span
+    <motion.span
+      variants={flip ? clueFlipChip : undefined}
       title={`${CEE_FIELD_LABEL[field]}：${label}`}
       className={cn(
         "inline-flex h-5 items-center gap-0.5 rounded border px-1 text-2xs tabular-nums",
@@ -124,7 +150,7 @@ function CompactValueChip({
         <span>{missing ? "未知" : data.value}</span>
       )}
       <Icon className="size-3 shrink-0" role="img" aria-label={label} />
-    </span>
+    </motion.span>
   );
 }
 
@@ -132,15 +158,22 @@ function CompactGuessClues({
   guess,
   allowedFields,
   showTags,
+  fresh,
 }: {
   guess: CompactGuessItem["guess"];
   allowedFields: readonly CEEValueField[];
   showTags: boolean;
+  fresh: boolean;
 }) {
   const { feedback } = guess;
   if (!feedback) {
     return guess.banned ? (
-      <p className="mt-1 text-2xs text-muted-foreground">已锁系列，不给线索</p>
+      <motion.p
+        variants={fresh ? clueFlipFade : undefined}
+        className="mt-1 text-2xs text-muted-foreground"
+      >
+        已锁系列，不给线索
+      </motion.p>
     ) : null;
   }
   const matchedTags = showTags ? feedback.tags.filter((tag) => tag.matched && !tag.hidden) : [];
@@ -150,12 +183,12 @@ function CompactGuessClues({
       {allowedFields.length ? (
         <div className="flex flex-wrap gap-1">
           {compactClueValues(feedback, allowedFields).map(({ field, data }) => (
-            <CompactValueChip key={field} field={field} data={data} />
+            <CompactValueChip key={field} field={field} data={data} flip={fresh} />
           ))}
         </div>
       ) : null}
       {matchedTags.length || sharedCount ? (
-        <div className="flex flex-wrap gap-1">
+        <motion.div variants={fresh ? clueFlipFade : undefined} className="flex flex-wrap gap-1">
           {matchedTags.map((tag, index) => (
             <Badge key={`${tag.kind}:${index}`} size="sm" variant="matched">
               {tag.text}
@@ -167,7 +200,7 @@ function CompactGuessClues({
               共同 {sharedCount}
             </Badge>
           ) : null}
-        </div>
+        </motion.div>
       ) : null}
     </div>
   );
@@ -178,11 +211,13 @@ function CompactGuessCard({
   allowedFields,
   showTags,
   showActor,
+  fresh,
 }: {
   item: CompactGuessItem;
   allowedFields: readonly CEEValueField[];
   showTags: boolean;
   showActor: boolean;
+  fresh: boolean;
 }) {
   const { character } = guess;
   const title = character ? character.nameCn || character.name : "暂不公开";
@@ -190,16 +225,30 @@ function CompactGuessCard({
   const OutcomeIcon = guess.correct ? Check : Lightbulb;
 
   return (
-    <li
+    <motion.li
+      layout="position"
+      transition={clueFlip.push}
+      variants={fresh ? clueFlipRow : undefined}
+      initial={fresh ? "initial" : false}
+      animate="animate"
+      custom={guess.correct}
       className={cn(
         "relative overflow-hidden rounded-md border bg-card p-2 text-xs",
         guess.correct && "border-success/50"
       )}
     >
       {guess.correct ? (
-        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-success" />
+        <motion.span
+          aria-hidden="true"
+          {...(fresh ? clueHammerBar : {})}
+          style={{ originY: 0 }}
+          className="absolute inset-y-0 left-0 w-[3px] bg-success"
+        />
       ) : null}
-      <div className="flex items-start gap-2">
+      <motion.div
+        variants={fresh ? clueFlipName : undefined}
+        className="flex items-start gap-2"
+      >
         <CompactGuessPortrait character={character} />
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex items-baseline justify-between gap-1.5">
@@ -218,7 +267,8 @@ function CompactGuessCard({
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs text-muted-foreground">
             {showActor ? <span className="truncate">{guess.playerName}</span> : null}
             {mark ? (
-              <span
+              <motion.span
+                {...(fresh && guess.correct ? clueHammer : {})}
                 className={cn(
                   "inline-flex items-center gap-0.5 font-medium",
                   guess.correct ? "text-success" : "text-warning"
@@ -226,13 +276,18 @@ function CompactGuessCard({
               >
                 <OutcomeIcon aria-hidden="true" className="size-3 shrink-0" />
                 {mark}
-              </span>
+              </motion.span>
             ) : null}
           </div>
         </div>
-      </div>
-      <CompactGuessClues guess={guess} allowedFields={allowedFields} showTags={showTags} />
-    </li>
+      </motion.div>
+      <CompactGuessClues
+        guess={guess}
+        allowedFields={allowedFields}
+        showTags={showTags}
+        fresh={fresh}
+      />
+    </motion.li>
   );
 }
 
@@ -244,6 +299,7 @@ function CompactColumn({
   showTags,
   showActor,
   screen,
+  isFresh,
 }: {
   column: CompactGuessColumn;
   mode: "team" | "player";
@@ -252,10 +308,14 @@ function CompactColumn({
   showTags: boolean;
   showActor: boolean;
   screen: boolean;
+  isFresh: (guess: CompactGuessItem["guess"]) => boolean;
 }) {
   const [, scrollRef] = useScrollFade<HTMLDivElement>("y");
   return (
-    <section
+    <motion.section
+      variants={listItem}
+      layout="position"
+      transition={{ layout: spring.settle }}
       aria-label={`${column.label}的猜测`}
       className={cn(
         "flex min-w-0 flex-col rounded-md border bg-panel",
@@ -267,7 +327,7 @@ function CompactColumn({
           <h3 className="min-w-0 truncate font-serif text-sm font-semibold">{column.label}</h3>
           {mode === "team" && column.score !== null ? (
             <span className="shrink-0 font-serif text-base leading-none font-semibold tabular-nums">
-              {column.score}
+              <AnimatedNumber value={column.score} />
             </span>
           ) : column.online === false ? (
             <span className="inline-flex shrink-0 items-center gap-0.5 font-ui text-2xs text-warning">
@@ -300,39 +360,54 @@ function CompactColumn({
           screen && "min-h-0 flex-1 overflow-y-auto"
         )}
       >
-        {column.guesses.length ? (
-          <ul className="space-y-1.5">
-            {column.guesses.map((item) => (
-              <CompactGuessCard
-                key={item.guess.id}
-                item={item}
-                allowedFields={allowedFields}
-                showTags={showTags}
-                showActor={showActor}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="py-4 text-center text-2xs text-muted-foreground">还没有猜</p>
-        )}
+        <div className="relative grid">
+          <AnimatePresence initial={false} mode="popLayout">
+            {column.guesses.length ? (
+              <ul key="list" className="space-y-1.5 [grid-area:1/1]">
+                {column.guesses.map((item) => (
+                  <CompactGuessCard
+                    key={item.guess.id}
+                    item={item}
+                    allowedFields={allowedFields}
+                    showTags={showTags}
+                    showActor={showActor}
+                    fresh={isFresh(item.guess)}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <motion.p
+                key="empty"
+                exit={skeletonFade.exit}
+                className="py-4 text-center text-2xs text-muted-foreground [grid-area:1/1]"
+              >
+                还没有猜
+              </motion.p>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
-    </section>
+    </motion.section>
   );
 }
 
-/**
- * 类似 CCB 的竖排精简猜测视角：按队伍或按个人分列横向排开，每列内最新猜测在上。
- */
-export function CEETournamentCompactGuesses({
+function CompactGuessesBoard({
   match,
   mode,
-  screen = false,
+  screen,
 }: {
   match: CEETournamentMatchView;
   mode: "team" | "player";
-  screen?: boolean;
+  screen: boolean;
 }) {
   const [, scrollRef] = useScrollFade<HTMLDivElement>("x");
+  const reducedMotion = useReducedMotion();
+  const [seenAtMount] = useState(
+    () => new Set((match.question?.guesses ?? []).map((guess) => guess.id))
+  );
+  const isFresh = (guess: CompactGuessItem["guess"]) =>
+    !reducedMotion && !seenAtMount.has(guess.id);
+
   const columns = directorGuessColumns(match, mode);
   const { fields, tags } = clueColumns(match.rules.clues);
   const showActor = mode === "team" && hasTeamSeats(match);
@@ -348,31 +423,60 @@ export function CEETournamentCompactGuesses({
         crowded ? "overflow-x-auto pb-1" : "overflow-x-visible"
       )}
     >
-      <div
-        className={cn(
-          "cee-compact-grid grid gap-2.5",
-          crowded && "cee-compact-grid-scroll",
-          screen && "h-full min-h-0"
-        )}
-        style={
-          {
-            "--cee-compact-cols": Math.max(1, columns.length),
-          } as React.CSSProperties
-        }
-      >
-        {columns.map((column) => (
-          <CompactColumn
-            key={column.key}
-            column={column}
-            mode={mode}
-            maxAttempts={match.rules.settings.maxAttempts}
-            allowedFields={fields}
-            showTags={tags}
-            showActor={showActor}
-            screen={screen}
-          />
-        ))}
-      </div>
+      <PresenceBoundary>
+        <motion.div
+          variants={listContainer(columns.length)}
+          initial="initial"
+          animate="animate"
+          className={cn(
+            "cee-compact-grid grid gap-2.5",
+            crowded && "cee-compact-grid-scroll",
+            screen && "h-full min-h-0"
+          )}
+          style={
+            {
+              "--cee-compact-cols": Math.max(1, columns.length),
+            } as React.CSSProperties
+          }
+        >
+          {columns.map((column) => (
+            <CompactColumn
+              key={column.key}
+              column={column}
+              mode={mode}
+              maxAttempts={match.rules.settings.maxAttempts}
+              allowedFields={fields}
+              showTags={tags}
+              showActor={showActor}
+              screen={screen}
+              isFresh={isFresh}
+            />
+          ))}
+        </motion.div>
+      </PresenceBoundary>
     </div>
+  );
+}
+
+/**
+ * 类似 CCB 的竖排精简猜测视角：按队伍或按个人分列横向排开，每列内最新猜测在上。
+ * 换题时重置已见集合；实时新到的猜测沿用与作答表一致的翻牌与落锤动效，减弱动效下直接落位。
+ */
+export function CEETournamentCompactGuesses({
+  match,
+  mode,
+  screen = false,
+}: {
+  match: CEETournamentMatchView;
+  mode: "team" | "player";
+  screen?: boolean;
+}) {
+  return (
+    <CompactGuessesBoard
+      key={match.question?.number ?? 0}
+      match={match}
+      mode={mode}
+      screen={screen}
+    />
   );
 }
