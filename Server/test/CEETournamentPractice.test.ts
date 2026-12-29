@@ -58,6 +58,49 @@ const fill = async (client: ArenaClient) => {
 };
 const single = withScoring({ win: { mode: "questions", count: 1 } });
 
+test("自主练习不依赖正式赛程，指定人数、局数与带分，拒绝越界阵容和名次线", async () => {
+  const cup = await openCup(setup(), { stages: () => [] });
+  const { owner } = cup;
+  const custom = {
+    title: "  自主练习  ",
+    bestOf: 3 as const,
+    rules: tournamentRules({ settings: { maxAttempts: 4, nonstopMode: false } }),
+    sides: [
+      { name: "甲", size: 2, headStart: 4 },
+      { name: "乙", size: 1, headStart: 0 },
+    ],
+    pauseWithoutDirector: false,
+  };
+  const invalid = (changes: Partial<typeof custom> & { cuts?: number[] }) =>
+    owner.code("cee.tournament.practiceCreate", {
+      ...cupTarget(cup),
+      source: { custom: { ...custom, ...changes } },
+    });
+  expect(await invalid({ cuts: [2] })).toBe("INVALID_SETTINGS");
+  expect(
+    await invalid({ sides: custom.sides.map((side) => ({ ...side, size: LIMITS.seatsPerMatch })) })
+  ).toBe("INVALID_LINEUP");
+  expect(await invalid({ sides: custom.sides.map((side) => ({ ...side, name: "同名" })) })).toBe(
+    "INVALID_NAME"
+  );
+  expect(await invalid({ sides: [...custom.sides, { name: "丙", size: 1, headStart: 0 }] })).toBe(
+    "INVALID_SETTINGS"
+  );
+  const before = structuredClone(owner.tournament);
+  await enter(cup, { custom });
+  expect(owner.match).toMatchObject({
+    title: "自主练习",
+    board: { bestOf: 3, cuts: [1] },
+    practice: { capacity: 3, occupied: 0, source: { matchId: null, nodeId: null } },
+    rules: { settings: { maxAttempts: 4, nonstopMode: false } },
+  });
+  expect(owner.match!.board.rows.map(({ score }) => score)).toEqual([4, 0]);
+  await fill(owner);
+  await owner.start();
+  expect(owner.match!.question).not.toBeNull();
+  expect(owner.tournament).toEqual(before);
+});
+
 test("只有创建者、管理员、任意裁判与站点管理员能开房，名单外不发列表，封禁与 Agent 在入口拒绝", async () => {
   const cup = await openCup(setup(), { referees: 2, directors: 1 });
   const { owner, referees, directors, teams } = cup;
@@ -268,6 +311,23 @@ test("已安排的场次用指定名单和三层规则，忽略开赛时间；�
       rules: { clues: ["popularity"] },
     },
   });
+  const stage = await owner.send("cee.tournament.practiceTemplate", {
+    ...cupTarget(cup),
+    source: { stageId: "a" },
+  });
+  expect(stage.setup.rules).toMatchObject({ clues: ["year"], scoring: { exactPoints: 7 } });
+  const preview = { ...cupTarget(cup), source: { matchId } };
+  const { setup: values } = await owner.send("cee.tournament.practiceTemplate", preview);
+  expect(values).toMatchObject({
+    bestOf: 3,
+    title: "主办方定的场名",
+    rules: { clues: ["popularity"], scoring: { exactPoints: 7 } },
+  });
+  expect(values.sides.map(({ size }) => size)).toEqual([1, 1]);
+  expect(await arena.web("旁观").code("cee.tournament.practiceTemplate", preview)).toBe(
+    "FORBIDDEN"
+  );
+  expect(owner.self!.practices).toEqual([]);
   await enter(cup);
   expect(owner.self!.practices[0]!.source.title).toBe("主办方定的场名");
   expect(owner.match).toMatchObject({

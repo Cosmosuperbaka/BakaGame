@@ -19,6 +19,8 @@ import {
   CEETournamentLiveDrawSchema,
   CEETournamentMatchDraftSchema,
   CEETournamentMatchRulesSchema,
+  CEETournamentPracticeSetupSchema,
+  type CEETournamentPracticeSetup,
   CEETournamentQuestionNumberSchema,
   CEETournamentRankingSchema,
   CEETournamentRosterEntrySchema,
@@ -79,6 +81,10 @@ const catalogId = integer(1, 2147483647);
 const keyword = t.Object({ keyword: text(80) }, strict);
 const tournament = { tournamentId: id };
 const match = { tournamentId: id, matchId: id };
+const practiceSources = [
+  t.Object({ nodeId: id, title: CEETournamentMatchDraftSchema.properties.title }, strict),
+  t.Object({ matchId: id }, strict),
+] as const;
 const round = {
   tournamentId: id,
   stageId: CEETournamentStageIdSchema,
@@ -247,13 +253,24 @@ export const CEETournamentPayloadSchemas = {
   ),
   "cee.tournament.matchExtend": t.Object({ ...match, endAt: CEETournamentTimestampSchema }, strict),
 
-  /** 只建房，凭回执里的对局编号用 matchOpen 进入。场次名不带阶段，已安排时以正式对局为准。 */
+  /** 读取有效数值供自主设置逐项复制，已开打的对局使用开局快照。 */
+  "cee.tournament.practiceTemplate": t.Object(
+    {
+      ...tournament,
+      source: t.Union([
+        ...practiceSources,
+        t.Object({ stageId: CEETournamentStageIdSchema }, strict),
+      ]),
+    },
+    strict
+  ),
+  /** 只建房，凭回执里的对局编号用 matchOpen 进入。 */
   "cee.tournament.practiceCreate": t.Object(
     {
       ...tournament,
       source: t.Union([
-        t.Object({ nodeId: id, title: CEETournamentMatchDraftSchema.properties.title }, strict),
-        t.Object({ matchId: id }, strict),
+        ...practiceSources,
+        t.Object({ custom: CEETournamentPracticeSetupSchema }, strict),
       ]),
     },
     strict
@@ -328,6 +345,7 @@ interface CEETournamentResponses {
   "cee.tournament.inviteCreate": { codes: string[] };
   "cee.tournament.matchCreate": { matchIds: string[] };
   "cee.tournament.practiceCreate": { matchId: string };
+  "cee.tournament.practiceTemplate": { setup: CEETournamentPracticeSetup };
   /** 立即执行了，还是要等其他裁判同意。 */
   "cee.tournament.ruling": { pending: boolean };
   /** 一题都没结算过为 null。 */

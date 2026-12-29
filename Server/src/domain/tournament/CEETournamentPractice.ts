@@ -4,10 +4,12 @@ import type {
   CEETournamentNode,
   CEETournamentPayload,
   CEETournamentPracticeEntry,
+  CEETournamentPracticeSetup,
   CEETournamentSlot,
 } from "../../shared/CEETournament";
 import { AppError } from "../Errors";
-import { cleanCEETournamentRules } from "./CEETournamentDirectory";
+import { CEE_TOURNAMENT_LIMITS as LIMITS, ceeTournamentCutsOf } from "../../shared/CEETournament";
+import { cleanCEETournamentName, cleanCEETournamentRules } from "./CEETournamentDirectory";
 import {
   ceeTournamentFormatOf,
   ceeTournamentLineupOf,
@@ -122,7 +124,39 @@ function pending(
   };
 }
 
+function customTemplate(setup: CEETournamentPracticeSetup): Template {
+  const title = cleanCEETournamentMatchTitle(setup.title);
+  const { sides, bestOf, pauseWithoutDirector } = setup;
+  if (sides.reduce((total, side) => total + side.size, 0) > LIMITS.seatsPerMatch)
+    throw new AppError("INVALID_LINEUP", "练习房的总席位数超过上限");
+  if (sides.length > 2 && bestOf !== 1)
+    throw new AppError("INVALID_SETTINGS", "多方混战只能打一局");
+  const cuts = setup.cuts ?? [1];
+  if (cuts.some((rank) => rank >= sides.length) || (sides.length === 2 && !cuts.includes(1)))
+    throw new AppError("INVALID_SETTINGS", "练习房的名次线与参赛方数量不符");
+  const entrants = sides.map(({ name, headStart }, index) => ({
+    id: `side${index + 1}`,
+    name: cleanCEETournamentName(name, "参赛方名称", LIMITS.labelLength),
+    ...(headStart ? { headStart } : {}),
+  }));
+  if (new Set(entrants.map(({ name }) => name)).size !== entrants.length)
+    throw new AppError("INVALID_NAME", "练习房的参赛方名称不能重复");
+  return {
+    source: { nodeId: null, matchId: null, title, stageName: null, exhibition: false },
+    frozen: {
+      entrants,
+      seats: [],
+      rules: setup.rules,
+      bestOf,
+      cuts: [...cuts].sort((a, b) => a - b),
+    },
+    pauseWithoutDirector,
+    placeholders: new Map(entrants.map(({ id }, index) => [id, sides[index]!.size])),
+  };
+}
+
 function resolve(record: CEETournamentRecord, source: Source): Template {
+  if ("custom" in source) return customTemplate(source.custom);
   if ("matchId" in source)
     return scheduled(record, requireCEETournamentMatch(record, source.matchId));
   for (const state of ceeTournamentScheduleOf(record).stages) {
@@ -133,6 +167,50 @@ function resolve(record: CEETournamentRecord, source: Source): Template {
         : pending(record, state, node, cleanCEETournamentMatchTitle(source.title));
   }
   throw new AppError("NODE_NOT_FOUND", "赛程已经变化，请重新选择要模拟的场次");
+}
+
+/** 阶段提供通用打法；带分和阵容取决于具体场次，复制场次时才取。 */
+function stageSetup(record: CEETournamentRecord, stageId: string): CEETournamentPracticeSetup {
+  const stage = record.stages.find(({ id }) => id === stageId);
+  if (!stage) throw new AppError("STAGE_NOT_FOUND", "这个阶段已不存在");
+  const { format } = stage;
+  const size = format.kind === "split" ? 2 : format.size;
+  const cut =
+    format.kind === "swiss" ? format : "keep" in format ? { up: format.keep, down: 0 } : null;
+  return {
+    title: stage.name,
+    rules: cleanCEETournamentRules({ ...record.rules, ...stage.rules }),
+    bestOf: size === 2 && "bestOf" in format ? format.bestOf : 1,
+    sides: Array.from({ length: size }, (_, index) => ({
+      name: `第${index + 1}方`,
+      size: 1,
+      headStart: 0,
+    })),
+    cuts: ceeTournamentCutsOf(cut, size),
+    pauseWithoutDirector: false,
+  };
+}
+
+export function ceeTournamentPracticeSetupOf(
+  record: CEETournamentRecord,
+  source: CEETournamentPayload<"cee.tournament.practiceTemplate">["source"]
+): CEETournamentPracticeSetup {
+  if ("stageId" in source) return stageSetup(record, source.stageId);
+  const template = resolve(record, source);
+  const { frozen, pauseWithoutDirector } = template;
+  const seats = practiceLineup(template);
+  return {
+    title: template.source.title,
+    rules: cleanCEETournamentRules(frozen.rules),
+    bestOf: frozen.bestOf,
+    cuts: frozen.cuts,
+    sides: frozen.entrants.map(({ id, name, headStart }) => ({
+      name,
+      size: seats.filter(({ entrantId }) => entrantId === id).length,
+      headStart: headStart ?? 0,
+    })),
+    pauseWithoutDirector,
+  };
 }
 
 /** 还没定下队伍时，队伍人数一致就照抄，否则留一席。席位另编号，不把原选手绑定到练习房。 */
@@ -159,6 +237,8 @@ export function snapshotCEETournamentPractice(
   const { source, pauseWithoutDirector } = template;
   const frozen = { ...template.frozen, rules: cleanCEETournamentRules(template.frozen.rules) };
   const seats = practiceLineup(template);
+  if (seats.length > LIMITS.seatsPerMatch)
+    throw new AppError("INVALID_LINEUP", "练习房的总席位数超过上限");
   const sides = frozen.entrants.map(({ id, name }) => ({
     name,
     memberIds: seats.filter((seat) => seat.entrantId === id).map((seat) => seat.memberId),

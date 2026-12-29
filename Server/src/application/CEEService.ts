@@ -88,7 +88,13 @@ const textFieldsOf = (message: CEEClientMessage): string[] => {
       return message.payload.matches.flatMap(({ match }) => matchTextsOf(match));
     case "cee.tournament.matchUpdate":
       return matchTextsOf(message.payload.match);
-    case "cee.tournament.practiceCreate":
+    case "cee.tournament.practiceCreate": {
+      const { source } = message.payload;
+      if ("custom" in source)
+        return [source.custom.title, ...source.custom.sides.map(({ name }) => name)];
+      return "nodeId" in source ? [source.title] : [];
+    }
+    case "cee.tournament.practiceTemplate":
       return "nodeId" in message.payload.source ? [message.payload.source.title] : [];
     case "cee.tournament.matchAward":
       return [message.payload.note];

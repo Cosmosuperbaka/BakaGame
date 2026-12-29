@@ -61,6 +61,7 @@ import {
   withdrawFromCEETournament,
 } from "../../domain/tournament/CEETournamentRoster";
 import { changeCEETournamentStars } from "../../domain/tournament/CEETournamentStars";
+import { ceeTournamentPracticeSetupOf } from "../../domain/tournament/CEETournamentPractice";
 import {
   betCEETournament,
   blankCEETournamentWallet,
@@ -555,14 +556,16 @@ export class CEETournamentService {
       }),
 
     // ---------- 练习房 ----------
+    "cee.tournament.practiceTemplate": async (watch, { tournamentId, source }) => {
+      this.requireViewQuota(watch);
+      const { record } = await this.practiceParent(watch, tournamentId);
+      return { setup: ceeTournamentPracticeSetupOf(record, source) };
+    },
     "cee.tournament.practiceCreate": async (watch, { tournamentId, source }) => {
-      await this.identify(watch, 0);
+      const parent = await this.practiceParent(watch, tournamentId);
       const { name } = requireIdentity(watch);
-      const parent = exceptChronicle(await this.acquire(watch, tournamentId));
       const { record } = parent;
       const visitor = ceeTournamentVisitorOf(watch);
-      if (!canCreateCEETournamentPractice(record, accessCEETournament(record, visitor)))
-        throw new AppError("FORBIDDEN", "只有赛事管理员和裁判可以开练习房");
       const label = ceeTournamentMemberOf(record, visitor)?.label ?? name;
       return { matchId: this.engine.createPractice(parent, requireAccount(watch), label, source) };
     },
@@ -796,6 +799,21 @@ export class CEETournamentService {
   }
 
   // ==================== 对局命令 ====================
+
+  private async practiceParent(watch: CEETournamentWatch, tournamentId: string) {
+    await this.identify(watch, 0);
+    requireIdentity(watch);
+    const parent = exceptChronicle(await this.acquire(watch, tournamentId));
+    const { record } = parent;
+    if (
+      !canCreateCEETournamentPractice(
+        record,
+        accessCEETournament(record, ceeTournamentVisitorOf(watch))
+      )
+    )
+      throw new AppError("FORBIDDEN", "只有赛事管理员和裁判可以开练习房");
+    return parent;
+  }
 
   private async currentPractice(watch: CEETournamentWatch, matchId: string) {
     const open = watch.match;

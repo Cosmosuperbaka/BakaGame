@@ -10,6 +10,7 @@ import {
   CEE_TOURNAMENT_STATE_EVENT,
   type CEETournamentCommand,
   type CEETournamentPayload,
+  type CEETournamentPracticeSetup,
 } from "../src/shared/CEETournament";
 import { accountWithLookup, createSocketCollector, startTestServer } from "./support/AppServer";
 import { createArenaData, ORGANIZER } from "./support/CEETournamentArena";
@@ -251,6 +252,15 @@ test("练习房通过同表校验和原对局通道：拒绝混填来源，网�
   );
   const source = { matchId };
   const web = await connect("visitor");
+  const preview = await owner.send("cee.tournament.practiceTemplate", { tournamentId, source });
+  const { setup } = preview.payload as { setup: CEETournamentPracticeSetup };
+  const build = (custom: CEETournamentPracticeSetup) =>
+    owner.send("cee.tournament.practiceCreate", { tournamentId, source: { custom } });
+  const forged = { ...setup, answer: 101 };
+  expect((await build(forged)).error?.code).toBe("INVALID_MESSAGE");
+  const created = await build(setup);
+  expect(created.error).toBeUndefined();
+  expect(created.payload).toHaveProperty("matchId");
   expect(
     (await web.send("cee.tournament.practiceCreate", { tournamentId, source })).error?.code
   ).toBe("FORBIDDEN");

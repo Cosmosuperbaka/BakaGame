@@ -333,6 +333,31 @@ export const CEETournamentMatchDraftSchema = t.Object(
 );
 export type CEETournamentMatchDraft = Static<typeof CEETournamentMatchDraftSchema>;
 
+/** 自定练习只描述打法与空席位，不接受正式赛的成员编号、赛果或其他运行状态。 */
+export const CEETournamentPracticeSetupSchema = t.Object(
+  {
+    title: text(LIMITS.titleLength),
+    rules: CEETournamentMatchRulesSchema,
+    bestOf,
+    sides: t.Array(
+      t.Object(
+        {
+          name: text(LIMITS.labelLength),
+          size: integer(1, LIMITS.seatsPerMatch),
+          headStart: integer(0, LIMITS.points),
+        },
+        strict
+      ),
+      { minItems: 2, maxItems: LIMITS.entrants }
+    ),
+    /** 必须分出先后的名次线，未指定时只分出第一名。 */
+    cuts: t.Optional(t.Array(place, { uniqueItems: true, maxItems: LIMITS.entrants })),
+    pauseWithoutDirector: t.Boolean(),
+  },
+  strict
+);
+export type CEETournamentPracticeSetup = Static<typeof CEETournamentPracticeSetupSchema>;
+
 /** 这一场由谁执裁、谁导播；null 为名单上的都可以。打到一半也能换。 */
 export const CEETournamentCrewSchema = t.Object(
   {
