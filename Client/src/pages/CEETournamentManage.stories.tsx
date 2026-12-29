@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import type {
   CEETournamentMemberView,
   CEETournamentStar,
@@ -9,6 +9,7 @@ import type { TournamentManagePart } from "@/lib/tournament/Labels";
 import { tournamentPageScene } from "@/stories/CEETournamentPageScene";
 import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
 import { panelScene, type TournamentMoment } from "@/stories/fixtures/CEETournament";
+import { dropFocus, findDialog } from "@/stories/PlayHelpers";
 import { presetCEE } from "@/stories/StorePresets";
 import CEETournamentPage from "./CEETournamentPage";
 
@@ -78,7 +79,7 @@ export const 信息: Story = manage("signup", "info");
 export const 信息已开打: Story = manage("playoffs", "info");
 
 export const 对局: Story = manage("playoffs", "matches");
-export const 对局可开练习房: Story = {
+export const 对局与训练房入口: Story = {
   ...对局,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -88,13 +89,14 @@ export const 对局可开练习房: Story = {
     // 统一从赛事页首唯一「训练房」入口打开，并验证自定义设置的单值复制控件可用。
     const entry = await canvas.findByRole("button", { name: "训练房" }, { timeout: 10_000 });
     await userEvent.click(entry);
-    const dialog = within(await screen.findByRole("dialog", { name: "创建训练房" }));
+    const dialog = await findDialog("创建训练房");
     await userEvent.click(
       within(dialog.getByRole("radiogroup", { name: "训练房创建方式" })).getByRole("radio", {
         name: "自定义设置",
       })
     );
     await dialog.findByRole("combobox", { name: "模板复制项" });
+    dropFocus();
   },
 };
 export const 对局待安排: Story = manage("playoffs", "matches", { query: "?show=ready" });
