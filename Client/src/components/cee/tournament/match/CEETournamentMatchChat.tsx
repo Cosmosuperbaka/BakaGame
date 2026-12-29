@@ -193,16 +193,24 @@ function toCommonMessages(messages: readonly CEETournamentChatMessage[]): ChatMe
   }));
 }
 
+export type TournamentChatSendHandler = (payload: {
+  matchId: string;
+  channel: TournamentChatChannel;
+  text: string;
+}) => Promise<void>;
+
 function MatchChatBody({
   match,
   selfMemberId,
   draft,
   setDraft,
+  onSend,
 }: {
   match: CEETournamentMatchView;
   selfMemberId: string | null;
   draft: TournamentChatDraft;
   setDraft: Dispatch<SetStateAction<TournamentChatDraft>>;
+  onSend?: TournamentChatSendHandler;
 }) {
   const { messages, channel } = match.chat;
   const scope = chatScopeDescriptor(match);
@@ -251,12 +259,17 @@ function MatchChatBody({
     async (raw: string) => {
       const targetChannel = draft.composedChannel ?? channel;
       if (!targetChannel) return;
+      const payload = {
+        matchId: match.id,
+        channel: targetChannel,
+        text: raw,
+      };
       try {
-        await send("cee.tournament.chat", {
-          matchId: match.id,
-          channel: targetChannel,
-          text: raw,
-        });
+        if (onSend) {
+          await onSend(payload);
+        } else {
+          await send("cee.tournament.chat", payload);
+        }
       } catch (error) {
         if (protocolErrorCode(error) === "INVALID_PHASE") {
           recalledChannelsRef.current.set(raw, targetChannel);
@@ -264,7 +277,7 @@ function MatchChatBody({
         throw error;
       }
     },
-    [channel, draft.composedChannel, match.id]
+    [channel, draft.composedChannel, match.id, onSend]
   );
 
   const { thrown, capsuleRef, handoff, handoffId, finishRecall, handleSend } = useChatSend({
@@ -410,9 +423,11 @@ function MatchChatBody({
 function MatchChatShell({
   match,
   selfMemberId,
+  onSend,
 }: {
   match: CEETournamentMatchView;
   selfMemberId: string | null;
+  onSend?: TournamentChatSendHandler;
 }) {
   const scope = chatScopeDescriptor(match);
   const { messages, channel } = match.chat;
@@ -501,6 +516,7 @@ function MatchChatShell({
           selfMemberId={selfMemberId}
           draft={draft}
           setDraft={setDraft}
+          onSend={onSend}
         />
       </CollapsibleRegion>
     </section>
@@ -515,9 +531,13 @@ function MatchChatShell({
 export function CEETournamentMatchChat({
   match,
   selfMemberId = null,
+  onSend,
 }: {
   match: CEETournamentMatchView;
   selfMemberId?: string | null;
+  onSend?: TournamentChatSendHandler;
 }) {
-  return <MatchChatShell key={match.id} match={match} selfMemberId={selfMemberId} />;
+  return (
+    <MatchChatShell key={match.id} match={match} selfMemberId={selfMemberId} onSend={onSend} />
+  );
 }

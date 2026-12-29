@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 import { replayScene } from "@/stories/fixtures/CEETournament";
 import { CEETournamentReplayTheater } from "./CEETournamentReplayTheater";
 
@@ -81,4 +82,48 @@ export const Loading: Story = {
 export const Failed: Story = {
   name: "读取失败",
   args: { read: () => Promise.reject(new Error("对局记录暂时读不出来，请稍后再试")) },
+};
+export const NoChatLeak: Story = {
+  name: "回放不显示聊天",
+  args: {
+    log: {
+      ...duel.log,
+      match: {
+        ...duel.log.match,
+        chat: {
+          channel: "all",
+          messages: [
+            {
+              id: "replay-secret",
+              createdAt: Date.now(),
+              channel: "team",
+              memberId: "p1",
+              label: "选手甲",
+              role: "player",
+              entrantId: duel.log.match.entrants[0]!.id,
+              text: "绝密回放队聊",
+            },
+            {
+              id: "replay-pub",
+              createdAt: Date.now(),
+              channel: "all",
+              memberId: "r1",
+              label: "小岚",
+              role: "referee",
+              entrantId: null,
+              text: "全场回放公告",
+            },
+          ],
+        },
+      },
+    },
+    start: { chapter: 1, step: 5, playing: false },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("region", { name: "比分" });
+    await expect(canvas.queryByRole("region", { name: "对局聊天" })).toBeNull();
+    await expect(canvas.queryByText("绝密回放队聊")).toBeNull();
+    await expect(canvas.queryByText("全场回放公告")).toBeNull();
+  },
 };

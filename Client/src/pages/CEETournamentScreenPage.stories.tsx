@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { tournamentScreenPath } from "@/lib/tournament/Labels";
 import {
@@ -80,3 +81,41 @@ export const 十六人混战还没开打: Story = showing("clock", (match) => {
     },
   };
 });
+/** 即使视图带队聊与全场聊天数据，对外直播画面也绝不显示聊天内容。 */
+export const 带聊天数据的大屏: Story = {
+  ...showing("xray", (match) => ({
+    ...match,
+    chat: {
+      channel: "all",
+      messages: [
+        {
+          id: "screen-secret",
+          createdAt: Date.now(),
+          channel: "team",
+          memberId: "p1",
+          label: "选手甲",
+          role: "player",
+          entrantId: match.entrants[0]!.id,
+          text: "绝密队内战术消息",
+        },
+        {
+          id: "screen-pub",
+          createdAt: Date.now(),
+          channel: "all",
+          memberId: "r1",
+          label: "小岚",
+          role: "referee",
+          entrantId: null,
+          text: "全场可见裁判提醒",
+        },
+      ],
+    },
+  })),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("region", { name: "比分" });
+    await expect(canvas.queryByRole("region", { name: "对局聊天" })).toBeNull();
+    await expect(canvas.queryByText("绝密队内战术消息")).toBeNull();
+    await expect(canvas.queryByText("全场可见裁判提醒")).toBeNull();
+  },
+};

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { tournamentMatchPath } from "@/lib/tournament/Labels";
 import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
@@ -169,5 +169,54 @@ export const 未登录打开练习房: Story = {
       }),
     });
     return restore;
+  },
+};
+
+/** 练习房双身份与局内聊天：支持切换「仅当导播」，并验证聊天折叠控制可用。 */
+export const 练习房双身份与聊天: Story = {
+  ...room(() => {
+    const base = matchScene("referee");
+    return practiceMatchScene("referee", {
+      manage: true,
+      patch: {
+        duties: ["referee", "director"],
+        chat: {
+          channel: "all",
+          messages: [
+            {
+              id: "prac-chat-1",
+              createdAt: Date.now() - 80_000,
+              channel: "team",
+              memberId: "p1",
+              label: "雾切",
+              role: "player",
+              entrantId: base.entrants[0]!.id,
+              text: "先热身试一下抢答节奏。",
+            },
+            {
+              id: "prac-chat-2",
+              createdAt: Date.now() - 25_000,
+              channel: "all",
+              memberId: "r1",
+              label: "小岚",
+              role: "referee",
+              entrantId: null,
+              text: "收到，准备开始模拟题。",
+            },
+          ],
+        },
+      },
+    });
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("switch", { name: "仅当导播" })).toBeInTheDocument();
+    const chatToggle = await canvas.findByRole("button", { name: /^对局聊天/ });
+    await expect(chatToggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(chatToggle);
+    await expect(chatToggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(chatToggle);
+    await expect(chatToggle).toHaveAttribute("aria-expanded", "true");
+    dropFocus();
   },
 };

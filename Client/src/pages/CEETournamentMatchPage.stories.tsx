@@ -143,3 +143,100 @@ export const 导播开着X光: Story = playing("xray", (match) => ({
   duties: ["director"],
   actions: { ...match.actions, xray: true },
 }));
+/** 正式对局选手答题中：含队聊与裁判全场消息。 */
+export const 选手队聊: Story = playing("player", (match) => ({
+  ...match,
+  chat: {
+    channel: "team",
+    messages: [
+      {
+        id: "m-all-1",
+        createdAt: Date.now() - 120_000,
+        channel: "all",
+        memberId: "ref-1",
+        label: "小岚",
+        role: "referee",
+        entrantId: null,
+        text: "请各位按时作答。",
+      },
+      {
+        id: "m-team-1",
+        createdAt: Date.now() - 40_000,
+        channel: "team",
+        memberId: "mate-1",
+        label: "雾切",
+        role: "player",
+        entrantId: match.entrants[0]!.id,
+        text: "感觉像社团题材，先猜轻音试试。",
+      },
+    ],
+  },
+}));
+/** 正式对局裁判视角：可见双方队内消息并全场发言。 */
+export const 裁判全场聊天: Story = playing("referee", (match) => ({
+  ...match,
+  chat: {
+    channel: "all",
+    messages: [
+      {
+        id: "m-team-a",
+        createdAt: Date.now() - 90_000,
+        channel: "team",
+        memberId: "mate-a",
+        label: "雾切",
+        role: "player",
+        entrantId: match.entrants[0]!.id,
+        text: "这一题我来抢先手。",
+      },
+      {
+        id: "m-team-b",
+        createdAt: Date.now() - 60_000,
+        channel: "team",
+        memberId: "mate-b",
+        label: "松果",
+        role: "player",
+        entrantId: match.entrants[1]!.id,
+        text: "再等一条线索。",
+      },
+      {
+        id: "m-dir-1",
+        createdAt: Date.now() - 20_000,
+        channel: "all",
+        memberId: "dir-1",
+        label: "阿灯",
+        role: "director",
+        entrantId: null,
+        text: "导播画面一切正常。",
+      },
+    ],
+  },
+}));
+/** 正式对局观众视角：只读展示公开消息。 */
+export const 观众只读聊天: Story = playing("live", (match) => ({
+  ...match,
+  chat: {
+    channel: null,
+    messages: [
+      {
+        id: "m-pub-1",
+        createdAt: Date.now() - 100_000,
+        channel: "all",
+        memberId: "ref-1",
+        label: "小岚",
+        role: "referee",
+        entrantId: null,
+        text: "比赛进入关键赛点局。",
+      },
+      {
+        id: "m-pub-2",
+        createdAt: Date.now() - 30_000,
+        channel: "all",
+        memberId: "dir-1",
+        label: "阿灯",
+        role: "director",
+        entrantId: null,
+        text: "稍后揭晓本题答案。",
+      },
+    ],
+  },
+}));
