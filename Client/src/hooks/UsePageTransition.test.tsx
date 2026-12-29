@@ -46,7 +46,13 @@ function stubViewTransition() {
   return { start, captures };
 }
 
-function Shared({ id, partner }: { id: string; partner?: string | false }) {
+function Shared({
+  id,
+  partner,
+}: {
+  id: string;
+  partner?: string | ((pathname: string) => boolean) | false;
+}) {
   const name = useSharedElementName("title", partner);
   return <span data-shared={id} style={{ viewTransitionName: name }} />;
 }
@@ -75,7 +81,9 @@ function renderRouter(initial: string) {
             <p>landing</p>
             <Shared id="card-a" partner="/a" />
             <Shared id="card-b" partner="/b" />
+            <Shared id="card-pred" partner={(path) => path.startsWith("/a/")} />
             <Go to="/a" label="进入 A" />
+            <Go to="/a/sub" label="进入 A 子页" />
             <Go to="/abouts" label="打开关于项目" />
             <Go to="/abouts/changelog" label="打开更新日志" />
           </Frame>
@@ -88,6 +96,16 @@ function renderRouter(initial: string) {
             <p>lobby-a</p>
             <Shared id="lobby-title" partner="/" />
             <Go to="/" label="返回主页" />
+          </Frame>
+        ),
+      },
+      {
+        path: "/a/sub",
+        element: (
+          <Frame>
+            <p>sub-a</p>
+            <Shared id="sub-title" partner="/" />
+            <Go to="/" label="从子页返回" />
           </Frame>
         ),
       },
@@ -134,7 +152,7 @@ describe("usePageNavigate", () => {
     expect(captures.old).toEqual({
       direction: "forward",
       transition: undefined,
-      names: { "card-a": "title", "card-b": null },
+      names: { "card-a": "title", "card-b": null, "card-pred": null },
     });
     // 新页：大厅标题与之同名，两者读作同一个元素。
     expect(captures.new).toEqual({
@@ -197,10 +215,30 @@ describe("usePageNavigate", () => {
     expect(captures.new).toEqual({
       direction: "back",
       transition: undefined,
-      names: { "card-a": "title", "card-b": null },
+      names: { "card-a": "title", "card-b": null, "card-pred": null },
     });
     await waitFor(() => expect(document.documentElement.dataset.pageDirection).toBeUndefined());
-    expect(snapshot().names).toEqual({ "card-a": null, "card-b": null });
+    expect(snapshot().names).toEqual({ "card-a": null, "card-b": null, "card-pred": null });
+  });
+
+  it("partner 支持谓词函数，从子路径返回时仍准确配对共享元素", async () => {
+    const { captures } = stubViewTransition();
+    renderRouter("/a/sub");
+
+    await userEvent.click(screen.getByRole("button", { name: "从子页返回" }));
+    expect(await screen.findByText("landing")).toBeInTheDocument();
+    await waitFor(() => expect(captures.new).toBeDefined());
+
+    expect(captures.old).toEqual({
+      direction: "back",
+      transition: undefined,
+      names: { "sub-title": "title" },
+    });
+    expect(captures.new).toEqual({
+      direction: "back",
+      transition: undefined,
+      names: { "card-a": null, "card-b": null, "card-pred": "title" },
+    });
   });
 
   it("不支持 View Transitions 的环境直接换页，不留方向标记", async () => {

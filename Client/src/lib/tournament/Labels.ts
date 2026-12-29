@@ -91,6 +91,14 @@ export const TOURNAMENT_MANAGE_TEXT: Record<TournamentManagePart, string> = {
 export const TOURNAMENT_LOBBY_PATH = `${GAME_ROUTES.cee.base}/tournament`;
 export const tournamentPath = (tournamentId: string, tab: TournamentTab = "home") =>
   `${TOURNAMENT_LOBBY_PATH}/${tournamentId}${tab === "home" ? "" : `/${tab}`}`;
+/** 是否是某个赛事页（含对阵图、观战等子页签，但不含独立对局页）。 */
+export function isTournamentPagePath(pathname: string, tournamentId: string): boolean {
+  const base = tournamentPath(tournamentId);
+  if (pathname === base) return true;
+  if (!pathname.startsWith(`${base}/`)) return false;
+  const rest = pathname.slice(base.length + 1);
+  return rest !== "match" && !rest.startsWith("match/");
+}
 export const tournamentManagePath = (tournamentId: string, part: TournamentManagePart) =>
   `${tournamentPath(tournamentId, "manage")}/${part}`;
 /** 赛制页的地址带上它：打开就把「参赛方」滚到眼前。 */

@@ -45,6 +45,7 @@ import {
   tournamentTabs,
   type TournamentTab,
 } from "@/lib/tournament/Labels";
+import { lastTournamentLobbyPath } from "@/lib/tournament/Lobby";
 import { formatTournamentWait, tournamentTimeZone } from "@/lib/tournament/Time";
 import { useAccountStore } from "@/stores/UseAccountStore";
 import { useCEEStore } from "@/stores/UseCEEStore";
@@ -53,8 +54,6 @@ import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
 
 /** 只有能管理的人用得到，看比赛的人不必跟着下载。 */
 const ManageTab = lazy(() => import("@/components/cee/tournament/manage/CEETournamentManageTab"));
-
-const LOBBY = { label: "返回锦标赛", to: TOURNAMENT_LOBBY_PATH };
 
 /** 多久以后开始，自己走表。 */
 function StartsIn({ startAt }: { startAt: number }) {
@@ -211,6 +210,7 @@ export default function CEETournamentPage() {
     open: boolean;
     origin: OriginPoint | null;
   }>({ open: false, origin: null });
+  const back = useMemo(() => ({ label: "返回锦标赛", to: lastTournamentLobbyPath() }), []);
   const canCreatePractice = Boolean(view && !view.chronicle && self?.canCreatePractice);
   // 身份比赛事页晚到一步：地址写着管理页时先等一等，确认不能管理再回主页。
   if (tabs && !active && (tab !== "manage" || self))
@@ -239,7 +239,7 @@ export default function CEETournamentPage() {
             </span>
           ) : null
         }
-        back={LOBBY}
+        back={back}
         actions={
           view ? (
             <>
@@ -277,7 +277,7 @@ export default function CEETournamentPage() {
             gone={gone}
             goneText="这个赛事已经被删除。"
             connectingText="正在打开赛事"
-            back={LOBBY}
+            back={back}
             onRetry={retry}
           />
         )}

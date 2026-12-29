@@ -5,6 +5,7 @@ import {
   drawTitle,
   entryText,
   headStartTexts,
+  isTournamentPagePath,
   leaguePointsText,
   nodeTitle,
   placingTitle,
@@ -158,4 +159,14 @@ it("邀请链接打开就是主页，并带上邀请码", () => {
   const url = new URL(tournamentInviteUrl("cup", "ABCD2345"));
   expect(url.pathname).toBe(tournamentPath("cup"));
   expect(url.searchParams.get(INVITE_PARAM)).toBe("ABCD2345");
+});
+
+it("isTournamentPagePath 匹配赛事主页与子页签，排除独立对局页与其他赛事", () => {
+  expect(isTournamentPagePath("/cee/tournament/CUP1", "CUP1")).toBe(true);
+  expect(isTournamentPagePath("/cee/tournament/CUP1/bracket", "CUP1")).toBe(true);
+  expect(isTournamentPagePath("/cee/tournament/CUP1/manage/format", "CUP1")).toBe(true);
+  expect(isTournamentPagePath("/cee/tournament/CUP1/match", "CUP1")).toBe(false);
+  expect(isTournamentPagePath("/cee/tournament/CUP1/match/M1", "CUP1")).toBe(false);
+  expect(isTournamentPagePath("/cee/tournament/CUP10", "CUP1")).toBe(false);
+  expect(isTournamentPagePath("/cee/tournament", "CUP1")).toBe(false);
 });

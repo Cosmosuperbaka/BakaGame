@@ -4,7 +4,7 @@ import type { CEETournamentListEntry } from "@bakagame/shared";
 import { usePageLinkClick, useSharedElementName } from "@/hooks/UsePageTransition";
 import { listContainer, listItem } from "@/lib/motion/Choreography";
 import { selectable } from "@/lib/motion/Feedback";
-import { tournamentPath } from "@/lib/tournament/Labels";
+import { isTournamentPagePath, tournamentPath } from "@/lib/tournament/Labels";
 import { pastDate, pastSpan } from "@/lib/tournament/Chronicle";
 import { dutiesText, entryFormat } from "@/lib/tournament/Lobby";
 import { CEETournamentOfficialMark } from "../CEETournamentOfficialMark";
@@ -13,7 +13,9 @@ import { CEETournamentOfficialMark } from "../CEETournamentOfficialMark";
 function Row({ entry, spanned }: { entry: CEETournamentListEntry; spanned: boolean }) {
   const path = tournamentPath(entry.id);
   const linkClick = usePageLinkClick();
-  const titleName = useSharedElementName("room-title", path);
+  const titleName = useSharedElementName("room-title", (pathname) =>
+    isTournamentPagePath(pathname, entry.id)
+  );
   const duties = dutiesText(entry.duties);
   const champions = entry.tracks.map(({ finishers }) => finishers[0]!.name);
   const facts = [
@@ -73,14 +75,17 @@ function Row({ entry, spanned }: { entry: CEETournamentListEntry; spanned: boole
 export const CEETournamentPastRows = ({
   entries,
   spanned = false,
+  arriving = false,
 }: {
   entries: readonly CEETournamentListEntry[];
   /** 官方赛事页：没有年月分组，日期写全；整页都是官方的，不再标。 */
   spanned?: boolean;
+  /** 经页面过渡到达大厅时跳过入场隐形帧，让浏览器拍到实底的标题快照。 */
+  arriving?: boolean;
 }) => (
   <motion.ol
     variants={listContainer(entries.length)}
-    initial="initial"
+    initial={arriving ? false : "initial"}
     animate="animate"
     className="divide-y border-b"
   >
@@ -91,7 +96,13 @@ export const CEETournamentPastRows = ({
 );
 
 /** 往届赛事，最近的在前，按结束的月份分段；只知道年份的写年份。 */
-export function CEETournamentPastList({ entries }: { entries: readonly CEETournamentListEntry[] }) {
+export function CEETournamentPastList({
+  entries,
+  arriving = false,
+}: {
+  entries: readonly CEETournamentListEntry[];
+  arriving?: boolean;
+}) {
   const sections = new Map<string, CEETournamentListEntry[]>();
   for (const entry of entries) {
     const { section } = pastDate(entry);
@@ -106,7 +117,7 @@ export function CEETournamentPastList({ entries }: { entries: readonly CEETourna
           <h3 className="border-b pb-2 font-ui text-sm text-muted-foreground tabular-nums">
             {section}
           </h3>
-          <CEETournamentPastRows entries={members} />
+          <CEETournamentPastRows entries={members} arriving={arriving} />
         </section>
       ))}
     </div>

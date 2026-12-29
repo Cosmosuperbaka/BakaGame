@@ -3,7 +3,12 @@ import type {
   CEETournamentInfo,
   CEETournamentListEntry,
 } from "@bakagame/shared";
-import { outlineText, TOURNAMENT_DUTY_TEXT, TOURNAMENT_REGISTRATION_TEXT } from "./Labels";
+import {
+  outlineText,
+  TOURNAMENT_DUTY_TEXT,
+  TOURNAMENT_LOBBY_PATH,
+  TOURNAMENT_REGISTRATION_TEXT,
+} from "./Labels";
 
 // ==================== 锦标赛大厅 ====================
 
@@ -16,6 +21,17 @@ export const LOBBY_TAB_TEXT: Record<LobbyTab, string> = {
   finished: "已结束",
   mine: "我的",
 };
+
+let rememberedTab: LobbyTab = "running";
+/** 记下离开大厅时停在哪个页签，从赛事页返回时回到原页签以衔接标题过渡。 */
+export function rememberTournamentLobby(tab: LobbyTab): void {
+  rememberedTab = tab;
+}
+export function lastTournamentLobbyPath(): string {
+  return rememberedTab === "running"
+    ? TOURNAMENT_LOBBY_PATH
+    : `${TOURNAMENT_LOBBY_PATH}?tab=${rememberedTab}`;
+}
 
 /** 正在打的最靠前，其次是谁都能报名的；凭邀请码加入的与报名截止的只是在等开赛。 */
 const urgencyOf = ({ phase, applying, registration }: CEETournamentListEntry) =>

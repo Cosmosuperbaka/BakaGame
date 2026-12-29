@@ -371,6 +371,16 @@ html {
   ::view-transition-group(root) {
     animation-duration: var(--motion-spring-swift-duration);
   }
+  /* 文字类共享元素在两页字号或窄屏折行行数不同时，保持原字形比例并左对齐交叉淡化，避免横纵拉伸变形。 */
+  ::view-transition-old(room-title),
+  ::view-transition-new(room-title),
+  ::view-transition-old(game-title),
+  ::view-transition-new(game-title) {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: left center;
+  }
 }
 
 /* 版本信息页（/credits）的专属过渡：整页自视口底缘升起，关闭时沿原路落回页脚。

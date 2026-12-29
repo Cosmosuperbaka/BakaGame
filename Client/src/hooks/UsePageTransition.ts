@@ -67,10 +67,17 @@ export function usePageTransitionEnds(): PageTransitionEnds | null {
  * 若一律命名，名字会重复，不相干的过渡里它们也会脱离整页单独淡出。`partner` 省略表示任何过渡都命名
  * （该页只有一个候选，如房间顶栏的房名）；传 false 表示没有对应页面，从不命名。
  */
-export function useSharedElementName(name: string, partner?: string | false): string | undefined {
+export function useSharedElementName(
+  name: string,
+  partner?: string | ((pathname: string) => boolean) | false
+): string | undefined {
   const ends = usePageTransitionEnds();
   if (!ends || partner === false) return undefined;
-  if (partner !== undefined && ends.from !== partner && ends.to !== partner) return undefined;
+  if (partner !== undefined) {
+    const matches = (path: string) =>
+      typeof partner === "function" ? partner(path) : path === partner;
+    if (!matches(ends.from) && !matches(ends.to)) return undefined;
+  }
   return name;
 }
 

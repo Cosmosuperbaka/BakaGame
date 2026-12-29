@@ -5,7 +5,7 @@ import { usePageLinkClick, useSharedElementName } from "@/hooks/UsePageTransitio
 import { listContainer, listItem } from "@/lib/motion/Choreography";
 import { optionTappable } from "@/lib/motion/Feedback";
 import { pastSpan } from "@/lib/tournament/Chronicle";
-import { tournamentPath } from "@/lib/tournament/Labels";
+import { isTournamentPagePath, tournamentPath } from "@/lib/tournament/Labels";
 import { entryFormat } from "@/lib/tournament/Lobby";
 import { finisherPodium, pointsText } from "@/lib/tournament/Podium";
 import { cn } from "@/lib/Utils";
@@ -18,7 +18,9 @@ type Finishers = CEETournamentTrackFinishers["finishers"];
 function Heading({ entry, lead = false }: { entry: CEETournamentListEntry; lead?: boolean }) {
   const path = tournamentPath(entry.id);
   const linkClick = usePageLinkClick();
-  const titleName = useSharedElementName("room-title", path);
+  const titleName = useSharedElementName("room-title", (pathname) =>
+    isTournamentPagePath(pathname, entry.id)
+  );
   const format = entryFormat(entry);
   return (
     <div className="min-w-0">
@@ -30,7 +32,9 @@ function Heading({ entry, lead = false }: { entry: CEETournamentListEntry; lead?
         )}
       >
         <a href={path} onClick={linkClick(path)} className="cee-card-link">
-          <span style={{ viewTransitionName: titleName }}>{entry.title}</span>
+          <span className="inline-block max-w-full" style={{ viewTransitionName: titleName }}>
+            {entry.title}
+          </span>
         </a>
       </h3>
       <p
@@ -168,7 +172,14 @@ function Card({ entry, lead }: { entry: CEETournamentListEntry; lead: boolean })
 }
 
 /** 打完的官方赛事，每一届一张卡，看得到前几名是谁，最近的一届最大。没决出冠军的没有名次可展示，在后面一届一行。 */
-export function CEETournamentShowcase({ entries }: { entries: readonly CEETournamentListEntry[] }) {
+export function CEETournamentShowcase({
+  entries,
+  arriving = false,
+}: {
+  entries: readonly CEETournamentListEntry[];
+  /** 经页面过渡到达大厅时跳过入场隐形帧，让浏览器拍到实底的标题快照。 */
+  arriving?: boolean;
+}) {
   const crowned = entries.filter(({ tracks }) => tracks.length);
   const bare = entries.filter(({ tracks }) => !tracks.length);
   return (
@@ -176,7 +187,7 @@ export function CEETournamentShowcase({ entries }: { entries: readonly CEETourna
       {crowned.length ? (
         <motion.ol
           variants={listContainer(crowned.length)}
-          initial="initial"
+          initial={arriving ? false : "initial"}
           animate="animate"
           className="cee-showcase grid gap-4"
         >
@@ -185,7 +196,7 @@ export function CEETournamentShowcase({ entries }: { entries: readonly CEETourna
           ))}
         </motion.ol>
       ) : null}
-      {bare.length ? <CEETournamentPastRows entries={bare} spanned /> : null}
+      {bare.length ? <CEETournamentPastRows entries={bare} spanned arriving={arriving} /> : null}
     </div>
   );
 }

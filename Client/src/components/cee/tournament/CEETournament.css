@@ -2,13 +2,20 @@
    只放主样式表里没有的几样；颜色、圆角、字体照旧取语义令牌。 */
 
 /* ---------- 正文停在上一份内容时点不动：过一会儿还没接上就变淡，一闪而过的断线不晃眼 ---------- */
-.cee-page-body {
-  transition: opacity var(--motion-duration-base) var(--motion-ease-out);
+@keyframes cee-page-stale {
+  to {
+    opacity: 0.6;
+  }
 }
 
 .cee-page-body[inert]:not(:has(.cee-board)) {
-  opacity: 0.6;
-  transition-delay: 1s;
+  animation: cee-page-stale var(--motion-duration-base) var(--motion-ease-out) 1s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cee-page-body[inert]:not(:has(.cee-board)) {
+    animation-duration: 0ms;
+  }
 }
 
 /* ---------- 聚光：指着某一方，同一张图里他的场次与走过的连线一起亮起来 ---------- */

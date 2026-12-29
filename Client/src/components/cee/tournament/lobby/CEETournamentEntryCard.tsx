@@ -7,6 +7,7 @@ import { useSecondsLeft } from "@/hooks/UseSecondsLeft";
 import { listItem, phaseSwap } from "@/lib/motion/Choreography";
 import { optionTappable } from "@/lib/motion/Feedback";
 import {
+  isTournamentPagePath,
   TOURNAMENT_PHASE_TEXT,
   tournamentPath,
   tournamentWatchPath,
@@ -45,7 +46,9 @@ function Status({ entry }: { entry: CEETournamentListEntry }) {
 function Overview({ entry }: { entry: CEETournamentListEntry }) {
   const path = tournamentPath(entry.id);
   const linkClick = usePageLinkClick();
-  const titleName = useSharedElementName("room-title", path);
+  const titleName = useSharedElementName("room-title", (pathname) =>
+    isTournamentPagePath(pathname, entry.id)
+  );
   const duties = dutiesText(entry.duties);
   return (
     <a
@@ -63,7 +66,7 @@ function Overview({ entry }: { entry: CEETournamentListEntry }) {
         ) : null}
       </span>
       <span
-        className="mt-3 line-clamp-2 font-serif text-xl leading-snug font-semibold sm:text-2xl"
+        className="mt-3 line-clamp-2 w-fit max-w-full font-serif text-xl leading-snug font-semibold sm:text-2xl"
         style={{ viewTransitionName: titleName }}
       >
         {entry.title}
@@ -127,10 +130,13 @@ function Playing({
 export function CEETournamentEntryCard({
   ref,
   entry,
+  arriving = false,
 }: {
   /** 退场时由外层的列表量它的位置。 */
   ref?: Ref<HTMLLIElement>;
   entry: CEETournamentListEntry;
+  /** 经页面过渡到达大厅时跳过入场隐形帧，让浏览器拍到实底的标题快照。 */
+  arriving?: boolean;
 }) {
   const { playing } = entry;
   return (
@@ -138,7 +144,7 @@ export function CEETournamentEntryCard({
       ref={ref}
       layout="position"
       variants={listItem}
-      initial="initial"
+      initial={arriving ? false : "initial"}
       animate="animate"
       exit="exit"
       data-live={playing ? "" : undefined}

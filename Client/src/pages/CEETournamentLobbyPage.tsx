@@ -19,8 +19,15 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tabs, TabsContent } from "@/components/ui/Tabs";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
+import { usePageTransitionEnds } from "@/hooks/UsePageTransition";
 import { TOURNAMENT_LOBBY_PATH } from "@/lib/tournament/Labels";
-import { LOBBY_TAB_TEXT, LOBBY_TABS, sortLobby, type LobbyTab } from "@/lib/tournament/Lobby";
+import {
+  LOBBY_TAB_TEXT,
+  LOBBY_TABS,
+  rememberTournamentLobby,
+  sortLobby,
+  type LobbyTab,
+} from "@/lib/tournament/Lobby";
 import {
   useCEETournamentStore,
   type CEETournamentArchiveKind,
@@ -31,12 +38,18 @@ const BACK = { label: "返回主页", to: "/" };
 const TAB_PARAM = "tab";
 
 /** 没结束的赛事。换了次序时卡片移到新位置，散场的退出去。 */
-function Entries({ entries }: { entries: readonly CEETournamentListEntry[] }) {
+function Entries({
+  entries,
+  arriving,
+}: {
+  entries: readonly CEETournamentListEntry[];
+  arriving: boolean;
+}) {
   return (
     <ul className="cee-entries grid gap-4">
-      <AnimatePresence mode="popLayout">
+      <AnimatePresence initial={!arriving} mode="popLayout">
         {entries.map((entry) => (
-          <CEETournamentEntryCard key={entry.id} entry={entry} />
+          <CEETournamentEntryCard key={entry.id} entry={entry} arriving={arriving} />
         ))}
       </AnimatePresence>
     </ul>
@@ -100,13 +113,13 @@ function Archive({
   );
 }
 
-function Content({ view }: { view: CEETournamentLobbyView }) {
+function Content({ view, arriving }: { view: CEETournamentLobbyView; arriving: boolean }) {
   const { current } = sortLobby(view.tournaments);
   const official = current.filter((entry) => entry.official);
   const mine = sortLobby(view.tournaments.filter(({ duties }) => duties.length));
   const content: Record<LobbyTab, ReactNode> = {
     running: current.length ? (
-      <Entries entries={current} />
+      <Entries entries={current} arriving={arriving} />
     ) : (
       <CEETournamentEmpty icon={Trophy}>
         {view.canCreate ? "现在没有赛事，新建一个吧。" : "现在没有赛事。"}
@@ -114,13 +127,13 @@ function Content({ view }: { view: CEETournamentLobbyView }) {
     ),
     official: official.length ? (
       <>
-        <Entries entries={official} />
+        <Entries entries={official} arriving={arriving} />
         <CEETournamentSection title="往届">
           <Archive
             kind="official"
             empty={<CEETournamentEmpty icon={Trophy}>还没有办完的官方赛事。</CEETournamentEmpty>}
           >
-            {(entries) => <CEETournamentShowcase entries={entries} />}
+            {(entries) => <CEETournamentShowcase entries={entries} arriving={arriving} />}
           </Archive>
         </CEETournamentSection>
       </>
@@ -129,7 +142,7 @@ function Content({ view }: { view: CEETournamentLobbyView }) {
         kind="official"
         empty={<CEETournamentEmpty icon={Trophy}>还没有办过官方赛事。</CEETournamentEmpty>}
       >
-        {(entries) => <CEETournamentShowcase entries={entries} />}
+        {(entries) => <CEETournamentShowcase entries={entries} arriving={arriving} />}
       </Archive>
     ),
     finished: (
@@ -137,13 +150,15 @@ function Content({ view }: { view: CEETournamentLobbyView }) {
         kind="all"
         empty={<CEETournamentEmpty icon={Trophy}>还没有打完的赛事。</CEETournamentEmpty>}
       >
-        {(entries) => <CEETournamentPastList entries={entries} />}
+        {(entries) => <CEETournamentPastList entries={entries} arriving={arriving} />}
       </Archive>
     ),
     mine: (
       <>
-        {mine.current.length ? <Entries entries={mine.current} /> : null}
-        {mine.finished.length ? <CEETournamentPastList entries={mine.finished} /> : null}
+        {mine.current.length ? <Entries entries={mine.current} arriving={arriving} /> : null}
+        {mine.finished.length ? (
+          <CEETournamentPastList entries={mine.finished} arriving={arriving} />
+        ) : null}
       </>
     ),
   };
@@ -165,9 +180,13 @@ export default function CEETournamentLobbyPage() {
   const [creating, setCreating] = useState(false);
   const { origin, capture } = useOriginTracker();
 
+  const arriving = usePageTransitionEnds() !== null;
   const mine = view?.tournaments.filter(({ duties }) => duties.length).length ?? 0;
   const tabs = LOBBY_TABS.filter((tab) => tab !== "mine" || mine > 0);
   const active = tabs.find((tab) => tab === params.get(TAB_PARAM)) ?? "running";
+  useEffect(() => {
+    rememberTournamentLobby(active);
+  }, [active]);
   const playing = view?.tournaments.filter((entry) => entry.live > 0).length ?? 0;
   const canCreate = view?.canCreate ?? false;
   return (
@@ -219,7 +238,7 @@ export default function CEETournamentLobbyPage() {
         onRetry={retry}
       >
         {view ? (
-          <Content view={view} />
+          <Content view={view} arriving={arriving} />
         ) : (
           <CEETournamentSync
             error={error}

@@ -1,21 +1,31 @@
+import type { ReactNode } from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter, Route, Routes, createMemoryRouter } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CEETournamentListEntry, CEETournamentLobbyView } from "@bakagame/shared";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { QQ_GROUP_URL } from "@/data/PageMeta";
 import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import type { StateWatchView } from "@/lib/StateWatch";
-import { TOURNAMENT_LOBBY_PATH, tournamentManagePath } from "@/lib/tournament/Labels";
-import { lobbyScene } from "@/stories/fixtures/CEETournament";
+import { usePageTransitionDirection } from "@/hooks/UsePageTransition";
+import {
+  TOURNAMENT_LOBBY_PATH,
+  tournamentManagePath,
+  tournamentPath,
+} from "@/lib/tournament/Labels";
+import { rememberTournamentLobby } from "@/lib/tournament/Lobby";
+import { lobbyScene, tournamentScene } from "@/stories/fixtures/CEETournament";
 import { chronicleEntries } from "@/stories/fixtures/CEETournamentChronicles";
 import { dropped, presetCEE, presetCEETournament, watched } from "@/stories/StorePresets";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
 import { AddressBar } from "@/test/AddressBar";
+import { stubMatchMedia } from "@/test/MatchMedia";
 import CEETournamentLobbyPage from "./CEETournamentLobbyPage";
+import CEETournamentPage from "./CEETournamentPage";
 
 const send = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/CEEWs", async (importOriginal) => ({
@@ -27,6 +37,13 @@ beforeEach(() => {
   send.mockReset();
   send.mockResolvedValue({ tournaments: [], next: null });
   presetCEE({ connected: true });
+  rememberTournamentLobby("running");
+});
+afterEach(() => {
+  delete (document as { startViewTransition?: unknown }).startViewTransition;
+  delete document.documentElement.dataset.pageDirection;
+  delete document.documentElement.dataset.pageTransition;
+  vi.unstubAllGlobals();
 });
 
 const retryLobby = vi.fn();
@@ -249,5 +266,132 @@ describe("取不到与断开", () => {
     expect(screen.getAllByText("服务器开小差了")).not.toHaveLength(0);
     await press("重试");
     expect(retryLobby).toHaveBeenCalledOnce();
+  });
+});
+
+describe("赛事页返回大厅的标题连贯过渡", () => {
+  interface TitleCapture {
+    direction: string | undefined;
+    names: { text: string; opacity: string; fitClass: boolean }[];
+  }
+
+  function captureTitles(): TitleCapture {
+    const names = Array.from(document.querySelectorAll<HTMLElement>("*"))
+      .filter((el) => el.style.viewTransitionName === "room-title")
+      .map((el) => {
+        const li = el.closest("li");
+        return {
+          text: el.textContent?.trim() ?? "",
+          opacity: li ? getComputedStyle(li).opacity : getComputedStyle(el).opacity,
+          fitClass: el.classList.contains("w-fit") || el.classList.contains("inline-block"),
+        };
+      });
+    return { direction: document.documentElement.dataset.pageDirection, names };
+  }
+
+  function stubTransition() {
+    const captures: { old?: TitleCapture; new?: TitleCapture } = {};
+    Object.defineProperty(document, "startViewTransition", {
+      configurable: true,
+      value: (update: () => unknown) => {
+        captures.old = captureTitles();
+        const done = Promise.resolve()
+          .then(update)
+          .then(() => {
+            captures.new = captureTitles();
+          });
+        return { finished: done, ready: done, updateCallbackDone: done, skipTransition: vi.fn() };
+      },
+    });
+    return captures;
+  }
+
+  function TransitionFrame({ children }: { children: ReactNode }) {
+    usePageTransitionDirection();
+    return <TooltipProvider>{children}</TooltipProvider>;
+  }
+
+  function setupRouter(initial: string) {
+    const { view, self } = tournamentScene("playoffs");
+    const lobby = lobbyScene().lobby;
+    const { loadArchive } = useCEETournamentStore.getInitialState();
+    presetCEETournament({ lobby: watched(lobby), tournament: watched(view), self });
+    useCEETournamentStore.setState({ loadArchive, retryLobby });
+    const router = createMemoryRouter(
+      [
+        {
+          path: TOURNAMENT_LOBBY_PATH,
+          element: (
+            <TransitionFrame>
+              <CEETournamentLobbyPage />
+            </TransitionFrame>
+          ),
+        },
+        {
+          path: `${TOURNAMENT_LOBBY_PATH}/:tournamentId/:tab?/:part?`,
+          element: (
+            <TransitionFrame>
+              <CEETournamentPage />
+            </TransitionFrame>
+          ),
+        },
+      ],
+      { initialEntries: [initial] }
+    );
+    render(<RouterProvider router={router} />);
+    return { router, view };
+  }
+
+  it("从子页签返回大厅时新旧标题准确配对为 room-title，且新卡片跳过透明首帧", async () => {
+    const captures = stubTransition();
+    const { view } = setupRouter(tournamentPath(tournamentScene("playoffs").view.id, "bracket"));
+    await userEvent.click(screen.getByRole("button", { name: "返回锦标赛" }));
+    await waitFor(() => expect(captures.new).toBeDefined());
+
+    expect(captures.old?.direction).toBe("back");
+    expect(captures.old?.names.map((item) => item.text)).toEqual([view.info.title]);
+    expect(captures.new?.direction).toBe("back");
+    expect(captures.new?.names).toHaveLength(1);
+    expect(captures.new?.names[0]?.text).toBe(view.info.title);
+    expect(captures.new?.names[0]?.opacity).not.toBe("0");
+    expect(captures.new?.names[0]?.fitClass).toBe(true);
+    await waitFor(() => expect(document.documentElement.dataset.pageDirection).toBeUndefined());
+  });
+
+  it("从已结束页签进入赛事后返回原页签，列表条目正确衔接 room-title", async () => {
+    const [past] = chronicleEntries();
+    send.mockResolvedValue(page([past!]));
+    const { view } = tournamentScene("finished");
+    const target = { ...past!, id: view.id, title: view.info.title };
+    send.mockResolvedValue(page([target]));
+    const { router } = setupRouter(`${TOURNAMENT_LOBBY_PATH}?tab=finished`);
+    const link = await screen.findByRole("link", { name: new RegExp(target.title) });
+    stubTransition();
+    await userEvent.click(link);
+    const backBtn = await screen.findByRole("button", { name: "返回锦标赛" });
+    await waitFor(() => expect(router.state.location.pathname).toBe(tournamentPath(target.id)));
+    // 等前一次前进过渡结束，再单独捕获返回过渡。
+    await waitFor(() => expect(document.documentElement.dataset.pageDirection).toBeUndefined());
+    const backCaptures = stubTransition();
+
+    await userEvent.click(backBtn);
+    await waitFor(() => expect(backCaptures.new).toBeDefined());
+    expect(router.state.location.search).toBe("?tab=finished");
+    expect(backCaptures.old?.direction).toBe("back");
+    expect(backCaptures.new?.direction).toBe("back");
+    expect(backCaptures.new?.names.map((item) => item.text)).toEqual([target.title]);
+  });
+
+  it("窄屏下从赛事页返回大厅同样准确配对且标题紧贴文字宽", async () => {
+    stubMatchMedia(false);
+    const captures = stubTransition();
+    const { view } = setupRouter(tournamentPath(tournamentScene("playoffs").view.id, "bracket"));
+    await userEvent.click(screen.getByRole("button", { name: "返回锦标赛" }));
+    await waitFor(() => expect(captures.new).toBeDefined());
+
+    expect(captures.old?.names.map((item) => item.text)).toEqual([view.info.title]);
+    expect(captures.new?.names).toHaveLength(1);
+    expect(captures.new?.names[0]?.text).toBe(view.info.title);
+    expect(captures.new?.names[0]?.fitClass).toBe(true);
   });
 });
