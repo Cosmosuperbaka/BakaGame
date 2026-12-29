@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import * as Popover from "@radix-ui/react-popover";
 import { create } from "zustand";
 import { Clapperboard, LogOut, MessageSquareText, ShieldCheck, UserRound } from "lucide-react";
+import type { GameId } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
 import { Hint } from "@/components/ui/Tooltip";
 import { PlayerAvatar } from "@/components/common/PlayerAvatar";
@@ -29,6 +30,8 @@ type DialogKind = "login" | "profile" | "matches" | "feedback" | null;
 const useEntryStore = create<{
   dialog: DialogKind;
   origin: OriginPoint | null;
+  /** 打开「我的对局」时默认按哪款游戏筛选。 */
+  matchesGame: GameId | null;
   /** 登录成功后接着打开的弹窗。 */
   afterLogin: DialogKind;
   feedbackDraft: FeedbackDraft | null;
@@ -37,6 +40,7 @@ const useEntryStore = create<{
 }>(() => ({
   dialog: null,
   origin: null,
+  matchesGame: null,
   afterLogin: null,
   feedbackDraft: null,
   submitAfterLogin: false,
@@ -46,6 +50,17 @@ const openDialog = (dialog: DialogKind, origin: OriginPoint | null) =>
   useEntryStore.setState({
     dialog,
     origin,
+    matchesGame: null,
+    afterLogin: null,
+    feedbackDraft: null,
+    submitAfterLogin: false,
+  });
+
+const openMatches = (origin: OriginPoint | null, game: GameId | null = null) =>
+  useEntryStore.setState({
+    dialog: "matches",
+    origin,
+    matchesGame: game,
     afterLogin: null,
     feedbackDraft: null,
     submitAfterLogin: false,
@@ -253,10 +268,44 @@ export function FeedbackButton({ compact = false }: { compact?: boolean | "narro
   );
 }
 
+/**
+ * 游戏大厅顶栏的「我的对局」入口：仅已登录玩家可见，点开后默认按当前游戏筛选。
+ * 窄屏收成图标，宽屏显示图标与文字，与首页顶栏入口保持同一尺寸规则。
+ */
+export function MatchHistoryButton({ game, className }: { game?: GameId; className?: string }) {
+  const signedIn = useAccountStore((state) => state.status === "signedIn");
+  return (
+    <AnimatePresence initial={false}>
+      {signedIn ? (
+        <motion.div
+          key="matches-entry"
+          variants={popover}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          className="inline-flex"
+        >
+          <Button
+            data-agent-sensitive
+            variant="ghost"
+            aria-label="我的对局"
+            className={cn(NARROW_ICON_ONLY, className)}
+            onClick={(event) => openMatches(originOfEvent(event), game ?? null)}
+          >
+            <Clapperboard aria-hidden="true" />
+            <span className="max-sm:hidden">我的对局</span>
+          </Button>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
 /** 账号入口共用的弹窗，每页挂一次；账号服务不可用时仍要挂反馈弹窗。 */
 export function AccountDialogs() {
   const dialog = useEntryStore((state) => state.dialog);
   const origin = useEntryStore((state) => state.origin);
+  const matchesGame = useEntryStore((state) => state.matchesGame);
   const feedbackDraft = useEntryStore((state) => state.feedbackDraft);
   const submitAfterLogin = useEntryStore((state) => state.submitAfterLogin);
   // 切到没有这一层的页面时一并关掉，避免回到首页又弹出上一次的弹窗。
@@ -264,6 +313,7 @@ export function AccountDialogs() {
     () => () =>
       useEntryStore.setState({
         dialog: null,
+        matchesGame: null,
         afterLogin: null,
         feedbackDraft: null,
         submitAfterLogin: false,
@@ -274,6 +324,7 @@ export function AccountDialogs() {
     if (!open)
       useEntryStore.setState({
         dialog: null,
+        matchesGame: null,
         afterLogin: null,
         feedbackDraft: null,
         submitAfterLogin: false,
@@ -299,7 +350,12 @@ export function AccountDialogs() {
     <>
       <LoginDialog open={dialog === "login"} onOpenChange={closeLogin} origin={origin} />
       <ProfileDialog open={dialog === "profile"} onOpenChange={close} origin={origin} />
-      <MatchHistoryDialog open={dialog === "matches"} onOpenChange={close} origin={origin} />
+      <MatchHistoryDialog
+        open={dialog === "matches"}
+        onOpenChange={close}
+        origin={origin}
+        initialGame={matchesGame}
+      />
       <FeedbackDialog
         open={dialog === "feedback"}
         onOpenChange={close}

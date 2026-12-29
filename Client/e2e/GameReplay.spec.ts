@@ -134,3 +134,59 @@ test("宽屏键盘控制放映，拖动进度条看得到那一刻", async ({ pa
   await page.mouse.up();
   await expect(page.getByRole("heading", { name: "答案揭晓" })).toBeVisible();
 });
+
+test("从猜歌大厅顶栏打开我的对局时默认筛选猜歌并展示房号", async ({ page }) => {
+  await signIn(page);
+  const requested: unknown[] = [];
+  await page.route(
+    (url) => isLoopbackUrl(url) && url.pathname === "/api/rpc/replays/list",
+    (route) => {
+      requested.push((route.request().postDataJSON() as { json: unknown }).json);
+      return route.fulfill({ json: { json: { items: [REPLAY_ITEM], total: 1 } } });
+    }
+  );
+  await page.goto("/songuessr");
+  await page.getByRole("button", { name: "我的对局" }).click();
+  const dialog = page.getByRole("dialog", { name: "我的对局" });
+  await expect(dialog.getByRole("button", { name: "猜歌" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await expect(dialog.getByText("#1234")).toBeVisible();
+  expect(requested[0]).toMatchObject({ game: "song" });
+  await dialog.getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`${path}$`));
+});
+
+test("直达未关闭房间回放链接时提示等待，关房后可重新查看", async ({ page, pageQuality }) => {
+  await signIn(page);
+  let closed = false;
+  pageQuality.muteResourceNoise(page);
+  await page.route(
+    (url) => isLoopbackUrl(url) && url.pathname === "/api/rpc/replays/get",
+    (route) => {
+      if (!closed) {
+        pageQuality.expectHttpError(route.request(), 409);
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          json: {
+            json: {
+              defined: false,
+              code: "ROOM_NOT_CLOSED",
+              status: 409,
+              message: "房间关闭后才能查看回放",
+            },
+          },
+        });
+      }
+      return route.fulfill({ json: { json: REPLAY } });
+    }
+  );
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: "房间还没有关闭" })).toBeVisible();
+  await expect(page.getByText("房间关闭后才能查看回放")).toBeVisible();
+  closed = true;
+  await page.getByRole("button", { name: "重新查看" }).click();
+  await expect(page.getByRole("region", { name: "放映控制" })).toBeVisible();
+});

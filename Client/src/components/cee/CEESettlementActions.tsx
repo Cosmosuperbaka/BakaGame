@@ -1,10 +1,8 @@
 import type { CEEPrivateState, CEERoomSnapshot } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
-import { SettledReplay } from "@/components/replay/SettledReplay";
 import { SettlementActions } from "@/components/common/room/SettlementActions";
 import { useCEEAction } from "@/hooks/UseCEEAction";
-import { ceeStartWaitsFor } from "@/lib/CEESession";
-import { useCEEStore } from "@/stores/UseCEEStore";
+import { ceeOriginalSoloBlocked, ceeStartWaitsFor } from "@/lib/CEESession";
 import { CEEReadyButton } from "./CEEReadyButton";
 
 type Props = { snapshot: CEERoomSnapshot; privateState: CEEPrivateState };
@@ -70,49 +68,46 @@ const nameList = (players: Array<{ name: string }>) =>
  * 包括刚从中途加入转正的人和旁观者，所以这里也给准备按钮。
  */
 export function CEESettlementActions({ snapshot, privateState }: Props) {
-  const { roundSummary: summary, players } = snapshot;
   const native = snapshot.source === "native";
   const manual = snapshot.settings.answerMode === "manual";
   const isHost = snapshot.hostPlayerId === privateState.playerId;
-  const me = players.find(({ id }) => id === privateState.playerId);
-  const played = summary?.scores.some(({ playerId }) => playerId === me?.id);
-  const replay =
-    summary?.record && played && me?.account ? (
-      <SettledReplay game="cee" record={summary.record} notify={useCEEStore.getState().showToast} />
-    ) : null;
   if (native)
     return isHost ? (
-      <SettlementActions replay={replay}>
+      <SettlementActions>
         <NativeHostActions canStart={privateState.canStart} />
       </SettlementActions>
     ) : (
-      <SettlementActions replay={replay} note="等待房主开始下一轮" />
+      <SettlementActions note="等待房主开始下一轮" />
     );
 
+  const soloBlocked = ceeOriginalSoloBlocked(snapshot);
+  const canStart = privateState.canStart && !soloBlocked;
   const waits = manual ? [] : ceeStartWaitsFor(snapshot);
   const unready = waits.filter(({ ready }) => !ready);
   if (!isHost) {
-    const mine = waits.find(({ id }) => id === me?.id);
+    const mine = waits.find(({ id }) => id === privateState.playerId);
     return (
       <SettlementActions
-        replay={replay}
         note={manual ? "等待房主指定下一局出题人" : "全员准备后，由房主开始下一局"}
       >
         {mine ? <CEEReadyButton ready={mine.ready} /> : null}
       </SettlementActions>
     );
   }
-  const waiting = manual
-    ? "等待玩家加入"
-    : `等待玩家准备 (${waits.length - unready.length}/${waits.length})`;
+  const waiting =
+    soloBlocked || manual
+      ? "等待玩家加入"
+      : `等待玩家准备 (${waits.length - unready.length}/${waits.length})`;
+  const note = soloBlocked
+    ? "原版兼容房不能单人开局，等待其他玩家加入"
+    : unready.length
+      ? `还没准备：${nameList(unready)}`
+      : undefined;
   return (
-    <SettlementActions
-      replay={replay}
-      note={unready.length ? `还没准备：${nameList(unready)}` : undefined}
-    >
+    <SettlementActions note={note}>
       <OriginalHostAction
-        label={privateState.canStart ? (manual ? "指定下一局出题人" : "开始下一局") : waiting}
-        canStart={privateState.canStart}
+        label={canStart ? (manual ? "指定下一局出题人" : "开始下一局") : waiting}
+        canStart={canStart}
       />
     </SettlementActions>
   );

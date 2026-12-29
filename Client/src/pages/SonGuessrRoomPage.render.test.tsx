@@ -804,4 +804,46 @@ describe("SonGuessrRoomPage 页面级集成测试", () => {
     expect(useSonGuessrStore.getState().snapshot?.roomId).toBe(createdRoomId);
     expect(window.sessionStorage.getItem("songuessr_solo_room")).toBe(createdRoomId);
   });
+
+  it("已登录参与者在轮次结算画面看不到回放入口", () => {
+    const base = createMockSnapshot();
+    useSonGuessrStore.setState({
+      snapshot: createMockSnapshot({
+        phase: "roundResult",
+        roundNumber: 1,
+        players: base.players.map((player) =>
+          player.id === "player-1"
+            ? { ...player, account: { userId: "u-host", image: null } }
+            : player
+        ),
+        roundSummary: {
+          roundNumber: 1,
+          submitterPlayerId: "player-2",
+          correctPlayerIds: ["player-1"],
+          attempts: [],
+          song: {
+            id: "song-101",
+            title: "夜空中最亮的星",
+            artist: "逃跑计划",
+            audioUrl: "https://audio.example.com/star.mp3",
+            requiresVip: false,
+            encyclopedia: { tags: ["流行"] },
+          },
+          scores: [
+            {
+              playerId: "player-1",
+              playerName: "房主小明",
+              score: 13,
+              delta: 3,
+              correctGuesses: 1,
+              totalGuesses: 1,
+            },
+          ],
+        },
+      }),
+    });
+    renderRoomPage();
+    expect(screen.getByRole("heading", { name: "答案揭晓" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /回放/ })).not.toBeInTheDocument();
+  });
 });

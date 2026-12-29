@@ -32,6 +32,8 @@ export interface LobbyPageProps {
   logo?: { src: string; alt: string };
   /** 标题与图标拼成的完整游戏名，供读屏与按名查找；只写文字标题时省略。 */
   titleLabel?: string;
+  /** 顶栏右侧、设置入口之前的附加操作。 */
+  headerActions?: ReactNode;
   rooms: LobbyRoomView[];
   /** 首次握手尚未完成：显示骨架屏而不是「暂无房间」。 */
   loading: boolean;
@@ -61,6 +63,7 @@ export function LobbyPage({
   title,
   logo,
   titleLabel,
+  headerActions,
   rooms,
   loading,
   userName,
@@ -127,6 +130,7 @@ export function LobbyPage({
             ) : null}
           </h1>
           <div className="ml-auto flex shrink-0 items-center">
+            {headerActions}
             <SettingsEntry />
           </div>
         </div>

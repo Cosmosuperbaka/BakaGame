@@ -52,6 +52,7 @@ export default function SonGuessrPage() {
 
   return (
     <GameLobbyScreen
+      game="song"
       session={session}
       rooms={rooms}
       toRoomView={toRoomView}

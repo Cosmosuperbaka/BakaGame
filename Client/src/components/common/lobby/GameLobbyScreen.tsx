@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { GameId } from "@bakagame/shared";
+import { MatchHistoryButton } from "@/components/account/AccountEntry";
 import { CreateRoomDialog, type CreateRoomDialogProps } from "@/components/common/CreateRoomDialog";
 import { JoinPasswordDialog } from "@/components/common/lobby/JoinPasswordDialog";
 import { LobbyPage } from "@/components/common/lobby/LobbyPage";
@@ -6,6 +8,8 @@ import type { LobbyRoomView } from "@/components/common/lobby/RoomListCard";
 import type { LobbyRoomTarget, useLobbySession } from "@/hooks/UseLobbySession";
 
 export interface GameLobbyScreenProps<TRoom extends LobbyRoomTarget> {
+  /** 所属游戏：用于顶栏「我的对局」默认筛选。 */
+  game?: GameId;
   session: ReturnType<typeof useLobbySession<TRoom>>;
   rooms: TRoom[];
   toRoomView: (room: TRoom) => LobbyRoomView;
@@ -35,6 +39,7 @@ export interface GameLobbyScreenProps<TRoom extends LobbyRoomTarget> {
  * 各游戏只保留自己的展示映射、顶栏标识与建房弹窗字段，玩法差异以参数或回调留在原处。
  */
 export function GameLobbyScreen<TRoom extends LobbyRoomTarget>({
+  game,
   session,
   rooms,
   toRoomView,
@@ -51,6 +56,7 @@ export function GameLobbyScreen<TRoom extends LobbyRoomTarget>({
       title={header.title}
       logo={header.logo}
       titleLabel={header.titleLabel}
+      headerActions={game ? <MatchHistoryButton game={game} className="mr-1" /> : undefined}
       rooms={rooms.map(toRoomView)}
       disabled={extraLoading || session.pending}
       loading={session.isInitialLoading || extraLoading}

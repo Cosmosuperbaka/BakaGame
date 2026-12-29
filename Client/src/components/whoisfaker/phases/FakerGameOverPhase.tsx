@@ -3,7 +3,6 @@ import { Trophy, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
 import { SettlementActions } from "@/components/common/room/SettlementActions";
-import { SettledReplay } from "@/components/replay/SettledReplay";
 import { useWhoIsFakerStore } from "@/stores/UseWhoIsFakerStore";
 import { FakerRoundResult } from "./FakerRoundResult";
 import { useFakerPhaseAction } from "./UseFakerPhaseAction";
@@ -17,10 +16,6 @@ export function FakerGameOverPhase() {
   const [returned, setReturned] = useState(false);
   const returning = busy || returned;
   const isHost = snapshot.hostPlayerId === privateState?.playerId;
-
-  // 出题人不在参局名单里，记录也不对他开放。
-  const me = snapshot.players.find(({ id }) => id === privateState?.playerId);
-  const played = summary?.revealedRoles.some(({ playerId }) => playerId === me?.id);
 
   const handleReturnToWaiting = () =>
     void exec("game.advancePhase", undefined, {
@@ -43,18 +38,7 @@ export function FakerGameOverPhase() {
 
       {/* 房主可让全房回到等待阶段。 */}
       <div className="pt-2">
-        <SettlementActions
-          note={isHost ? undefined : "等待房主返回房间"}
-          replay={
-            summary.record && played && me?.account ? (
-              <SettledReplay
-                game="faker"
-                record={summary.record}
-                notify={useWhoIsFakerStore.getState().showToast}
-              />
-            ) : null
-          }
-        >
+        <SettlementActions note={isHost ? undefined : "等待房主返回房间"}>
           <Button
             size="lg"
             onClick={handleReturnToWaiting}

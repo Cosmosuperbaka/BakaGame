@@ -5,10 +5,8 @@ import type {
   GameReplay,
   GameReplayItem,
   GameReplayRound,
-  PlayerAccount,
   PublicProfile,
   RankedReplay,
-  RoundRecordRef,
   SongReplayAudio,
   SongReplayRound,
 } from "@bakagame/shared";
@@ -435,18 +433,6 @@ export function matchReplay(
     },
   };
 }
-
-/** 结算画面里「刚打完的这一回合」：指到 `matchReplay` 的最后一回合。 */
-export const SETTLED_RECORD: RoundRecordRef = { id: MATCH_ID, round: 2 };
-
-/** 给本人的座位补上账号：登录的人结算后才有回放可看。 */
-export const signedInSeat = <P extends { id: string; account?: PlayerAccount }>(
-  players: readonly P[],
-  id: string
-): P[] =>
-  players.map((player) =>
-    player.id === id ? { ...player, account: { userId: "u-story", image: null } } : player
-  );
 
 /** 登录的那位玩家的资料卡：玩家栏凭用户编号去读。 */
 const SEAT_PROFILE: PublicProfile = {

@@ -7,11 +7,9 @@ import { Badge } from "@/components/ui/Badge";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
 import { SettlementActions } from "@/components/common/room/SettlementActions";
 import { ScoreTable, type ScoreTableColumn } from "@/components/common/room/ScoreTable";
-import { SettledReplay } from "@/components/replay/SettledReplay";
 import { followDelay, listItem } from "@/lib/motion/Choreography";
 import { revealCard } from "@/lib/motion/NamedMoves";
 import { cn } from "@/lib/Utils";
-import { useSonGuessrStore } from "@/stores/UseSonGuessrStore";
 import type { SongRunCommand } from "@/components/songuessr/UseSongRoom";
 import {
   BANGUMI_TRACK_KIND_LABELS,
@@ -340,17 +338,14 @@ function RoundActions({
   snapshot,
   run,
   isPending,
-  replay,
-}: Pick<SongRoundResultPhaseProps, "snapshot" | "run" | "isPending"> & {
-  replay: ReactNode;
-}) {
+}: Pick<SongRoundResultPhaseProps, "snapshot" | "run" | "isPending">) {
   const isNextRound = Boolean(isPending?.("song.game.nextRound"));
   const isFinishing = Boolean(isPending?.("song.game.finish"));
   const nextRoundBlocked =
     snapshot.settings.questionMode === "automatic" && !hasMusicAccount(snapshot);
   return (
     <div className="space-y-2">
-      <SettlementActions replay={replay}>
+      <SettlementActions>
         <Button
           variant="outline"
           size="lg"
@@ -392,15 +387,6 @@ export function SongRoundResultPhase({
 }: SongRoundResultPhaseProps) {
   const summary = snapshot.roundSummary;
   if (!summary) return null;
-  const played = summary.scores.some(({ playerId }) => playerId === me?.id);
-  const replay =
-    summary.record && played && me?.account ? (
-      <SettledReplay
-        game="song"
-        record={summary.record}
-        notify={useSonGuessrStore.getState().showToast}
-      />
-    ) : null;
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
@@ -427,10 +413,10 @@ export function SongRoundResultPhase({
         />
       )}
       {isHost ? (
-        <RoundActions snapshot={snapshot} run={run} isPending={isPending} replay={replay} />
+        <RoundActions snapshot={snapshot} run={run} isPending={isPending} />
       ) : (
         // 自动出题同样由房主点「再来一轮」才开始，措辞不分出题方式
-        <SettlementActions replay={replay} note="等待房主开始下一轮" />
+        <SettlementActions note="等待房主开始下一轮" />
       )}
     </div>
   );

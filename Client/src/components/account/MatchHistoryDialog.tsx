@@ -12,7 +12,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/Dialog";
+import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { ToggleChip } from "@/components/ui/ToggleChip";
+import { Hint } from "@/components/ui/Tooltip";
 import { HTTP_JSON_TIMEOUT_MS } from "@/config/Constants";
 import { useLoadMoreSentinel } from "@/hooks/UseLoadMoreSentinel";
 import { usePageLinkClick } from "@/hooks/UsePageTransition";
@@ -37,7 +39,7 @@ function MatchRow({ item }: { item: GameReplayItem }) {
   const players = [...item.players].sort((left, right) => Number(right.self) - Number(left.self));
   const shown = players.slice(0, NAMES_SHOWN);
   return (
-    <motion.li variants={listItem}>
+    <motion.li variants={listItem} className="origin-left">
       <motion.a
         href={href}
         onClick={linkClick(href)}
@@ -47,6 +49,9 @@ function MatchRow({ item }: { item: GameReplayItem }) {
         <span className="min-w-0 flex-1 space-y-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{GAME_LABELS[item.game]}</span>
+            <span className="shrink-0 font-mono text-2xs text-muted-foreground">
+              #{item.roomId}
+            </span>
             <Badge variant="subtle" size="xs" className="shrink-0">
               {item.roundCount} {ROUND_UNITS[item.game]}
             </Badge>
@@ -149,11 +154,11 @@ function useMatches(game: GameId | null) {
       }
     );
   }, [game, pages]);
-  const retry = () => {
+  const reload = () => {
     setMatches({ kind: "loading" });
     setAttempt((value) => value + 1);
   };
-  return { matches, loadMore, retry };
+  return { matches, loadMore, reload };
 }
 
 /** 读到的对局与列表末尾的翻页：滚到底自动往前取，没读出来时留着按钮。 */
@@ -194,9 +199,18 @@ function MatchRows({
   );
 }
 
-/** 换筛选时整块重来，由外面的键保证旧请求作废。 */
-function MatchList({ game }: { game: GameId | null }) {
-  const { matches, loadMore, retry } = useMatches(game);
+/** 换筛选时整块重来，由外面的键重置滚动位置。 */
+function MatchList({
+  game,
+  matches,
+  loadMore,
+  retry,
+}: {
+  game: GameId | null;
+  matches: Matches;
+  loadMore: () => void;
+  retry: () => void;
+}) {
   const ready = matches.kind === "ready" ? matches : null;
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useLoadMoreSentinel(scrollRef, {
@@ -231,6 +245,7 @@ function MatchList({ game }: { game: GameId | null }) {
             variants={fadeSwap}
             initial="initial"
             animate="animate"
+            exit="exit"
             className="flex flex-col items-center gap-3 rounded-md border border-dashed p-6"
           >
             <FormAlert>{matches.message}</FormAlert>
@@ -245,13 +260,18 @@ function MatchList({ game }: { game: GameId | null }) {
             variants={fadeSwap}
             initial="initial"
             animate="animate"
+            exit="exit"
             className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground"
           >
-            {game ? `还没有${GAME_LABELS[game]}的对局` : "还没有对局，登录后打完的都会出现在这里"}
+            {game
+              ? `还没有已结束的${GAME_LABELS[game]}对局，房间关闭后会出现在这里`
+              : "还没有已结束的对局，登录后房间关闭后会出现在这里"}
           </motion.p>
         ) : (
-          <motion.div key="list">
-            <MatchRows matches={matches} sentinelRef={sentinelRef} onLoadMore={loadMore} />
+          <motion.div key="list" variants={fadeSwap} initial={false} animate="animate" exit="exit">
+            <PresenceBoundary>
+              <MatchRows matches={matches} sentinelRef={sentinelRef} onLoadMore={loadMore} />
+            </PresenceBoundary>
           </motion.div>
         )}
       </AnimatePresence>
@@ -259,36 +279,70 @@ function MatchList({ game }: { game: GameId | null }) {
   );
 }
 
-/** 我的对局：本人登录后打过的每一场，点开就能看回放。 */
-export function MatchHistoryDialog({
-  open,
-  onOpenChange,
-  origin,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  origin?: OriginPoint | null;
-}) {
-  const [game, setGame] = useState<GameId | null>(null);
+function MatchHistoryBody({ initialGame }: { initialGame: GameId | null }) {
+  const [game, setGame] = useState<GameId | null>(initialGame);
+  const { matches, loadMore, reload } = useMatches(game);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} origin={origin}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>我的对局</DialogTitle>
-          <DialogDescription>点开一场就能看回放。排位的在排位赛战绩里。</DialogDescription>
-        </DialogHeader>
+    <>
+      <div className="flex items-center gap-2">
         <div role="group" aria-label="按游戏筛选" className="flex flex-wrap gap-2">
           {GAME_OPTIONS.map(({ value, label }) => (
             <ToggleChip
               key={value}
               pressed={game === value}
-              onPressedChange={(pressed) => setGame(pressed ? value : null)}
+              onPressedChange={(pressed) => {
+                setGame(pressed ? value : null);
+                reload();
+              }}
             >
               {label}
             </ToggleChip>
           ))}
         </div>
-        <MatchList key={game ?? "all"} game={game} />
+        <Hint label="刷新列表">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="ml-auto shrink-0"
+            aria-label="刷新对局列表"
+            loading={matches.kind === "loading"}
+            onClick={reload}
+          >
+            {matches.kind === "loading" ? null : <RotateCw aria-hidden="true" />}
+          </Button>
+        </Hint>
+      </div>
+      <MatchList
+        key={game ?? "all"}
+        game={game}
+        matches={matches}
+        loadMore={loadMore}
+        retry={reload}
+      />
+    </>
+  );
+}
+
+/** 我的对局：本人登录后参加并已关闭的房间，点开就能看回放。 */
+export function MatchHistoryDialog({
+  open,
+  onOpenChange,
+  origin,
+  initialGame = null,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  origin?: OriginPoint | null;
+  initialGame?: GameId | null;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} origin={origin}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>我的对局</DialogTitle>
+          <DialogDescription>房间关闭后可在这里看回放；排位的在排位赛战绩里。</DialogDescription>
+        </DialogHeader>
+        <MatchHistoryBody initialGame={initialGame} />
       </DialogContent>
     </Dialog>
   );

@@ -65,6 +65,12 @@ describe("原版房结算后接着开下一局", () => {
     expect(screen.queryByText(/还没准备/)).not.toBeInTheDocument();
   });
 
+  it("原版房结算后只剩房主一人时禁止开始下一局，不显示 0/0", () => {
+    show(settled([]), HOST.id, true);
+    expect(screen.getByRole("button", { name: "等待玩家加入" })).toBeDisabled();
+    expect(screen.getByText("原版兼容房不能单人开局，等待其他玩家加入")).toBeInTheDocument();
+  });
+
   it("没准备的人很多时只点前三个名字", () => {
     const players = ["甲", "乙", "丙", "丁"].map((name) =>
       ceePlayer({ id: name, name }, { ready: false })
@@ -90,4 +96,13 @@ it("增强房由房主决定下一步，其他人没有准备按钮", () => {
   show(settled([ceePlayer(LATE, { ready: false })], { source: "native" }), LATE.id);
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
   expect(screen.getByText("等待房主开始下一轮")).toBeInTheDocument();
+});
+
+it("增强房已登录参与者结算画面不提供回放入口", () => {
+  const signedInLate = ceePlayer(LATE, {
+    ready: false,
+    account: { userId: "u-late", image: null },
+  });
+  show(settled([signedInLate], { source: "native" }), LATE.id);
+  expect(screen.queryByRole("button", { name: /回放/ })).not.toBeInTheDocument();
 });

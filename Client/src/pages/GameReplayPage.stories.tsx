@@ -49,6 +49,10 @@ export const Guest: Story = {
   name: "没有登录",
   beforeEach: () => presetAccount({ status: "guest" }),
 };
+export const RoomOpen: Story = {
+  name: "房间尚未关闭",
+  beforeEach: signedIn(new StubDenial("ROOM_NOT_CLOSED", 409, "房间关闭后才能查看回放")),
+};
 export const Missing: Story = {
   name: "没有找到",
   beforeEach: signedIn(new StubDenial("NOT_FOUND", 404)),

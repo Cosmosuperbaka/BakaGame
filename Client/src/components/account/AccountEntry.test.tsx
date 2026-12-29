@@ -1,18 +1,24 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prefetchAdminPage } from "@/config/AdminClient";
 import { STORY_PROFILE } from "@/stories/fixtures/Account";
 import { useAccountStore } from "@/stores/UseAccountStore";
-import { AccountButton } from "./AccountEntry";
+import { AccountButton, AccountDialogs, MatchHistoryButton } from "./AccountEntry";
 
 vi.mock("@/config/AdminClient", () => ({ prefetchAdminPage: vi.fn() }));
+const listReplays = vi.hoisted(() => vi.fn(async () => ({ items: [], total: 0 })));
+vi.mock("@/lib/Api", async (actual) => ({
+  ...(await actual<typeof import("@/lib/Api")>()),
+  api: { replays: { list: listReplays } },
+}));
 
 const signOut = vi.fn<() => Promise<void>>();
 const originalSignOut = useAccountStore.getState().signOut;
 
 beforeEach(() => {
+  listReplays.mockClear();
   useAccountStore.setState({ status: "signedIn", profile: STORY_PROFILE, signOut });
 });
 
@@ -62,5 +68,33 @@ describe("账号菜单", () => {
     await user.click(screen.getByRole("button", { name: "退出登录" }));
     expect(signOut).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("大厅我的对局入口", () => {
+  it("游客与加载中不渲染，已登录点击后打开弹窗并默认筛选对应游戏", async () => {
+    useAccountStore.setState({ status: "guest", profile: null });
+    render(
+      <MemoryRouter>
+        <MatchHistoryButton game="song" />
+        <AccountDialogs />
+      </MemoryRouter>
+    );
+    expect(screen.queryByRole("button", { name: "我的对局" })).toBeNull();
+
+    act(() => useAccountStore.setState({ status: "loading", profile: null }));
+    expect(screen.queryByRole("button", { name: "我的对局" })).toBeNull();
+
+    act(() => useAccountStore.setState({ status: "signedIn", profile: STORY_PROFILE }));
+    fireEvent.click(screen.getByRole("button", { name: "我的对局" }));
+    const dialog = await screen.findByRole("dialog", { name: "我的对局" });
+    expect(within(dialog).getByRole("button", { name: "猜歌" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(listReplays).toHaveBeenCalledWith(
+      { game: "song", limit: 20, offset: 0 },
+      expect.anything()
+    );
   });
 });

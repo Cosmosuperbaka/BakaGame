@@ -49,6 +49,7 @@ export default function WhoIsFakerPage() {
 
   return (
     <GameLobbyScreen
+      game="faker"
       session={session}
       rooms={rooms}
       toRoomView={toRoomView}

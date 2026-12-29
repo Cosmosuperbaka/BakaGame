@@ -774,4 +774,38 @@ describe("WhoIsFakerRoomPage 页面级集成测试", () => {
     expect(screen.queryByText("WhoIsFaker 游戏大厅")).not.toBeInTheDocument();
     unmount();
   });
+
+  it("已登录参与者在游戏结束结算画面看不到回放入口", () => {
+    const base = createMockSnapshot();
+    useWhoIsFakerStore.setState({
+      snapshot: createMockSnapshot({
+        players: base.players.map((player) =>
+          player.id === "player-1"
+            ? { ...player, account: { userId: "u-host", image: null } }
+            : player
+        ),
+        status: {
+          phase: "gameOver",
+          roundId: "round-100",
+          started: true,
+          day: 1,
+          speechMode: "normal",
+          speechOrder: [],
+          submittedSpeechPlayerIds: [],
+        },
+        summary: {
+          winner: "good",
+          reason: "好人胜",
+          awardedScores: [{ playerId: "player-1", delta: 2 }],
+          revealedRoles: [{ playerId: "player-1", role: "civilian" }],
+          descriptions: [],
+          blankGuesses: [],
+          words: { pair: ["西瓜", "冬瓜"], civilianWord: "西瓜", undercoverWord: "冬瓜" },
+        },
+      }),
+    });
+    renderRoomPage();
+    expect(screen.getByRole("button", { name: "返回房间等待" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /回放/ })).not.toBeInTheDocument();
+  });
 });

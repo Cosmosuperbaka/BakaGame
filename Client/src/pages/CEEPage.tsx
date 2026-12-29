@@ -115,6 +115,7 @@ export default function CEEPage() {
 
   return (
     <GameLobbyScreen
+      game="cee"
       session={session}
       rooms={rooms}
       toRoomView={toRoomView}

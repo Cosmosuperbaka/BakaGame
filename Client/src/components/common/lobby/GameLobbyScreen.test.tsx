@@ -205,6 +205,15 @@ describe("GameLobbyScreen 的接线", () => {
     expect(joinDialog().roomName).toBeNull();
   });
 
+  it("传 game 时向大厅外壳传递 headerActions，不传时为空", () => {
+    const { unmount } = renderScreen(makeSession());
+    expect(lobby().headerActions).toBeUndefined();
+    unmount();
+
+    renderScreen(makeSession(), { game: "cee" });
+    expect(lobby().headerActions).toBeDefined();
+  });
+
   it("密码弹窗的输入、取消与确认写回会话", () => {
     const session = makeSession({ joinTarget: rooms[1]! });
     renderScreen(session);
