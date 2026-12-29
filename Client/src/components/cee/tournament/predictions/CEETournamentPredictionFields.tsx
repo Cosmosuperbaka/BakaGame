@@ -1,3 +1,5 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { Check } from "lucide-react";
 import type { CEETournamentBetMetric } from "@bakagame/shared";
 import {
   CEE_TOURNAMENT_BET_METRICS,
@@ -8,6 +10,7 @@ import { SettingStepper } from "@/components/common/room/settings/NumberFields";
 import { SettingTextArea, SettingTextField } from "@/components/common/room/settings/TextFields";
 import { Button } from "@/components/ui/Button";
 import { ToggleChip } from "@/components/ui/ToggleChip";
+import { iconToggle } from "@/lib/motion/NamedMoves";
 import { matchEntrants } from "@/lib/tournament/Entrants";
 import {
   chosenMembers,
@@ -181,17 +184,35 @@ function CustomFields({ draft, onChange }: FieldProps) {
         maxLength={LIMITS.predictionTitleLength}
       />
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="选项快捷模板">
-        {BOOLEAN_TEMPLATES.map((template) => (
-          <Button
-            key={template.label}
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={() => onChange({ options: template.options })}
-          >
-            {template.label}
-          </Button>
-        ))}
+        {BOOLEAN_TEMPLATES.map((template) => {
+          const active = draft.options.trim() === template.options;
+          return (
+            <Button
+              key={template.label}
+              type="button"
+              variant={active ? "secondary" : "outline"}
+              size="xs"
+              aria-pressed={active}
+              onClick={() => onChange({ options: template.options })}
+            >
+              <AnimatePresence initial={false} mode="wait">
+                {active ? (
+                  <motion.span
+                    key="check"
+                    variants={iconToggle}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className="inline-flex"
+                  >
+                    <Check aria-hidden="true" className="text-success" />
+                  </motion.span>
+                ) : null}
+              </AnimatePresence>
+              {template.label}
+            </Button>
+          );
+        })}
       </div>
       <SettingTextArea
         label="选项"

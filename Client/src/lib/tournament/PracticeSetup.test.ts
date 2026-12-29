@@ -24,18 +24,29 @@ describe("PracticeSetup", () => {
     expect(setup.bestOf).toBe(3);
   });
 
-  it("practiceTemplateSources 按阶段、对局、未安排场次收集来源且跳过 split 与已占用场次", () => {
+  it("practiceTemplateSources 按赛事通用、阶段、对局、未安排场次收集来源且跳过 split 与已占用场次", () => {
     const { view } = tournamentScene("playoffs", "referee");
     const sources = practiceTemplateSources(view);
-    expect(sources.some((item) => item.group === "阶段" && "stageId" in item.source)).toBe(true);
-    expect(sources.some((item) => item.group === "对局" && "matchId" in item.source)).toBe(true);
+    expect(sources[0]).toMatchObject({
+      key: "tournament",
+      kind: "tournament",
+      group: "赛事",
+      source: null,
+    });
+    expect(
+      sources.some((item) => item.group === "阶段" && item.source && "stageId" in item.source)
+    ).toBe(true);
+    expect(
+      sources.some((item) => item.group === "对局" && item.source && "matchId" in item.source)
+    ).toBe(true);
     const usedNodeIds = new Set(view.matches.flatMap((m) => (m.nodeId ? [m.nodeId] : [])));
     for (const item of sources) {
-      if ("nodeId" in item.source) expect(usedNodeIds.has(item.source.nodeId)).toBe(false);
+      if (item.source && "nodeId" in item.source)
+        expect(usedNodeIds.has(item.source.nodeId)).toBe(false);
     }
   });
 
-  it("applyPracticeTemplate 支持全部、局数与导播、参赛方与单段规则复制并强制 syncMode 为 false", () => {
+  it("applyPracticeTemplate 支持整套、局数与名次线、无导播暂停、参赛方与单段规则复制并强制 syncMode 为 false", () => {
     const { view } = tournamentScene("playoffs", "referee");
     const base = defaultPracticeSetup(view);
     const template = {
@@ -69,10 +80,14 @@ describe("PracticeSetup", () => {
     expect(onlySides.bestOf).toBe(1);
     expect(onlySides.cuts).toEqual([1, 2]);
 
-    const onlyFormat = applyPracticeTemplate(base, template, "format");
-    expect(onlyFormat.bestOf).toBe(5);
-    expect(onlyFormat.pauseWithoutDirector).toBe(true);
-    expect(onlyFormat.cuts).toEqual([1]);
+    const onlyBestOf = applyPracticeTemplate(base, template, "bestOf");
+    expect(onlyBestOf.bestOf).toBe(5);
+    expect(onlyBestOf.pauseWithoutDirector).toBe(false);
+    expect(onlyBestOf.cuts).toEqual([1]);
+
+    const onlyPause = applyPracticeTemplate(base, template, "pauseWithoutDirector");
+    expect(onlyPause.pauseWithoutDirector).toBe(true);
+    expect(onlyPause.bestOf).toBe(3);
 
     const all = applyPracticeTemplate(base, template, "all");
     expect(all.title).toBe("决赛模板");

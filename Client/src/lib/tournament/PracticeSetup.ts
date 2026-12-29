@@ -13,21 +13,28 @@ import { RULE_SECTION_TEXT, RULE_SECTIONS, type RuleSection } from "./Rules";
 // 与服务端 `CEETournamentPractice.ts` `customTemplate` 保持同一套校验与规范化规则。
 
 export type PracticeTemplateSource = CEETournamentPayload<"cee.tournament.practiceTemplate">["source"];
-export type PracticeCopyScope = "all" | "format" | "sides" | RuleSection;
+export type PracticeCopyScope =
+  | "all"
+  | "sides"
+  | "bestOf"
+  | "pauseWithoutDirector"
+  | RuleSection;
 
 export interface PracticeTemplateOption {
   key: string;
-  group: "阶段" | "对局" | "场次";
+  kind: "tournament" | "stage" | "match" | "node";
+  group: "赛事" | "阶段" | "对局" | "场次";
   label: string;
-  source: PracticeTemplateSource;
+  source: PracticeTemplateSource | null;
 }
 
 export const PRACTICE_DEFAULT_TITLE = "自定义训练房";
 
 export const PRACTICE_COPY_SCOPES: readonly { value: PracticeCopyScope; label: string }[] = [
-  { value: "all", label: "全部设置" },
-  { value: "format", label: "局数与导播" },
+  { value: "all", label: "整套设置" },
   { value: "sides", label: "参赛方与席位" },
+  { value: "bestOf", label: "局数与名次线" },
+  { value: "pauseWithoutDirector", label: "无导播暂停" },
   ...RULE_SECTIONS.map((section) => ({ value: section, label: RULE_SECTION_TEXT[section] })),
 ];
 
@@ -85,17 +92,26 @@ export function defaultPracticeSetup(
   };
 }
 
-/** 收集可供自主设置逐项读取并复制的来源：阶段、已安排对局、未安排场次。 */
+/** 收集可供自主设置逐项读取并复制的来源：赛事通用、阶段、已安排对局、未安排场次。 */
 export function practiceTemplateSources(
   view: Pick<CEETournamentView, "stages" | "matches">
 ): PracticeTemplateOption[] {
-  const options: PracticeTemplateOption[] = [];
+  const options: PracticeTemplateOption[] = [
+    {
+      key: "tournament",
+      kind: "tournament",
+      group: "赛事",
+      label: "赛事通用规则",
+      source: null,
+    },
+  ];
   const usedNodeIds = new Set<string>();
 
   for (const stage of view.stages) {
     if (stage.format.kind === "split") continue;
     options.push({
       key: `stage:${stage.id}`,
+      kind: "stage",
       group: "阶段",
       label: stage.name,
       source: { stageId: stage.id },
@@ -106,6 +122,7 @@ export function practiceTemplateSources(
     if (match.nodeId) usedNodeIds.add(match.nodeId);
     options.push({
       key: `match:${match.id}`,
+      kind: "match",
       group: "对局",
       label: match.title,
       source: { matchId: match.id },
@@ -119,6 +136,7 @@ export function practiceTemplateSources(
       const title = nodeTitle(node, stage);
       options.push({
         key: `node:${node.id}`,
+        kind: "node",
         group: "场次",
         label: `${stage.name} · ${title}`,
         source: { nodeId: node.id, title },
@@ -129,7 +147,7 @@ export function practiceTemplateSources(
   return options;
 }
 
-/** 把服务端返回的训练房模板按范围合入当前草稿；同步模式始终强制关闭。 */
+/** 把训练房模板按范围合入当前草稿；同步模式始终强制关闭。 */
 export function applyPracticeTemplate(
   current: CEETournamentPracticeSetup,
   template: CEETournamentPracticeSetup,
@@ -147,12 +165,17 @@ export function applyPracticeTemplate(
       pauseWithoutDirector: template.pauseWithoutDirector,
     };
   }
-  if (scope === "format") {
+  if (scope === "bestOf") {
     return {
       ...current,
       bestOf: current.sides.length > 2 ? 1 : template.bestOf,
-      pauseWithoutDirector: template.pauseWithoutDirector,
       cuts: normalizeCuts(template.cuts, current.sides.length),
+    };
+  }
+  if (scope === "pauseWithoutDirector") {
+    return {
+      ...current,
+      pauseWithoutDirector: template.pauseWithoutDirector,
     };
   }
   if (scope === "sides") {

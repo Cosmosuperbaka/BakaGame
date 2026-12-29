@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { FlaskConical, Search } from "lucide-react";
 import type {
   CEETournamentMatchEntry,
@@ -18,9 +19,13 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
+import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useCreatePractice } from "@/hooks/UseCEEPracticeCreate";
 import { useScrollFade } from "@/hooks/UseScrollFade";
+import { phaseSwap } from "@/lib/motion/Choreography";
+import { optionTappable } from "@/lib/motion/Feedback";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import { matchEntrants, tournamentEntrants } from "@/lib/tournament/Entrants";
 import { nodeTitle } from "@/lib/tournament/Labels";
@@ -208,75 +213,96 @@ function CopyPracticePanel({
         aria-label="选择要复制的对局"
         className="scrollbar-hidden scroll-fade-y max-h-64 space-y-3 overflow-y-auto pr-1"
       >
-        {grouped.length ? (
-          grouped.map(([group, items]) => (
-            <div key={group} className="space-y-1.5">
-              <p className="font-ui text-xs text-muted-foreground">{group}</p>
-              <div className="grid gap-1.5">
-                {items.map((item) => {
-                  const active = selected?.key === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => onSelect(item.key)}
-                      className={cn(
-                        "flex w-full cursor-pointer flex-col gap-0.5 rounded-md border px-3 py-2 text-left transition-colors",
-                        active
-                          ? "border-primary bg-primary/8"
-                          : "bg-background hover:border-primary/40"
-                      )}
-                    >
-                      <span className="flex items-center justify-between gap-2 text-sm">
-                        <span className="min-w-0 truncate font-medium">{item.title}</span>
-                        <span className="shrink-0 font-ui text-xs text-muted-foreground">
-                          {item.statusText}
-                        </span>
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">{item.sides}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))
-        ) : (
-          <p className="py-6 text-center text-sm text-muted-foreground">没有匹配的对局或场次。</p>
-        )}
+        <PresenceBoundary>
+          <AnimatePresence initial={false} mode="wait">
+            {grouped.length ? (
+              <motion.div
+                key="results"
+                variants={fadeSwap}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="space-y-3"
+              >
+                {grouped.map(([group, items]) => (
+                  <div key={group} className="space-y-1.5">
+                    <p className="font-ui text-xs text-muted-foreground">{group}</p>
+                    <div className="grid gap-1.5">
+                      {items.map((item) => {
+                        const active = selected?.key === item.key;
+                        return (
+                          <motion.button
+                            key={item.key}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            {...optionTappable}
+                            onClick={() => onSelect(item.key)}
+                            className={cn(
+                              "flex w-full cursor-pointer flex-col gap-0.5 rounded-md border px-3 py-2 text-left transition-colors",
+                              active
+                                ? "border-primary bg-primary/8"
+                                : "bg-background hover:border-primary/40"
+                            )}
+                          >
+                            <span className="flex items-center justify-between gap-2 text-sm">
+                              <span className="min-w-0 truncate font-medium">{item.title}</span>
+                              <span className="shrink-0 font-ui text-xs text-muted-foreground">
+                                {item.statusText}
+                              </span>
+                            </span>
+                            <span className="truncate text-xs text-muted-foreground">
+                              {item.sides}
+                            </span>
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </motion.div>
+            ) : (
+              <motion.p
+                key="empty"
+                variants={fadeSwap}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="py-6 text-center text-sm text-muted-foreground"
+              >
+                没有匹配的对局或场次。
+              </motion.p>
+            )}
+          </AnimatePresence>
+        </PresenceBoundary>
       </div>
-      {selected ? (
-        <dl
-          aria-label="即将复制的规则摘要"
-          className="space-y-1.5 rounded-md border bg-muted/35 px-3 py-2.5 text-xs"
-        >
-          {selected.facts.map(({ label, text }) => (
-            <div key={label} className="flex gap-2">
-              <dt className="w-16 shrink-0 font-ui text-muted-foreground">{label}</dt>
-              <dd className="min-w-0 text-foreground">{text}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      <PresenceBoundary>
+        <AnimatePresence initial={false} mode="wait">
+          {selected ? (
+            <motion.dl
+              key={selected.key}
+              variants={fadeSwap}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              aria-label="即将复制的规则摘要"
+              className="space-y-1.5 rounded-md border bg-muted/35 px-3 py-2.5 text-xs"
+            >
+              {selected.facts.map(({ label, text }) => (
+                <div key={label} className="flex gap-2">
+                  <dt className="w-16 shrink-0 font-ui text-muted-foreground">{label}</dt>
+                  <dd className="min-w-0 text-foreground">{text}</dd>
+                </div>
+              ))}
+            </motion.dl>
+          ) : null}
+        </AnimatePresence>
+      </PresenceBoundary>
     </div>
   );
 }
 
-/**
- * 赛事内唯一的训练房创建入口：支持复制任意对局或场次，也支持自定义设置并从阶段或对局逐项读取数值。
- */
-export function CEETournamentPracticeDialog({
-  view,
-  open,
-  origin,
-  onClose,
-}: {
-  view: CEETournamentView;
-  open: boolean;
-  origin: OriginPoint | null;
-  onClose: () => void;
-}) {
+function PracticeDialogBody({ view, onClose }: { view: CEETournamentView; onClose: () => void }) {
   const options = useMemo(() => collectPracticeOptions(view), [view]);
   const [mode, setMode] = useState<PracticeMode>(() => (options.length > 0 ? "copy" : "custom"));
   const [query, setQuery] = useState("");
@@ -310,56 +336,107 @@ export function CEETournamentPracticeDialog({
   };
 
   return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2">
+          <FlaskConical aria-hidden="true" className="size-4 text-primary" />
+          创建训练房
+        </DialogTitle>
+        <DialogDescription>
+          复制任意对局或场次，或自定义参赛方与规则并按项复制已有数值；不会计入正式赛事。
+        </DialogDescription>
+      </DialogHeader>
+      <DialogBody>
+        <div className="space-y-4">
+          <SegmentedControl
+            aria-label="训练房创建方式"
+            value={mode}
+            options={MODE_OPTIONS}
+            onValueChange={setMode}
+          />
+          <PresenceBoundary>
+            <AnimatePresence initial={false} mode="wait">
+              <motion.div
+                key={mode}
+                variants={phaseSwap}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+              >
+                {mode === "copy" ? (
+                  <CopyPracticePanel
+                    options={options}
+                    query={query}
+                    onQueryChange={setQuery}
+                    selected={selected}
+                    onSelect={setSelectedKey}
+                  />
+                ) : (
+                  <CEETournamentPracticeCustomForm
+                    view={view}
+                    setup={customSetup}
+                    onChange={setCustomSetup}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </PresenceBoundary>
+        </div>
+      </DialogBody>
+      <DialogFooter className="flex-wrap items-center gap-2">
+        <AnimatePresence initial={false}>
+          {customError ? (
+            <motion.p
+              key="error"
+              role="alert"
+              variants={fadeSwap}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="mr-auto text-xs text-destructive"
+            >
+              {customError}
+            </motion.p>
+          ) : null}
+        </AnimatePresence>
+        <Button variant="outline" onClick={onClose} disabled={practice.busy}>
+          取消
+        </Button>
+        <Button disabled={!canCreate} loading={practice.busy} onClick={submit}>
+          <FlaskConical aria-hidden="true" />
+          创建训练房
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/**
+ * 赛事内唯一的训练房创建入口：支持复制任意对局或场次，也支持自定义设置并从赛事/阶段/对局逐项读取数值。
+ * 每次重新打开时按最新赛事视图重建表单状态，关闭期间保持原内容以免打断退场动画。
+ */
+export function CEETournamentPracticeDialog({
+  view,
+  open,
+  origin,
+  onClose,
+}: {
+  view: CEETournamentView;
+  open: boolean;
+  origin: OriginPoint | null;
+  onClose: () => void;
+}) {
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [sessionId, setSessionId] = useState(0);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) setSessionId((current) => current + 1);
+  }
+
+  return (
     <Dialog open={open} origin={origin} onOpenChange={(next) => next || onClose()}>
       <DialogContent framed className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <FlaskConical aria-hidden="true" className="size-4 text-primary" />
-            创建训练房
-          </DialogTitle>
-          <DialogDescription>
-            复制任意对局或场次，或自定义参赛方与规则并按项复制已有数值；不会计入正式赛事。
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          <div className="space-y-4">
-            <SegmentedControl
-              aria-label="训练房创建方式"
-              value={mode}
-              options={MODE_OPTIONS}
-              onValueChange={setMode}
-            />
-            {mode === "copy" ? (
-              <CopyPracticePanel
-                options={options}
-                query={query}
-                onQueryChange={setQuery}
-                selected={selected}
-                onSelect={setSelectedKey}
-              />
-            ) : (
-              <CEETournamentPracticeCustomForm
-                view={view}
-                setup={customSetup}
-                onChange={setCustomSetup}
-              />
-            )}
-          </div>
-        </DialogBody>
-        <DialogFooter className="flex-wrap items-center gap-2">
-          {customError ? (
-            <p role="alert" className="mr-auto text-xs text-destructive">
-              {customError}
-            </p>
-          ) : null}
-          <Button variant="outline" onClick={onClose} disabled={practice.busy}>
-            取消
-          </Button>
-          <Button disabled={!canCreate} loading={practice.busy} onClick={submit}>
-            <FlaskConical aria-hidden="true" />
-            创建训练房
-          </Button>
-        </DialogFooter>
+        <PracticeDialogBody key={sessionId} view={view} onClose={onClose} />
       </DialogContent>
     </Dialog>
   );

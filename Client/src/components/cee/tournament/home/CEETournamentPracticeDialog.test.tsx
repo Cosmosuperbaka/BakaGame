@@ -52,7 +52,7 @@ describe("CEETournamentPracticeDialog", () => {
     await waitFor(() => expect(screen.getByText("已进入训练房")).toBeInTheDocument());
   });
 
-  it("支持在自定义设置模式读取模板逐项复制并创建训练房", async () => {
+  it("支持在自定义设置模式读取模板单项或整套复制并创建训练房", async () => {
     const { view } = tournamentScene("playoffs", "referee");
     const template = {
       ...defaultPracticeSetup(view),
@@ -87,7 +87,7 @@ describe("CEETournamentPracticeDialog", () => {
     const modeSwitch = within(dialog.getByRole("radiogroup", { name: "训练房创建方式" }));
     await userEvent.click(modeSwitch.getByRole("radio", { name: "自定义设置" }));
 
-    await userEvent.click(dialog.getByRole("button", { name: "读取并复制" }));
+    await userEvent.click(await dialog.findByRole("button", { name: "读取并复制" }));
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         "cee.tournament.practiceTemplate",
@@ -96,6 +96,7 @@ describe("CEETournamentPracticeDialog", () => {
       )
     );
     expect(await dialog.findByRole("button", { name: "已复制" })).toBeInTheDocument();
+    expect(dialog.getByText(/已从「.*」复制「整套设置」/)).toBeInTheDocument();
 
     const titleInput = dialog.getByRole("textbox", { name: "训练房标题" });
     await userEvent.clear(titleInput);
@@ -120,6 +121,44 @@ describe("CEETournamentPracticeDialog", () => {
     });
   });
 
+  it("支持关闭后重新打开按最新赛事状态重置表单", async () => {
+    const { view } = tournamentScene("playoffs", "referee");
+    const { rerender } = render(
+      <MemoryRouter>
+        <CEETournamentPracticeDialog view={view} open origin={null} onClose={() => {}} />
+      </MemoryRouter>
+    );
+
+    const dialog = within(screen.getByRole("dialog", { name: "创建训练房" }));
+    await userEvent.click(
+      within(dialog.getByRole("radiogroup", { name: "训练房创建方式" })).getByRole("radio", {
+        name: "自定义设置",
+      })
+    );
+    const titleInput = await dialog.findByRole("textbox", { name: "训练房标题" });
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "临时旧标题");
+
+    rerender(
+      <MemoryRouter>
+        <CEETournamentPracticeDialog view={view} open={false} origin={null} onClose={() => {}} />
+      </MemoryRouter>
+    );
+    rerender(
+      <MemoryRouter>
+        <CEETournamentPracticeDialog
+          view={{ ...view, stages: [], matches: [] }}
+          open
+          origin={null}
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    const reopened = within(await screen.findByRole("dialog", { name: "创建训练房" }));
+    expect(reopened.getByRole("textbox", { name: "训练房标题" })).toHaveValue("自定义训练房");
+  });
+
   it("没有赛程或对局时默认进入自定义设置，切到复制对局则禁用创建按钮", async () => {
     const { view } = tournamentScene("signup", "referee");
     render(
@@ -138,7 +177,7 @@ describe("CEETournamentPracticeDialog", () => {
 
     const modeSwitch = within(dialog.getByRole("radiogroup", { name: "训练房创建方式" }));
     await userEvent.click(modeSwitch.getByRole("radio", { name: "复制对局" }));
-    expect(dialog.getByText(/赛程尚未安排可复制的对局或场次/)).toBeInTheDocument();
+    expect(await dialog.findByText(/赛程尚未安排可复制的对局或场次/)).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "创建训练房" })).toBeDisabled();
   });
 });

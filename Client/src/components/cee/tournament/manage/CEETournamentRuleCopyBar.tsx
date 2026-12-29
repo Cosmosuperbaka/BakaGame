@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import {
@@ -8,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/Select";
+import { iconToggle } from "@/lib/motion/NamedMoves";
 import {
   ruleCopySources,
   type RuleCopyExclude,
@@ -96,12 +98,23 @@ export function CEETournamentRuleCopyBar({
         </SelectContent>
       </Select>
       <Button type="button" variant="outline" size="sm" className="h-8 shrink-0" onClick={apply}>
-        {copied ? (
-          <Check aria-hidden="true" className="text-success" />
-        ) : (
-          <Copy aria-hidden="true" />
-        )}
-        {copied ? "已复制" : "复制数值"}
+        <AnimatePresence initial={false} mode="wait">
+          <motion.span
+            key={copied ? "check" : "copy"}
+            variants={iconToggle}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="inline-flex"
+          >
+            {copied ? (
+              <Check aria-hidden="true" className="text-success" />
+            ) : (
+              <Copy aria-hidden="true" />
+            )}
+          </motion.span>
+        </AnimatePresence>
+        <span aria-live="polite">{copied ? "已复制" : "复制数值"}</span>
       </Button>
     </div>
   );
