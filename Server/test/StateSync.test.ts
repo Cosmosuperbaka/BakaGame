@@ -220,6 +220,40 @@ test("出站积压越过水位时只丢状态帧，回落后以全量恢复", ()
   });
 });
 
+test("积压时仍送达赛事的最后一帧，重复撤销不重发，其他状态等回落再补全", () => {
+  let backlog = 0;
+  const sent: unknown[] = [];
+  const sender = createStateSyncSender(
+    (payload) => sent.push(decodeFrame(payload)),
+    () => backlog
+  );
+  const events = ["lobby", "state", "self", "match", "stats", "predictions", "wallet"].map(
+    (name) => `cee.tournament.${name}`
+  );
+  for (const event of events) sender.send(createEvent(event, { id: "old" }));
+  sent.length = 0;
+
+  backlog = STATE_BACKLOG_SHED_BYTES + 1;
+  sender.send(createEvent("cee.tournament.match", { id: "old", score: 1 }));
+  for (const event of events) {
+    sender.send(createEvent(event, null));
+    sender.send(createEvent(event, null));
+  }
+  expect(sent).toMatchObject(
+    events.map((event) => ({ event, payload: { mode: "full", revision: 2, state: null } }))
+  );
+
+  backlog = STATE_BACKLOG_RESUME_BYTES + 1;
+  sender.send(createEvent("cee.tournament.match", { id: "new" }));
+  expect(sent).toHaveLength(events.length);
+  backlog = STATE_BACKLOG_RESUME_BYTES;
+  sender.send(createEvent("cee.tournament.match", { id: "new" }));
+  expect(sent.at(-1)).toMatchObject({
+    event: "cee.tournament.match",
+    payload: { mode: "full", revision: 1, state: { id: "new" } },
+  });
+});
+
 test("积压时大厅列表帧与状态帧各走一条闸门：丢列表不把快照差量链打回全量", () => {
   let backlog = 0;
   const sent: unknown[] = [];

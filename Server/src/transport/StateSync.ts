@@ -491,6 +491,8 @@ export function createStateSyncSender(
   const accepts = (payload: unknown): boolean => {
     if (!measureBacklog) return true;
     if (!isEventPacket(payload)) return true;
+    // 赛事撤销订阅后没有下一次巡检能补发 null。仍走编码器去重，也不提前解除其他状态的积压。
+    if (payload.payload === null && CROWD_EVENTS.has(payload.event)) return true;
     const kind = shedKindOf(payload.event);
     if (!kind) return true;
     if (shedding[kind]) {
