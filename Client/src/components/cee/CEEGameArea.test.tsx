@@ -709,10 +709,16 @@ describe("CEE 操作区", () => {
     expect(screen.getByRole("button", { name: "再来一轮" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "返回等待房间" })).toBeEnabled();
 
-    // 原版房直接开下一局（带退场过渡，等新阶段落定）
+    // 原版房直接开下一局（需要至少两名玩家，带退场过渡，等新阶段落定）
+    const [host] = room().players;
     view.rerender(
       <CEEGameArea
-        snapshot={room({ source: "original", phase: "settled", roundSummary })}
+        snapshot={room({
+          source: "original",
+          phase: "settled",
+          roundSummary,
+          players: [host, { ...host, id: "p2", name: "对手", ready: true }],
+        })}
         privateState={privateState()}
       />
     );
@@ -739,16 +745,18 @@ describe("CEE 操作区", () => {
     for (const name of ["角色全局 BP", "标签全局 BP", "同步模式", "血战模式"]) {
       expect(screen.getByRole("switch", { name })).toBeInTheDocument();
     }
+    expect(screen.getByRole("switch", { name: "同步模式" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "同步模式" })).not.toBeChecked();
     // 开局后改动只留在草稿里，等待阶段守卫拦下保存。
-    await user.click(screen.getByRole("switch", { name: "同步模式" }));
-    expect(screen.getByRole("switch", { name: "同步模式" })).toBeChecked();
+    await user.click(screen.getByRole("switch", { name: "血战模式" }));
+    expect(screen.getByRole("switch", { name: "血战模式" })).toBeChecked();
     expect(send).not.toHaveBeenCalled();
 
     view.rerender(<CEEGameSettings roomId="1234" settings={settings} source="native" waiting />);
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         "cee.room.settings",
-        { settings: expect.objectContaining({ syncMode: true }) },
+        { settings: expect.objectContaining({ nonstopMode: !settings.nonstopMode }) },
         expect.any(Object)
       )
     );
@@ -796,11 +804,11 @@ describe("CEE 操作区", () => {
     expect(screen.queryByRole("switch", { name: "BakaAntiCheat" })).not.toBeInTheDocument();
 
     // 改动别的字段照常保存，服务端那边把反作弊那一位按房里的现值覆盖。
-    await user.click(screen.getByRole("switch", { name: "同步模式" }));
+    await user.click(screen.getByRole("switch", { name: "血战模式" }));
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         "cee.room.settings",
-        { settings: expect.objectContaining({ syncMode: true }) },
+        { settings: expect.objectContaining({ nonstopMode: !settings.nonstopMode }) },
         expect.any(Object)
       )
     );

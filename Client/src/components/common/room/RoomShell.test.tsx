@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageSquare, Users } from "lucide-react";
 import { ChatPanel } from "@/components/common/ChatPanel";
@@ -34,6 +34,7 @@ describe("RoomShell 进房编排", () => {
     vi.stubGlobal("cancelAnimationFrame", () => {});
   });
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
