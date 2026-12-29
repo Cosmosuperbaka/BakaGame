@@ -55,21 +55,21 @@ describe("CEE 设置草稿与服务端同步", () => {
     const user = userEvent.setup();
     const send = vi.spyOn(ceeWsClient, "send").mockResolvedValue({});
     const mounted = base();
-    // 我作为非房主进房时的设置；之后原房主改了「同步模式」再把房主移交给我。
+    // 我作为非房主进房时的设置；之后原房主改了「血战模式」再把房主移交给我。
     inRoom(mounted);
     const view = render(panel(mounted, { readOnly: true }));
-    const current = base({ syncMode: true });
+    const current = base({ nonstopMode: true });
     inRoom(current);
     view.rerender(panel(current, { readOnly: true }));
     view.rerender(panel(current, { readOnly: false }));
 
     await user.click(screen.getByRole("button", { name: /猜测设置/ }));
-    expect(screen.getByRole("switch", { name: "同步模式" })).toBeChecked();
-    await user.click(screen.getByRole("switch", { name: "血战模式" }));
+    expect(screen.getByRole("switch", { name: "血战模式" })).toBeChecked();
+    await user.click(screen.getByRole("switch", { name: "角色全局 BP" }));
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         "cee.room.settings",
-        { settings: expect.objectContaining({ syncMode: true, nonstopMode: true }) },
+        { settings: expect.objectContaining({ nonstopMode: true, globalPick: true, syncMode: false }) },
         expect.any(Object)
       )
     );
@@ -116,11 +116,11 @@ describe("CEE 设置草稿与服务端同步", () => {
     // waiting=false：改动只留在草稿里，不触发保存，便于观察草稿本身。
     const view = render(panel(base(), { waiting: false }));
     await user.click(screen.getByRole("button", { name: /猜测设置/ }));
-    await user.click(screen.getByRole("switch", { name: "同步模式" }));
+    await user.click(screen.getByRole("switch", { name: "角色全局 BP" }));
     const next = base({ nonstopMode: true });
     inRoom(next, { phase: "guessing" });
     view.rerender(panel(next, { waiting: false }));
-    expect(screen.getByRole("switch", { name: "同步模式" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "角色全局 BP" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "血战模式" })).not.toBeChecked();
     expect(send).not.toHaveBeenCalled();
   });
@@ -134,11 +134,18 @@ describe("CEE 设置草稿与服务端同步", () => {
     inRoom(current);
     view.rerender(panel(current, { readOnly: false }));
     await user.click(screen.getByRole("button", { name: /猜测设置/ }));
-    await user.click(screen.getByRole("switch", { name: "同步模式" }));
+    await user.click(screen.getByRole("switch", { name: "血战模式" }));
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         "cee.room.settings",
-        { settings: expect.objectContaining({ useIndex: true, indexId: 42, syncMode: true }) },
+        {
+          settings: expect.objectContaining({
+            useIndex: true,
+            indexId: 42,
+            nonstopMode: true,
+            syncMode: false,
+          }),
+        },
         expect.any(Object)
       )
     );
@@ -157,12 +164,40 @@ describe("CEE 设置自动保存的防抖与失败", () => {
     });
   };
 
+  it("同步模式开关临时禁用，且导入含 syncMode: true 的文件时强制关闭", async () => {
+    const user = userEvent.setup();
+    let sent: CEESettings | undefined;
+    vi.spyOn(ceeWsClient, "send").mockImplementation(async (_type, payload) => {
+      sent = (payload as { settings: CEESettings }).settings;
+      inRoom(sent);
+      return {} as never;
+    });
+    inRoom(base({ syncMode: true }));
+    render(panel(base({ syncMode: true })));
+    await user.click(screen.getByRole("button", { name: /猜测设置/ }));
+    const syncSwitch = screen.getByRole("switch", { name: "同步模式" });
+    expect(syncSwitch).toBeDisabled();
+    expect(syncSwitch).not.toBeChecked();
+    expect(syncSwitch).toHaveAccessibleDescription(/暂时禁用/);
+
+    await user.click(screen.getByRole("button", { name: /题目设置/ }));
+    await import("@bakagame/shared");
+    const file = new File(
+      [JSON.stringify(base({ maxAttempts: 8, syncMode: true }))],
+      "cee-settings.json",
+      { type: "application/json" }
+    );
+    await user.upload(screen.getByLabelText("导入玩法配置"), file);
+    await waitFor(() => expect(sent?.maxAttempts).toBe(8));
+    expect(sent?.syncMode).toBe(false);
+  });
+
   it("房主改一项：防抖 400 毫秒到点才发保存", async () => {
     vi.useFakeTimers();
     const send = vi.spyOn(ceeWsClient, "send").mockResolvedValue({});
     inRoom(base());
     render(panel(base()));
-    edit("同步模式");
+    edit("角色全局 BP");
 
     await advance(399);
     expect(send).not.toHaveBeenCalled();
@@ -170,7 +205,7 @@ describe("CEE 设置自动保存的防抖与失败", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
       "cee.room.settings",
-      { settings: expect.objectContaining({ syncMode: true }) },
+      { settings: expect.objectContaining({ globalPick: true, syncMode: false }) },
       expect.any(Object)
     );
   });
@@ -180,7 +215,7 @@ describe("CEE 设置自动保存的防抖与失败", () => {
     const send = vi.spyOn(ceeWsClient, "send").mockResolvedValue({});
     inRoom(base());
     render(panel(base()));
-    edit("同步模式");
+    edit("角色全局 BP");
     await advance(200);
     fireEvent.click(screen.getByRole("switch", { name: "血战模式" }));
     await advance(400);
@@ -188,7 +223,7 @@ describe("CEE 设置自动保存的防抖与失败", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
       "cee.room.settings",
-      { settings: expect.objectContaining({ syncMode: true, nonstopMode: true }) },
+      { settings: expect.objectContaining({ globalPick: true, nonstopMode: true }) },
       expect.any(Object)
     );
   });
@@ -200,7 +235,7 @@ describe("CEE 设置自动保存的防抖与失败", () => {
     const showToast = vi.fn();
     useCEEStore.setState({ showToast });
     render(panel(base()));
-    edit("同步模式");
+    edit("血战模式");
     await advance(400);
 
     expect(showToast).toHaveBeenCalledWith("设置不合法", "error");
@@ -222,7 +257,7 @@ describe("CEE 设置自动保存的防抖与失败", () => {
     window.localStorage.removeItem(CEE_MEMORY_KEY);
     inRoom(base());
     render(panel(base()));
-    edit("同步模式");
+    edit("血战模式");
     await advance(400);
 
     expect(window.localStorage.getItem(CEE_MEMORY_KEY)).toBeNull();
@@ -240,14 +275,14 @@ describe("CEE 设置自动保存的防抖与失败", () => {
     window.localStorage.removeItem(CEE_MEMORY_KEY);
     inRoom(base());
     render(panel(base()));
-    edit("同步模式");
+    edit("血战模式");
     await advance(400);
     expect(window.localStorage.getItem(CEE_MEMORY_KEY)).toBeNull();
 
     accept({});
     await advance(0);
     expect(JSON.parse(window.localStorage.getItem(CEE_MEMORY_KEY)!)).toMatchObject({
-      settings: { syncMode: true },
+      settings: { nonstopMode: true, syncMode: false },
     });
   });
 
@@ -257,12 +292,12 @@ describe("CEE 设置自动保存的防抖与失败", () => {
     window.localStorage.removeItem(CEE_MEMORY_KEY);
     inRoom(base({ allowAgents: true }));
     render(panel(base({ allowAgents: true })));
-    edit("同步模式");
+    edit("血战模式");
     await advance(400);
     await advance(0);
 
     expect(JSON.parse(window.localStorage.getItem(CEE_MEMORY_KEY)!)).toMatchObject({
-      settings: { syncMode: true, allowAgents: false },
+      settings: { nonstopMode: true, syncMode: false, allowAgents: false },
     });
   });
 });
@@ -333,8 +368,8 @@ describe("CEE 比赛线索设置", () => {
     inRoom(base());
     render(panel(base()));
     await user.click(screen.getByRole("button", { name: /猜测设置/ }));
-    await toggle(user, "同步模式");
-    await waitFor(() => expect(sent()?.syncMode).toBe(true));
+    await toggle(user, "血战模式");
+    await waitFor(() => expect(sent()?.nonstopMode).toBe(true));
     expect(sent()).not.toHaveProperty("competitionClues");
     await user.click(screen.getByRole("button", { name: /题目设置/ }));
     await user.click(screen.getByRole("combobox", { name: "玩法预设" }));
@@ -450,7 +485,7 @@ describe("CEE 设置自动保存的发送边界", () => {
     inRoom(base());
     const view = render(panel(base()));
     await user.click(screen.getByRole("button", { name: /猜测设置/ }));
-    await user.click(screen.getByRole("switch", { name: "同步模式" }));
+    await user.click(screen.getByRole("switch", { name: "血战模式" }));
     return view;
   };
 
@@ -460,7 +495,7 @@ describe("CEE 设置自动保存的发送边界", () => {
     view.unmount();
     expect(send).toHaveBeenCalledWith(
       "cee.room.settings",
-      { settings: expect.objectContaining({ syncMode: true }) },
+      { settings: expect.objectContaining({ nonstopMode: true, syncMode: false }) },
       expect.any(Object)
     );
   });

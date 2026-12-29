@@ -10,7 +10,12 @@ import {
 import { SettingStepper } from "@/components/common/room/settings/NumberFields";
 import { SettingSwitchRow } from "@/components/common/room/settings/ChoiceFields";
 import { CEE_CLUE_FIELDS, CEE_FIELD_LABEL } from "./CEEComparison";
-import { CEEAttemptFields, CEESyncModeField, CEETagCountFields } from "./CEEGuessFields";
+import {
+  CEEAttemptFields,
+  CEENonstopModeField,
+  CEESyncModeField,
+  CEETagCountFields,
+} from "./CEEGuessFields";
 import { offOr } from "./CEESettingsRules";
 
 interface GuessPanelProps {
@@ -142,12 +147,7 @@ export function CEEGuessPanel({
 
         <SettingsSection title="玩法规则" icon={Swords}>
           <CEESyncModeField values={values} onPatch={onPatch} />
-          <SettingSwitchRow
-            label="血战模式"
-            description="有人猜中后继续，直到所有人结束。"
-            checked={values.nonstopMode}
-            onCheckedChange={(value) => onPatch({ nonstopMode: value })}
-          />
+          <CEENonstopModeField values={values} onPatch={onPatch} />
           <SettingSwitchRow
             label="角色全局 BP"
             description="别人猜过的角色不能再猜。"

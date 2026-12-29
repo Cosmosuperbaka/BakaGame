@@ -17,7 +17,7 @@ import { useCEEAction } from "@/hooks/UseCEEAction";
 import { useRoomSettingsRestore } from "@/hooks/UseRoomSettingsRestore";
 import { useSettingsDraft } from "@/hooks/UseSettingsDraft";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
-import { ceeRoomPath, ceeStartWaitsFor } from "@/lib/CEESession";
+import { ceeOriginalSoloBlocked, ceeRoomPath, ceeStartWaitsFor } from "@/lib/CEESession";
 import { updateRoomSettingsMemory, type CEERoomSettingsMemory } from "@/lib/RoomSettingsMemory";
 import { CEEGameSettings } from "./CEEGameSettings";
 import { CEEReadyButton } from "./CEEReadyButton";
@@ -37,7 +37,7 @@ export async function restoreCEESettings(memory: CEERoomSettingsMemory): Promise
   const live = useCEEStore.getState().snapshot?.settings;
   await useCEEStore.getState().sendCommand("cee.room.settings", {
     settings: withClues(
-      { ...settings, allowAgents: live?.allowAgents === true },
+      { ...settings, syncMode: false, allowAgents: live?.allowAgents === true },
       live?.competitionClues
     ),
   });
@@ -238,6 +238,7 @@ type WaitingActionsProps = {
   /** 本人在开局要等的名单里时的准备态；不必准备的人没有按钮。 */
   ready: boolean | undefined;
   canStart: boolean;
+  soloBlocked: boolean;
   manual: boolean;
   starting: boolean;
   readyCount: number;
@@ -250,6 +251,7 @@ function WaitingActions({
   isHost,
   ready,
   canStart,
+  soloBlocked,
   manual,
   starting,
   readyCount,
@@ -258,16 +260,23 @@ function WaitingActions({
 }: WaitingActionsProps) {
   if (isHost) {
     return (
-      <Button
-        size="lg"
-        className="w-full text-base"
-        disabled={starting || !canStart}
-        loading={starting}
-        onClick={onStart}
-        data-agent-control="cee.start"
-      >
-        {startButtonLabel({ canStart, manual, otherCount, readyCount })}
-      </Button>
+      <div className="space-y-2">
+        <Button
+          size="lg"
+          className="w-full text-base"
+          disabled={starting || !canStart}
+          loading={starting}
+          onClick={onStart}
+          data-agent-control="cee.start"
+        >
+          {startButtonLabel({ canStart, manual, otherCount, readyCount })}
+        </Button>
+        {soloBlocked ? (
+          <p role="status" className="text-center text-xs text-muted-foreground">
+            原版兼容房至少需要 2 名在线玩家才能开局
+          </p>
+        ) : null}
+      </div>
     );
   }
 
@@ -295,6 +304,7 @@ export function CEEWaiting({
   const isHost = snapshot.hostPlayerId === privateState.playerId;
   // 准备进度只算开局要等的人，不含房主，与另外两个游戏同口径。
   const others = ceeStartWaitsFor(snapshot);
+  const soloBlocked = ceeOriginalSoloBlocked(snapshot);
   const readyCount = others.filter((player) => player.ready).length;
   const manual = snapshot.settings.answerMode === "manual";
   const { run, pending } = useCEEAction();
@@ -413,7 +423,8 @@ export function CEEWaiting({
       <WaitingActions
         isHost={isHost}
         ready={others.find((player) => player.id === privateState.playerId)?.ready}
-        canStart={privateState.canStart}
+        canStart={privateState.canStart && !soloBlocked}
+        soloBlocked={soloBlocked}
         manual={manual}
         starting={starting}
         readyCount={readyCount}

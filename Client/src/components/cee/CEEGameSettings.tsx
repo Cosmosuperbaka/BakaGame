@@ -31,7 +31,7 @@ function withRoomSwitches(value: CEESettings, live: CEESettings): CEESettings {
     live.spectatorsSeeAnswers === undefined
       ? {}
       : { spectatorsSeeAnswers: live.spectatorsSeeAnswers };
-  return { ...rest, ...seeAnswers, allowAgents: live.allowAgents === true };
+  return { ...rest, ...seeAnswers, syncMode: false, allowAgents: live.allowAgents === true };
 }
 
 /**
@@ -127,7 +127,10 @@ export function CEEGameSettings({
       if (file.size > SETTINGS_FILE_LIMIT) throw new Error("配置文件过大");
       // 设置文件按 schema 校验，校验库只在真正导入文件时才加载，不进首屏包。
       const { parseCEESettings } = await loadChunk(() => import("@bakagame/shared"));
-      const imported = parseCEESettings(JSON.parse(await file.text()) as unknown);
+      const imported = {
+        ...parseCEESettings(JSON.parse(await file.text()) as unknown),
+        syncMode: false,
+      };
       // 原版房没有比赛线索：文件里带着也不进草稿，否则标签与提示被收起，却没有开关能关掉它。
       setDraft(source === "native" ? imported : withClues(imported, null));
       setPresetName("");

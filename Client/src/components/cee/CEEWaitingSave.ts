@@ -26,4 +26,4 @@ export function withClues(
  * 新房间沿用上次设置时也以它自己的现值为准（见 `restoreCEESettings`）。
  */
 export const rememberedSettings = (settings: CEESettings): CEESettings =>
-  withClues({ ...settings, allowAgents: false }, null);
+  withClues({ ...settings, syncMode: false, allowAgents: false }, null);

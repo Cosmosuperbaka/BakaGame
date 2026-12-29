@@ -15,14 +15,16 @@ describe("restoreCEESettings", () => {
     useCEEStore.setState(initialStoreState, true);
   });
 
-  it("不使用目录时只发送玩法设置", async () => {
+  it("不使用目录时只发送玩法设置，并强制关闭同步模式", async () => {
     const sendCommand = vi.fn().mockResolvedValue({});
     useCEEStore.setState({ sendCommand });
-    const settings = createDefaultCEESettings(2020);
+    const settings = { ...createDefaultCEESettings(2020), syncMode: true };
 
     await restoreCEESettings({ settings });
 
-    expect(sendCommand).toHaveBeenCalledExactlyOnceWith("cee.room.settings", { settings });
+    expect(sendCommand).toHaveBeenCalledExactlyOnceWith("cee.room.settings", {
+      settings: { ...settings, syncMode: false },
+    });
   });
 
   it("MCP 开关沿用当前房间值，不被玩法记忆重置", async () => {
@@ -325,6 +327,23 @@ describe("等待页的房间设置草稿", () => {
       expect.anything(),
       expect.anything()
     );
+  });
+
+  it("原版房只有房主一人时即使服务端放行也禁止开局并提示原因", () => {
+    const snapshot = ceeSnapshot({
+      source: "original",
+      hostPlayerId: "me",
+      players: [player("me")],
+    });
+    useCEEStore.setState({
+      source: "original",
+      roomId: snapshot.roomId,
+      sessionToken: "t",
+      snapshot,
+    });
+    render(<CEEWaiting snapshot={snapshot} privateState={ceePrivateState({ playerId: "me", canStart: true })} />);
+    expect(screen.getByRole("button", { name: "等待玩家加入" })).toBeDisabled();
+    expect(screen.getByText("原版兼容房至少需要 2 名在线玩家才能开局")).toBeInTheDocument();
   });
 
   it("原版房没有这个设置：不显示该行", async () => {

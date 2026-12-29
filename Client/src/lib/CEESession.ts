@@ -59,6 +59,13 @@ export function ceeStartWaitsFor(
   );
 }
 
+/** 原版兼容房不能单人开局：房主之外至少要有一名在线玩家。 */
+export function ceeOriginalSoloBlocked(
+  snapshot: Pick<CEERoomSnapshot, "source" | "players" | "hostPlayerId">
+): boolean {
+  return snapshot.source === "original" && ceeStartWaitsFor(snapshot).length === 0;
+}
+
 /**
  * 顶栏视角徽章，口径与玩家栏一致：出题人看得到答案，旁观者不参与本局。
  * 出题人在出题阶段状态仍是 `waiting`，只能按 `setterPlayerId` 判定且优先；其队友、中途加入者本局记为 `observing`。

@@ -67,14 +67,31 @@ export function CEETagCountFields({ values, onPatch }: FieldProps) {
   );
 }
 
-/** `note` 写这个玩法里同步模式特有的影响。 */
-export function CEESyncModeField({ values, onPatch, note = "" }: FieldProps & { note?: string }) {
+/** 临时禁用同步模式：UI 锁定为关闭，避免玩家在修复完成前误开。 */
+export function CEESyncModeField({ onPatch }: FieldProps) {
   return (
     <SettingSwitchRow
       label="同步模式"
-      description={`每轮所有人都提交后再统一判定。${note}`}
-      checked={values.syncMode}
-      onCheckedChange={(value) => onPatch({ syncMode: value })}
+      description="同步模式暂时禁用，当前固定按普通顺序作答。"
+      checked={false}
+      disabled
+      onCheckedChange={() => onPatch({ syncMode: false })}
+    />
+  );
+}
+
+/** 血战模式：多人房与锦标赛规则共用。 */
+export function CEENonstopModeField({
+  values,
+  onPatch,
+  description = "有人猜中后继续，直到所有人结束。",
+}: FieldProps & { description?: string }) {
+  return (
+    <SettingSwitchRow
+      label="血战模式"
+      description={description}
+      checked={values.nonstopMode}
+      onCheckedChange={(value) => onPatch({ nonstopMode: value })}
     />
   );
 }
