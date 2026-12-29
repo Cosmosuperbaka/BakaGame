@@ -16,6 +16,8 @@ import type { CEETournamentScene } from "./CEETournamentRuntime";
 /** 发送时按账号记下两类资格。工作人员入座或选手离座时，不能把原身份的历史带过去。 */
 export interface CEETournamentChatEntry {
   message: CEETournamentChatMessage;
+  /** 只供投影确认本人回显，不下发账号编号。 */
+  senderAccountId: string;
   recipients: { teammates: ReadonlySet<string>; crew: ReadonlySet<string> } | null;
 }
 
@@ -47,13 +49,13 @@ export function ceeTournamentChatView(
   const team =
     role.seatId &&
     ceeTournamentLineupOf(record, match).find((s) => s.memberId === role.seatId)?.entrantId;
-  const messages = state.chat.flatMap(({ message, recipients }) =>
+  const messages = state.chat.flatMap(({ message, recipients, senderAccountId }) =>
     recipients === null ||
     (accountId &&
       (staff
         ? recipients.crew.has(accountId)
         : team === message.entrantId && recipients.teammates.has(accountId)))
-      ? [message]
+      ? [accountId === senderAccountId ? { ...message, mine: true } : message]
       : []
   );
   return { channel: clientIssue ? null : channelOf(scene, role), messages };
@@ -84,6 +86,7 @@ export function sendCEETournamentChat(
     createdAt: now,
     text,
     channel,
+    mine: false,
     entrantId,
     memberId: member.id,
     label: occupant?.kind === "account" ? occupant.label : member.label,
@@ -101,5 +104,8 @@ export function sendCEETournamentChat(
           ]),
         }
       : null;
-  state.chat = [...state.chat.slice(1 - CHAT_LIMIT), { message, recipients }];
+  state.chat = [
+    ...state.chat.slice(1 - CHAT_LIMIT),
+    { message, senderAccountId: member.accountId, recipients },
+  ];
 }

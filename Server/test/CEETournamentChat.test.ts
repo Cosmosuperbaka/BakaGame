@@ -46,6 +46,16 @@ test("准备与结算全场可见，答题队聊只给当时的队友和本场�
   for (const client of [a, mate, owner, director]) expect(texts(client)).toContain("只有同队应知");
   await chat(director, "导播就位", "all");
   await chat(owner, "请继续", "all");
+  expect(director.match!.chat.messages.map((item) => item.mine)).toEqual([
+    false,
+    false,
+    true,
+    false,
+  ]);
+  expect(owner.match!.chat.messages.map((item) => item.mine)).toEqual([false, false, false, true]);
+  expect(a.match!.chat.messages.map((item) => item.mine)).toEqual([true, true, false, false]);
+  expect(publicView.match!.chat.messages.every((item) => !item.mine)).toBe(true);
+  expect(JSON.stringify(director.match!.chat)).not.toContain("senderAccountId");
   expect(texts(b)).toEqual(["开始 吧", "导播就位", "请继续"]);
   expect(b.match!.chat.messages.map((m) => m.role)).toEqual(["player", "director", "referee"]);
   await a.guess(101);

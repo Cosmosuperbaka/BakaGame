@@ -630,6 +630,8 @@ export interface CEETournamentChatMessage {
   id: string;
   createdAt: number;
   channel: "team" | "all";
+  /** 当前账号所发。练习房的同一席位可能先后坐过不同账号，不能只比对 memberId。 */
+  mine?: boolean;
   memberId: string;
   label: string;
   role: "player" | "referee" | "director";

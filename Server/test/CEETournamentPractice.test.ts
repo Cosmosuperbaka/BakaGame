@@ -85,6 +85,28 @@ test("练习房队聊只给发送时在座的队友，换座不会继承历史�
   expect(owner.match!.chat.messages).toEqual([]);
 });
 
+test("练习房同一个席位换人，公开消息的本人回显按发言账号判断", async () => {
+  const cup = await openCup(setup());
+  const { matchId } = await enter(cup);
+  const first = arena.web("甲");
+  const second = arena.web("乙");
+  for (const who of [first, second]) await who.enter(cup, matchId);
+  const send = (who: ArenaClient) =>
+    who.send("cee.tournament.chat", { matchId, text: "我来了", channel: "all" });
+  await seat(first, 0, "sit");
+  await send(first);
+  expect(first.match!.chat.messages[0]!.mine).toBe(true);
+  await seat(first, 0, "leave");
+  await seat(second, 0, "sit");
+  await send(second);
+  const messages = second.match!.chat.messages;
+  expect(messages[0]!.memberId).toBe(messages[1]!.memberId);
+  expect(messages.map((m) => [m.label, m.mine])).toEqual([
+    ["昵称-甲", false],
+    ["昵称-乙", true],
+  ]);
+});
+
 test("练习房导播入座再离开，不补发当选手时对方的队聊，也不把导播历史带进新座位", async () => {
   const cup = await openCup(setup(), { players: 2, directors: 2 });
   const { owner } = cup;
