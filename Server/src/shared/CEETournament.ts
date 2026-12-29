@@ -261,6 +261,11 @@ export const CEETournamentPayloadSchemas = {
   /** 关房与从头再来立即生效，不走合议。 */
   "cee.tournament.practiceClose": t.Object(match, strict),
   "cee.tournament.practiceRestart": t.Object(match, strict),
+  /** 双重身份在这间练习房选择只当导播，或恢复执裁。 */
+  "cee.tournament.practiceRole": t.Object(
+    { matchId: id, role: t.Union([t.Literal("referee"), t.Literal("director")]) },
+    strict
+  ),
   /** 只改正打开的练习房。自己坐下、离席；管理者可以腾空任意席位（含模拟选手）、放入模拟选手。 */
   "cee.tournament.practiceSeat": t.Object(
     {

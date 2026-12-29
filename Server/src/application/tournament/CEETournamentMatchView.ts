@@ -80,6 +80,7 @@ export interface CEETournamentMatchScope {
 }
 export interface CEETournamentMatchViewer {
   readonly practiceManage?: boolean | undefined;
+  readonly practiceSwitch?: boolean;
   readonly role: CEETournamentMatchRole;
   /** 选手这条连接的客户端问题；没有问题、或不是选手为 null。 */
   readonly clientIssue: CEETournamentMatchView["clientIssue"];
@@ -225,7 +226,8 @@ export function ceeTournamentMatchView(
     staff ? members.map(({ id, label }) => ({ id, label, online: online.has(id) })) : [];
   return {
     id: match.id,
-    practice: scene.practice?.view(role.seatId, viewer.practiceManage) ?? null,
+    practice:
+      scene.practice?.view(role.seatId, viewer.practiceManage, viewer.practiceSwitch) ?? null,
     tournamentId: record.id,
     tournamentTitle: record.info.title,
     title: match.draft.title,

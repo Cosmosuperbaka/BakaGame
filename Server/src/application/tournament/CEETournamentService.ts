@@ -576,13 +576,14 @@ export class CEETournamentService {
       room.restart();
       return {};
     },
+    "cee.tournament.practiceRole": async (watch, { matchId, role }) => {
+      const room = await this.currentPractice(watch, matchId);
+      room.switchRole(ceeTournamentVisitorOf(watch), role);
+      return {};
+    },
     "cee.tournament.practiceSeat": async (watch, payload) => {
-      const open = watch.match;
-      await this.identify(watch, 0);
-      requireIdentity(watch);
-      if (!open?.practice || open !== watch.match || open.matchId !== payload.matchId)
-        throw new AppError("MATCH_NOT_OPEN", "请先进入这间练习房");
-      this.requirePractice(watch, open).seat(watch, payload);
+      const room = await this.currentPractice(watch, payload.matchId);
+      room.seat(watch, payload);
       return {};
     },
 
@@ -796,6 +797,15 @@ export class CEETournamentService {
 
   // ==================== 对局命令 ====================
 
+  private async currentPractice(watch: CEETournamentWatch, matchId: string) {
+    const open = watch.match;
+    await this.identify(watch, 0);
+    requireIdentity(watch);
+    if (!open?.practice || open !== watch.match || open.matchId !== matchId)
+      throw new AppError("MATCH_NOT_OPEN", "请先进入这间练习房");
+    return this.requirePractice(watch, open);
+  }
+
   private requirePractice(
     watch: CEETournamentWatch,
     { tournamentId, matchId }: CEETournamentPayload<"cee.tournament.matchOpen">
@@ -914,7 +924,12 @@ export class CEETournamentService {
     if (!open || !runtime) throw new AppError("MATCH_NOT_OPEN", "请先进入一场对局");
     const { record } = runtime;
     const match = requireCEETournamentMatch(record, open.matchId);
-    const role = ceeTournamentMatchRoleOf(record, match, ceeTournamentVisitorOf(watch));
+    const visitor = ceeTournamentVisitorOf(watch);
+    const role = ceeTournamentMatchRoleOf(
+      record,
+      match,
+      runtime.practice?.matchVisitor(visitor) ?? visitor
+    );
     const { matches, motions } = runtime.practice ?? this.engine;
     return { runtime, match, role, matches, motions };
   }

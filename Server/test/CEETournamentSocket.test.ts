@@ -272,6 +272,13 @@ test("练习房通过同表校验和原对局通道：拒绝混填来源，网�
       .payload
   ).toEqual({});
   const ruling = { kind: "start", number: 1, force: false } as const;
+  expect(
+    (await owner.send("cee.tournament.practiceRole", { ...room, role: "director" })).payload
+  ).toEqual({});
+  expect((await owner.send("cee.tournament.ruling", { ruling })).error?.code).toBe("FORBIDDEN");
+  expect(
+    (await owner.send("cee.tournament.practiceRole", { ...room, role: "referee" })).payload
+  ).toEqual({});
   expect((await owner.send("cee.tournament.ruling", { ruling })).payload).toEqual({
     pending: false,
   });

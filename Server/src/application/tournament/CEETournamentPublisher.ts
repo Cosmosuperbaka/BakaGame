@@ -263,15 +263,27 @@ export class CEETournamentPublisher {
         this.dropMatch(watch);
         continue;
       }
-      const role = ceeTournamentMatchRoleOf(record, scene.match, visitor);
+      const role = ceeTournamentMatchRoleOf(
+        record,
+        scene.match,
+        practice?.matchVisitor(visitor) ?? visitor
+      );
       const practiceManage = practice?.canManage(visitor);
+      const practiceSwitch = practice?.canSwitchRole(visitor) ?? false;
       const clientIssue =
         practice || role.seatId === null ? null : ceeClientIssue(watch.connection);
       // 选手各看各的，裁判各有各的表态；其余身份相同的人看到的都一样。
       const own = role.seatId ?? (role.referee ? role.memberId : null);
-      const key = JSON.stringify([own, clientIssue, role.duties, role.manage, practiceManage]);
+      const key = JSON.stringify([
+        own,
+        clientIssue,
+        role.duties,
+        role.manage,
+        practiceManage,
+        practiceSwitch,
+      ]);
       const view = shared(views, key, () =>
-        ceeTournamentMatchView(scope, { role, clientIssue, practiceManage })
+        ceeTournamentMatchView(scope, { role, clientIssue, practiceManage, practiceSwitch })
       );
       push(watch.connection, CEE_TOURNAMENT_MATCH_EVENT, view);
     }

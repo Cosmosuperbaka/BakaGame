@@ -101,7 +101,12 @@ test("只有创建者、管理员、任意裁判与站点管理员能开房，�
   expect(site.self!.practices).toEqual([]);
   const target = { ...cupTarget(cup), matchId: player.self!.practices[0]!.matchId };
   await viewer.send("cee.tournament.matchOpen", target);
-  expect(viewer.match!.practice!.actions).toEqual({ sit: true, leave: false, manage: false });
+  expect(viewer.match!.practice!.actions).toEqual({
+    sit: true,
+    leave: false,
+    manage: false,
+    switchRole: false,
+  });
   for (const action of ["clear", "bot"] as const)
     expect(await viewer.code("cee.tournament.practiceSeat", move(viewer, 0, action))).toBe(
       "FORBIDDEN"
@@ -451,7 +456,12 @@ test("网页自己坐下与换人，席位记录不跟人走；离场有宽限�
   ).toBe("SEAT_NOT_FOUND");
   expect(a.match!.practice?.clientNotice).toContain("正式比赛");
   expect(a.match!.practice!.occupants[0]).toMatchObject({ kind: "account", label: "昵称-甲" });
-  expect(a.match!.practice!.actions).toEqual({ sit: false, leave: true, manage: false });
+  expect(a.match!.practice!.actions).toEqual({
+    sit: false,
+    leave: true,
+    manage: false,
+    switchRole: false,
+  });
   expect(a.match!.clientIssue).toBeNull();
   arena.answers = [101];
   await owner.start();
@@ -690,6 +700,38 @@ test("练习房工作人员共用裁判和导播台，坐下只算选手；选�
   for (const who of [ref, owner, director, site, viewer]) expect(who.match).toBeNull();
   expect(owner.self!.practices).toEqual([]);
   expect(await ref.code("cee.tournament.matchOpen", target)).toBe("MATCH_NOT_FOUND");
+});
+
+test("双身份可只做导播，不占裁判票，跨标签页同步；恢复执裁与单一身份边界", async () => {
+  const cup = await openCup(setup(), { referees: 1, directors: 1 });
+  const { owner } = cup;
+  const { matchId } = await enter(cup);
+  const other = arena.web(owner.userId!);
+  const ref = cup.referees[0]!;
+  const director = cup.directors[0]!;
+  for (const who of [ref, director, other]) await who.enter(cup, matchId);
+  const command = "cee.tournament.practiceRole";
+  expect(owner.match!.practice!.actions.switchRole).toBe(true);
+  await owner.send(command, { matchId, role: "director" });
+  for (const who of [owner, other]) {
+    expect(who.match!.duties).toEqual(["director"]);
+    expect(await who.startCode()).toBe("FORBIDDEN");
+  }
+  expect(director.match!.practice!.actions.switchRole).toBe(false);
+  expect(await director.code(command, { matchId, role: "referee" })).toBe("FORBIDDEN");
+  await fill(ref);
+  expect(await ref.start()).toEqual({ pending: false });
+  expect(owner.match!.actions.xray).toBe(true);
+  await owner.send("cee.tournament.xray", { on: true });
+  expect(other.match!.xray).toBe(true);
+  await owner.send(command, { matchId, role: "referee" });
+  expect(other.match!.duties).toEqual(["referee", "director"]);
+  expect(await ref.rule({ kind: "void", number: 1, note: "测试" })).toEqual({ pending: true });
+  expect(await owner.vote(true)).toBeNull();
+  await seat(owner, 0, "clear");
+  await seat(owner, 0, "sit");
+  expect(owner.match!.practice!.actions.switchRole).toBe(false);
+  expect(await owner.code(command, { matchId, role: "director" })).toBe("FORBIDDEN");
 });
 
 test("腾空席位不取消断线裁判的合议宽限", async () => {

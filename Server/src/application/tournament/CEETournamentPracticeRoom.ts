@@ -71,6 +71,8 @@ export class CEETournamentPracticeRoom {
   private readonly initial: CEETournamentRecord;
   private readonly occupants = new Map<string, Occupant>();
   private readonly admins = new Map<string, CEETournamentMemberRecord>();
+  /** 同一账号的所有连接共用执裁选择，避免另一个标签页仍在合议里占票。 */
+  private readonly directorOnly = new Set<string>();
   private online = new Set<string>();
   /** 最后一位导播可能直接坐上选手席。给原身份保留掉线宽限，不再授予导播权限。 */
   lastDirector: CEETournamentMemberRecord | undefined;
@@ -220,6 +222,27 @@ export class CEETournamentPracticeRoom {
       canCreateCEETournamentPractice(record, accessCEETournament(record, visitor))
     );
   }
+  canSwitchRole(visitor: CEETournamentVisitor): boolean {
+    const { record } = this.parent;
+    return (
+      !!visitor.accountId &&
+      !this.seated(visitor.accountId) &&
+      canCreateCEETournamentPractice(record, accessCEETournament(record, visitor))
+    );
+  }
+  switchRole(visitor: CEETournamentVisitor, role: "referee" | "director"): void {
+    if (!visitor.accountId || !this.canSwitchRole(visitor))
+      throw new AppError("FORBIDDEN", "只有未入座且能执裁的工作人员可以切换身份");
+    if (role === "director") this.directorOnly.add(visitor.accountId);
+    else this.directorOnly.delete(visitor.accountId);
+    this.sync();
+  }
+  /** 站点管理员也要按导播的公开时机看答案，不能由管理权限重新推成裁判视角。 */
+  matchVisitor(visitor: CEETournamentVisitor): CEETournamentVisitor {
+    return visitor.accountId && this.directorOnly.has(visitor.accountId)
+      ? { ...visitor, admin: false }
+      : visitor;
+  }
   isBot(id: string): boolean {
     return this.occupants.get(id)?.kind === "bot";
   }
@@ -289,6 +312,8 @@ export class CEETournamentPracticeRoom {
       if (id) crew.delete(id);
       return member(memberId, label, id, []);
     });
+    for (const [id, entry] of crew)
+      if (this.directorOnly.has(id)) crew.set(id, { ...entry, staff: ["director"] });
     return [...players, ...crew.values()];
   }
 
@@ -350,7 +375,11 @@ export class CEETournamentPracticeRoom {
         play?.question?.game === play?.series.number ? (play?.question?.number ?? null) : null,
     };
   }
-  view(seatId: string | null, manage: boolean | undefined): CEETournamentPracticeView {
+  view(
+    seatId: string | null,
+    manage: boolean | undefined,
+    switchRole = false
+  ): CEETournamentPracticeView {
     return {
       ...this.entry(),
       occupants: this.seats.map(({ memberId: seatId }) => {
@@ -364,6 +393,7 @@ export class CEETournamentPracticeRoom {
         sit: manage !== undefined && seatId === null && this.occupants.size < this.seats.length,
         leave: seatId !== null,
         manage: manage ?? false,
+        switchRole,
       },
       clientNotice: "练习房可以用网页作答，正式比赛须使用官方客户端。",
     };

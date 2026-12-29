@@ -595,7 +595,7 @@ export interface CEETournamentPracticeView extends CEETournamentPracticeEntry {
     { seatId: string; kind: "empty" | "bot" } | { seatId: string; kind: "account"; label: string }
   >;
   /** sit 只可选空位，leave 只可选自己的席位，manage 可腾空、放模拟选手、重开与关房。 */
-  actions: { sit: boolean; leave: boolean; manage: boolean };
+  actions: { sit: boolean; leave: boolean; manage: boolean; switchRole: boolean };
   clientNotice: string;
 }
 
