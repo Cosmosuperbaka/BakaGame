@@ -1,11 +1,16 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useReducedMotion } from "framer-motion";
-import type { CEETournamentPredictionView, CEETournamentWalletView } from "@bakagame/shared";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import type {
+  CEETournamentBetChoice,
+  CEETournamentPredictionView,
+  CEETournamentWalletView,
+} from "@bakagame/shared";
 import { CEE_TOURNAMENT_PURSE as PURSE } from "@bakagame/shared/values";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { ToggleChip } from "@/components/ui/ToggleChip";
 import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
+import { readoutSwap } from "@/lib/motion/NamedMoves";
 import {
   expectedOdds,
   expectedPayout,
@@ -47,10 +52,10 @@ export function CEETournamentStake({
   onDone,
 }: {
   prediction: CEETournamentPredictionView;
-  option: string;
+  option: CEETournamentBetChoice;
   name: string;
   wallet: CEETournamentWalletView;
-  /** 已经押在这一项上的。 */
+  /** 已经押在这一项（或这一组）上的。 */
   held: number;
   onDone: () => void;
 }) {
@@ -64,6 +69,8 @@ export function CEETournamentStake({
   const stake = /^\d+$/.test(text) ? Number(text) : 0;
   const problem = stakeProblem(stake, balance);
   const payout = expectedPayout(prediction, option, held, stake);
+  const odds = oddsText(expectedOdds(payout, held + stake));
+  const multiple = Array.isArray(option);
   const submit = () =>
     void run(
       "cee.tournament.bet",
@@ -71,7 +78,12 @@ export function CEETournamentStake({
       {
         key: prediction.id,
         onSuccess: () => {
-          useCEEStore.getState().showToast(`押了 ${stake} 在「${name}」`, "success");
+          useCEEStore
+            .getState()
+            .showToast(
+              held ? `给「${name}」追加了 ${stake}` : `押了 ${stake} 在「${name}」`,
+              "success"
+            );
           onDone();
         },
       }
@@ -120,8 +132,33 @@ export function CEETournamentStake({
       >
         {problem ?? (
           <>
-            押下后约 {oddsText(expectedOdds(payout, held + stake))} 倍，押中拿回约{" "}
-            <span className="text-base font-semibold text-foreground">{payout}</span>
+            押下后约{" "}
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span
+                key={odds}
+                variants={readoutSwap}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="inline-block font-semibold text-foreground"
+              >
+                {odds}
+              </motion.span>
+            </AnimatePresence>{" "}
+            倍，{multiple ? "全对且不多选拿回约" : "押中拿回约"}{" "}
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span
+                key={payout}
+                variants={readoutSwap}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="inline-block text-base font-semibold text-foreground"
+              >
+                {payout}
+              </motion.span>
+            </AnimatePresence>
+            {multiple && held ? `（累计押 ${held + stake}）` : null}
           </>
         )}
       </p>

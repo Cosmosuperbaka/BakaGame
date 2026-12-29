@@ -1,4 +1,6 @@
 import type {
+  CEETournamentBetChoice,
+  CEETournamentCombinationPool,
   CEETournamentPicks,
   CEETournamentPredictionView,
   CEETournamentStageView,
@@ -35,13 +37,77 @@ export function optionOdds(prediction: Pick<Prediction, "options">): OptionOdds[
 /** 两位小数；十倍以上一位就够看。 */
 export const oddsText = (odds: number) => odds.toFixed(odds < 10 ? 2 : 1);
 
-/** 再押 `stake` 后押中一共派回多少。自己押进去的也会压低这一项的倍率，一并算上。 */
+export const choiceIds = (option: CEETournamentBetChoice): readonly string[] =>
+  Array.isArray(option) ? option : [option];
+
+/** 对齐服务端 validChoice：单选与判断不能传数组，多选必须传去重且均在候选里的非空数组。 */
+export function isChoiceValid(
+  { options, combinations }: Pick<Prediction, "options" | "combinations">,
+  option: CEETournamentBetChoice
+): boolean {
+  const known = new Set(options.map(({ id }) => id));
+  if (!Array.isArray(option)) return !combinations && known.has(option);
+  return (
+    !!combinations &&
+    option.length > 0 &&
+    new Set(option).size === option.length &&
+    option.every((id) => known.has(id))
+  );
+}
+
+/** 与 Server/src/shared/CEETournamentValues.ts 的 ceeTournamentCombinationKey 等价；待 Values.ts re-export 后可直接改回引用。 */
+export const combinationKey = (options: readonly string[]): string =>
+  [...options].sort((a, b) => Number(a) - Number(b)).join(",");
+
+/** 两组选择是否指向同一注（多选忽略勾选先后）。 */
+export const isSameChoice = (
+  left: CEETournamentBetChoice,
+  right: CEETournamentBetChoice
+): boolean =>
+  Array.isArray(left) && Array.isArray(right)
+    ? combinationKey(left) === combinationKey(right)
+    : left === right;
+
+/** 多选题每个选项被几个人选进过组合，以及占总参与人数的比例。 */
+export interface MultipleOptionStat {
+  id: string;
+  backers: number;
+  share: number;
+}
+export function multipleOptionStats(
+  prediction: Pick<Prediction, "options" | "backers">
+): MultipleOptionStat[] {
+  return prediction.options.map(({ id, backers }) => ({
+    id,
+    backers,
+    share: prediction.backers > 0 ? backers / prediction.backers : 0,
+  }));
+}
+
+/** 某个多选组合眼下的总押注与即时倍率（含底池）。 */
+export function combinationStanding(
+  pool: CEETournamentCombinationPool,
+  options: readonly string[]
+): { staked: number; odds: number } {
+  const staked = pool.stakes[combinationKey(options)] ?? 0;
+  return { staked, odds: Math.max(1, pool.total / (PURSE.seed + staked)) };
+}
+
+/** 再押 `stake` 后押中一共派回多少。自己押进去的也会压低倍率，多选按与服务端一致的整组底池规则算。 */
 export function expectedPayout(
-  prediction: Pick<Prediction, "options">,
-  option: string,
+  prediction: Pick<Prediction, "options" | "combinations">,
+  option: CEETournamentBetChoice,
   held: number,
   stake: number
 ): number {
+  if (Array.isArray(option)) {
+    if (!prediction.combinations || option.length === 0) return held + stake;
+    return ceeTournamentPayout(held + stake, {
+      total: prediction.combinations.total + stake,
+      own: PURSE.seed + (prediction.combinations.stakes[combinationKey(option)] ?? 0) + stake,
+      winners: 1,
+    });
+  }
   const pool = prediction.options.find(({ id }) => id === option)?.pool ?? 0;
   return ceeTournamentPayout(held + stake, {
     total: totalOf(prediction) + stake,
@@ -54,18 +120,19 @@ export function expectedPayout(
 export const expectedOdds = (payout: number, staked: number): number =>
   staked > 0 ? payout / staked : 1;
 
-/** 本人在这一项上的处境：押了哪一项，还能押哪几项，为什么不能。 */
+/** 本人在这一项上的处境：押了哪一项（或哪一组），还能押哪几项，为什么不能。 */
 export function betStanding(
-  { id, spec, status, options }: Prediction,
+  prediction: Prediction,
   wallet: Wallet | null
 ): { bet: Bet | null; allowed: ReadonlySet<string>; reason: string | null } {
+  const { id, spec, status, options } = prediction;
   const placed = wallet?.bets.find(({ predictionId }) => predictionId === id) ?? null;
   // 押过的选项后来没了，那一注已经退回，可以重新押。
-  const kept = placed && options.some((option) => option.id === placed.option) ? placed : null;
+  const kept = placed && isChoiceValid(prediction, placed.option) ? placed : null;
   const bet = status === "open" ? kept : placed;
   if (status !== "open") return { bet, allowed: new Set(), reason: null };
   const limit = wallet?.limits[id];
-  const allowed = bet ? [bet.option] : (limit ?? options.map((option) => option.id));
+  const allowed = bet ? choiceIds(bet.option) : (limit ?? options.map((option) => option.id));
   const reason = () => {
     if (!limit || bet) return null;
     if (limit.length) return "这一场有你，只能押自己这一方";

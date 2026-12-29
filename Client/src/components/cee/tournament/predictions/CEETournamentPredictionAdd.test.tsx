@@ -186,9 +186,10 @@ describe("猜选手的数据", () => {
 });
 
 describe("猜一个阶段", () => {
-  it("谁拿第一：列出还没打完的阶段，选了哪个开哪个", async () => {
+  it("谁拿第一：默认选中最终阶段并展示最终冠军说明", async () => {
     const { view } = await adding("league", "champion");
     const last = view.stages.at(-1)!;
+    expect(screen.getByText("最终冠军预测")).toBeInTheDocument();
     await choose("哪个阶段", last.name);
     expect(await opened()).toEqual([{ kind: "champion", stageId: last.id }]);
   });
@@ -221,16 +222,66 @@ describe("自己出题", () => {
     const tomorrow = at(1);
     fill(tomorrow);
     expect(await opened()).toEqual([
-      { kind: "custom", title: "决赛会加时吗", options: ["会", "不会"], closeAt: tomorrow },
+      {
+        kind: "custom",
+        selection: "single",
+        title: "决赛会加时吗",
+        options: ["会", "不会"],
+        closeAt: tomorrow,
+      },
     ]);
   });
 
-  it("自己出题支持判断题快捷模板一键填入选项", async () => {
-    await adding("league", "custom");
-    await userEvent.click(screen.getByRole("button", { name: "判断题（是 / 否）" }));
-    expect(screen.getByRole("textbox", { name: "选项" })).toHaveValue("是\n否");
-    await userEvent.click(screen.getByRole("button", { name: "判断题（会 / 不会）" }));
-    expect(screen.getByRole("textbox", { name: "选项" })).toHaveValue("会\n不会");
+  it("自己出题支持多选与判断，判断固定两项且可通过模板填入", async () => {
+    const { view } = await adding("league", "custom");
+    const at = Math.floor(Date.now() / 60_000) * 60_000 + 86_400_000;
+    const fillTime = () =>
+      fireEvent.change(screen.getByLabelText(/^几点截止/), {
+        target: { value: toLocalDateTimeInput(at) },
+      });
+
+    // 判断题
+    await userEvent.click(screen.getByRole("radio", { name: "判断" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "题目" }), "决赛会打满吗");
+    await userEvent.click(await screen.findByRole("button", { name: "会 / 不会" }));
+    expect(screen.getByRole("textbox", { name: "选项一" })).toHaveValue("会");
+    expect(screen.getByRole("textbox", { name: "选项二" })).toHaveValue("不会");
+    fillTime();
+    expect(await opened()).toEqual([
+      {
+        kind: "custom",
+        selection: "boolean",
+        title: "决赛会打满吗",
+        options: ["会", "不会"],
+        closeAt: at,
+      },
+    ]);
+
+    // 多选题
+    await userEvent.click(screen.getByRole("radio", { name: "多选" }));
+    const options = await screen.findByRole("textbox", { name: "选项" });
+    expect(screen.getByText(/全部选对且不多选才算中/)).toBeInTheDocument();
+    await userEvent.type(options, "甲队{enter}乙队{enter}丙队");
+    expect(await opened()).toEqual([
+      {
+        kind: "custom",
+        selection: "multiple",
+        title: "决赛会打满吗",
+        options: ["甲队", "乙队", "丙队"],
+        closeAt: at,
+      },
+    ]);
+
+    // 切回单选并验证最终冠军模板（若参赛队伍不超过上限）
+    await userEvent.click(screen.getByRole("radio", { name: "单选" }));
+    if (view.teams.length >= 2 && view.teams.length <= LIMITS.predictionOptions) {
+      await userEvent.clear(screen.getByRole("textbox", { name: "题目" }));
+      await userEvent.click(screen.getByRole("button", { name: "最终冠军模板" }));
+      expect(screen.getByRole("textbox", { name: "题目" })).toHaveValue("哪支队会是最终冠军");
+      expect(screen.getByRole("textbox", { name: "选项" })).toHaveValue(
+        view.teams.map(({ name }) => name).join("\n")
+      );
+    }
   });
 
   it("换一种再换回来，题目与选项都还在；界线不带到别的种类去", async () => {

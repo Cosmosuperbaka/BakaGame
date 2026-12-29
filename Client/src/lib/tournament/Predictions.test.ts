@@ -11,9 +11,14 @@ import { tournamentEntrants } from "./Entrants";
 import {
   closingText,
   closingWait,
+  customSelection,
   expectedQuestions,
   isBetPrediction,
+  isBooleanChoice,
+  isFinalChampion,
+  isMultipleChoice,
   matchPredictions,
+  predictionChoiceText,
   predictionDetail,
   predictionKey,
   predictionOption,
@@ -45,6 +50,24 @@ describe("预测的说法", () => {
       expect(words.filter((word) => !word || /已离开|已删除|undefined/.test(word))).toEqual([]);
       expect(new Set(words.slice(2)).size).toBe(options.length);
     }
+  });
+
+  it("自定义单选、多选、判断与最终冠军辅助方法口径正确", () => {
+    const base = { kind: "custom" as const, title: "测试题", options: ["甲", "乙"], closeAt: 100 };
+    expect(customSelection(base)).toBe("single");
+    expect(isMultipleChoice(base)).toBe(false);
+    expect(isBooleanChoice(base)).toBe(false);
+    const multi = { ...base, selection: "multiple" as const, options: ["甲", "乙", "丙"] };
+    expect(isMultipleChoice(multi)).toBe(true);
+    expect(predictionChoiceText(multi, ["0", "2"], playoffs)).toBe("甲 + 丙");
+    expect(predictionDetail(multi, playoffs)).toBe("多选 · 甲、乙、丙");
+    const boolSpec = { ...base, selection: "boolean" as const, options: ["是", "否"] };
+    expect(isBooleanChoice(boolSpec)).toBe(true);
+    expect(predictionChoiceText(boolSpec, "1", playoffs)).toBe("否");
+    expect(predictionDetail(boolSpec, playoffs)).toBe("判断 · 是 / 否");
+    expect(isFinalChampion({ kind: "champion", stageId: "p" }, playoffs.view.stages)).toBe(true);
+    expect(isFinalChampion({ kind: "champion", stageId: "a" }, playoffs.view.stages)).toBe(false);
+    expect(predictionDetail({ kind: "champion", stageId: "p" }, playoffs)).toBe("选出最终冠军");
   });
 
   it("局分写明谁胜，一局的写分差", () => {

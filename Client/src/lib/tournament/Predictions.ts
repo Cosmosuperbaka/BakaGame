@@ -1,4 +1,5 @@
 import type {
+  CEETournamentBetChoice,
   CEETournamentBetSpec,
   CEETournamentMargin,
   CEETournamentMatchEntry,
@@ -23,6 +24,23 @@ import { formatMatchTime, formatPlanned, formatTournamentWait } from "./Time";
 type Spec = CEETournamentBetSpec;
 type SpecOf<K extends Spec["kind"]> = Extract<Spec, { kind: K }>;
 export type PredictionKind = Spec["kind"];
+/** 自定义题的作答类型：旧题缺省为单选。 */
+export type CustomSelection = "single" | "multiple" | "boolean";
+export const CUSTOM_SELECTION_TEXT: Record<CustomSelection, string> = {
+  single: "单选",
+  multiple: "多选",
+  boolean: "判断",
+};
+export const customSelection = (spec: CEETournamentPredictionSpec): CustomSelection | null =>
+  spec.kind === "custom" ? (spec.selection ?? "single") : null;
+export const isMultipleChoice = (spec: CEETournamentPredictionSpec): boolean =>
+  customSelection(spec) === "multiple";
+export const isBooleanChoice = (spec: CEETournamentPredictionSpec): boolean =>
+  customSelection(spec) === "boolean";
+export const isFinalChampion = (
+  spec: CEETournamentPredictionSpec,
+  stages: readonly Pick<CEETournamentStageView, "entries">[]
+): boolean => spec.kind === "champion" && isLast(spec.stageId, stages);
 /** Bakabet 的一项。 */
 export type BetPrediction = CEETournamentPredictionView & { spec: Spec };
 export const isBetPrediction = (
@@ -160,9 +178,22 @@ export function predictionOption(
   }
 }
 
+/** 多选组合或单项选项写成什么。 */
+export function predictionChoiceText(
+  spec: CEETournamentPredictionSpec,
+  choice: CEETournamentBetChoice,
+  context: PredictionContext
+): string {
+  return Array.isArray(choice)
+    ? choice.map((id) => predictionOption(spec, id, context)).join(" + ")
+    : predictionOption(spec, choice, context);
+}
+
 /** 开之前补一句这一项怎么猜：有哪些人、线在哪。标题里已经说清楚的为空。 */
 export function predictionDetail(spec: Spec, context: PredictionContext): string {
   switch (spec.kind) {
+    case "champion":
+      return isLast(spec.stageId, context.view.stages) ? "选出最终冠军" : "";
     case "score": {
       const match = matchOf(context, spec.matchId);
       return match && match.bestOf > 1 ? "猜局分" : `猜分差，赢 ${spec.margin} 分以上算大胜`;
@@ -170,8 +201,12 @@ export function predictionDetail(spec: Spec, context: PredictionContext): string
     case "statTop":
     case "totalTop":
       return `从 ${spec.memberIds.length} 名选手里猜`;
-    case "custom":
+    case "custom": {
+      const selection = customSelection(spec);
+      if (selection === "multiple") return `多选 · ${spec.options.join("、")}`;
+      if (selection === "boolean") return `判断 · ${spec.options.join(" / ")}`;
       return spec.options.join("、");
+    }
     case "questions":
     case "statLine":
     case "totalLine":

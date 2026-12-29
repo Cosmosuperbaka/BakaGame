@@ -62,9 +62,33 @@ describe("填好没有", () => {
     expect(build({ kind: "questions", line: "" }).problem).not.toBeNull();
     expect(build({ kind: "questions" }).spec).toMatchObject({ line: 7.5 });
   });
-  it("自己出题：标题、两个不一样的选项、还没过的截止时刻", () => {
+  it("最终冠军默认选中最后一个阶段", () => {
+    const champion = predictionChoices({ ...draft, kind: "champion" }, context);
+    expect(champion.stage?.id).toBe(view.stages.at(-1)?.id);
+  });
+  it("自己出题：支持单选、多选与判断（判断固定两项且互斥）", () => {
     const custom = { kind: "custom" as const, title: " 决赛会加时吗 ", options: "会\n\n 不会 " };
-    expect(build(custom).spec).toMatchObject({ title: "决赛会加时吗", options: ["会", "不会"] });
+    expect(build(custom).spec).toMatchObject({
+      selection: "single",
+      title: "决赛会加时吗",
+      options: ["会", "不会"],
+    });
+    expect(build({ ...custom, selection: "multiple", options: "甲\n乙\n丙" }).spec).toMatchObject({
+      selection: "multiple",
+      options: ["甲", "乙", "丙"],
+    });
+    expect(
+      build({ ...custom, selection: "boolean", booleanOptions: [" 是 ", " 否 "] }).spec
+    ).toMatchObject({
+      selection: "boolean",
+      options: ["是", "否"],
+    });
+    expect(
+      build({ ...custom, selection: "boolean", booleanOptions: ["是", ""] }).problem
+    ).toContain("相反");
+    expect(
+      build({ ...custom, selection: "boolean", booleanOptions: ["是", "是"] }).problem
+    ).toContain("一样");
     expect(build({ ...custom, title: " " }).problem).not.toBeNull();
     expect(build({ ...custom, options: "会" }).problem).not.toBeNull();
     expect(build({ ...custom, options: "会\n会" }).problem).toContain("一样");
@@ -72,10 +96,16 @@ describe("填好没有", () => {
   });
 });
 
-it("一共押了多少不算预先垫的底", () => {
+it("一共押了多少不算预先垫的底；多选按组合彩池累加", () => {
   const option = (pool: number) => ({ id: String(pool), pool, backers: 0 });
   expect(predictionStakes({ options: [option(100), option(100)] })).toBe(0);
   expect(predictionStakes({ options: [option(400), option(110)] })).toBe(310);
+  expect(
+    predictionStakes({
+      options: [option(0), option(0), option(0)],
+      combinations: { total: 650, stakes: { "0,2": 100, "0": 150, "0,1,2": 100 } },
+    })
+  ).toBe(350);
 });
 
 it("自己出的题截止之后等着公布，别的自己会结算", () => {

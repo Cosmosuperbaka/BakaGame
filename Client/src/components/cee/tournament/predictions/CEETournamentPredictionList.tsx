@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { useCEETournamentConfirm } from "@/hooks/UseCEETournamentForm";
@@ -13,9 +14,12 @@ import {
 } from "@/lib/tournament/PredictionDraft";
 import {
   closingText,
+  isBooleanChoice,
+  isFinalChampion,
+  isMultipleChoice,
   PREDICTION_STATUS_TEXT,
+  predictionChoiceText,
   predictionDetail,
-  predictionOption,
   predictionPlace,
   predictionTitle,
   type BetPrediction,
@@ -45,10 +49,16 @@ function factsOf(prediction: Prediction, context: PredictionContext, now: number
   const { spec, status, backers, winners, note } = prediction;
   const stakes = predictionStakes(prediction);
   const upcoming = status === "open" || status === "waiting";
-  const answer = winners.map((id) => predictionOption(spec, id, context)).join("、");
+  const answer = winners.length
+    ? predictionChoiceText(spec, isMultipleChoice(spec) ? winners : winners[0]!, context)
+    : "";
+  const fullAnswer =
+    winners.length > 1 && !isMultipleChoice(spec)
+      ? winners.map((id) => predictionChoiceText(spec, id, context)).join("、")
+      : answer;
   return [
     ...(status === "waiting" || status === "void" ? [PREDICTION_STATUS_TEXT[status]] : []),
-    ...(answer ? [`结果：${answer}`] : []),
+    ...(fullAnswer ? [`结果：${fullAnswer}`] : []),
     ...(note ? [note] : []),
     ...(upcoming ? [closingText(prediction, now)] : []),
     backers ? `${backers} 人参加` : "还没有人参加",
@@ -62,11 +72,19 @@ function PredictionRow({ prediction, onAct }: { prediction: Prediction; onAct: A
   const context = { view, entrants, cancelled };
   const group = predictionGroup(prediction);
   const detail = group === "open" ? predictionDetail(spec, context) : "";
+  const tag = isMultipleChoice(spec)
+    ? "多选"
+    : isBooleanChoice(spec)
+      ? "判断"
+      : isFinalChampion(spec, view.stages)
+        ? "最终冠军"
+        : null;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b py-2">
       <div className="min-w-0 flex-1 basis-56 space-y-1">
-        <p className="flex flex-wrap items-baseline gap-x-2">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-semibold">{predictionTitle(spec, context)}</span>
+          {tag ? <Badge variant="secondary">{tag}</Badge> : null}
           <span className="text-xs text-muted-foreground">{predictionPlace(spec, context)}</span>
         </p>
         <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground tabular-nums">

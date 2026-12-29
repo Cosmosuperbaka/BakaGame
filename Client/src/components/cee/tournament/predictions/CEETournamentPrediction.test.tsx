@@ -1,14 +1,17 @@
-import { render, screen } from "@testing-library/react";
+import { send, sent } from "@/test/TournamentManageKit";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/Tooltip";
-import { isBetPrediction } from "@/lib/tournament/Predictions";
+import { isBetPrediction, type BetPrediction } from "@/lib/tournament/Predictions";
 import { CEETournamentStoryScope } from "@/stories/CEETournamentStoryScope";
 import { panelScene, tournamentScene, type PanelMoment } from "@/stories/fixtures/CEETournament";
 import { CEETournamentBetResults } from "./CEETournamentBetResults";
 import { CEETournamentMarket } from "./CEETournamentMarket";
+import { CEETournamentMarkets } from "./CEETournamentMarkets";
 import { CEETournamentPredictionAnswer } from "./CEETournamentPredictionAnswer";
 import { CEETournamentPredictionList } from "./CEETournamentPredictionList";
+import { CEETournamentWallet } from "./CEETournamentWallet";
 
 const betsIn = (moment: PanelMoment) => {
   const { predictions, wallet } = panelScene(moment);
@@ -107,4 +110,178 @@ it("等着公布结果的排在推荐前面，其余在推荐后面", () => {
   expect(text.indexOf("等你公布结果")).toBeGreaterThanOrEqual(0);
   expect(text.indexOf("等你公布结果")).toBeLessThan(text.indexOf("推荐的几项"));
   expect(text.indexOf("推荐的几项")).toBeLessThan(text.indexOf("正开着"));
+});
+
+const makeMultiple = (patch: Partial<BetPrediction> = {}): BetPrediction => ({
+  id: "multi-1",
+  spec: {
+    kind: "custom",
+    selection: "multiple",
+    title: "哪些队能进前三",
+    options: ["甲队", "乙队", "丙队"],
+    closeAt: Date.now() + 3_600_000,
+  },
+  createdAt: Date.now() - 10_000,
+  status: "open",
+  closesAt: Date.now() + 3_600_000,
+  options: [
+    { id: "0", pool: 0, backers: 3 },
+    { id: "1", pool: 0, backers: 1 },
+    { id: "2", pool: 0, backers: 2 },
+  ],
+  combinations: { total: 650, stakes: { "0,2": 100, "0": 150, "0,1,2": 100 } },
+  backers: 3,
+  winners: [],
+  perfect: [],
+  winless: [],
+  note: null,
+  cancelled: null,
+  ...patch,
+});
+
+it("多选预测：一次押一组选项，已押后只能追加原组合", async () => {
+  const { wallet } = betsIn("betting");
+  const multi = makeMultiple();
+  send.mockClear();
+  const view = render(
+    <CEETournamentStoryScope scene={tournamentScene("playoffs")}>
+      <CEETournamentMarket
+        prediction={multi}
+        wallet={{ ...wallet!, balance: 1000, staked: 0, bets: [] }}
+        closing={false}
+        late={false}
+      />
+    </CEETournamentStoryScope>
+  );
+  await userEvent.click(screen.getByRole("button", { name: /丙队/ }));
+  await userEvent.click(screen.getByRole("button", { name: /甲队/ }));
+  expect(screen.getByText(/已选组合（2 项）：甲队 \+ 丙队/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "押下" }));
+  expect(sent("cee.tournament.bet")).toEqual([
+    expect.objectContaining({ predictionId: "multi-1", option: ["0", "2"], stake: 100 }),
+  ]);
+
+  // 已押原组合：乙队禁用，点追加原组合发出原数组。
+  view.rerender(
+    <CEETournamentStoryScope scene={tournamentScene("playoffs")}>
+      <CEETournamentMarket
+        prediction={multi}
+        wallet={{
+          ...wallet!,
+          balance: 900,
+          staked: 100,
+          bets: [{ predictionId: "multi-1", option: ["0", "2"], stake: 100, payout: null }],
+        }}
+        closing={false}
+        late={false}
+      />
+    </CEETournamentStoryScope>
+  );
+  expect(screen.getByRole("button", { name: /乙队/ })).toBeDisabled();
+  expect(screen.getByText(/只能给原组合加注/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "追加原组合" }));
+  await userEvent.click(screen.getByRole("button", { name: "押下" }));
+  expect(sent("cee.tournament.bet").at(-1)).toMatchObject({
+    predictionId: "multi-1",
+    option: ["0", "2"],
+    stake: 100,
+  });
+});
+
+it("公布结果：判断题互斥单选；多选题展示组合彩池结算预览", async () => {
+  const boolPred = makeMultiple({
+    id: "bool-1",
+    status: "closed",
+    spec: {
+      kind: "custom",
+      selection: "boolean",
+      title: "会打满吗",
+      options: ["会", "不会"],
+      closeAt: Date.now() - 10_000,
+    },
+    options: [
+      { id: "0", pool: 200, backers: 1 },
+      { id: "1", pool: 100, backers: 0 },
+    ],
+    combinations: undefined,
+  });
+  const first = render(
+    <CEETournamentStoryScope scene={tournamentScene("playoffs", "manager")}>
+      <CEETournamentPredictionAnswer open origin={null} prediction={boolPred} onClose={() => {}} />
+    </CEETournamentStoryScope>
+  );
+  await userEvent.click(screen.getByRole("button", { name: /^会/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^不会/ }));
+  const pressed = within(screen.getByRole("group"))
+    .getAllByRole("button", { pressed: true })
+    .map(({ textContent }) => textContent);
+  expect(pressed).toHaveLength(1);
+  expect(pressed[0]).toMatch(/^不会/);
+  first.unmount();
+
+  render(
+    <CEETournamentStoryScope scene={tournamentScene("playoffs", "manager")}>
+      <CEETournamentPredictionAnswer
+        open
+        origin={null}
+        prediction={makeMultiple({ status: "closed" })}
+        onClose={() => {}}
+      />
+    </CEETournamentStoryScope>
+  );
+  await userEvent.click(screen.getByRole("button", { name: /^甲队/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^丙队/ }));
+  expect(
+    await screen.findByText(/该组合共押了 100，公布后按整组彩池 650 派彩/)
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "公布组合（2 项）" })).toBeEnabled();
+});
+
+it("最终冠军卡片突出显示冠军与队伍选项；结算与钱包正确展示多选盈亏和记录入口", async () => {
+  const { predictions, wallet } = betsIn("betting");
+  const champion = predictions.find(({ spec }) => spec.kind === "champion")!;
+  const first = render(
+    <CEETournamentStoryScope scene={tournamentScene("playoffs")}>
+      <CEETournamentMarkets
+        predictions={[champion]}
+        late={new Set()}
+        wallet={{ ...wallet!, bets: [] }}
+      />
+    </CEETournamentStoryScope>
+  );
+  expect(screen.getByRole("heading", { name: "最终冠军" })).toBeInTheDocument();
+  expect(screen.getByText(/选出哪支队会是最终冠军/)).toBeInTheDocument();
+  first.unmount();
+
+  const settledWin = makeMultiple({ id: "m-win", status: "settled", winners: ["0", "2"] });
+  const settledVoid = makeMultiple({ id: "m-void", status: "void", winners: [] });
+  const onShowMine = vi.fn();
+  const nextWallet = {
+    ...wallet!,
+    balance: 1200,
+    staked: 50,
+    bets: [
+      { predictionId: "m-win", option: ["0", "2"], stake: 200, payout: 500 },
+      { predictionId: "m-void", option: ["0", "1"], stake: 100, payout: 100 },
+      { predictionId: "open-1", option: "0", stake: 50, payout: null },
+    ],
+  };
+  render(
+    <CEETournamentStoryScope scene={tournamentScene("playoffs")}>
+      <CEETournamentWallet
+        wallet={nextWallet}
+        gamblers={12}
+        killLine={1000}
+        onShowMine={onShowMine}
+      />
+      <CEETournamentBetResults predictions={[settledWin, settledVoid]} wallet={nextWallet} />
+    </CEETournamentStoryScope>
+  );
+  expect(screen.getByText("1 项进行中")).toBeInTheDocument();
+  expect(screen.getByText("2 项")).toBeInTheDocument();
+  expect(screen.getAllByText("+300")).toHaveLength(2);
+  expect(screen.getByText(/押了「甲队 \+ 丙队」200 · 派回 500/)).toBeInTheDocument();
+  expect(screen.getByText("退回")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "我的记录" }));
+  expect(onShowMine).toHaveBeenCalledOnce();
 });

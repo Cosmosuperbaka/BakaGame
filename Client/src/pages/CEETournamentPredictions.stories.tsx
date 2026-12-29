@@ -71,6 +71,166 @@ export const 还没开赛: Story = betting("signup", "betting", {
 export const 我参加的: Story = betting("playoffs", "betting", { query: "?show=mine" });
 export const 等结果: Story = betting("playoffs", "playoffs", { query: "?show=done" });
 export const 已有结果: Story = betting("finished", "finished");
+export const 多选与判断: Story = betting("playoffs", "betting", {
+  data: (own) => {
+    const closeAt = Date.now() + 2 * 3_600_000;
+    const multiOpen: CEETournamentPredictionView = {
+      id: "story-multi-open",
+      spec: {
+        kind: "custom",
+        selection: "multiple",
+        title: "哪些队会进前三",
+        options: ["青空文库", "白夜茶话", "海角电台", "松风社"],
+        closeAt,
+      },
+      createdAt: Date.now() - 60_000,
+      status: "open",
+      closesAt: closeAt,
+      options: [
+        { id: "0", pool: 0, backers: 2 },
+        { id: "1", pool: 0, backers: 1 },
+        { id: "2", pool: 0, backers: 2 },
+        { id: "3", pool: 0, backers: 0 },
+      ],
+      combinations: { total: 650, stakes: { "0,2": 150, "0,1": 100 } },
+      backers: 2,
+      winners: [],
+      perfect: [],
+      winless: [],
+      note: null,
+      cancelled: null,
+    };
+    const multiHeld: CEETournamentPredictionView = {
+      ...multiOpen,
+      id: "story-multi-held",
+      spec: {
+        kind: "custom",
+        selection: "multiple",
+        title: "哪些队能零封对手",
+        options: ["青空文库", "白夜茶话", "海角电台"],
+        closeAt,
+      },
+      options: [
+        { id: "0", pool: 0, backers: 3 },
+        { id: "1", pool: 0, backers: 1 },
+        { id: "2", pool: 0, backers: 2 },
+      ],
+      combinations: { total: 650, stakes: { "0,2": 100, "0": 150, "0,1,2": 100 } },
+      backers: 3,
+    };
+    const boolOpen: CEETournamentPredictionView = {
+      ...multiOpen,
+      id: "story-bool-open",
+      spec: {
+        kind: "custom",
+        selection: "boolean",
+        title: "总决赛会不会打进加时",
+        options: ["会", "不会"],
+        closeAt,
+      },
+      options: [
+        { id: "0", pool: 260, backers: 2 },
+        { id: "1", pool: 190, backers: 1 },
+      ],
+      combinations: undefined,
+      backers: 3,
+    };
+    return {
+      ...own,
+      predictions: [
+        multiOpen,
+        multiHeld,
+        boolOpen,
+        ...own.predictions.filter(({ spec }) => spec.kind === "champion"),
+      ],
+    };
+  },
+  wallet: (own) => ({
+    ...own,
+    balance: 850,
+    staked: 200,
+    bets: [
+      { predictionId: "story-multi-held", option: ["0", "2"], stake: 100, payout: null },
+      { predictionId: "story-bool-open", option: "0", stake: 100, payout: null },
+    ],
+  }),
+});
+export const 多选已结算: Story = betting("finished", "finished", {
+  query: "?show=done",
+  data: (own) => {
+    const closeAt = Date.now() - 3_600_000;
+    const settledMultiWin: CEETournamentPredictionView = {
+      id: "story-multi-win",
+      spec: {
+        kind: "custom",
+        selection: "multiple",
+        title: "哪些队会进前三",
+        options: ["青空文库", "白夜茶话", "海角电台"],
+        closeAt,
+      },
+      createdAt: closeAt - 3_600_000,
+      status: "settled",
+      closesAt: closeAt,
+      options: [
+        { id: "0", pool: 0, backers: 3 },
+        { id: "1", pool: 0, backers: 1 },
+        { id: "2", pool: 0, backers: 2 },
+      ],
+      combinations: { total: 650, stakes: { "0,2": 200, "0": 150 } },
+      backers: 3,
+      winners: ["0", "2"],
+      perfect: [],
+      winless: [],
+      note: null,
+      cancelled: null,
+    };
+    const settledMultiMiss: CEETournamentPredictionView = {
+      ...settledMultiWin,
+      id: "story-multi-miss",
+      spec: {
+        kind: "custom",
+        selection: "multiple",
+        title: "哪些队能拿全胜",
+        options: ["青空文库", "白夜茶话", "海角电台"],
+        closeAt,
+      },
+      winners: ["0"],
+    };
+    const voidBool: CEETournamentPredictionView = {
+      ...settledMultiWin,
+      id: "story-bool-void",
+      spec: {
+        kind: "custom",
+        selection: "boolean",
+        title: "加赛是否需要重抽",
+        options: ["是", "否"],
+        closeAt,
+      },
+      status: "void",
+      options: [
+        { id: "0", pool: 200, backers: 1 },
+        { id: "1", pool: 100, backers: 0 },
+      ],
+      combinations: undefined,
+      winners: [],
+      note: "主办方取消了这一题",
+    };
+    return {
+      ...own,
+      predictions: [settledMultiWin, settledMultiMiss, voidBool, ...own.predictions],
+    };
+  },
+  wallet: (own) => ({
+    ...own,
+    balance: 1150,
+    staked: 0,
+    bets: [
+      { predictionId: "story-multi-win", option: ["0", "2"], stake: 200, payout: 433 },
+      { predictionId: "story-multi-miss", option: ["0", "1"], stake: 100, payout: 0 },
+      { predictionId: "story-bool-void", option: "0", stake: 100, payout: 100 },
+    ],
+  }),
+});
 export const 没登录: Story = betting("playoffs", "betting", { wallet: () => null });
 export const 有些不能押: Story = betting("playoffs", "betting", {
   wallet: (own) => {

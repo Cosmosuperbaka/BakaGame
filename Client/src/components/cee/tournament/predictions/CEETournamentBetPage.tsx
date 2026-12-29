@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ChartNoAxesColumn,
   Coins,
@@ -15,6 +16,7 @@ import type { CEETournamentPredictionsView, CEETournamentWalletView } from "@bak
 import { CEE_TOURNAMENT_PURSE as PURSE } from "@bakagame/shared/values";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
+import { fadeSwap } from "@/lib/motion/NamedMoves";
 import { betIds, shelfOf } from "@/lib/tournament/Betting";
 import type { BetPrediction } from "@/lib/tournament/Predictions";
 import { CEETournamentEmpty, CEETournamentSection } from "../CEETournamentShell";
@@ -36,7 +38,11 @@ const TIPS: readonly CEETournamentTip[] = [
     lead: "倍率",
     text: "押中拿回押的积分 × 截止时的倍率。押的人越少越高，最低 1 倍。",
   },
-  { icon: Lock, lead: "只押一个", text: "一项押一个选项，不能改，可以加注。" },
+  {
+    icon: Lock,
+    lead: "押注与加注",
+    text: "单选与判断押一项，多选一次押一组（全对且不多选才算中）；都不能改选，只能给原选择加注。",
+  },
   { icon: Timer, lead: "截止", text: "第一场会影响结果的对局开出第一题时。" },
   {
     icon: Undo2,
@@ -150,7 +156,12 @@ export function CEETournamentBetPage({
     );
   return (
     <div className="space-y-6">
-      <CEETournamentWallet wallet={wallet} gamblers={gamblers} killLine={killLine} />
+      <CEETournamentWallet
+        wallet={wallet}
+        gamblers={gamblers}
+        killLine={killLine}
+        onShowMine={shown !== "mine" && shelves.mine.length > 0 ? () => show("mine") : undefined}
+      />
       <div className="cee-betting">
         <div className="min-w-0 space-y-4">
           {predictions.length ? (
@@ -164,13 +175,22 @@ export function CEETournamentBetPage({
               {taught ? (
                 <CEETournamentHowTo tips={TIPS}>{GUIDE_TEXT[shown]}</CEETournamentHowTo>
               ) : null}
-              <Shelf
-                key={shown}
-                predictions={shelves[shown]}
-                late={late}
-                wallet={wallet}
-                empty={EMPTY_TEXT[shown]}
-              />
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={shown}
+                  variants={fadeSwap}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                >
+                  <Shelf
+                    predictions={shelves[shown]}
+                    late={late}
+                    wallet={wallet}
+                    empty={EMPTY_TEXT[shown]}
+                  />
+                </motion.div>
+              </AnimatePresence>
             </>
           ) : (
             <CEETournamentEmpty icon={Coins}>主办方还没开过预测。</CEETournamentEmpty>

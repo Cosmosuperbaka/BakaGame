@@ -7,8 +7,10 @@ import type {
 } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS, CEE_TOURNAMENT_PURSE } from "@bakagame/shared/values";
 import {
+  isLast,
   matchLineup,
   type BetPrediction,
+  type CustomSelection,
   type PredictionContext,
   type PredictionKind,
 } from "./Predictions";
@@ -31,8 +33,12 @@ export interface PredictionDraft {
   margin: number;
   top: number;
   title: string;
-  /** 一行一个。 */
+  /** 自定义题的作答方式：切换时各自草稿互不覆盖。 */
+  selection: CustomSelection;
+  /** 一行一个，供单选与多选使用。 */
   options: string;
+  /** 判断题固定两个相反选项。 */
+  booleanOptions: readonly [string, string];
   closeAt: number;
 }
 export const PREDICTION_KIND_TEXT: Record<PredictionKind, string> = {
@@ -42,7 +48,7 @@ export const PREDICTION_KIND_TEXT: Record<PredictionKind, string> = {
   questions: "一共打几题",
   statLine: "一名选手这一场的数据",
   statTop: "这一场谁的数据最高",
-  champion: "冠军 / 阶段第一",
+  champion: "最终冠军 / 阶段第一",
   totalLine: "一名选手整个赛事的数据",
   totalTop: "整个赛事谁的数据最高",
   custom: "自己出题",
@@ -69,7 +75,9 @@ export const predictionDraft = (closeAt: number): PredictionDraft => ({
   margin: 5,
   top: 1,
   title: "",
+  selection: "single",
   options: "",
+  booleanOptions: ["是", "否"],
   closeAt,
 });
 
@@ -117,11 +125,12 @@ export function predictionChoices(
       : [];
   const pick = (ids: readonly string[], wanted: string | null) =>
     ids.find((id) => id === wanted) ?? ids[0];
+  const defaultStage = stages.find(({ id }) => isLast(id, context.view.stages)) ?? stages[0];
   return {
     matches,
     stages,
     match,
-    stage: stages.find(({ id }) => id === draft.stageId) ?? stages[0],
+    stage: stages.find(({ id }) => id === draft.stageId) ?? defaultStage,
     entrantId: pick(match?.entrantIds ?? [], draft.entrantId),
     memberIds,
     memberId: pick(memberIds, draft.memberId),
@@ -152,12 +161,30 @@ export function parseLine(text: string): number | null {
   return line <= LIMITS.predictionLine ? line : null;
 }
 
-function customSpec({ title, options, closeAt }: PredictionDraft, now: number): Result {
+function customSpec(
+  { title, selection, options, booleanOptions, closeAt }: PredictionDraft,
+  now: number
+): Result {
+  if (!title.trim()) return wrong("写下要猜什么");
+  if (selection === "boolean") {
+    const pair = booleanOptions.map((entry) => entry.trim()) as [string, string];
+    if (!pair[0] || !pair[1]) return wrong("判断题需要两个相反的选项");
+    if (pair.some((entry) => entry.length > LIMITS.predictionOptionLength))
+      return wrong(`选项最长 ${LIMITS.predictionOptionLength} 个字`);
+    if (pair[0] === pair[1]) return wrong("有两个选项写得一样");
+    if (closeAt <= now) return wrong("截止时刻要晚于现在");
+    return right({
+      kind: "custom",
+      selection: "boolean",
+      title: title.trim(),
+      options: pair,
+      closeAt,
+    });
+  }
   const lines = options
     .split("\n")
     .map((entry) => entry.trim())
     .filter(Boolean);
-  if (!title.trim()) return wrong("写下要猜什么");
   if (lines.length < 2) return wrong("至少要有两个选项");
   if (lines.length > LIMITS.predictionOptions)
     return wrong(`最多 ${LIMITS.predictionOptions} 个选项`);
@@ -165,7 +192,13 @@ function customSpec({ title, options, closeAt }: PredictionDraft, now: number): 
     return wrong(`选项最长 ${LIMITS.predictionOptionLength} 个字`);
   if (new Set(lines).size !== lines.length) return wrong("有两个选项写得一样");
   if (closeAt <= now) return wrong("截止时刻要晚于现在");
-  return right({ kind: "custom", title: title.trim(), options: lines, closeAt });
+  return right({
+    kind: "custom",
+    selection,
+    title: title.trim(),
+    options: lines,
+    closeAt,
+  });
 }
 /** 选手数据的四种：单场的带上对局，整个赛事的不带。 */
 function statSpec(draft: PredictionDraft, choices: PredictionChoices): Result {
@@ -246,6 +279,11 @@ export function predictionGroup({
   if (status !== "closed") return "open";
   return spec.kind === "custom" ? "answer" : "closed";
 }
-/** 大家一共押进去多少，每个选项预先垫的底不算。 */
-export const predictionStakes = ({ options }: Pick<BetPrediction, "options">): number =>
-  options.reduce((sum, { pool }) => sum + pool - CEE_TOURNAMENT_PURSE.seed, 0);
+/** 大家一共押进去多少，每个选项预先垫的底不算。多选按组合彩池累加。 */
+export const predictionStakes = ({
+  options,
+  combinations,
+}: Pick<BetPrediction, "options" | "combinations">): number =>
+  combinations
+    ? Object.values(combinations.stakes).reduce((sum, stake) => sum + stake, 0)
+    : options.reduce((sum, { pool }) => sum + pool - CEE_TOURNAMENT_PURSE.seed, 0);

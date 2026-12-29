@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { CEETournamentStageView, CEETournamentWalletView } from "@bakagame/shared";
 import {
   betStanding,
+  combinationStanding,
   expectedOdds,
   expectedPayout,
   groupPredictions,
+  isChoiceValid,
+  isSameChoice,
   keepPicks,
   marketGroups,
+  multipleOptionStats,
   nextTray,
   NO_PICKS,
   optionOdds,
@@ -132,6 +136,46 @@ describe("能押哪几项", () => {
     const standing = betStanding(prediction({ status: "settled" }), wallet({ bets }));
     expect(standing.allowed.size).toBe(0);
     expect(standing.bet?.payout).toBe(90);
+  });
+
+  it("多选组合：校验合法性、忽略顺序、按共享组合派彩公式预估加注", () => {
+    const multi = prediction({
+      spec: {
+        kind: "custom",
+        selection: "multiple",
+        title: "哪些队获奖",
+        options: ["甲", "乙", "丙"],
+        closeAt: 1000,
+      },
+      options: [
+        { id: "0", pool: 0, backers: 3 },
+        { id: "1", pool: 0, backers: 1 },
+        { id: "2", pool: 0, backers: 2 },
+      ],
+      combinations: { total: 650, stakes: { "0,2": 100, "0": 150, "0,1,2": 100 } },
+      backers: 3,
+    });
+    expect(isChoiceValid(multi, ["2", "0"])).toBe(true);
+    expect(isChoiceValid(multi, "0")).toBe(false);
+    expect(isChoiceValid(multi, [])).toBe(false);
+    expect(isChoiceValid(multi, ["0", "0"])).toBe(false);
+    expect(isChoiceValid(multi, ["0", "9"])).toBe(false);
+    expect(isSameChoice(["2", "0"], ["0", "2"])).toBe(true);
+    expect(isSameChoice(["0", "2"], ["0"])).toBe(false);
+    expect(multipleOptionStats(multi)).toEqual([
+      { id: "0", backers: 3, share: 1 },
+      { id: "1", backers: 1, share: 1 / 3 },
+      { id: "2", backers: 2, share: 2 / 3 },
+    ]);
+    expect(combinationStanding(multi.combinations!, ["2", "0"])).toEqual({
+      staked: 100,
+      odds: 650 / 200,
+    });
+    // 与服务端 15de40fc 单测一致：已有 100 在池里，再追加 100（累计 200）预估派回 500。
+    expect(expectedPayout(multi, ["2", "0"], 100, 100)).toBe(500);
+    // 已押原组合时只能追加原组合，allowed 锁定在原组合内的选项。
+    const bets = [{ predictionId: "p1", option: ["0", "2"], stake: 100, payout: null }];
+    expect([...betStanding(multi, wallet({ bets })).allowed]).toEqual(["0", "2"]);
   });
 
   it("受限制时说清楚为什么", () => {

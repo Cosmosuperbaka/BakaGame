@@ -33,15 +33,19 @@ function AddForm({ onClose }: { onClose: () => void }) {
     });
     if (done) useCEEStore.getState().showToast("预测已经开了", "success");
   };
+  const notice =
+    draft.kind !== "custom"
+      ? "开打时自动截止，打完自动结算。"
+      : draft.selection === "multiple"
+        ? "整组押注，全部选对且不多选才算中；到点截止，结果由你公布。"
+        : draft.selection === "boolean"
+          ? "两项互斥，到点截止，只能公布一个正确答案。"
+          : "到点自动截止，结果由你来公布。";
   return (
     <CEETournamentStepFrame
       title="加一项预测"
       problem={problem}
-      notice={
-        draft.kind === "custom"
-          ? "到点自动截止，结果由你来公布。"
-          : "开打时自动截止，打完自动结算。"
-      }
+      notice={notice}
       error={form.error}
       busy={form.busy}
       submitLabel="开这一项"
