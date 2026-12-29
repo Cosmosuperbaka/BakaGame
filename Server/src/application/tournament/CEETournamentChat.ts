@@ -1,6 +1,7 @@
 import { CHAT_LIMIT } from "../../config/Constants";
 import { AppError } from "../../domain/Errors";
 import { ceeTournamentLineupOf } from "../../domain/tournament/CEETournamentArrangement";
+import type { CEETournamentMemberRecord } from "../../domain/tournament/CEETournamentRecord";
 import {
   CEE_TOURNAMENT_LIMITS,
   type CEETournamentChatMessage,
@@ -8,15 +9,18 @@ import {
   type CEETournamentPayload,
 } from "../../shared/CEETournament";
 import { acceptChatText } from "../room/ChatLog";
-import type { CEETournamentMatchRole } from "./CEETournamentAccess";
+import { ceeTournamentCrewOf, type CEETournamentMatchRole } from "./CEETournamentAccess";
 import { createId } from "./CEETournamentIds";
 import type { CEETournamentScene } from "./CEETournamentRuntime";
 
-/** 观众只能读全场消息。队聊保留发送时的收件人，练习房换座不能接收上一位的消息。 */
+/** 发送时按账号记下两类资格。工作人员入座或选手离座时，不能把原身份的历史带过去。 */
 export interface CEETournamentChatEntry {
   message: CEETournamentChatMessage;
-  recipients: ReadonlySet<string> | null;
+  recipients: { teammates: ReadonlySet<string>; crew: ReadonlySet<string> } | null;
 }
+
+const accountsOf = (members: readonly CEETournamentMemberRecord[]) =>
+  new Set(members.flatMap(({ accountId }) => (accountId ? [accountId] : [])));
 
 type Chat = CEETournamentMatchView["chat"];
 
@@ -35,15 +39,20 @@ export function ceeTournamentChatView(
   clientIssue: CEETournamentMatchView["clientIssue"]
 ): Chat {
   const { record, match, state } = scene;
-  const player =
-    role.seatId && !clientIssue ? record.members.find((m) => m.id === role.seatId) : null;
+  const staff = role.referee || role.director;
+  const accountId =
+    (staff || role.seatId) && !clientIssue
+      ? record.members.find((m) => m.id === role.memberId)?.accountId
+      : null;
   const team =
-    player && ceeTournamentLineupOf(record, match).find((s) => s.memberId === player.id)?.entrantId;
+    role.seatId &&
+    ceeTournamentLineupOf(record, match).find((s) => s.memberId === role.seatId)?.entrantId;
   const messages = state.chat.flatMap(({ message, recipients }) =>
     recipients === null ||
-    role.referee ||
-    role.director ||
-    (player?.accountId && team === message.entrantId && recipients.has(player.accountId))
+    (accountId &&
+      (staff
+        ? recipients.crew.has(accountId)
+        : team === message.entrantId && recipients.teammates.has(accountId)))
       ? [message]
       : []
   );
@@ -83,11 +92,14 @@ export function sendCEETournamentChat(
   const teammates = new Set(lineup.filter((s) => s.entrantId === entrantId).map((s) => s.memberId));
   const recipients =
     channel === "team"
-      ? new Set(
-          record.members.flatMap(({ id, accountId }) =>
-            accountId && teammates.has(id) ? [accountId] : []
-          )
-        )
+      ? {
+          teammates: accountsOf(record.members.filter(({ id }) => teammates.has(id))),
+          // 只看指派与席位。暂时离线的工作人员回来后仍能看到任内的消息。
+          crew: accountsOf([
+            ...ceeTournamentCrewOf(record, match, "referee"),
+            ...ceeTournamentCrewOf(record, match, "director"),
+          ]),
+        }
       : null;
   state.chat = [...state.chat.slice(1 - CHAT_LIMIT), { message, recipients }];
 }

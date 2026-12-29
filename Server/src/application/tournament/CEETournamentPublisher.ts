@@ -272,8 +272,8 @@ export class CEETournamentPublisher {
       const practiceSwitch = practice?.canSwitchRole(visitor) ?? false;
       const clientIssue =
         practice || role.seatId === null ? null : ceeClientIssue(watch.connection);
-      // 选手各看各的，裁判各有各的表态；其余身份相同的人看到的都一样。
-      const own = role.seatId ?? (role.referee ? role.memberId : null);
+      // 选手、裁判、导播各有自己的队聊历史；其余同身份的观众共用一份视图。
+      const own = role.seatId ?? (role.referee || role.director ? role.memberId : null);
       const key = JSON.stringify([
         own,
         clientIssue,

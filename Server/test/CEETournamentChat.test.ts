@@ -62,6 +62,51 @@ test("准备与结算全场可见，答题队聊只给当时的队友和本场�
   expect(JSON.stringify(mate.match!.chat)).not.toContain(a.userId!);
 });
 
+for (const duty of ["裁判", "导播"] as const)
+  test(`${duty}只能看任内的队聊，离线不影响资格，补任不继承旧消息`, async () => {
+    const { cup, owner, matchId, a } = await openPlaying(setup(), {
+      referees: duty === "裁判" ? 3 : 0,
+      directors: duty === "导播" ? 3 : 0,
+    });
+    const [first, next, absent] = (duty === "裁判" ? cup.referees : cup.directors) as [
+      ArenaClient,
+      ArenaClient,
+      ArenaClient,
+    ];
+    const assign = (...numbers: number[]) => {
+      const ids = numbers.map((n) => cup.memberId(`${duty}${n}`));
+      return owner.send("cee.tournament.matchCrew", {
+        tournamentId: cup.id,
+        matchId,
+        crew: {
+          refereeIds: duty === "裁判" ? ids : null,
+          directorIds: duty === "导播" ? ids : null,
+          pauseWithoutDirector: false,
+        },
+      });
+    };
+    await assign(1, 3);
+    await first.enter(cup, matchId);
+    await next.enter(cup, matchId);
+    await chat(a, "交接之前", "team");
+    expect(texts(first)).toEqual(["交接之前"]);
+    expect(texts(next)).toEqual([]);
+    await assign(1, 2, 3);
+    await absent.enter(cup, matchId);
+    await chat(a, "共同在任", "team");
+    expect(texts(absent)).toEqual(["交接之前", "共同在任"]);
+    expect(texts(first)).toEqual(texts(absent));
+    expect(texts(next)).toEqual(["共同在任"]);
+    expect(next.frames.join("")).not.toContain("交接之前");
+    await assign(2, 3);
+    expect(texts(first)).toEqual([]);
+    await chat(a, "离任期间", "team");
+    await assign(1, 2, 3);
+    expect(texts(first)).toEqual(["交接之前", "共同在任"]);
+    expect(texts(next)).toEqual(["共同在任", "离任期间"]);
+    expect(first.frames.join("")).not.toContain("离任期间");
+  });
+
 test("拒绝冒充全场发言、跨阶段误发、错误房间、空文本和观众发言", async () => {
   const { a, b, owner, cup, matchId } = await openPlaying(setup());
   const guest = arena.client("观众");

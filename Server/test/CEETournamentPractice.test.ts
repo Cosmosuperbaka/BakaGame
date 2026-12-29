@@ -85,6 +85,33 @@ test("练习房队聊只给发送时在座的队友，换座不会继承历史�
   expect(owner.match!.chat.messages).toEqual([]);
 });
 
+test("练习房导播入座再离开，不补发当选手时对方的队聊，也不把导播历史带进新座位", async () => {
+  const cup = await openCup(setup(), { players: 2, directors: 2 });
+  const { owner } = cup;
+  const { matchId } = await enter(cup);
+  const a = arena.web("甲");
+  const [director, other] = cup.directors as [ArenaClient, ArenaClient];
+  for (const who of [a, other, director]) await who.enter(cup, matchId);
+  await seat(a, 0, "sit");
+  await seat(owner, 1, "bot");
+  await seat(director, 2, "sit");
+  await seat(owner, 3, "bot");
+  await owner.start();
+  const send = (text: string) => a.send("cee.tournament.chat", { matchId, text, channel: "team" });
+  const texts = (who: ArenaClient) => who.match!.chat.messages.map((item) => item.text);
+  await send("仅给甲方和当值人员");
+  await seat(director, 2, "leave");
+  await send("已回到导播台");
+  expect(texts(other)).toEqual(["仅给甲方和当值人员", "已回到导播台"]);
+  expect(texts(director)).toEqual(["已回到导播台"]);
+  expect(director.frames.join("")).not.toContain("仅给甲方和当值人员");
+  await seat(owner, 1, "clear");
+  await seat(director, 1, "sit");
+  expect(texts(director)).toEqual([]);
+  await send("现在是队友");
+  expect(texts(director)).toEqual(["现在是队友"]);
+});
+
 test("自主练习不依赖正式赛程，指定人数、局数与带分，拒绝越界阵容和名次线", async () => {
   const cup = await openCup(setup(), { stages: () => [] });
   const { owner } = cup;
