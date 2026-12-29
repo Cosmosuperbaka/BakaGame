@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { Medal } from "lucide-react";
 import type { CEETournamentBoard, CEETournamentStanding } from "@bakagame/shared";
@@ -9,11 +10,13 @@ import { playerRelayout } from "@/lib/motion/Choreography";
 import { rankText } from "@/lib/tournament/Labels";
 import { boardPodium } from "@/lib/tournament/Podium";
 import { reachOf } from "@/lib/tournament/Standings";
+import { finalEntrants, finalOwnIds } from "@/lib/tournament/Substitutions";
 import { cn } from "@/lib/Utils";
 import { CEETournamentOwnMark } from "../CEETournamentOwnMark";
 import { CEETournamentPodium } from "../CEETournamentPodium";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentEmpty } from "../CEETournamentShell";
+import { CEETournamentSubstitutionList } from "../CEETournamentSubstitutionList";
 
 const CELL = "cee-standing-cell shrink-0 text-right tabular-nums";
 const UNIT = "text-xs font-normal text-muted-foreground";
@@ -64,10 +67,31 @@ function Reach({ row, staged }: { row: CEETournamentStanding; staged: boolean })
 
 /** 一张榜。名次还没定的写成区间，打完一场就往里收；行随名次换位置。 */
 function Board({ board, settled }: { board: CEETournamentBoard; settled: boolean }) {
-  const { view, entrants, own } = useCEETournamentScope();
+  const { view, self, entrants, own } = useCEETournamentScope();
+  const displayEntrants = useMemo(() => finalEntrants(view, entrants), [view, entrants]);
+  const displayOwn = useMemo(() => finalOwnIds(view, self, own), [view, self, own]);
+  const replacedByPlayerId = useMemo(
+    () =>
+      new Map(
+        view.players.flatMap((player) => (player.successor ? [[player.id, player] as const] : []))
+      ),
+    [view.players]
+  );
   const staged = new Set(board.rows.map(({ stageId }) => stageId)).size > 1;
   const reached = staged || board.rows.some((row) => reachOf(row, view.stages).round !== null);
   const games = board.rows.some(({ gameWins, gameLosses }) => gameWins + gameLosses > 0);
+  const memberNote = (entrantId: string): string | null => {
+    const teamPlayers = view.players.filter((player) => player.teamId === entrantId);
+    if (!teamPlayers.length) {
+      const replaced = replacedByPlayerId.get(entrantId);
+      return replaced ? `接替 ${replaced.label} 席位` : null;
+    }
+    return teamPlayers
+      .map((player) =>
+        player.successor ? `${player.successor.label}（接替 ${player.label}）` : player.label
+      )
+      .join("、");
+  };
   return (
     <div className="font-ui">
       <div
@@ -86,7 +110,8 @@ function Board({ board, settled }: { board: CEETournamentBoard; settled: boolean
       </div>
       <ol className="divide-y border-b">
         {board.rows.map((row) => {
-          const entrant = entrants.get(row.entrantId);
+          const entrant = displayEntrants.get(row.entrantId);
+          const note = memberNote(row.entrantId);
           return (
             <motion.li
               key={row.entrantId}
@@ -94,16 +119,14 @@ function Board({ board, settled }: { board: CEETournamentBoard; settled: boolean
               transition={playerRelayout}
               className="relative flex min-h-12 items-center gap-3 px-2 py-2"
             >
-              {own.has(row.entrantId) ? <CEETournamentOwnMark /> : null}
+              {displayOwn.has(row.entrantId) ? <CEETournamentOwnMark /> : null}
               <Rank row={row} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-serif text-base font-semibold">
                   {entrant?.name ?? "已离开"}
                 </span>
-                {entrant?.members.length ? (
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {entrant.members.join("、")}
-                  </span>
+                {note ? (
+                  <span className="block truncate text-xs text-muted-foreground">{note}</span>
                 ) : null}
               </span>
               {reached ? <Reach row={row} staged={staged} /> : null}
@@ -119,7 +142,9 @@ function Board({ board, settled }: { board: CEETournamentBoard; settled: boolean
 
 /** 成绩排名：决出冠军后上面是领奖台，下面是完整的榜；赛制图里互不相连的几条赛程各有一张。 */
 export function CEETournamentStandingsTab() {
-  const { view, entrants, own } = useCEETournamentScope();
+  const { view, self, entrants, own } = useCEETournamentScope();
+  const displayEntrants = useMemo(() => finalEntrants(view, entrants), [view, entrants]);
+  const displayOwn = useMemo(() => finalOwnIds(view, self, own), [view, self, own]);
   // 看的是哪一张写进地址，刷新与分享都停在原处。
   const [params, setParams] = useTabSearchParams();
   const index = Math.max(
@@ -147,8 +172,9 @@ export function CEETournamentStandingsTab() {
           </p>
         )}
       </div>
-      <CEETournamentPodium key={index} steps={boardPodium(board, entrants, own)} />
+      <CEETournamentPodium key={index} steps={boardPodium(board, displayEntrants, displayOwn)} />
       <Board board={board} settled={settled} />
+      <CEETournamentSubstitutionList title="替补与席位归属" />
     </div>
   );
 }

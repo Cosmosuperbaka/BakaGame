@@ -13,6 +13,7 @@ import {
   type TournamentMatchStatus,
 } from "./Labels";
 import { formatMatchTime, formatPlanned } from "./Time";
+import { substitutionTagByEntrant } from "./Substitutions";
 
 // ==================== 一场对局画成卡片要的东西 ====================
 // 对阵图、观战选场条与对局详情共用：谁对谁、比分是多少、谁赢了。
@@ -45,6 +46,8 @@ export interface MatchupRow {
   rank: number | null;
   /** 有了结果之后，这一方算不算胜（晋级、留在胜者组或记一胜）；只论名次不分胜负的为 null。 */
   won: boolean | null;
+  /** 本场该方有替补时，紧凑卡片上的替补短标签（单人写姓名，多人写人数）。 */
+  sub?: string | null;
 }
 /** 名字下面的一行小字：队员、替补，或这个分是怎么来的；`tag` 是没到场、没打完这样要一眼看见的。 */
 export interface MatchupLine {
@@ -81,6 +84,7 @@ const BLANK = {
   extra: null,
   rank: null,
   won: null,
+  sub: null,
 } satisfies Omit<MatchupRow, "entrantId" | "name">;
 
 /** 打到哪了。`game` 是第几局，一局定胜负的不写。 */
@@ -155,6 +159,7 @@ function playedRows(
   const awarded = result?.reason === "awarded";
   const extra = (single || live ? game?.extra : null) ?? null;
   const overtime = match.entrantIds.length === 2 ? extra : null;
+  const subTags = substitutionTagByEntrant(match.substitutions);
   return matchEntrants(match, entrants).map(({ id, name }, index) => {
     const rank = ranks.get(id) ?? null;
     const won = rank === null || up === 0 ? null : rank <= up;
@@ -173,6 +178,7 @@ function playedRows(
       extra: overtime || awarded ? null : (extra?.[index] ?? null),
       rank,
       won,
+      sub: subTags.get(id) ?? null,
     };
   });
 }
@@ -289,9 +295,10 @@ export function matchupLabel(
   title: string,
   { rows, caption, special }: Pick<Matchup, "rows" | "caption" | "special">
 ): string {
-  const sides = rows.map(({ name, score, overtime, wins, extra, verdict, won }) =>
+  const sides = rows.map(({ name, score, overtime, wins, extra, verdict, won, sub }) =>
     [
       name,
+      sub ? `替补 ${sub}` : null,
       verdict ?? score,
       overtime === null || verdict ? null : `加时 ${overtime}`,
       extra === null ? null : `加赛 ${extra}`,

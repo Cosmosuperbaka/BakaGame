@@ -18,6 +18,7 @@ import { ownMatches } from "@/lib/tournament/OwnMatches";
 import { boardPodium } from "@/lib/tournament/Podium";
 import { spotlightMatches } from "@/lib/tournament/Spotlight";
 import { looseExhibitions, stageCards } from "@/lib/tournament/StageCards";
+import { finalEntrants, finalOwnIds } from "@/lib/tournament/Substitutions";
 import { formatTournamentTime } from "@/lib/tournament/Time";
 import { cn } from "@/lib/Utils";
 import { CEETournamentApplyCard } from "./CEETournamentApplyCard";
@@ -45,7 +46,9 @@ const NEXT = 4;
 
 /** 打完了先看谁赢了。 */
 function Results() {
-  const { view, entrants, own } = useCEETournamentScope();
+  const { view, self, entrants, own } = useCEETournamentScope();
+  const displayEntrants = useMemo(() => finalEntrants(view, entrants), [view, entrants]);
+  const displayOwn = useMemo(() => finalOwnIds(view, self, own), [view, self, own]);
   // 不公开的赛事，外人的赛况是空的。
   if (!view.boards.length) return null;
   return (
@@ -58,7 +61,7 @@ function Results() {
                 {board.title}
               </h3>
             ) : null}
-            <CEETournamentPodium steps={boardPodium(board, entrants, own)} />
+            <CEETournamentPodium steps={boardPodium(board, displayEntrants, displayOwn)} />
           </div>
         ))}
       </div>

@@ -20,6 +20,7 @@ import {
 import { begunAfter, locateMatch } from "@/lib/tournament/Locate";
 import { awardText, matchup, nodeMatchup, type Matchup } from "@/lib/tournament/Matchup";
 import { applyRules, matchRuleVariants, splitWinRule, winText } from "@/lib/tournament/Rules";
+import { formatSubstitutionPair } from "@/lib/tournament/Substitutions";
 import { tournamentTimeZone } from "@/lib/tournament/Time";
 import { cn } from "@/lib/Utils";
 import { CEETournamentFact as Fact } from "../CEETournamentFact";
@@ -248,6 +249,35 @@ function Doors({
   );
 }
 
+function matchDetailLines(
+  match: CEETournamentMatchEntry | undefined,
+  shown: Matchup,
+  entrants: ReturnType<typeof useCEETournamentScope>["entrants"]
+) {
+  const subs = match?.substitutions ?? [];
+  const entries = match
+    ? matchEntrants(match, entrants)
+    : shown.rows.flatMap(({ entrantId }) => (entrantId && entrants.get(entrantId)) || []);
+  return new Map(
+    entries.map(({ id, members }) => {
+      const sideSubs = subs.filter((sub) => sub.entrantId === id);
+      if (!sideSubs.length) return [id, { text: members.join("、") }] as const;
+      if (!members.length) {
+        const text = sideSubs.map((sub) => `${sub.label} 替补出场`).join("、");
+        return [id, { text, tag: "替补" }] as const;
+      }
+      const byOriginal = new Map(sideSubs.map((sub) => [sub.originalLabel, sub]));
+      const text = members
+        .map((name) => {
+          const sub = byOriginal.get(name);
+          return sub ? `${sub.label}（代 ${sub.originalLabel}）` : name;
+        })
+        .join("、");
+      return [id, { text, tag: "有替补" }] as const;
+    })
+  );
+}
+
 /** 谁对谁、各局比分、什么时候打、这一场单独改过的规则、打完的各人数据，以及能去哪里、能做什么。 */
 export function CEETournamentMatchDetail({
   target,
@@ -269,13 +299,9 @@ export function CEETournamentMatchDetail({
   const detail = useMatchDetail(target);
   if (!detail) return <DialogTitle>这场对局已经被删除</DialogTitle>;
   const { match, matchup: shown } = detail;
-  const lines = new Map(
-    (match
-      ? matchEntrants(match, entrants)
-      : shown.rows.flatMap(({ entrantId }) => (entrantId && entrants.get(entrantId)) || [])
-    ).map(({ id, members }) => [id, { text: members.join("、") }])
-  );
+  const lines = matchDetailLines(match, shown, entrants);
   const zone = match ? tournamentTimeZone(match.startAt) : null;
+  const subs = match?.substitutions ?? [];
   return (
     <>
       <Headline {...detail} />
@@ -286,6 +312,14 @@ export function CEETournamentMatchDetail({
             <Fact term="时间">
               <CEETournamentSpan startAt={match.startAt} endAt={match.endAt} />
               <span className="ml-1.5 text-xs text-muted-foreground">{zone.offset}</span>
+            </Fact>
+          ) : null}
+          {subs.length ? (
+            <Fact term="替补">
+              {subs.map(formatSubstitutionPair).join("、")}
+              {onAction && match?.begun ? (
+                <span className="ml-1.5 text-xs text-muted-foreground">（开题后已锁定）</span>
+              ) : null}
             </Fact>
           ) : null}
           <RuleFacts {...detail} />

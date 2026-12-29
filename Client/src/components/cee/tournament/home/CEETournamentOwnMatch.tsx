@@ -1,5 +1,6 @@
 import { ClientRequiredHint } from "@/components/ClientRequiredHint";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { useSecondsLeft } from "@/hooks/UseSecondsLeft";
@@ -130,6 +131,7 @@ export function CEETournamentOwnMatch() {
   const [next, ...later] = ownMatches(view.matches, self, own);
   if (!next) return null;
   const { match, playing } = next;
+  const sub = match.substitutions?.find((entry) => entry.memberId === self?.member?.id);
   const found = locateMatch(view, { nodeId: null, matchId: match.id });
   const { rows, caption } = matchup(match, entrants, now, found?.node?.up);
   return (
@@ -139,10 +141,15 @@ export function CEETournamentOwnMatch() {
     >
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-56 space-y-1">
-          <p className="flex flex-wrap items-center gap-x-3 font-ui text-sm text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 font-ui text-sm text-muted-foreground">
             <span className="font-semibold text-foreground">
               {playing ? "轮到你上场" : "要你执裁"}
             </span>
+            {sub ? (
+              <Badge variant="subtle" size="xs">
+                替补上场 · 代 {sub.originalLabel}
+              </Badge>
+            ) : null}
             <When match={match} caption={caption} />
           </p>
           <Versus live={match.status === "live"} rows={rows} own={own} />

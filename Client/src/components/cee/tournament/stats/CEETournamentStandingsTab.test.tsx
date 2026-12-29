@@ -86,4 +86,44 @@ describe("成绩排名", () => {
     show("signup", { alter: (view) => ({ ...view, boards: [] }) });
     expect(screen.getByText("参赛名单还没定下来。")).toBeInTheDocument();
   });
+
+  it("整届结束后按 players[].successor 展示新归属，并列出替补小局与接替结果", () => {
+    const { view } = show("finished", {
+      search: "?board=1",
+      alter: (base) => {
+        const winnerId = base.boards[1]!.rows[0]!.entrantId;
+        const winner = base.players.find((player) => player.id === winnerId)!;
+        return {
+          ...base,
+          players: base.players.map((player) =>
+            player.id === winnerId
+              ? { ...player, successor: { id: "temp-sub", label: "外援小岚" } }
+              : player
+          ),
+          substitutions: [
+            {
+              originalId: winner.id,
+              originalLabel: winner.label,
+              memberId: "temp-sub",
+              label: "外援小岚",
+              games: 2,
+              totalGames: 3,
+              tookOver: true,
+            },
+          ],
+        };
+      },
+    });
+    const winner = view.players.find((player) => player.successor)!;
+    const standings = within(
+      screen.getAllByRole("list").find((el) => el.classList.contains("divide-y"))!
+    );
+    const firstRow = standings.getAllByRole("listitem")[0]!;
+    expect(firstRow).toHaveTextContent("外援小岚");
+    expect(firstRow).toHaveTextContent(`接替 ${winner.label} 席位`);
+    const subSection = within(screen.getByRole("region", { name: "替补与席位归属" }));
+    expect(subSection.getByText(`外援小岚 代 ${winner.label}`)).toBeInTheDocument();
+    expect(subSection.getByText("已打 2 / 3 局")).toBeInTheDocument();
+    expect(subSection.getByText("已接替席位")).toBeInTheDocument();
+  });
 });

@@ -15,21 +15,38 @@ export const STAR_TEXT: Record<CEETournamentStarTitle, string> = {
   EVP: "优秀选手",
 };
 
-type Roster = Pick<CEETournamentView, "players" | "teams">;
+type Roster = Pick<CEETournamentView, "players" | "teams"> &
+  Partial<Pick<CEETournamentView, "substitutions" | "matches">>;
 interface StarPerson {
   id: string;
   name: string;
   /** 所在的队伍；个人参赛为 null。 */
   team: string | null;
 }
-function peopleOf({ players, teams }: Roster): Map<string, StarPerson> {
+function peopleOf({
+  players,
+  teams,
+  substitutions,
+  matches = [],
+}: Roster): Map<string, StarPerson> {
   const teamOf = new Map(teams.map(({ id, name }) => [id, name]));
-  return new Map(
+  const playerTeam = new Map(players.map(({ id, teamId }) => [id, teamId]));
+  const map = new Map<string, StarPerson>(
     players.map(({ id, label, teamId }) => [
       id,
       { id, name: label, team: (teamId !== null && teamOf.get(teamId)) || null },
     ])
   );
+  const addSub = (memberId: string, label: string, originalId: string) => {
+    if (map.has(memberId)) return;
+    const team = teamOf.get(playerTeam.get(originalId) ?? "") ?? "替补";
+    map.set(memberId, { id: memberId, name: label, team });
+  };
+  for (const sub of substitutions ?? []) addSub(sub.memberId, sub.label, sub.originalId);
+  for (const match of matches) {
+    for (const sub of match.substitutions ?? []) addSub(sub.memberId, sub.label, sub.originalId);
+  }
+  return map;
 }
 
 /** 评上的一位；往届记录里没有数据，`total` 为 null。 */

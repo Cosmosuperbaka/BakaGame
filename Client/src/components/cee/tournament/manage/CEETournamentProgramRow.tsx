@@ -36,6 +36,14 @@ function Name({
       >
         {row.name}
       </span>
+      {row.sub ? (
+        <span
+          title={`替补：${row.sub}`}
+          className="shrink-0 rounded-sm bg-muted px-1 text-2xs text-muted-foreground"
+        >
+          替
+        </span>
+      ) : null}
       {row.wins !== null ? (
         <CEETournamentPips name={row.name} wins={row.wins} bestOf={bestOf} small />
       ) : null}

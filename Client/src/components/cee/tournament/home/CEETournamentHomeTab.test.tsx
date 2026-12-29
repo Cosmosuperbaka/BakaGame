@@ -161,3 +161,40 @@ it("自己那一场是混战：写领先的几方，自己落在后面也写", (
     "还有 1 方",
   ]);
 });
+
+it("整届结束时主页最终成绩按 successor 展示新归属，名单下方展示替补记录", () => {
+  const scene = tournamentScene("finished", "guest");
+  const soloWinnerId = scene.view.boards[1]!.rows[0]!.entrantId;
+  const original = scene.view.players.find((player) => player.id === soloWinnerId)!;
+  render(
+    page({
+      self: scene.self,
+      view: {
+        ...scene.view,
+        players: scene.view.players.map((player) =>
+          player.id === soloWinnerId
+            ? { ...player, successor: { id: "sub-win", label: "接替新星" } }
+            : player
+        ),
+        substitutions: [
+          {
+            originalId: original.id,
+            originalLabel: original.label,
+            memberId: "sub-win",
+            label: "接替新星",
+            games: 3,
+            totalGames: 4,
+            tookOver: true,
+          },
+        ],
+      },
+    })
+  );
+  const results = within(
+    screen.getByRole("heading", { level: 2, name: "最终成绩" }).closest("section")!
+  );
+  expect(results.getByText("接替新星")).toBeInTheDocument();
+  const subList = within(screen.getByRole("region", { name: "替补记录" }));
+  expect(subList.getByText(`接替新星 代 ${original.label}`)).toBeInTheDocument();
+  expect(subList.getByText("已接替席位")).toBeInTheDocument();
+});

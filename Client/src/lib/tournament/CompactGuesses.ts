@@ -7,6 +7,7 @@ import type {
 } from "@bakagame/shared";
 import type { CEEValueField } from "@/components/cee/CEEComparison";
 import { liveSides } from "./Live";
+import { formatSeatMember } from "./Substitutions";
 
 // ==================== 导播竖排精简猜测视角派生 ====================
 // 导播可在原视角与类似 CCB 的按队伍/按个人竖排精简视角间切换；这里只做纯数据分组与裁剪。
@@ -92,7 +93,10 @@ export function directorGuessColumns(
       deadlineAt: side.progress.deadlineAt,
       remainingMs: side.progress.remainingMs,
       online: null,
-      members: teamMatch ? side.members.map(({ label }) => label) : [],
+      members:
+        teamMatch || side.members.some((member) => member.original)
+          ? side.members.map((member) => formatSeatMember(member, side.name))
+          : [],
       guesses: indexedNewestFirst(allGuesses.filter((guess) => guess.entrantId === side.entrantId)),
     }));
   }
@@ -102,10 +106,13 @@ export function directorGuessColumns(
   const columns: CompactGuessColumn[] = match.seats.map((seat) => {
     const side = sideById.get(seat.entrantId);
     const guesses = allGuesses.filter((guess) => guess.playerId === seat.id);
+    const subNote = seat.original ? `代 ${seat.original.label}` : null;
+    const teamName =
+      teamMatch && side ? (subNote ? `${side.name} · ${subNote}` : side.name) : subNote;
     return {
       key: `seat:${seat.id}`,
       label: seat.label,
-      teamName: teamMatch ? (side?.name ?? null) : null,
+      teamName,
       score: side?.score ?? null,
       rank: side?.rank ?? null,
       status: side?.progress.status ?? "waiting",

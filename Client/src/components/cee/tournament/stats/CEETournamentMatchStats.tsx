@@ -23,12 +23,14 @@ function Lines({
   best,
   label,
   empty,
+  subNoteOf,
 }: {
   rows: StatRow[];
   best: string;
   label: string;
   /** 一个作答的人都没有时写的话。 */
   empty: string;
+  subNoteOf?: (memberId: string) => string | undefined;
 }) {
   return (
     <table aria-label={label} className="w-full table-fixed font-ui text-sm tabular-nums">
@@ -59,41 +61,47 @@ function Lines({
             </td>
           </tr>
         )}
-        {rows.map((row) => (
-          <tr key={row.id} className="border-b">
-            <th scope="row" className="py-2 pr-2 text-left font-normal">
-              <span className="flex flex-wrap items-center gap-x-1.5">
-                <span className="max-w-full truncate font-serif text-base font-semibold">
-                  {row.name}
-                </span>
-                {row.id === best ? (
-                  <Badge variant="active" size="xs" className="shrink-0">
-                    最佳
-                  </Badge>
-                ) : null}
-              </span>
-              <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                {highlights(row.stats).map(({ name, value }) => (
-                  <span key={name}>
-                    {name} {value}
+        {rows.map((row) => {
+          const subNote = subNoteOf?.(row.id);
+          return (
+            <tr key={row.id} className="border-b">
+              <th scope="row" className="py-2 pr-2 text-left font-normal">
+                <span className="flex flex-wrap items-center gap-x-1.5">
+                  <span className="max-w-full truncate font-serif text-base font-semibold">
+                    {row.name}
                   </span>
-                ))}
-              </span>
-            </th>
-            <td className="text-right text-muted-foreground">
-              {row.stats.hits}/{row.stats.questions}
-            </td>
-            <td className="text-right">
-              <CEETournamentMetricValue metric="swing" value={metricOf(row, "swing")} />
-            </td>
-            <td className="cee-line-push text-right text-muted-foreground">
-              {metricValue("push", metricOf(row, "push"))}
-            </td>
-            <td className="text-right text-base font-semibold">
-              <CEETournamentMetricValue metric="rating" value={row.rating} />
-            </td>
-          </tr>
-        ))}
+                  {subNote ? (
+                    <span className="shrink-0 text-xs text-muted-foreground">{subNote}</span>
+                  ) : null}
+                  {row.id === best ? (
+                    <Badge variant="active" size="xs" className="shrink-0">
+                      最佳
+                    </Badge>
+                  ) : null}
+                </span>
+                <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                  {highlights(row.stats).map(({ name, value }) => (
+                    <span key={name}>
+                      {name} {value}
+                    </span>
+                  ))}
+                </span>
+              </th>
+              <td className="text-right text-muted-foreground">
+                {row.stats.hits}/{row.stats.questions}
+              </td>
+              <td className="text-right">
+                <CEETournamentMetricValue metric="swing" value={metricOf(row, "swing")} />
+              </td>
+              <td className="cee-line-push text-right text-muted-foreground">
+                {metricValue("push", metricOf(row, "push"))}
+              </td>
+              <td className="text-right text-base font-semibold">
+                <CEETournamentMetricValue metric="rating" value={row.rating} />
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -139,6 +147,7 @@ export function CEETournamentMatchStats({
   stats,
   sides,
   nameOf,
+  subNoteOf,
   finished,
   exhibition,
 }: {
@@ -146,6 +155,8 @@ export function CEETournamentMatchStats({
   sides: readonly { id: string; name: string }[];
   /** 查不到的是已经离开的人。 */
   nameOf: (memberId: string) => string | undefined;
+  /** 替补选手旁附的替代说明（如 `代 雾切`），主名仍认实际参赛者。 */
+  subNoteOf?: (memberId: string) => string | undefined;
   /** 已经有赛果；没有的还会随着每题结束更新。 */
   finished: boolean;
   exhibition: boolean;
@@ -179,7 +190,7 @@ export function CEETournamentMatchStats({
             className="cee-lines"
           >
             {sides.length > 2 ? (
-              <Lines rows={rows} best={best} label="选手" empty={empty} />
+              <Lines rows={rows} best={best} label="选手" empty={empty} subNoteOf={subNoteOf} />
             ) : (
               sides.map(({ id, name }) => (
                 <Lines
@@ -188,6 +199,7 @@ export function CEETournamentMatchStats({
                   best={best}
                   label={name}
                   empty={empty}
+                  subNoteOf={subNoteOf}
                 />
               ))
             )}

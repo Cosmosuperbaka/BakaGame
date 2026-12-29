@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import { podiumRise, readoutSwap } from "@/lib/motion/NamedMoves";
 import type { LiveSide } from "@/lib/tournament/Live";
 import { duelGame } from "@/lib/tournament/Matchup";
+import { formatSeatMember } from "@/lib/tournament/Substitutions";
 import { cn } from "@/lib/Utils";
 import { CEETournamentName } from "../CEETournamentName";
 import { CEETournamentOvertime } from "../CEETournamentOvertime";
@@ -24,13 +25,19 @@ function Members({ side, opening }: { side: LiveSide; opening: boolean }) {
     ) : null;
   return (
     <span className="cee-members flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-      {side.members.map(({ id, label, online }) => (
+      {side.members.map((member) => (
         <span
-          key={id}
-          className={cn("flex items-center gap-1", opening && online && "text-foreground")}
+          key={member.id}
+          className={cn(
+            "flex items-center gap-1",
+            opening && member.online && "text-foreground",
+            member.original && "text-foreground/85"
+          )}
         >
-          {label}
-          {opening ? <CEETournamentArrivalMark present={online ? 1 : 0} size={1} brief /> : null}
+          {formatSeatMember(member, side.name)}
+          {opening ? (
+            <CEETournamentArrivalMark present={member.online ? 1 : 0} size={1} brief />
+          ) : null}
         </span>
       ))}
     </span>

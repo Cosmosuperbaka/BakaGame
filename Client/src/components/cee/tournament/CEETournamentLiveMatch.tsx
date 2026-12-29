@@ -79,6 +79,7 @@ export function CEETournamentLiveMatch({
   own = NOBODY,
   members,
   more = 0,
+  footer = null,
 }: {
   name: MatchName;
   matchup: Pick<Matchup, "rows" | "bestOf" | "game" | "step">;
@@ -90,12 +91,15 @@ export function CEETournamentLiveMatch({
   members?: ReadonlyMap<string, readonly string[]>;
   /** 同时还有几场在打；别处已经摆出来的不传。 */
   more?: number;
+  /** 底部补充说明（例如队伍赛的替补摘要）。 */
+  footer?: string | null;
 }) {
   const { rows, step } = matchup;
   const [left, right] = rows;
   const brawl = rows.length > 2;
   const hidden = brawl ? rows.length - BRAWL_SHOWN : 0;
   const rest = [
+    footer,
     hidden > 0 ? `还有 ${hidden} 方` : null,
     more > 0 ? `另有 ${more} 场正在打` : null,
   ].filter(Boolean);

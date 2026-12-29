@@ -70,8 +70,13 @@ export function haltedMatch(match: CEETournamentMatchView, at: number): CEETourn
 
 export interface LiveSide extends CEETournamentScoreRow {
   name: string;
-  /** 队伍里的人；个人参赛的就是他自己，不另列。 */
-  members: { id: string; label: string; online: boolean }[];
+  /** 队伍里的人；个人参赛且无替补的就是他自己，不另列。 */
+  members: {
+    id: string;
+    label: string;
+    online: boolean;
+    original?: { id: string; label: string };
+  }[];
   /** 这一方有几个人在场，一共几个人。 */
   present: number;
   size: number;
@@ -115,13 +120,20 @@ export function liveSides(match: CEETournamentMatchView): LiveSide[] {
     const seats = match.seats.filter((seat) => seat.entrantId === row.entrantId);
     const offline = seats.filter((seat) => !seat.online);
     const absent = offline.filter(({ id }) => !isVacantSeat(match, id));
-    const solo = seats.length === 1 && seats[0]!.label === progress.name;
+    const solo = seats.length === 1 && !seats[0]!.original && seats[0]!.label === progress.name;
     const rank = ranks.get(row.entrantId) ?? row.rank;
     return {
       ...row,
       rank,
       name: progress.name,
-      members: solo ? [] : seats.map(({ id, label, online }) => ({ id, label, online })),
+      members: solo
+        ? []
+        : seats.map(({ id, label, online, original }) => ({
+            id,
+            label,
+            online,
+            ...(original && { original }),
+          })),
       present: seats.length - offline.length,
       size: seats.length,
       absent:

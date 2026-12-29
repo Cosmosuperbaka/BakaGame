@@ -6,8 +6,12 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Badge } from "@/components/ui/Badge";
 import { playerRelayout } from "@/lib/motion/Choreography";
 import { rankCut, type LiveSide } from "@/lib/tournament/Live";
+import { formatSeatMember } from "@/lib/tournament/Substitutions";
 import { cn } from "@/lib/Utils";
 import { CEETournamentSideProgress } from "./CEETournamentSideProgress";
+
+const soloSubOf = (members: LiveSide["members"]): string | null =>
+  members.length === 1 && members[0]!.original ? members[0]!.label : null;
 
 function Row({
   match,
@@ -23,7 +27,8 @@ function Row({
   showScore: boolean;
 }) {
   const { rank, name, own, won, matchPoint, extra, score, hits, members, absent } = side;
-  const memberList = members.map(({ label }) => label).join("、");
+  const memberList = members.map((member) => formatSeatMember(member, name)).join("、");
+  const soloSub = brief ? soloSubOf(members) : null;
   const note = opening ? memberList : `${memberList ? `${memberList} · ` : ""}猜中 ${hits} 题`;
   return (
     <motion.li
@@ -48,6 +53,9 @@ function Row({
           >
             {name}
           </span>
+          {soloSub ? (
+            <span className="shrink-0 text-xs text-muted-foreground">替 {soloSub}</span>
+          ) : null}
           {brief && absent.length ? (
             <span className="shrink-0 text-warning">
               <WifiOff aria-hidden="true" className="cee-rank-absent" />

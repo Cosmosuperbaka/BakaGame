@@ -143,19 +143,43 @@ export function statMatches(
 
 const NOBODY = "已离开";
 
-/** 选手榜，按 Rating 从高到低。 */
+/** 选手榜，按 Rating 从高到低。始终认实际参赛者，不被赛后接替改写历史。 */
 export function playerRows(
   matches: readonly Pick<CEETournamentMatchStats, "lines">[],
   entrants: TournamentEntrants,
-  { players, teams }: Pick<CEETournamentView, "players" | "teams">
+  {
+    players,
+    teams,
+    substitutions,
+    matches: entries = [],
+  }: Pick<CEETournamentView, "players" | "teams"> &
+    Partial<Pick<CEETournamentView, "substitutions" | "matches">>
 ): StatRow[] {
   const teamNames = new Map(teams.map(({ id, name }) => [id, name]));
   const teamOf = new Map(players.map(({ id, teamId }) => [id, teamId]));
+  const subNote = new Map<string, string>();
+  for (const sub of substitutions ?? []) {
+    if (!subNote.has(sub.memberId)) {
+      const teamName = teamNames.get(teamOf.get(sub.originalId) ?? "");
+      subNote.set(sub.memberId, teamName ? `替补 · ${teamName}` : `替补 · 代 ${sub.originalLabel}`);
+    }
+  }
+  for (const entry of entries) {
+    for (const sub of entry.substitutions ?? []) {
+      if (!subNote.has(sub.memberId)) {
+        const teamName = teamNames.get(teamOf.get(sub.originalId) ?? "");
+        subNote.set(
+          sub.memberId,
+          teamName ? `替补 · ${teamName}` : `替补 · 代 ${sub.originalLabel}`
+        );
+      }
+    }
+  }
   return totalCEETournamentStats(matches).map(({ memberId, ...total }) => ({
     ...total,
     id: memberId,
     name: entrants.get(memberId)?.name ?? NOBODY,
-    note: teamNames.get(teamOf.get(memberId) ?? "") ?? null,
+    note: teamNames.get(teamOf.get(memberId) ?? "") ?? subNote.get(memberId) ?? null,
   }));
 }
 

@@ -19,7 +19,13 @@ export function CEETournamentFinishedStats({ match }: { match: CEETournamentMatc
         <CEETournamentMatchStats
           stats={reply.stats}
           sides={sides}
-          nameOf={(id) => entrants.get(id)?.name}
+          nameOf={(id) =>
+            match.substitutions?.find((sub) => sub.memberId === id)?.label ?? entrants.get(id)?.name
+          }
+          subNoteOf={(id) => {
+            const sub = match.substitutions?.find((entry) => entry.memberId === id);
+            return sub ? `代 ${sub.originalLabel}` : undefined;
+          }}
           finished
           exhibition={match.exhibition !== null}
         />

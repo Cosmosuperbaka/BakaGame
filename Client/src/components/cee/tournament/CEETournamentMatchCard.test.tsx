@@ -64,3 +64,21 @@ it("还没打完的没有赢家标记；多局制大数是这一局的得分，�
       screen.getAllByRole("img", { name: new RegExp(`赢了 ${wins} 局`), hidden: true }).length
     ).toBeGreaterThan(0);
 });
+
+it("有替补的对局在卡片与读屏标签中标出替补信息", () => {
+  const target = over.entrantIds[0]!;
+  const { button } = show({
+    ...over,
+    substitutions: [
+      {
+        originalId: "orig-1",
+        originalLabel: "原选手",
+        memberId: "sub-1",
+        label: "小岚",
+        entrantId: target,
+      },
+    ],
+  });
+  expect(button).toHaveTextContent("替 小岚");
+  expect(button).toHaveAccessibleName(expect.stringContaining("替补 小岚"));
+});

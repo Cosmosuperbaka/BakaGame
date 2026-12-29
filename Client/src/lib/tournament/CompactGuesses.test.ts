@@ -75,4 +75,31 @@ describe("导播竖排精简视角派生", () => {
     const items = compactClueValues(guess.feedback, allowed);
     expect(items.map((item) => item.field)).toEqual(["gender", "rating"]);
   });
+
+  it("替补席位在按队伍和按个人视角都标注原选手与实际出场者", () => {
+    const base = matchScene("xray");
+    const [first, ...rest] = base.seats;
+    const match = {
+      ...base,
+      seats: [
+        {
+          ...first!,
+          id: "sub-seat",
+          label: "替补小岚",
+          original: { id: first!.id, label: first!.label },
+        },
+        ...rest,
+      ],
+    };
+    const teamCols = directorGuessColumns(match, "team");
+    const teamCol = teamCols.find((col) => col.key === `team:${first!.entrantId}`)!;
+    expect(
+      teamCol.members.some((text) => text.includes("替补小岚") && text.includes(first!.label))
+    ).toBe(true);
+
+    const playerCols = directorGuessColumns(match, "player");
+    const subCol = playerCols.find((col) => col.key === "seat:sub-seat")!;
+    expect(subCol.label).toBe("替补小岚");
+    expect(subCol.teamName).toContain(`代 ${first!.label}`);
+  });
 });

@@ -21,7 +21,24 @@ export function CEETournamentLiveCard({
   const { view, entrants, own, now } = useCEETournamentScope();
   const navigate = usePageNavigate();
   const found = locateMatch(view, { nodeId: match.nodeId, matchId: match.id });
-  const members = new Map(matchEntrants(match, entrants).map((entry) => [entry.id, entry.members]));
+  const subs = match.substitutions ?? [];
+  const members = new Map(
+    matchEntrants(match, entrants).map((entry) => {
+      const sideSubs = subs.filter((sub) => sub.entrantId === entry.id);
+      if (!sideSubs.length) return [entry.id, entry.members] as const;
+      if (!entry.members.length) {
+        return [entry.id, sideSubs.map((sub) => `替补 · ${sub.label}`)] as const;
+      }
+      const byOriginal = new Map(sideSubs.map((sub) => [sub.originalLabel, sub]));
+      return [
+        entry.id,
+        entry.members.map((name) => {
+          const sub = byOriginal.get(name);
+          return sub ? `${sub.label}（代 ${sub.originalLabel}）` : name;
+        }),
+      ] as const;
+    })
+  );
   return (
     <motion.button
       type="button"

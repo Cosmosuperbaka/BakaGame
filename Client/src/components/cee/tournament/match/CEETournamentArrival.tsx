@@ -75,6 +75,7 @@ export function CEETournamentArrival({
   const { text, next } = openingWait(match);
   const practice = Boolean(match.practice);
   const noShow = practice ? null : noShowText(match);
+  const ownSeat = match.seats.find((seat) => seat.id === match.seatId);
   const now = useMinuteClock();
   const overdue = practice ? null : overdueText(match, now);
   const Icon = lost ? WifiOff : CircleCheck;
@@ -96,6 +97,9 @@ export function CEETournamentArrival({
         </h2>
         {overdue ? <p className="text-sm tabular-nums">{overdue}</p> : null}
       </div>
+      {ownSeat?.original ? (
+        <p className="text-sm text-muted-foreground">本场替 {ownSeat.original.label} 出场。</p>
+      ) : null}
       <p role="status" className="text-sm">
         {lost ? "正在重连，连上就自动到场。" : `${[text, next].filter(Boolean).join("，")}。`}
       </p>

@@ -69,7 +69,13 @@ function TeamCell({
 }
 
 /** 身份一格：只写有的。管着赛事的身份用标记点出来，只是选手的写一行字。 */
-function Identities({ member }: { member: CEETournamentMemberView }) {
+function Identities({
+  member,
+  isSubstitute,
+}: {
+  member: CEETournamentMemberView;
+  isSubstitute: boolean;
+}) {
   const { duties, playing } = memberIdentity(member);
   return (
     <span className="cee-member-roles flex flex-wrap items-center gap-1.5 text-sm">
@@ -79,6 +85,7 @@ function Identities({ member }: { member: CEETournamentMemberView }) {
         </Badge>
       ))}
       {playing}
+      {isSubstitute ? <Badge variant="subtle">替补</Badge> : null}
       {member.player === "rejected" ? <Badge variant="alert">报名没通过</Badge> : null}
     </span>
   );
@@ -86,9 +93,13 @@ function Identities({ member }: { member: CEETournamentMemberView }) {
 
 function MemberRow({
   member,
+  isSubstitute,
+  successorLabel,
   onEdit,
 }: {
   member: CEETournamentMemberView;
+  isSubstitute: boolean;
+  successorLabel?: string;
   onEdit: (event: { currentTarget: EventTarget | null }) => void;
 }) {
   const { view } = useCEETournamentScope();
@@ -101,9 +112,13 @@ function MemberRow({
           <span className="block truncate text-xs text-muted-foreground tabular-nums">
             等 QQ {member.awaiting} 登录
           </span>
+        ) : successorLabel ? (
+          <span className="block truncate text-xs text-muted-foreground">
+            已由 {successorLabel} 接替
+          </span>
         ) : null}
       </span>
-      <Identities member={member} />
+      <Identities member={member} isSubstitute={isSubstitute} />
       <span className="cee-member-team min-w-0">
         <TeamCell
           member={member}
@@ -138,6 +153,16 @@ export function CEETournamentRosterTable({
   onEdit: (member: CEETournamentMemberView, event: { currentTarget: EventTarget | null }) => void;
 }) {
   const { view } = useCEETournamentScope();
+  const subIds = new Set<string>();
+  for (const sub of view.substitutions ?? []) subIds.add(sub.memberId);
+  for (const match of view.matches) {
+    for (const sub of match.substitutions ?? []) subIds.add(sub.memberId);
+  }
+  const successors = new Map(
+    view.players.flatMap((player) =>
+      player.successor ? [[player.id, player.successor.label] as const] : []
+    )
+  );
   return (
     <div className="cee-roster" data-teams={view.teams.length > 0}>
       <div aria-hidden="true" className="cee-member cee-member-head border-b pb-1.5 text-xs">
@@ -147,7 +172,13 @@ export function CEETournamentRosterTable({
       </div>
       <ul aria-label="名单">
         {members.map((member) => (
-          <MemberRow key={member.id} member={member} onEdit={(event) => onEdit(member, event)} />
+          <MemberRow
+            key={member.id}
+            member={member}
+            isSubstitute={subIds.has(member.id)}
+            successorLabel={successors.get(member.id)}
+            onEdit={(event) => onEdit(member, event)}
+          />
         ))}
       </ul>
     </div>

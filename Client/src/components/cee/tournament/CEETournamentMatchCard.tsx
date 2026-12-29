@@ -98,6 +98,11 @@ function Row({
           {row.name}
         </motion.span>
       </AnimatePresence>
+      {row.sub ? (
+        <span className="shrink-0 rounded-sm bg-muted px-1 py-px text-2xs leading-tight text-muted-foreground">
+          替 {row.sub}
+        </span>
+      ) : null}
       {row.points !== null ? (
         <AnimatedNumber
           value={row.points}

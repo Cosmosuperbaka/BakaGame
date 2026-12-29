@@ -15,6 +15,7 @@ import {
 import { dutiesText, entryRegistration, outlineSummary } from "@/lib/tournament/Lobby";
 import { playingName } from "@/lib/tournament/Locate";
 import { playingMatchup } from "@/lib/tournament/Matchup";
+import { formatSubstitutionPair } from "@/lib/tournament/Substitutions";
 import { formatTournamentWait } from "@/lib/tournament/Time";
 import { cn } from "@/lib/Utils";
 import { CEETournamentLiveMatch } from "../CEETournamentLiveMatch";
@@ -101,6 +102,14 @@ function Playing({
 }) {
   const path = tournamentWatchPath(entry.id, playing.matchId);
   const linkClick = usePageLinkClick();
+  const subs = playing.substitutions ?? [];
+  const members = new Map<string, readonly string[]>();
+  const teamSubs: string[] = [];
+  for (const sub of subs) {
+    const index = playing.names.findIndex((name) => name === sub.originalLabel);
+    if (index >= 0) members.set(String(index), [`替补 · ${sub.label}`]);
+    else teamSubs.push(formatSubstitutionPair(sub));
+  }
   return (
     <div className="cee-entry-live relative border-t">
       <AnimatePresence initial={false} mode="popLayout">
@@ -117,6 +126,8 @@ function Playing({
           <CEETournamentLiveMatch
             name={playingName(playing, entry.outline)}
             matchup={playingMatchup(playing)}
+            members={members.size ? members : undefined}
+            footer={teamSubs.length ? `替补：${teamSubs.join("、")}` : null}
             size="md"
             more={entry.live - 1}
           />

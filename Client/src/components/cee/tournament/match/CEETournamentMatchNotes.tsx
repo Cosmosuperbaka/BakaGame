@@ -121,6 +121,10 @@ export function CEETournamentMatchNotes({
               stats={stats}
               sides={entrants}
               nameOf={(id) => seats.find((seat) => seat.id === id)?.label}
+              subNoteOf={(id) => {
+                const orig = seats.find((seat) => seat.id === id)?.original;
+                return orig ? `代 ${orig.label}` : undefined;
+              }}
               finished={result !== null}
               exhibition={match.exhibition || Boolean(match.practice)}
             />
