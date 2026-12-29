@@ -61,10 +61,11 @@ function startSite({ enabled = true } = {}) {
             identify: async (userId) => ({
               admin: false,
               builder: userId === ORGANIZER,
-              qqNumber: null,
+              qqNumber: userId === "reserve" ? "900001" : null,
               name: userId,
             }),
-            findByQqNumbers: async () => new Map(),
+            findByQqNumbers: async (wanted) =>
+              new Map(wanted.includes("900001") ? [["900001", "reserve"]] : []),
           },
           franchiseOf: async () => null,
         }
@@ -211,8 +212,36 @@ async function arrangedMatch() {
   });
   const [matchId] = (payload as { matchIds: string[] }).matchIds;
   const target = { tournamentId, matchId: matchId! };
-  return { connect, owner, first, second, target };
+  return { connect, owner, first, second, target, originalId: sides[0]!.memberIds[0]! };
 }
+
+test("替补真实回执严格区分成员和临时账号，换入后只给实际出场者席位", async () => {
+  const { connect, owner, first, target, originalId } = await arrangedMatch();
+  const sub = await connect("reserve", { app: true });
+  const base = { ...target, originalId };
+  const replacement = { qqNumber: "900001", label: "临时选手" };
+  const send = (who: typeof owner, candidate: typeof replacement | null) =>
+    who.send("cee.tournament.substitute", { ...base, replacement: candidate });
+  expect((await send(first, replacement)).error?.code).toBe("FORBIDDEN");
+  const mixed = { ...replacement, memberId: originalId };
+  expect((await send(owner, mixed)).error?.code).toBe("INVALID_MESSAGE");
+  expect((await send(owner, { ...replacement, label: "操你妈" })).error?.code).toBe(
+    "TEXT_SENSITIVE"
+  );
+  expect((await send(owner, replacement)).payload).toEqual({});
+  for (const client of [sub, first])
+    expect((await client.send("cee.tournament.matchOpen", target)).payload).toEqual({});
+  const active = await sub.event(CEE_TOURNAMENT_MATCH_EVENT, /"original":\{/);
+  expect(active).toContain("临时选手");
+  expect(active).toContain(`"original":{"id":"${originalId}"`);
+  expect(active).toMatch(/"seatId":"[^"]+"/);
+  expect(active).not.toContain("900001");
+  await first.event(CEE_TOURNAMENT_MATCH_EVENT, /"seatId":null/);
+  expect((await send(owner, null)).payload).toEqual({});
+  // 同一连接会收到增量，重新打开另取一份完整视图核对已归还的席位。
+  await first.send("cee.tournament.matchOpen", target);
+  await first.event(CEE_TOURNAMENT_MATCH_EVENT, new RegExp(`"seatId":"${originalId}"`));
+});
 
 test("多选题真实回执拒绝重复、空组和单选载荷，整组下注只扣一次", async () => {
   const connect = startSite();

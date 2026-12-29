@@ -13,6 +13,7 @@ import {
 } from "./CEETournamentDirectory";
 import {
   ceeTournamentLockedStages,
+  ceeTournamentSubstituteIds,
   isCEETournamentApplying,
   isCEETournamentMemberSeated,
   isCEETournamentPlayer,
@@ -45,16 +46,25 @@ export const isCEETournamentCastable = (member: Member): boolean =>
 function requirePlayerName(record: CEETournamentRecord, label: string, memberId?: string): void {
   const key = label.toLowerCase();
   const taken = record.members.some(
-    (member) => member.id !== memberId && isListed(member) && member.label.toLowerCase() === key
+    (member) =>
+      member.id !== memberId &&
+      (isListed(member) || ceeTournamentSubstituteIds(record).has(member.id)) &&
+      member.label.toLowerCase() === key
   );
   if (taken) throw new AppError("NAME_TAKEN", `已经有叫「${label}」的选手，请换一个名字`);
 }
 
 /** 还在某场没开打的对局的出场名单里：先调整那场，免得名单里有不该在的人。 */
 function requireUnlisted(record: CEETournamentRecord, member: Member): void {
-  const listed = record.matches.find(({ frozen, result, draft: { contest } }) => {
+  const listed = record.matches.find(({ frozen, result, substitutions, draft: { contest } }) => {
     // 开打后看的是定下的名单；没开打就裁定了的不会再有人上场。
     if (frozen || result) return false;
+    if (
+      substitutions?.some(
+        ({ originalId, memberId }) => originalId === member.id || memberId === member.id
+      )
+    )
+      return true;
     const picked =
       contest.mode === "node" ? contest.memberIds : contest.sides.flatMap((side) => side.memberIds);
     return picked?.includes(member.id) ?? false;
@@ -68,7 +78,10 @@ function requireUnlisted(record: CEETournamentRecord, member: Member): void {
 /** 上过场的人要一直留在名单上：那些对局靠他认人。换队不受影响，打过的场次记的是当时的队伍。 */
 function requireUnseated(record: CEETournamentRecord, member: Member, action: string): void {
   if (isCEETournamentMemberSeated(record, member.id))
-    throw new AppError("TOURNAMENT_MEMBER_SEATED", `「${member.label}」已经上过场，不能${action}`);
+    throw new AppError(
+      "TOURNAMENT_MEMBER_SEATED",
+      `「${member.label}」的对局名单已锁定，不能${action}`
+    );
 }
 
 /** 参赛方离开：还没排赛的阶段把他从种子里去掉；排过赛的阶段缺一方就对不上，不能走。 */
@@ -138,7 +151,8 @@ function addMember(record: CEETournamentRecord, member: Member): CEETournamentRe
   if (record.members.length < LIMITS.members)
     return { ...record, members: [...record.members, member] };
   const rejected = record.members.find(
-    ({ player, staff }) => player === "rejected" && staff.length === 0
+    ({ id, player, staff }) =>
+      player === "rejected" && staff.length === 0 && !ceeTournamentSubstituteIds(record).has(id)
   );
   if (!rejected) throw new AppError("TOURNAMENT_FULL", "名单已满");
   return {
@@ -154,7 +168,10 @@ function updateMember(
   patch: Partial<Omit<Member, "id">>
 ): CEETournamentRecord {
   const next = { ...member, ...patch };
-  if (isListed(next) && (next.label !== member.label || !isListed(member)))
+  if (
+    (isListed(next) || ceeTournamentSubstituteIds(record).has(member.id)) &&
+    (next.label !== member.label || !isListed(member))
+  )
     requirePlayerName(record, next.label, member.id);
   const leaving = isCEETournamentPlayer(member) && !isCEETournamentPlayer(next);
   const gone = leaving || (isCEETournamentCastable(member) && !isCEETournamentCastable(next));
@@ -171,6 +188,10 @@ function updateMember(
 
 /** 从名单上去掉一个人；他用掉的邀请码一起作废，不能再用一次。 */
 function dropMember(record: CEETournamentRecord, member: Member): CEETournamentRecord {
+  if (ceeTournamentSubstituteIds(record).has(member.id)) {
+    requireUnseated(record, member, "移出名单");
+    requireUnlisted(record, member);
+  }
   const left = updateMember(record, member, { staff: [], player: "none", teamId: null });
   return {
     ...left,
@@ -187,6 +208,29 @@ const NEW_MEMBER = {
   teamId: null,
   teamWish: null,
 } satisfies Omit<Member, "id" | "label">;
+
+/** 临时指派也只认站内账号，已在名单上的沿用原名与身份，不替他报名、换队或授予工作人员身份。 */
+export function registerCEETournamentSubstitute(
+  record: CEETournamentRecord,
+  account: { accountId: string; qqNumber: string | null; label: string },
+  createId: () => string
+): { record: CEETournamentRecord; memberId: string } {
+  const { accountId, qqNumber } = account;
+  const linked =
+    qqNumber === null ? record : linkCEETournamentMember(record, { accountId, qqNumber });
+  const existing = memberOf(linked, accountId);
+  if (existing) {
+    requirePlayerName(linked, existing.label, existing.id);
+    return { record: linked, memberId: existing.id };
+  }
+  const label = cleanCEETournamentName(account.label, "替补名字", LIMITS.labelLength);
+  requirePlayerName(linked, label);
+  const memberId = createId();
+  return {
+    record: addMember(linked, { ...NEW_MEMBER, id: memberId, label, accountId, temporary: true }),
+    memberId,
+  };
+}
 
 /** 给一个人放上邀请码或名单里写明的位置：身份只加不减，没写队伍的保持原来的队伍。 */
 function grantTo(
@@ -382,6 +426,14 @@ export function changeCEETournamentMember(
     if (member.accountId === record.ownerAccountId)
       throw new AppError("FORBIDDEN", "不能把创建者换成别人");
     requireUnseated(record, member, "换成别人");
+    if (
+      record.matches.some((match) =>
+        match.substitutions?.some(
+          ({ originalId, memberId }) => originalId === member.id || memberId === member.id
+        )
+      )
+    )
+      throw new AppError("TOURNAMENT_MEMBER_SEATED", "请先撤销涉及这名选手的替补安排");
     if (record.members.some((entry) => entry !== member && isSamePerson(entry, rebind)))
       throw new AppError("MEMBER_EXISTS", "这个 QQ 号已经在名单里了");
   }

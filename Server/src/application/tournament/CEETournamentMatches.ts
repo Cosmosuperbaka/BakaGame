@@ -8,6 +8,7 @@ import {
 } from "../../shared/CEETournament";
 import {
   awardCEETournamentMatch,
+  countCompletedCEETournamentGames,
   finishCEETournamentMatch,
   freezeCEETournamentMatch,
   requireCEETournamentMatch,
@@ -111,7 +112,7 @@ export class CEETournamentMatches {
             ranking,
             endedAt: event.at,
           })
-        : base;
+        : countCompletedCEETournamentGames(base, match, play.series.games.length);
     if (record !== runtime.record) this.replace(runtime, matchId, record, play);
     ctx.journal.append(record.id, { matchId, seq: state.seq, event });
     state.play = play;

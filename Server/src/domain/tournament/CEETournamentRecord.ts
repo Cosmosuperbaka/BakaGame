@@ -53,6 +53,8 @@ const MemberSchema = t.Object(
     player: CEETournamentPlayerStatusSchema,
     teamId: nullable(id),
     teamWish: nullable(text),
+    /** 从未报名、只为代打一场而加入的人。撤回最后一次安排时一并移除。 */
+    temporary: t.Optional(t.Literal(true)),
   },
   strict
 );
@@ -85,7 +87,18 @@ const FrozenSchema = t.Object(
       minItems: 2,
     }),
     /** 每名出场选手一席，席位编号就是成员编号。 */
-    seats: t.Array(t.Object({ memberId: id, entrantId: id, label: text }, strict), { minItems: 2 }),
+    seats: t.Array(
+      t.Object(
+        {
+          memberId: id,
+          entrantId: id,
+          label: text,
+          original: t.Optional(t.Object({ id, label: text }, strict)),
+        },
+        strict
+      ),
+      { minItems: 2 }
+    ),
   },
   strict
 );
@@ -115,6 +128,9 @@ const MatchSchema = t.Object(
     /** 赛程里的一场是队伍或选手；表演赛的各方只在这一场里有编号。 */
     entrantIds: t.Array(id, { minItems: 2 }),
     crew: CEETournamentCrewSchema,
+    substitutions: t.Optional(t.Array(t.Object({ originalId: id, memberId: id }, strict))),
+    /** 局分不含并列，裁定的比分又可能含未打完的一局，另记真正打完的局数。 */
+    completedGames: t.Optional(count),
     frozen: nullable(FrozenSchema),
     result: nullable(ResultSchema),
     /** 历次裁定，改判一次添一条；`result` 里只有最后的样子。 */
@@ -192,12 +208,32 @@ export const ceeTournamentRoster = (
       isCEETournamentPlayer(member) && (member.id === entrantId || member.teamId === entrantId)
   );
 
-/** 已随某场开打的对局定下名单的成员：那些对局还要靠他认人，不能再移出名单。 */
+/** 开打时连同替补和原选手一起锁定：那些对局还要靠他们认人，不能再移出名单。 */
 export const isCEETournamentMemberSeated = (
   record: CEETournamentRecord,
   memberId: string
 ): boolean =>
-  record.matches.some((match) => match.frozen?.seats.some((seat) => seat.memberId === memberId));
+  record.matches.some((match) =>
+    match.frozen?.seats.some((seat) => seat.memberId === memberId || seat.original?.id === memberId)
+  );
+
+/** 被指派的替补只获得对应场次的出场资格，不成为别场的默认选手。 */
+const reserves = new WeakMap<CEETournamentRecord, ReadonlySet<string>>();
+export function ceeTournamentSubstituteIds(record: CEETournamentRecord): ReadonlySet<string> {
+  const known = reserves.get(record);
+  if (known) return known;
+  const ids = new Set(
+    record.matches.flatMap((match) => match.substitutions?.map(({ memberId }) => memberId) ?? [])
+  );
+  reserves.set(record, ids);
+  return ids;
+}
+
+export const ceeTournamentParticipantIds = (record: CEETournamentRecord): ReadonlySet<string> =>
+  new Set([
+    ...record.members.filter(isCEETournamentPlayer).map(({ id }) => id),
+    ...ceeTournamentSubstituteIds(record),
+  ]);
 
 // ---------- 规则与赛程 ----------
 

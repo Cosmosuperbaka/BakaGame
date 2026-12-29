@@ -153,6 +153,23 @@ export const CEETournamentPayloadSchemas = {
     strict
   ),
   "cee.tournament.memberRemove": t.Object({ ...tournament, memberId: id }, strict),
+  /** 只替这一场。可直接指定站内账号，不要求先报名；null 撤销本席的安排。 */
+  "cee.tournament.substitute": t.Object(
+    {
+      ...match,
+      originalId: id,
+      replacement: nullable(
+        t.Union([
+          t.Object({ memberId: id }, strict),
+          t.Object(
+            { qqNumber: t.String({ pattern: QQ_NUMBER_PATTERN.source }), label: t.Optional(label) },
+            strict
+          ),
+        ])
+      ),
+    },
+    strict
+  ),
   "cee.tournament.inviteCreate": t.Object(
     {
       ...tournament,

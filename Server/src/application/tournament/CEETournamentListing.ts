@@ -19,6 +19,11 @@ import {
   type CEETournamentRecord,
 } from "../../domain/tournament/CEETournamentRecord";
 import { canViewCEETournament, ceeTournamentDutiesOf } from "./CEETournamentAccess";
+import {
+  ceeTournamentSubstitutionsOf,
+  ceeTournamentSubstitutionStandings,
+  ceeTournamentSuccessorsOf,
+} from "../../domain/tournament/CEETournamentSubstitutions";
 import type { CEETournamentRuntime } from "./CEETournamentRuntime";
 import { ceeTournamentLiveScore, ceeTournamentMatchStatus } from "./CEETournamentViews";
 
@@ -88,8 +93,9 @@ const placingsOf = (
       }));
 
 /** 各条赛程的前几名；头名没有决出、或是几方并列的那一条不列。 */
-function tracksOf(record: CEETournamentRecord): CEETournamentTrackFinishers[] {
+function tracksOf(record: CEETournamentRecord, now: number): CEETournamentTrackFinishers[] {
   const labels = new Map(record.members.map(({ id, label }) => [id, label]));
+  const successors = ceeTournamentSuccessorsOf(ceeTournamentSubstitutionStandings(record, now));
   const playersOf = ({ entrantId, lineup }: Placing) =>
     record.teams.some(({ id }) => id === entrantId)
       ? (lineup ?? ceeTournamentRoster(record, entrantId).map(({ id }) => id))
@@ -102,8 +108,10 @@ function tracksOf(record: CEETournamentRecord): CEETournamentTrackFinishers[] {
         .filter(({ to }) => to <= LISTED_PLACES)
         .map((place) => ({
           rank: place.rank,
-          name: ceeTournamentEntrantName(record, place.entrantId),
-          members: playersOf(place).map((id) => labels.get(id)!),
+          name:
+            successors.get(place.entrantId)?.label ??
+            ceeTournamentEntrantName(record, place.entrantId),
+          members: playersOf(place).map((id) => successors.get(id)?.label ?? labels.get(id)!),
           points: place.points,
         })),
     }));
@@ -131,7 +139,7 @@ export function ceeTournamentCardOf(record: CEETournamentRecord, now: number): C
     })),
     chronicle: chronicle && { precision: chronicle.precision, format: chronicle.format },
     players: chronicle?.rosterNote ? null : record.members.filter(isCEETournamentPlayer).length,
-    tracks: phase === "finished" ? tracksOf(record) : [],
+    tracks: phase === "finished" ? tracksOf(record, now) : [],
   };
 }
 export const ceeTournamentRowOf = (record: CEETournamentRecord, now: number): CEETournamentRow => ({
@@ -173,6 +181,9 @@ export function ceeTournamentPlayingOf(
     playing: {
       ...ceeTournamentLiveScore(play),
       matchId: match.id,
+      ...(match.substitutions?.length && {
+        substitutions: ceeTournamentSubstitutionsOf(record, match),
+      }),
       title: match.draft.title,
       stageName: aside(match) ? null : (ceeTournamentStageOf(record, match.draft)?.name ?? null),
       bestOf: ceeTournamentFormatOf(record, match).bestOf,

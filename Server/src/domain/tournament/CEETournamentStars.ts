@@ -12,17 +12,14 @@ import { replaceCEETournament } from "./CEETournamentDirectory";
 import {
   ceeTournamentPhaseOf,
   ceeTournamentScheduleOf,
-  isCEETournamentPlayer,
+  ceeTournamentParticipantIds,
   type CEETournamentRecord,
 } from "./CEETournamentRecord";
-
-const playersOf = (record: CEETournamentRecord): ReadonlySet<string> =>
-  new Set(record.members.filter(isCEETournamentPlayer).map(({ id }) => id));
 
 /** 两个奖项各怎么评，没定过的由系统按数据评。提前挑好的人后来不是选手了，就不再算他。 */
 export function ceeTournamentStarRulesOf(record: CEETournamentRecord): CEETournamentStarRules {
   const { MVP, EVP } = record.stars ?? { MVP: { by: "data" }, EVP: { by: "data" } };
-  const players = playersOf(record);
+  const players = ceeTournamentParticipantIds(record);
   const present = <R extends CEETournamentStarRules["MVP" | "EVP"]>(rule: R): R =>
     rule.by === "host"
       ? { ...rule, memberIds: rule.memberIds.filter((memberId) => players.has(memberId)) }
@@ -38,7 +35,7 @@ export function changeCEETournamentStars(
   const { MVP, EVP } = stars;
   const mvp = MVP.by === "host" ? MVP.memberIds : [];
   const evp = EVP.by === "host" ? EVP.memberIds : [];
-  const players = playersOf(record);
+  const players = ceeTournamentParticipantIds(record);
   if (![...mvp, ...evp].every((memberId) => players.has(memberId)))
     throw new AppError("INVALID_STARS", "只能颁给这个赛事的选手");
   if (mvp.some((memberId) => evp.includes(memberId)))

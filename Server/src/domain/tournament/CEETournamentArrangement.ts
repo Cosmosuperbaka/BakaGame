@@ -61,7 +61,7 @@ function requireNode(record: CEETournamentRecord, nodeId: string): CEETournament
   throw new AppError("NODE_NOT_FOUND", "赛程已经变化，请重新选择要安排的场次");
 }
 
-type Contest = Pick<CEETournamentMatchRecord, "draft" | "frozen" | "entrantIds">;
+type Contest = Pick<CEETournamentMatchRecord, "draft" | "frozen" | "entrantIds" | "substitutions">;
 /** 打几局、哪几条名次线上要分出先后。赛程里的由赛制决定，局数可以单场改；混战固定一局。 */
 export function ceeTournamentFormatOf(
   record: CEETournamentRecord,
@@ -77,7 +77,7 @@ export function ceeTournamentFormatOf(
 /** 出场名单：开打前跟着报名与分队变，开打后就是定下来的那一份。 */
 export function ceeTournamentLineupOf(
   record: CEETournamentRecord,
-  { draft: { contest }, frozen, entrantIds }: Contest
+  { draft: { contest }, frozen, entrantIds, substitutions }: Contest
 ): CEETournamentFrozen["seats"] {
   if (frozen) return frozen.seats;
   return entrantIds.flatMap((entrantId, index) => {
@@ -87,7 +87,17 @@ export function ceeTournamentLineupOf(
         : ceeTournamentRoster(record, entrantId).filter(
             (member) => contest.memberIds?.includes(member.id) ?? true
           );
-    return members.map(({ id: memberId, label }) => ({ memberId, entrantId, label }));
+    return members.map(({ id: memberId, label }) => {
+      const sub = substitutions?.find((item) => item.originalId === memberId);
+      if (!sub) return { memberId, entrantId, label };
+      const actual = record.members.find((member) => member.id === sub.memberId)!;
+      return {
+        memberId: actual.id,
+        entrantId,
+        label: actual.label,
+        original: { id: memberId, label },
+      };
+    });
   });
 }
 /** 各方此刻的名字与开局带的分；表演赛的各方只在这一场里有名字。 */
@@ -335,12 +345,25 @@ export function freezeCEETournamentMatch(
 }
 
 type Played = Pick<CEETournamentMatchResult, "wins" | "games">;
+/** 每打完一局就随赛事落盘，过期或中途裁定都不必靠比分倒猜局数。 */
+export const countCompletedCEETournamentGames = (
+  record: CEETournamentRecord,
+  match: CEETournamentMatchRecord,
+  completedGames: number
+): CEETournamentRecord =>
+  !match.result &&
+  match.draft.contest.mode === "node" &&
+  completedGames > (match.completedGames ?? 0)
+    ? patchMatch(record, match.id, { completedGames })
+    : record;
+
 export const finishCEETournamentMatch = (
   record: CEETournamentRecord,
   matchId: string,
   outcome: Played & Pick<CEETournamentMatchResult, "ranking" | "endedAt">
 ): CEETournamentRecord =>
   patchMatch(record, matchId, {
+    completedGames: outcome.games.length,
     result: { ...outcome, reason: "played", completed: true, note: null },
   });
 

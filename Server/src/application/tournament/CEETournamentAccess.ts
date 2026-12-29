@@ -6,6 +6,7 @@ import {
   type CEETournamentStaffMember,
 } from "../../shared/CEETournament";
 import { ceeTournamentLineupOf } from "../../domain/tournament/CEETournamentArrangement";
+import { ceeTournamentSubstituteIds } from "../../domain/tournament/CEETournamentRecord";
 import type { CEETournamentGambler } from "../../domain/tournament/CEETournamentPredictions";
 import type {
   CEETournamentMatchRecord,
@@ -56,6 +57,7 @@ export function ceeTournamentDutiesOf(
   );
   if (record.ownerAccountId === visitor.accountId) duties.unshift("owner");
   if (member?.player === "approved") duties.push("player");
+  if (member && ceeTournamentSubstituteIds(record).has(member.id)) duties.push("substitute");
   if (member?.player === "pending") duties.push("applicant");
   return duties;
 }

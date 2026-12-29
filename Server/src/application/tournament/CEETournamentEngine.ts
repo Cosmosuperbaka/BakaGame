@@ -11,6 +11,7 @@ import {
 } from "../../domain/tournament/CEETournamentDirectory";
 import type { CEETournamentFranchise } from "../../domain/tournament/CEETournamentEvents";
 import { syncCEETournamentPredictions } from "../../domain/tournament/CEETournamentPredictions";
+import { checkCEETournamentSubstitutions } from "../../domain/tournament/CEETournamentSubstitutions";
 import {
   ceeTournamentPhaseOf,
   ceeTournamentScheduleOf,
@@ -330,8 +331,9 @@ export class CEETournamentEngine {
     requireCEETournamentAlive(this.ctx, runtime);
     const now = this.ctx.now();
     // 先推导赛程、核对存盘格式：对不上时在这里抛错，什么都不换。
-    ceeTournamentScheduleOf(next);
-    const record = syncCEETournamentPredictions(runtime.record, next, now, (id) =>
+    const checked = checkCEETournamentSubstitutions(next);
+    ceeTournamentScheduleOf(checked);
+    const record = syncCEETournamentPredictions(runtime.record, checked, now, (id) =>
       isCEETournamentPredictionJoined(runtime.wallets, id)
     );
     const released = releaseCEETournamentBets(

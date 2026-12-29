@@ -55,12 +55,14 @@ import {
   fillCEETournamentRoster,
   joinCEETournament,
   linkCEETournamentMember,
+  registerCEETournamentSubstitute,
   removeCEETournamentMember,
   requireCEETournamentInvite,
   revokeCEETournamentInvites,
   withdrawFromCEETournament,
 } from "../../domain/tournament/CEETournamentRoster";
 import { changeCEETournamentStars } from "../../domain/tournament/CEETournamentStars";
+import { substituteCEETournamentMember } from "../../domain/tournament/CEETournamentSubstitutions";
 import { ceeTournamentPracticeSetupOf } from "../../domain/tournament/CEETournamentPractice";
 import {
   betCEETournament,
@@ -423,6 +425,7 @@ export class CEETournamentService {
         tournamentId,
         keepingSelf(watch, (record) => removeCEETournamentMember(record, memberId))
       ),
+    "cee.tournament.substitute": (watch, payload) => this.substitute(watch, payload),
     "cee.tournament.inviteCreate": async (watch, { tournamentId, count, grant }) => {
       const codes = Array.from({ length: count }, createInviteCode);
       await this.manage(watch, tournamentId, (record) =>
@@ -764,6 +767,54 @@ export class CEETournamentService {
     if (watch.tournamentId === tournamentId) this.engine.publisher.panel(runtime, watch);
     return {};
   }
+  private async substitute(
+    watch: CEETournamentWatch,
+    {
+      tournamentId,
+      matchId,
+      originalId,
+      replacement,
+    }: CEETournamentPayload<"cee.tournament.substitute">
+  ): Promise<Done> {
+    const runtime = await this.managed(watch, tournamentId);
+    const before = runtime.record;
+    const match = requireCEETournamentMatch(before, matchId);
+    if (!replacement)
+      return this.commit(runtime, (record) =>
+        substituteCEETournamentMember(record, matchId, originalId, null, this.now())
+      );
+    const member =
+      "memberId" in replacement
+        ? before.members.find((row) => row.id === replacement.memberId)
+        : undefined;
+    const qqNumber = "qqNumber" in replacement ? replacement.qqNumber : (member?.qqNumber ?? null);
+    const accountId =
+      member?.accountId ??
+      (qqNumber && (await this.accounts.findByQqNumbers([qqNumber])).get(qqNumber));
+    const account = accountId && (await this.accounts.identify(accountId));
+    if (!accountId || !account || (qqNumber !== null && account.qqNumber !== qqNumber))
+      throw new AppError("MEMBER_NOT_FOUND", "没有找到可出场的站内账号");
+    const label = ("label" in replacement && replacement.label) || account.name;
+    return this.commit(runtime, (record) => {
+      if (!accessCEETournament(record, ceeTournamentVisitorOf(watch)).manage)
+        throw new AppError("FORBIDDEN", "只有赛事管理员可以安排替补");
+      if (requireCEETournamentMatch(record, matchId) !== match || record.members !== before.members)
+        throw new AppError("INVALID_LINEUP", "对局或名单已经变化，请重新选择替补");
+      const registered = registerCEETournamentSubstitute(
+        record,
+        { accountId, qqNumber, label },
+        createId
+      );
+      return substituteCEETournamentMember(
+        registered.record,
+        matchId,
+        originalId,
+        registered.memberId,
+        this.now()
+      );
+    });
+  }
+
   /** 管理类命令的共同写法：核对身份、改记录、推送。 */
   private async manage(
     watch: CEETournamentWatch,

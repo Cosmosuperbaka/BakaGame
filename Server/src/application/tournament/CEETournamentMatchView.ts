@@ -249,10 +249,11 @@ export function ceeTournamentMatchView(
     endAt: match.draft.endAt,
     rules,
     entrants: ceeTournamentEntrantViews(scope, viewer),
-    seats: lineup.map(({ memberId, entrantId, label }) => ({
+    seats: lineup.map(({ memberId, entrantId, label, original }) => ({
       id: memberId,
       label,
       entrantId,
+      ...(original && { original }),
       online: online.has(memberId),
     })),
     question: play?.question ? questionView(scope, viewpoint, play, play.question) : null,
@@ -498,5 +499,10 @@ function actionsOf(
     award: rules && window !== "before",
     xray: (director || manage) && play !== null,
     crew: !practice && manage && active,
+    ...(!practice &&
+      manage &&
+      active &&
+      !match.frozen &&
+      (window === "open" || window === "before") && { substitute: true }),
   };
 }

@@ -80,6 +80,10 @@ const textFieldsOf = (message: CEEClientMessage): string[] => {
       return [message.payload.label];
     case "cee.tournament.rosterAdd":
       return message.payload.entries.map((entry) => entry.label);
+    case "cee.tournament.substitute": {
+      const { replacement } = message.payload;
+      return replacement && "label" in replacement ? [replacement.label ?? ""] : [];
+    }
     case "cee.tournament.teams":
       return message.payload.teams.map((team) => team.name);
     case "cee.tournament.stages":

@@ -43,6 +43,11 @@ import {
 } from "../../domain/tournament/CEETournamentRecord";
 import type { CEETournamentStageState } from "../../domain/tournament/CEETournamentSchedule";
 import {
+  ceeTournamentSubstitutionsOf,
+  ceeTournamentSubstitutionStandings,
+  ceeTournamentSuccessorsOf,
+} from "../../domain/tournament/CEETournamentSubstitutions";
+import {
   ceeTournamentScoreOf,
   rankCEETournamentGame,
 } from "../../domain/tournament/CEETournamentScoring";
@@ -102,6 +107,9 @@ function matchEntry(
   const status = ceeTournamentMatchStatus(match, play, now);
   return {
     id: match.id,
+    ...(match.substitutions?.length && {
+      substitutions: ceeTournamentSubstitutionsOf(record, match),
+    }),
     title: draft.title,
     nodeId: contest.mode === "node" ? contest.nodeId : null,
     exhibition:
@@ -244,6 +252,8 @@ export function ceeTournamentView(
 ): CEETournamentView {
   const { record } = runtime;
   const { members } = record;
+  const substitutions = open ? ceeTournamentSubstitutionStandings(record, now) : [];
+  const successors = ceeTournamentSuccessorsOf(substitutions);
   return {
     id: record.id,
     revision: record.revision,
@@ -260,10 +270,12 @@ export function ceeTournamentView(
     applying: isCEETournamentApplying(record, now),
     teams: open ? record.teams : [],
     players: open
-      ? members
-          .filter(isCEETournamentPlayer)
-          .map(({ id, label, teamId }) => ({ id, label, teamId }))
+      ? members.filter(isCEETournamentPlayer).map(({ id, label, teamId }) => {
+          const successor = successors.get(id);
+          return { id, label, teamId, ...(successor && { successor }) };
+        })
       : [],
+    ...(substitutions.length && { substitutions }),
     staff: open ? ceeTournamentStaffOf(record) : [],
     members: manage ? members.map((member) => memberView(record, member)) : [],
     invites: manage ? record.invites : [],

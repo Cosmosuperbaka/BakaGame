@@ -27,6 +27,7 @@ import {
 import { cleanCEETournamentText } from "./CEETournamentDirectory";
 import {
   ceeTournamentPhaseOf,
+  ceeTournamentParticipantIds,
   ceeTournamentScheduleOf,
   ceeTournamentStageOf,
   isCEETournamentPlayer,
@@ -153,7 +154,7 @@ function basisProblem(record: CEETournamentRecord, spec: Spec): string | null {
     }
     case "totalLine":
     case "totalTop": {
-      const players = new Set(record.members.filter(isCEETournamentPlayer).map(({ id }) => id));
+      const players = ceeTournamentParticipantIds(record);
       return memberIdsOf(spec).every((memberId) => players.has(memberId))
         ? null
         : "有选手已经不在名单上";
@@ -778,6 +779,25 @@ function ownEntrant(
   if (!member || !isCEETournamentPlayer(member)) return null;
   return entrantIds.find((id) => id === member.id || id === member.teamId) ?? null;
 }
+function representedChampions(
+  record: CEETournamentRecord,
+  memberId: string,
+  options: readonly string[]
+): string[] | null {
+  const own = ownEntrant(record, memberId, options);
+  const represented = new Set(own === null ? [] : [own]);
+  for (const match of record.matches) {
+    if (
+      match.draft.contest.mode !== "node" ||
+      !match.substitutions?.some((entry) => entry.memberId === memberId)
+    )
+      continue;
+    const seat = ceeTournamentLineupOf(record, match).find((entry) => entry.memberId === memberId);
+    if (seat && options.includes(seat.entrantId)) represented.add(seat.entrantId);
+  }
+  // 同时代表了多方时，押任何一方都可能和另一方的利益冲突。
+  return represented.size === 0 ? null : represented.size === 1 ? [...represented] : [];
+}
 /**
  * 这个人只能选哪几项，空的就是不能参加；没有限制为 null。选手只能押自己赢，
  * 自己上场的比分、名次与数据都不能押；自定义预测由主办方公布结果，能管理赛事的人不能押。
@@ -790,10 +810,7 @@ export function limitCEETournamentPrediction(
   if (cancelled) return null;
   if (spec.kind === "custom") return manage ? [] : null;
   if (memberId === null || spec.kind === "pickem") return null;
-  if (spec.kind === "champion") {
-    const own = ownEntrant(record, memberId, options);
-    return own === null ? null : [own];
-  }
+  if (spec.kind === "champion") return representedChampions(record, memberId, options);
   if (spec.kind === "totalLine" || spec.kind === "totalTop")
     return memberIdsOf(spec).includes(memberId) ? [] : null;
   const side = sideOf(record, matchOf(record, spec.matchId)!, memberId);

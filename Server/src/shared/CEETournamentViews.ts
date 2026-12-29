@@ -27,7 +27,8 @@ import type { CEE_TOURNAMENT_PHASES, CEETournamentStaffRole } from "./CEETournam
 
 export type CEETournamentPhase = (typeof CEE_TOURNAMENT_PHASES)[number];
 /** 本人在赛事里的身份，可以同时有几个；applicant 是报了名还没通过。 */
-export type CEETournamentDuty = "owner" | CEETournamentStaffRole | "player" | "applicant";
+export type CEETournamentDuty =
+  "owner" | CEETournamentStaffRole | "player" | "applicant" | "substitute";
 
 /** 前几名里的一方。 */
 export interface CEETournamentFinisher {
@@ -48,6 +49,7 @@ export interface CEETournamentTrackFinishers {
 /** 写在大厅卡片上的一场正在打的对局：谁对谁、此刻几比几。 */
 export interface CEETournamentPlaying extends CEETournamentLiveScore {
   matchId: string;
+  substitutions?: CEETournamentSubstitution[];
   title: string;
   /** 在哪个阶段；表演赛为 null。 */
   stageName: string | null;
@@ -113,6 +115,25 @@ export interface CEETournamentPlayer {
   id: string;
   label: string;
   teamId: string | null;
+  /** 整届结束时才确定。历史对局、数据与赛程编号仍按当时的身份查。 */
+  successor?: { id: string; label: string };
+}
+/** 一场对局里实际出场的人和他代替的选手。 */
+export interface CEETournamentSubstitution {
+  originalId: string;
+  originalLabel: string;
+  memberId: string;
+  label: string;
+  entrantId: string;
+}
+/** 同一替补在同一原选手席位上打完的小局，分母为该席位整届正式比赛打完的小局。 */
+export interface CEETournamentSubstitutionStanding extends Omit<
+  CEETournamentSubstitution,
+  "entrantId"
+> {
+  games: number;
+  totalGames: number;
+  tookOver: boolean;
 }
 export interface CEETournamentStaffMember {
   id: string;
@@ -184,6 +205,7 @@ export interface CEETournamentLiveScore extends CEETournamentGameScore {
 }
 export interface CEETournamentMatchEntry {
   id: string;
+  substitutions?: CEETournamentSubstitution[];
   title: string;
   /** 赛程里的场次；表演赛为 null。 */
   nodeId: string | null;
@@ -385,6 +407,7 @@ export interface CEETournamentView {
   applying: boolean;
   teams: CEETournamentTeam[];
   players: CEETournamentPlayer[];
+  substitutions?: CEETournamentSubstitutionStanding[];
   staff: CEETournamentStaffMember[];
   /** 整份名单与邀请码，只给管理员。 */
   members: CEETournamentMemberView[];
@@ -431,6 +454,8 @@ export interface CEETournamentEntrantView {
 export interface CEETournamentSeatView {
   id: string;
   label: string;
+  /** 仅替补席位携带，id 和 label 始终指实际出场者。 */
+  original?: { id: string; label: string };
   entrantId: string;
   online: boolean;
 }
@@ -553,6 +578,8 @@ export interface CEETournamentMatchActions {
   xray: boolean;
   /** 改这一场的裁判与导播。 */
   crew: boolean;
+  /** 本场还可指定或撤销替补。 */
+  substitute?: boolean;
 }
 /** 裁判记录里的一条：作废、清空系列、没等人到齐就往下走，以及裁定与改判。照常开题与继续不写。 */
 export interface CEETournamentRulingEntry {
