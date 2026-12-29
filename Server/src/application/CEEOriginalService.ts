@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import PQueue from "p-queue";
 import { AppError } from "../domain/Errors";
-import { validateCEESettings } from "../domain/CEERules";
+import { settingsForNewCEEGame, validateCEESettings } from "../domain/CEERules";
 import { safeEqualToken } from "../domain/Rules";
 import type { ConnectionRecord } from "../shared/Index";
 import { CEEImageHints } from "../infrastructure/CEEImageHints";
@@ -248,7 +248,7 @@ export class CEEOriginalService {
     for (const peer of this.sessions.values())
       if (peer.roomId === session.roomId) peer.settings = { ...peer.settings, answerMode };
     return this.sendToRoom(session, "updateGameSettings", {
-      settings: toOriginalSettings(settings),
+      settings: toOriginalSettings(settingsForNewCEEGame(settings)),
     });
   }
 
@@ -261,6 +261,14 @@ export class CEEOriginalService {
         throw new AppError("CEE_CANNOT_START", "在线参赛人数不足或出题人已离开");
     };
     checkCandidate();
+    // 手动出题不随开局传设置。换房主后可能还沿用原版站点留下的同步规则。
+    const settings = settingsForNewCEEGame(session.settings);
+    if (settings.syncMode !== session.settings.syncMode) {
+      await this.sendToRoom(session, "updateGameSettings", {
+        settings: toOriginalSettings(settings),
+      });
+      checkCandidate();
+    }
     await this.sendToRoom(session, "enterManualMode");
     checkCandidate();
     const result = await this.sendToRoom(session, "setAnswerSetter", { setterId: playerId });

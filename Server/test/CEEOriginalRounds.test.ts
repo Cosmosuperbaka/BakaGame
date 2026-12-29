@@ -228,6 +228,33 @@ describe("原版房间对局代数", () => {
     expect(await accounts()).toEqual(expected);
   });
 
+  test("原版房手动开局先关掉上游遗留的同步设置，不改变其他规则", async () => {
+    const h = await setup();
+    await h.join("two");
+    const settings = {
+      ...createDefaultCEESettings(),
+      answerMode: "manual" as const,
+      syncMode: true,
+      timeLimit: 45,
+    };
+    await h.send("one", "cee.room.settings", { settings });
+    expect((await h.sync()).snapshot.settings.syncMode).toBe(false);
+    h.upstream.broadcast("updateGameSettings", { settings });
+    await h.send("one", "cee.game.start", {});
+    const host = h.upstream.sockets[0]!;
+    await h.send("one", "cee.game.chooseSetter", { playerId: host.id });
+    expect(host.sent.slice(-3).map(({ event }) => event)).toEqual([
+      "updateGameSettings",
+      "enterManualMode",
+      "setAnswerSetter",
+    ]);
+    expect((await h.sync()).snapshot.settings).toMatchObject({
+      answerMode: "manual",
+      syncMode: false,
+      timeLimit: 45,
+    });
+  });
+
   test("原版房不能单人开局，已准备的旁观者和掉线选手不凑人数", async () => {
     const h = await setup();
     const start = () => h.send("one", "cee.game.start", {});
