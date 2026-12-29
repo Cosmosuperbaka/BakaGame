@@ -225,6 +225,14 @@ describe("自己出题", () => {
     ]);
   });
 
+  it("自己出题支持判断题快捷模板一键填入选项", async () => {
+    await adding("league", "custom");
+    await userEvent.click(screen.getByRole("button", { name: "判断题（是 / 否）" }));
+    expect(screen.getByRole("textbox", { name: "选项" })).toHaveValue("是\n否");
+    await userEvent.click(screen.getByRole("button", { name: "判断题（会 / 不会）" }));
+    expect(screen.getByRole("textbox", { name: "选项" })).toHaveValue("会\n不会");
+  });
+
   it("换一种再换回来，题目与选项都还在；界线不带到别的种类去", async () => {
     await adding("league", "questions");
     await userEvent.type(line(), "12.5");

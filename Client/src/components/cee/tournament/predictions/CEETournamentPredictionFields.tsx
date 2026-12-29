@@ -6,6 +6,7 @@ import {
 import { SettingSelect } from "@/components/common/room/settings/ChoiceFields";
 import { SettingStepper } from "@/components/common/room/settings/NumberFields";
 import { SettingTextArea, SettingTextField } from "@/components/common/room/settings/TextFields";
+import { Button } from "@/components/ui/Button";
 import { ToggleChip } from "@/components/ui/ToggleChip";
 import { matchEntrants } from "@/lib/tournament/Entrants";
 import {
@@ -164,6 +165,11 @@ function MarginField({ draft, choices, onChange }: FieldProps) {
   );
 }
 
+const BOOLEAN_TEMPLATES: readonly { label: string; options: string }[] = [
+  { label: "判断题（是 / 否）", options: "是\n否" },
+  { label: "判断题（会 / 不会）", options: "会\n不会" },
+];
+
 function CustomFields({ draft, onChange }: FieldProps) {
   return (
     <>
@@ -174,6 +180,19 @@ function CustomFields({ draft, onChange }: FieldProps) {
         placeholder="例如：决赛会打满五局吗"
         maxLength={LIMITS.predictionTitleLength}
       />
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="选项快捷模板">
+        {BOOLEAN_TEMPLATES.map((template) => (
+          <Button
+            key={template.label}
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={() => onChange({ options: template.options })}
+          >
+            {template.label}
+          </Button>
+        ))}
+      </div>
       <SettingTextArea
         label="选项"
         description={`一行一个，2 到 ${LIMITS.predictionOptions} 个。`}

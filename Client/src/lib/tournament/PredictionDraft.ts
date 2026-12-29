@@ -42,7 +42,7 @@ export const PREDICTION_KIND_TEXT: Record<PredictionKind, string> = {
   questions: "一共打几题",
   statLine: "一名选手这一场的数据",
   statTop: "这一场谁的数据最高",
-  champion: "谁拿第一",
+  champion: "冠军 / 阶段第一",
   totalLine: "一名选手整个赛事的数据",
   totalTop: "整个赛事谁的数据最高",
   custom: "自己出题",
