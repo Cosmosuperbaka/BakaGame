@@ -15,13 +15,13 @@ import {
 import { rankCEETournamentPurses } from "../src/domain/tournament/CEETournamentWallets";
 import {
   blankCEETournamentStats,
-  ceeTournamentCombinationPayout,
   type CEETournamentBetSpec,
   type CEETournamentGameScore,
   type CEETournamentMatchDraft,
   type CEETournamentMatchStats,
   type CEETournamentStatLine,
 } from "../src/shared/CEETournament";
+import { ceeTournamentCombinationKey, ceeTournamentCombinationPayout } from "../src/shared/Values";
 import { Booth, TEAMS, game } from "./support/CEETournamentBooth";
 import {
   HOUR,
@@ -719,6 +719,7 @@ describe("钱包", () => {
       stakes: { "0,2": 100, "0": 150, "0,1,2": 100 },
     });
     expect([...before.pools.values()].map((p) => p.backers)).toEqual([3, 1, 2]);
+    expect(ceeTournamentCombinationKey(["10", "2", "0"])).toBe("0,2,10");
     const preview = ceeTournamentCombinationPayout(200, ["2", "0"], before.combinations!, 100);
     booth.bet("甲", id, ["0", "2"], 100);
     expect(booth.wallets.get("甲")!.bets).toEqual([

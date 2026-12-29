@@ -80,6 +80,8 @@ export {
   CEE_TOURNAMENT_STAFF,
   CEE_TOURNAMENT_STAR_LIMITS,
   CEE_TOURNAMENT_VISIBILITIES,
+  ceeTournamentCombinationKey,
+  ceeTournamentCombinationPayout,
   ceeTournamentPayout,
 } from "./CEETournamentValues";
 export { CLIENT_CHAT_WINDOW, mergeChatWindow } from "./ChatWindow";
