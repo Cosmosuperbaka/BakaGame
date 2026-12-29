@@ -17,6 +17,7 @@ import {
   ceeTournamentPresentReferees,
   ceeTournamentSceneOf,
   requireCEETournamentAlive,
+  requireCEETournamentReferee,
   type CEETournamentMatchContext,
   type CEETournamentDue,
   type CEETournamentMotion,
@@ -59,25 +60,26 @@ export class CEETournamentMotions {
     authorId: string,
     ruling: CEETournamentRuling
   ): Promise<boolean> {
-    const scene = ceeTournamentSceneOf(this.ctx, runtime, matchId);
-    const { state } = scene;
+    let scene = ceeTournamentSceneOf(this.ctx, runtime, matchId);
     requireNoMotion(scene);
     this.matches.requireRuling(scene, ruling);
     if (ceeTournamentPresentReferees(scene).every(({ id }) => id === authorId)) {
-      state.motion = null;
+      scene.state.motion = null;
       const by = signersOf(runtime, { authorId, approved: new Set() });
       await this.matches.rule(runtime, matchId, ruling, by, authorId);
       return false;
     }
-    const pick = await this.matches.pickOf(scene, ruling);
-    requireCEETournamentAlive(this.ctx, runtime);
-    if (pick) {
-      // 查角色资料的这段时间里局面可能变了。
-      const later = ceeTournamentSceneOf(this.ctx, runtime, matchId);
-      requireNoMotion(later);
-      this.matches.requireRuling(later, ruling);
+    // 不用查角色的当场登记，查过角色的按返回时的局面重新核对。
+    let pick: CEETournamentMotion["pick"] = null;
+    if (ruling.kind === "start" && ruling.characterId !== undefined) {
+      pick = await this.matches.pickOf(scene, ruling.characterId);
+      requireCEETournamentAlive(this.ctx, runtime);
+      scene = ceeTournamentSceneOf(this.ctx, runtime, matchId);
+      requireNoMotion(scene);
+      requireCEETournamentReferee(scene, authorId);
+      this.matches.requireRuling(scene, ruling);
     }
-    state.motion = {
+    scene.state.motion = {
       id: crypto.randomUUID(),
       ruling,
       pick,

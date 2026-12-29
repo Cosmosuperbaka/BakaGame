@@ -49,6 +49,7 @@ import {
   ceeTournamentWindowOf,
   lacksCEETournamentDirector,
   requireCEETournamentAlive,
+  requireCEETournamentReferee,
   type CEETournamentMatchContext,
   type CEETournamentDue,
   type CEETournamentRuntime,
@@ -215,17 +216,13 @@ export class CEETournamentMatches {
       throw new AppError("ANSWER_USED", "这个角色在这一场已经出过了，请换一个");
     requirePresent(scene, force);
   }
-  /** 裁判出题时选的是谁，给其他裁判表态时看；别的裁决为 null。 */
+  /** 裁判出题时选的是谁，给其他裁判表态时看。 */
   async pickOf(
     { record, match }: CEETournamentScene,
-    ruling: CEETournamentRuling
-  ): Promise<CEECharacterSummary | null> {
-    if (ruling.kind !== "start" || ruling.characterId === undefined) return null;
+    characterId: number
+  ): Promise<CEECharacterSummary> {
     const { settings } = ceeTournamentRulesOf(record, match);
-    const { id, name, nameCn, imageUrl } = await this.ctx.data.getCharacter(
-      ruling.characterId,
-      settings
-    );
+    const { id, name, nameCn, imageUrl } = await this.ctx.data.getCharacter(characterId, settings);
     return imageUrl === undefined ? { id, name, nameCn } : { id, name, nameCn, imageUrl };
   }
 
@@ -255,12 +252,7 @@ export class CEETournamentMatches {
       state.picking = false;
       requireCEETournamentAlive(ctx, runtime);
       const scene = this.sceneOf(runtime, matchId);
-      // 抽题期间裁判可能已经坐上了选手席，或被撤下。自动开题没有发起人。
-      if (
-        authorId &&
-        !ceeTournamentCrewOf(scene.record, scene.match, "referee").some(({ id }) => id === authorId)
-      )
-        throw new AppError("FORBIDDEN", "提出裁决的人已经不是本场裁判");
+      if (authorId) requireCEETournamentReferee(scene, authorId);
       this.requireStartable(scene, ruling);
       if (ceeTournamentRulesOf(scene.record, scene.match).settings !== settings)
         throw new AppError("MATCH_CHANGED", "规则刚刚改过，请重新开题");

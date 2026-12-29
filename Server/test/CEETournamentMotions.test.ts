@@ -132,6 +132,19 @@ describe("赛事合议", () => {
     expect(first.match!.motion).toMatchObject({ approved: [], pending: ["主办方", "裁判2"] });
   });
 
+  test("两位裁判同时提议开题，只受理第一项，原提案仍可表态", async () => {
+    const { owner, first, second } = await bench();
+    expect(await Promise.all([owner.startCode(), first.startCode()])).toEqual([
+      null,
+      "MOTION_PENDING",
+    ]);
+    expect(owner.match!.motion).toMatchObject({ by: "主办方", pending: ["裁判1", "裁判2"] });
+    const motionId = owner.match!.motion!.id;
+    expect(await first.vote(true, motionId)).toBeNull();
+    expect(await second.vote(true, motionId)).toBeNull();
+    expect(owner.match).toMatchObject({ motion: null, question: { number: 1 } });
+  });
+
   test("放着没人表态会过时", async () => {
     const { owner, first, second } = await bench();
     await owner.start();

@@ -120,4 +120,27 @@ describe("裁判出题", () => {
     expect(await slow).toBe("MOTION_PENDING");
     expect(owner.match!.motion).toMatchObject({ by: "裁判1", pick: { id: 502 } });
   });
+
+  test("查角色资料时提案人被调离本场，不能再发起合议", async () => {
+    const { owner, cup, matchId, referees } = await setup(1);
+    const gate = Promise.withResolvers<void>();
+    const read = arena.data.getCharacter.bind(arena.data);
+    arena.data.getCharacter = async (id, settings) => {
+      await gate.promise;
+      return read(id, settings);
+    };
+    const pending = pickCode(referees[0]!, 501);
+    await owner.send("cee.tournament.matchCrew", {
+      tournamentId: cup.id,
+      matchId,
+      crew: {
+        refereeIds: [cup.memberId("主办方")],
+        directorIds: null,
+        pauseWithoutDirector: false,
+      },
+    });
+    gate.resolve();
+    expect(await pending).toBe("FORBIDDEN");
+    expect(owner.match).toMatchObject({ motion: null, question: null });
+  });
 });

@@ -363,6 +363,15 @@ export function ceeTournamentStartProblem(scene: CEETournamentScene): string | n
   return empty && `「${empty}」还没有人到场`;
 }
 
+/** 查题期间裁判可能已被撤下，或在练习房换到选手席。 */
+export function requireCEETournamentReferee(
+  { record, match }: CEETournamentScene,
+  authorId: string
+): void {
+  if (!ceeTournamentCrewOf(record, match, "referee").some(({ id }) => id === authorId))
+    throw new AppError("FORBIDDEN", "提出裁决的人已经不是本场裁判");
+}
+
 /** 在场的裁判。刚断开的先算在内，刷新页面不该让合议少一票。 */
 export const ceeTournamentPresentReferees = ({
   record,
