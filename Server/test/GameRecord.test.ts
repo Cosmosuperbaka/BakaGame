@@ -297,8 +297,10 @@ describe("GameRecordService", () => {
       const restored = new GameRecordService(options);
       restored.restoreRoom(room);
       restored.reconcileReplays(["faker"], 4_000);
+      expect(restored.unreconciledRooms()).toEqual([room]);
       restored.finishRoom({ ...room, roomCreatedAt: 5_000, endedAt: 6_000 });
       await restored.close();
+      expect(restored.unreconciledRooms()).toEqual([]);
       expect(await repository.listReplays(page)).toEqual({ items: [], total: 0 });
       restored.finishRoom({ ...room, endedAt: 7_000 });
       await restored.close();
@@ -306,6 +308,22 @@ describe("GameRecordService", () => {
       expect(await repository.listReplayRounds(id, "u")).not.toBeNull();
       expect(await repository.getReplayRound(id, "u", 1)).not.toBeNull();
       expect(await repository.getReplayRound(id, "other", 1)).toBeNull();
+    });
+
+    test("升级核对失败仍按快照挡住旧回放，直到对应房间真的关闭", async () => {
+      const repository = new MemoryGameRecordRepository();
+      repository.reconcileReplays = async () => {
+        throw new Error("补记封存失败");
+      };
+      const service = new GameRecordService({ repository, logger: new EventLogger(() => {}) });
+      const room = { game: "cee", roomId: "1234", roomCreatedAt: 1000 } as const;
+      service.restoreRoom(room);
+      service.reconcileReplays(["cee"], 4_000);
+      await service.close();
+      expect(service.unreconciledRooms()).toEqual([room]);
+      service.finishRoom({ ...room, endedAt: 7000 });
+      expect(service.unreconciledRooms()).toEqual([]);
+      await service.close();
     });
 
     test("未恢复的上次房间只由负责该游戏的进程收尾，不影响本次新建的房间", async () => {

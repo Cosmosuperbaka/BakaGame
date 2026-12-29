@@ -152,6 +152,21 @@ describe("对局记录仓储（连接桩）", () => {
     expect(stub.queryAt(2).params).toEqual([stamp(T1), null, "test-a", "song", "1234", stamp(T0)]);
   });
 
+  test("恢复核对完成前，列表、总数、概览和单回合都精确排除尚未补记封存的在场房间", async () => {
+    const stub = createDrizzleStub();
+    const room = { game: "cee", roomId: "1234", roomCreatedAt: T0 } as const;
+    const repo = new DatabaseGameRecordRepository(stub.database, "test-a", () => [room]);
+    stub.reply([], [tupleOf(0)], [], []);
+    await repo.listReplays({ userId: "u1", limit: 2, offset: 0 });
+    await repo.listReplayRounds("rec", "u1");
+    await repo.getReplayRound("rec", "u1", 1);
+    expect(stub.queries).toHaveLength(4);
+    for (const query of stub.queries) {
+      expect(query.statement).toContain("not (");
+      expect(query.params.slice(0, 3)).toEqual(["cee", "1234", stamp(T0)]);
+    }
+  });
+
   test("事务内任一步失败即回滚，不留半局数据", async () => {
     const stub = createDrizzleStub();
     const repository = new DatabaseGameRecordRepository(stub.database);

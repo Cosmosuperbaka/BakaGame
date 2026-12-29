@@ -212,6 +212,7 @@ export function createServer(
   const account = createAccount({
     env,
     database,
+    recording: gameRecords,
     logger,
     rooms: games,
     tournaments: cee.tournament?.admin,
@@ -307,6 +308,7 @@ export function createServer(
 interface AccountWiring {
   env: AppEnv;
   database: Database | undefined;
+  recording: GameRecordService | undefined;
   logger: EventLogger;
   rooms: Record<RecordedGame, AdminRoomControl>;
   tournaments: CEETournamentAdmin | undefined;
@@ -402,7 +404,11 @@ const createAccount = (wiring: AccountWiring) => {
       .catch((error: unknown) => logger.error("管理员引导失败", { error: String(error) }));
   });
   const feedback = new DatabaseFeedbackRepository(database);
-  const gameRecords = new DatabaseGameRecordRepository(database);
+  const gameRecords = new DatabaseGameRecordRepository(
+    database,
+    env.otelDeploymentEnvironment,
+    () => wiring.recording?.unreconciledRooms() ?? []
+  );
   const userData = new UserDataService({
     settings: new DatabaseUserSettingRepository(database),
     feedback,

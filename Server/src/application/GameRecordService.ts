@@ -80,6 +80,7 @@ export class GameRecordService implements GameRecorder {
   private readonly pending = new Set<Promise<void>>();
   private readonly restored = new Map<string, GameRoomIdentity>();
   private recovery = Promise.resolve();
+  private recoveryComplete = false;
   /** 已收尾的房间：迟到的回合不能重新开一局；只留最近一批，避免常驻内存无上限。 */
   private readonly closedKeys = new Set<string>();
   private readonly closedOrder: string[] = [];
@@ -90,12 +91,19 @@ export class GameRecordService implements GameRecorder {
     this.restored.set(sessionKey(room), room);
   }
 
+  /** 首次升级时旧行还没有封存标记。核对未完成或失败时，查询端仍按快照排除存活的那一间。 */
+  unreconciledRooms(): GameRoomIdentity[] {
+    return this.recoveryComplete ? [] : [...this.restored.values()];
+  }
+
   /** 数据库首次就绪时，按此时仍存在的房间核对上个进程留下的记录。 */
   reconcileReplays(games: readonly RecordedGame[], startedAt: number): void {
     this.recovery = this.trackRecovery(
-      this.options.repository.reconcileReplays(games, new Date(startedAt), [
-        ...this.restored.values(),
-      ])
+      this.options.repository
+        .reconcileReplays(games, new Date(startedAt), [...this.restored.values()])
+        .then(() => {
+          this.recoveryComplete = true;
+        })
     );
   }
 

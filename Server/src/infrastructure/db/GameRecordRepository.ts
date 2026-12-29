@@ -147,8 +147,14 @@ export class DatabaseGameRecordRepository
 {
   constructor(
     private readonly database: Database,
-    private readonly environment = DEFAULT_DEPLOYMENT_ENVIRONMENT
+    private readonly environment = DEFAULT_DEPLOYMENT_ENVIRONMENT,
+    private readonly unreconciledRooms: () => readonly GameRoomIdentity[] = () => []
   ) {}
+
+  private replayVisible(): SQL {
+    const recovering = or(...this.unreconciledRooms().map(sameRoom));
+    return and(isNull(gameRecord.replayPending), recovering && not(recovering))!;
+  }
 
   async reconcileReplays(
     games: readonly RecordedGame[],
@@ -250,7 +256,7 @@ export class DatabaseGameRecordRepository
   private async recordPage(filter: GameRecordFilter, closedOnly = false) {
     const db = await this.database.client();
     const conditions: SQL[] = [];
-    if (closedOnly) conditions.push(isNull(gameRecord.replayPending));
+    if (closedOnly) conditions.push(this.replayVisible());
     if (filter.game) conditions.push(eq(gameRecord.game, filter.game));
     if (filter.roomId) conditions.push(eq(gameRecord.roomId, filter.roomId));
     if (filter.since) conditions.push(gte(gameRecord.endedAt, filter.since));
@@ -373,7 +379,7 @@ export class DatabaseGameRecordRepository
       })
       .from(gameRecordRound)
       .innerJoin(gameRecord, eq(gameRecord.id, gameRecordRound.recordId))
-      .where(and(isNull(gameRecord.replayPending), playedRound([id], userId)))
+      .where(and(this.replayVisible(), playedRound([id], userId)))
       .orderBy(gameRecordRound.number);
     const first = rows[0];
     if (!first) return null;
@@ -391,11 +397,7 @@ export class DatabaseGameRecordRepository
       .from(gameRecordRound)
       .innerJoin(gameRecord, eq(gameRecord.id, gameRecordRound.recordId))
       .where(
-        and(
-          isNull(gameRecord.replayPending),
-          playedRound([id], userId),
-          eq(gameRecordRound.number, number)
-        )
+        and(this.replayVisible(), playedRound([id], userId), eq(gameRecordRound.number, number))
       )
       .limit(1);
     return row ? { game: row.game as RecordedGame, round: toStoredRound(row.round) } : null;
