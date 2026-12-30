@@ -333,10 +333,10 @@ describe("立刻捡钱", () => {
     const which = within(screen.getByRole("radiogroup", { name: "看哪些预测" }));
     await userEvent.click(which.getByRole("radio", { name: `我参加的 ${joined.size}` }));
     expect(address()).toContain("show=mine");
-    expect(screen.getByText(/押过的还能加注/)).toBeInTheDocument();
+    expect(await screen.findByText(/押过的还能加注/)).toBeInTheDocument();
     await userEvent.click(which.getByRole("radio", { name: /^已截止/ }));
     expect(address()).toContain("show=done");
-    expect(screen.queryByText(/押过的还能加注/)).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/押过的还能加注/)).toBeNull());
   });
 
   it("没登录的写明登录给多少积分，点一下去登录", async () => {
@@ -450,7 +450,7 @@ describe("赛事通行证", () => {
     expect(held("还没有硬币")).toBeNull();
   });
 
-  it("放进来的阶段都作废了就照实说，不说成打完了；一个都没有就先不给看这一页", () => {
+  it("放进来的阶段都作废了就照实说，不说成打完了；一个都没有就先不给看这一页", async () => {
     open("major", "pickemOpen", "predictions");
     const { predictions } = panelScene("pickemOpen");
     const show = (rows: CEETournamentPredictionsView["predictions"]) =>
@@ -459,7 +459,7 @@ describe("赛事通行证", () => {
       );
     show(predictions.predictions.map((entry) => ({ ...entry, status: "void" as const })));
     expect(screen.getByRole("tab", { name: /赛事通行证/ })).toHaveTextContent("都作废了");
-    expect(screen.getByText("放进来的阶段都作废了。")).toBeInTheDocument();
+    expect(await screen.findByText("放进来的阶段都作废了。")).toBeInTheDocument();
     expect(screen.queryByText("都打完了。")).toBeNull();
     show([]);
     expect(screen.queryByRole("tablist", { name: "玩哪一种" })).toBeNull();
@@ -518,14 +518,14 @@ describe("赛事通行证", () => {
     ]);
   });
 
-  it("上面那句只说眼下能做的：能挑时教怎么挑，不能挑了说在等什么", () => {
+  it("上面那句只说眼下能做的：能挑时教怎么挑，不能挑了说在等什么", async () => {
     open("major", "pickemOpen", "predictions");
     expect(screen.getByText(/挑好记得保存/)).toBeInTheDocument();
     push("pickem");
-    expect(screen.queryByText(/挑好记得保存/)).toBeNull();
-    expect(screen.getByText("下一个阶段的人选定下来，就能接着挑。")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/挑好记得保存/)).toBeNull());
+    expect(await screen.findByText("下一个阶段的人选定下来，就能接着挑。")).toBeInTheDocument();
     push("pickemFinished");
-    expect(screen.getByText("都打完了。")).toBeInTheDocument();
+    expect(await screen.findByText("都打完了。")).toBeInTheDocument();
   });
 
   it("每一格下面写怎样才算对；首轮就碰上的放进同一格会提醒，仍能保存", async () => {
