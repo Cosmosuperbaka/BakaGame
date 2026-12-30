@@ -91,7 +91,7 @@ function FeedbackThread({
           <div className="text-xs text-muted-foreground">
             提交于 <Time value={detail.createdAt} />
           </div>
-          <section aria-label="管理员回复" className="grid gap-2">
+          <section aria-label="回复记录" className="grid gap-2">
             {detail.replies.length ? (
               detail.replies.map((reply) => (
                 <div
@@ -99,7 +99,9 @@ function FeedbackThread({
                   className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm"
                 >
                   <div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <span className="font-medium text-primary">管理员回复</span>
+                    <span className="font-medium text-primary">
+                      {reply.assistantName ? `${reply.assistantName} 回复` : "管理员回复"}
+                    </span>
                     <Time value={reply.createdAt} />
                   </div>
                   <p className="whitespace-pre-wrap break-words">{reply.content}</p>

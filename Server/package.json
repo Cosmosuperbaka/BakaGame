@@ -11,6 +11,7 @@
     "lint": "oxlint --threads=4 --no-ignore=vcs",
     "db:push": "drizzle-kit push",
     "db:oneoff": "bun run ./scripts/RunOneOffSql.ts",
+    "feedback": "bun run ./scripts/Feedback.ts",
     "test": "bun test --parallel=3 --no-isolate --max-concurrency=3",
     "test:music:real": "bun test ./integration/NeteaseMusicProvider.integration.ts",
     "test:music:login": "bun test ./integration/NeteaseLogin.integration.ts",

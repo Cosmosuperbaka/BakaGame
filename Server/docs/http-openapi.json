@@ -9749,6 +9749,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "assistantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "content": {
             "type": "string"
           },
@@ -9758,6 +9764,7 @@
         },
         "required": [
           "id",
+          "assistantName",
           "content",
           "createdAt"
         ],
@@ -13300,6 +13307,12 @@
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
                 },
+                "assistantName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "content": {
                   "type": "string"
                 },
@@ -13343,6 +13356,7 @@
               },
               "required": [
                 "id",
+                "assistantName",
                 "content",
                 "createdAt",
                 "author"

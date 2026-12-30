@@ -240,6 +240,7 @@ const ACTIONS: Record<string, { label: string; say: (entry: AuditRecord) => Clau
     say: (entry) => around("把", personOf(entry), `移出了${roomOf(entry) ?? "房间"}`),
   },
   "feedback.reply": { label: "回复反馈", say: () => ["回复了一条反馈"] },
+  "feedback.reattribute": { label: "更正回复署名", say: () => ["更正了一条反馈回复的署名"] },
   "feedback.setStatus": { label: "改反馈状态", say: setFeedbackStatus },
   "antiCheat.setStatus": { label: "处理反作弊记录", say: setReviewStatus },
   "tournament.create": { label: "新建赛事", say: createTournament },
@@ -257,9 +258,13 @@ export const AUDIT_ACTION_OPTIONS = Object.entries(ACTIONS).map(([value, { label
   label,
 }));
 
-/** 一整句，从操作人说起。操作人查不到时账号已经不在了：这些操作都要管理员登录后才做得了。 */
+/** 助手操作没有账号，沿用反馈审计时保存的署名。已注销的管理员不回推成助手。 */
 export const auditSentence = (entry: AuditRecord): AuditPart[] => {
-  const actor: AuditPart = entry.actor ? { name: entry.actor.name } : "已注销的管理员";
+  const assistant = entry.action.startsWith("feedback.")
+    ? textOf(entry.detail?.assistantName)
+    : null;
+  const name = entry.actor?.name ?? assistant;
+  const actor: AuditPart = name ? { name } : "已注销的管理员";
   const [first, ...rest]: Clause = Object.hasOwn(ACTIONS, entry.action)
     ? ACTIONS[entry.action]!.say(entry)
     : ["做了一项旧版本的操作"];

@@ -25,6 +25,7 @@ export interface FeedbackReplyRecord {
   id: number;
   feedbackId: string;
   authorId: string | null;
+  assistantName: string | null;
   content: string;
   createdAt: Date;
 }
@@ -47,7 +48,7 @@ export interface FeedbackRepository {
   ): Promise<void>;
   get(id: string): Promise<FeedbackRecord | null>;
   list(filter: FeedbackFilter): Promise<{ items: FeedbackRecord[]; total: number }>;
-  /** 本人提交后、管理员回复晚于本人查看时间的条数。 */
+  /** 本人提交后、站内回复晚于本人查看时间的条数。 */
   countUnread(userId: string): Promise<number>;
   /** 各状态条数，供后台概览；没有记录的状态不出现。 */
   countByStatus(): Promise<Partial<Record<FeedbackStatus, number>>>;
@@ -139,6 +140,6 @@ export class DatabaseFeedbackRepository implements FeedbackRepository {
       .select()
       .from(feedbackReply)
       .where(eq(feedbackReply.feedbackId, feedbackId))
-      .orderBy(feedbackReply.createdAt);
+      .orderBy(feedbackReply.createdAt, feedbackReply.id);
   }
 }

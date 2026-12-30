@@ -200,6 +200,19 @@ describe("封禁的时长", () => {
 });
 
 describe("操作人与认不出的操作", () => {
+  it("助手反馈操作显示当时的署名，普通管理员仍按账号显示", () => {
+    const detail = { assistantName: "GPT 6.3 Astra" };
+    expect(read(record("feedback.reply", detail, { actor: null }))).toBe(
+      "GPT 6.3 Astra 回复了一条反馈"
+    );
+    expect(read(record("feedback.reattribute", detail, { actor: null }))).toBe(
+      "GPT 6.3 Astra 更正了一条反馈回复的署名"
+    );
+    expect(say("feedback.reply", detail)).toBe("小布丁 回复了一条反馈");
+    expect(read(record("feedback.reply", null, { actor: null }))).toBe(
+      "已注销的管理员回复了一条反馈"
+    );
+  });
   it("操作人的账号没了，照样是一句完整的话", () => {
     expect(read(record("user.unban", { name: "甲" }, { actor: null }))).toBe(
       "已注销的管理员解封了 甲"
@@ -232,9 +245,9 @@ describe("操作人与认不出的操作", () => {
   });
 
   it("筛选选项一种操作一项，叫法不重复、不含英文", () => {
-    expect(AUDIT_ACTION_OPTIONS).toHaveLength(18);
+    expect(AUDIT_ACTION_OPTIONS).toHaveLength(19);
     const labels = AUDIT_ACTION_OPTIONS.map(({ label }) => label);
-    expect(new Set(labels).size).toBe(18);
+    expect(new Set(labels).size).toBe(19);
     expect(labels.join("")).not.toMatch(/[a-z]/i);
   });
 });

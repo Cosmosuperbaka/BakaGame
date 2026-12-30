@@ -80,6 +80,20 @@ describe("反馈列表", () => {
 });
 
 describe("反馈详情", () => {
+  it("助手按署名显示，已注销的管理员仍显示管理员", async () => {
+    const base = { createdAt: detail.createdAt, author: null };
+    const { dialog } = await openFeedback({
+      ...detail,
+      replies: [
+        { ...base, id: 1, assistantName: null, content: "已收到" },
+        { ...base, id: 2, assistantName: "GPT 6.3 Astra", content: "已修复" },
+      ],
+    });
+    const talk = within(dialog.getByRole("list", { name: "对话" }));
+    expect(talk.getByText("GPT 6.3 Astra")).toBeInTheDocument();
+    expect(talk.getByText("管理员")).toBeInTheDocument();
+  });
+
   it("写清在哪一局、用什么设备，错误编号可以复制", async () => {
     const { dialog } = await openFeedback();
     expect(dialog.getByText("猜歌房间 R48213")).toBeInTheDocument();
@@ -94,7 +108,7 @@ describe("反馈详情", () => {
       ...detail,
       status: "processing",
       lastReplyAt: createdAt,
-      replies: [{ id: 1, content: "已修复，请刷新", createdAt, author }],
+      replies: [{ id: 1, content: "已修复，请刷新", createdAt, author, assistantName: null }],
     });
     const { events, dialog } = await openFeedback();
 

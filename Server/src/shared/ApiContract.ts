@@ -142,12 +142,19 @@ export const feedbackSummarySchema = z.object({
   status: feedbackStatusSchema,
   createdAt: z.string(),
   lastReplyAt: z.string().nullable(),
-  /** 有晚于本人上次查看的管理员回复。 */
+  /** 有晚于本人上次查看的站内回复。 */
   unread: z.boolean(),
 });
 
+export const feedbackReplyContentSchema = z
+  .string()
+  .trim()
+  .min(1, "请填写回复")
+  .max(FEEDBACK_REPLY_MAX_LENGTH);
+
 export const feedbackReplySchema = z.object({
   id: z.number().int(),
+  assistantName: z.string().nullable(),
   content: z.string(),
   createdAt: z.string(),
 });
@@ -620,7 +627,7 @@ const adminContract = {
       .input(
         z.object({
           id: z.string().min(1).max(36),
-          content: z.string().trim().min(1, "请填写回复").max(FEEDBACK_REPLY_MAX_LENGTH),
+          content: feedbackReplyContentSchema,
         })
       )
       .output(adminFeedbackDetailSchema),

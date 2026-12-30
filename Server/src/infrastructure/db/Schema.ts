@@ -597,7 +597,7 @@ export const feedback = mysqlTable(
     userAgent: varchar("user_agent", { length: 512 }),
     /** Sentry User Feedback 事件 id；转发失败时为空，不影响站内反馈本身。 */
     sentryEventId: varchar("sentry_event_id", { length: 64 }),
-    /** 最近一次管理员回复时间；晚于 `userSeenAt` 即为未读。 */
+    /** 最近一次站内回复时间；晚于 `userSeenAt` 即为未读。 */
     lastReplyAt: datetime("last_reply_at", { mode: "date", fsp: 3 }),
     userSeenAt: datetime("user_seen_at", { mode: "date", fsp: 3 }),
     createdAt: createdAt(),
@@ -619,6 +619,8 @@ export const feedbackReply = mysqlTable(
     authorId: varchar("author_id", { length: 64 }).references(() => user.id, {
       onDelete: "set null",
     }),
+    /** 仅由受信任的助手入口填写。管理员账号被删除时两个字段都为空。 */
+    assistantName: varchar("assistant_name", { length: 64 }),
     content: text("content").notNull(),
     createdAt: createdAt(),
   },

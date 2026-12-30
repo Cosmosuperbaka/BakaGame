@@ -50,6 +50,7 @@ const DETAIL = {
   replies: [
     {
       id: 1,
+      assistantName: "GPT 6.3 Astra",
       content: "已复现，是搜索请求被旧结果覆盖，下个版本修。",
       createdAt: "2026-12-31T20:00:00.000Z",
     },
@@ -115,7 +116,7 @@ export const MyList: Story = {
   },
 };
 
-/** 点开一条：正文、提交时间与管理员回复。 */
+/** 点开一条：正文、提交时间与助手回复。 */
 export const Thread: Story = {
   name: "反馈详情",
   beforeEach: signedIn,

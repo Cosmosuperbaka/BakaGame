@@ -15,7 +15,7 @@ import { AnonymousFeedbackPanel, FeedbackForm, type FeedbackDraft } from "./Feed
 import { MyFeedbackPanel, type ListState } from "./MyFeedback";
 
 /**
- * 反馈弹窗：登录用户可提交并查看自己的反馈与管理员回复；游客可选匿名提交
+ * 反馈弹窗：登录用户可提交并查看自己的反馈与站内回复；游客可选匿名提交
  * （二次确认，不显示列表与结果）或登录后提交登录前填好的草稿
  * （见 Server/docs/Account.md §7）。登录用户打开详情即标记已读；
  * 有未读回复时默认落在「我的反馈」。

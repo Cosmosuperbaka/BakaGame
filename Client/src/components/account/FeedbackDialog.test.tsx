@@ -200,6 +200,36 @@ describe("反馈弹窗", () => {
     expect(listMine).toHaveBeenCalledTimes(2);
   });
 
+  it("一条反馈里的助手和人工回复分别署名", async () => {
+    useAccountStore.setState({ status: "signedIn", profile: null, unreadFeedback: 0 });
+    const createdAt = new Date().toISOString();
+    const item = {
+      id: "fb",
+      kind: "bug",
+      status: "processing",
+      title: "进不了房间",
+      unread: false,
+      createdAt,
+      lastReplyAt: createdAt,
+    };
+    listMine.mockResolvedValue({ items: [item], unread: 0 });
+    get.mockResolvedValue({
+      ...item,
+      content: "操作超时",
+      page: null,
+      replies: [
+        { id: 1, assistantName: null, content: "已收到", createdAt },
+        { id: 2, assistantName: "GPT 6.3 Astra", content: "已修复", createdAt },
+      ],
+    });
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(await screen.findByRole("tab", { name: "我的反馈" }));
+    await user.click(await screen.findByRole("button", { name: /进不了房间/ }));
+    expect(await screen.findByText("GPT 6.3 Astra 回复")).toBeInTheDocument();
+    expect(screen.getByText("管理员回复")).toBeInTheDocument();
+  });
+
   it("登录用户显示我的反馈并拉取列表", async () => {
     useAccountStore.setState({ status: "signedIn", profile: null, unreadFeedback: 0 });
     renderDialog();

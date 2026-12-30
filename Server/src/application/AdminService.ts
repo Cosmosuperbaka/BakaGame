@@ -417,6 +417,7 @@ export class AdminService {
       userAgent: record.userAgent,
       replies: replies.map((reply) => ({
         id: reply.id,
+        assistantName: reply.assistantName,
         content: reply.content,
         createdAt: reply.createdAt.toISOString(),
         author: reply.authorId ? (users.get(reply.authorId) ?? null) : null,
@@ -438,6 +439,7 @@ export class AdminService {
     await this.options.feedback.addReply({
       feedbackId: record.id,
       authorId: actorId,
+      assistantName: null,
       content: input.content,
       createdAt: now,
     });

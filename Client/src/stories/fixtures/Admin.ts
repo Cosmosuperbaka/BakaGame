@@ -548,12 +548,14 @@ export const ADMIN_FEEDBACK_DETAIL: AdminFeedbackDetail = {
     {
       id: 1,
       content: "收到，已经复现，下个版本修。",
+      assistantName: null,
       createdAt: at("2027-01-01T10:00:00"),
       author: { id: ADMIN_PROFILE.id, name: ADMIN_PROFILE.name, qqNumber: "100001", image: null },
     },
     {
       id: 2,
       content: "修复已经合入，更新后再看看。",
+      assistantName: "GPT 6.3 Astra",
       createdAt: at("2027-01-01T11:30:00"),
       author: null,
     },
@@ -905,6 +907,7 @@ const ADMIN_ROUTES: Record<string, StubReply> = {
         {
           id: 99,
           content: (input as { content: string }).content,
+          assistantName: null,
           createdAt,
           author: { ...ref(0), id: ADMIN_PROFILE.id, name: ADMIN_PROFILE.name },
         },

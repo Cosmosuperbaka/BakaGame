@@ -118,7 +118,7 @@ function FeedbackThread({ detail, action }: { detail: AdminFeedbackDetail; actio
           <Message
             key={item.id}
             reply
-            name={item.author?.name ?? "管理员"}
+            name={item.assistantName || (item.author?.name ?? "管理员")}
             image={item.author?.image ?? null}
             at={item.createdAt}
           >

@@ -144,17 +144,19 @@ describe("反馈仓储（连接桩）", () => {
     const reply = await repository.addReply({
       feedbackId: "fb-1",
       authorId: "admin",
+      assistantName: null,
       content: "已修复",
       createdAt: NOW,
     });
     expect(reply).toEqual({
       feedbackId: "fb-1",
       authorId: "admin",
+      assistantName: null,
       content: "已修复",
       createdAt: NOW,
       id: 88,
     });
-    expect(stub.queryAt(0).params).toEqual(["fb-1", "admin", "已修复", stamp(T0)]);
+    expect(stub.queryAt(0).params).toEqual(["fb-1", "admin", null, "已修复", stamp(T0)]);
 
     stub.reset();
     stub.reply([rowOf(schema.feedbackReply, { id: 88, feedbackId: "fb-1", createdAt: stamp(T0) })]);

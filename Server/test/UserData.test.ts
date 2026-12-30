@@ -273,6 +273,7 @@ describe("站内反馈", () => {
     await feedback.addReply({
       feedbackId: id,
       authorId: null,
+      assistantName: "GPT 6.3 Astra",
       content: "已修复，请刷新",
       createdAt: new Date(now),
     });
@@ -295,7 +296,7 @@ describe("站内反馈", () => {
     expect(detail.body).toMatchObject({
       status: "resolved",
       content: "c",
-      replies: [{ content: "已修复，请刷新" }],
+      replies: [{ content: "已修复，请刷新", assistantName: "GPT 6.3 Astra" }],
     });
     expect(
       ((await rpc("feedback/listMine", undefined, alice.cookie)).body as { unread: number }).unread

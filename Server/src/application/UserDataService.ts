@@ -248,6 +248,7 @@ export const toDetail = (
   page: record.page,
   replies: replies.map((reply) => ({
     id: reply.id,
+    assistantName: reply.assistantName,
     content: reply.content,
     createdAt: reply.createdAt.toISOString(),
   })),

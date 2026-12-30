@@ -221,6 +221,30 @@ describe("用户管理", () => {
 });
 
 describe("反馈管理", () => {
+  test("助手回复在后台按署名呈现，玩家侧不公开管理员账号", async () => {
+    const { rpc, adminCookie, alice, feedback } = await setup();
+    const { body } = await rpc(
+      "feedback/create",
+      { kind: "bug", title: "暂停", content: "没有反应" },
+      alice.cookie
+    );
+    const id = String(body.id);
+    await feedback.addReply({
+      feedbackId: id,
+      authorId: null,
+      assistantName: "GPT 6.3 Astra",
+      content: "已修复",
+      createdAt: new Date(),
+    });
+    const admin = await rpc("admin/feedback/get", { id }, adminCookie);
+    expect(admin.body.replies).toMatchObject([{ assistantName: "GPT 6.3 Astra", author: null }]);
+    const mine = await rpc("feedback/get", { id }, alice.cookie);
+    const reply = (mine.body.replies as object[])[0]!;
+    expect(reply).toMatchObject({ assistantName: "GPT 6.3 Astra" });
+    expect(reply).not.toHaveProperty("author");
+    expect(reply).not.toHaveProperty("authorId");
+  });
+
   test("回复让用户看到未读，待处理自动转处理中", async () => {
     const { rpc, adminCookie, alice } = await setup();
     const created = await rpc(
@@ -234,12 +258,17 @@ describe("反馈管理", () => {
     expect(listed.body.total).toBe(1);
     expect((listed.body.items as Array<{ user: { name: string } }>)[0]!.user.name).toBe("Alice");
 
-    const replied = await rpc("admin/feedback/reply", { id, content: "排期中" }, adminCookie);
+    const replied = await rpc(
+      "admin/feedback/reply",
+      { id, content: "排期中", assistantName: "伪造署名" },
+      adminCookie
+    );
     expect(replied.body).toMatchObject({ status: "processing", content: "晚上太亮" });
     expect(
       (replied.body.replies as Array<{ content: string; author: { name: string } }>)[0]
     ).toMatchObject({
       content: "排期中",
+      assistantName: null,
       author: { name: "管理员" },
     });
 
