@@ -332,7 +332,12 @@ async function handleRemoteToolCall(
   const resolved = resolveToolSession(sessions, options.pages, tool.name, context, args);
   if (!resolved) return respond(toolFailure(SESSIONS_FULL));
   return resolved.session.calls.run(
-    () => runRemoteTool(options, context, tool, resolved, args),
+    async () => {
+      // 排队期间会话可能已经被注销。旧请求不能再占座、认领页面或消耗写额度。
+      if (sessions.get(resolved.session.id) !== resolved.session)
+        return respond(toolFailure("MCP 会话已结束，请重新连接"));
+      return runRemoteTool(options, context, tool, resolved, args);
+    },
     () => respond(toolFailure(SESSION_BUSY))
   );
 }

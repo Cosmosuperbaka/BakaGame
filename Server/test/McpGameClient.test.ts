@@ -139,6 +139,31 @@ const roomAck = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("MCP 游戏客户端（真实 WebSocket）", () => {
+  test("显式关闭会话会清掉席位和等待，后续操作不能重建连接", async () => {
+    const { socket, client } = await harness();
+    await client.join("faker", "1234");
+    const change = client.waitForStateChange("faker", client.stateVersion("faker"));
+    socket.inbound.length = 0;
+    client.close();
+    client.close();
+    expect(client.holdsSeat()).toBe(false);
+    expect(client.currentSnapshot("faker")).toBeUndefined();
+    expect(await change).toBe(false);
+    await expect(client.join("song", "2345")).rejects.toThrow("会话已结束");
+    await client.publishSiteFocus({ page: "/", kind: "page" } as never);
+    expect(socket.inbound).toEqual([]);
+  });
+
+  test("建房回执已到但还在等首帧时关闭会话，旧操作不得报成功", async () => {
+    const { socket, client } = await harness();
+    socket.route(() => ({ reply: { type: "ack", payload: roomAck({ snapshot: undefined }) } }));
+    const joining = client.join("faker", "1234");
+    await until("未收到入房回执", () => client.currentRoom("faker") === "1234");
+    client.close();
+    await expect(joining).rejects.toThrow("会话已结束");
+    expect(client.holdsSeat()).toBe(false);
+  });
+
   test("大厅列表先订阅再读取，事件帧落到对应游戏的会话上", async () => {
     const { socket, client } = await harness();
     socket.route((message) =>

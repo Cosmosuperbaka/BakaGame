@@ -165,6 +165,8 @@ export class AgentGameClient {
   private readonly waiters = new Map<string, EventWaiter[]>();
   private socket: WebSocket | null = null;
   private socketReady: Promise<void> | null = null;
+  /** 会话主动结束是永久的。网络断开只释放 socket，不能改变它。 */
+  private closed = false;
   /** 每建立一条新连接 +1，方便判断某款游戏是否需要重新接回座位。 */
   private socketGeneration = 0;
   /** 与人类页面同构的“屏幕”与控件操作层。 */
@@ -223,6 +225,7 @@ export class AgentGameClient {
     const waiting = this.waitForEvent(GAME_META[game].lobby);
     await this.command(game, GAME_META[game].lobbyCommand, {});
     await waiting;
+    this.requireOpen();
     return session.rooms;
   }
 
@@ -300,6 +303,7 @@ export class AgentGameClient {
       roomId,
       timeoutMs: LONG_COMMAND_TIMEOUT_MS,
     })) as Record<string, unknown> | undefined;
+    this.requireOpen();
     if (!ack) throw new Error("进入房间没有返回会话凭据");
 
     session.roomId = typeof ack.roomId === "string" ? ack.roomId : roomId;
@@ -322,6 +326,7 @@ export class AgentGameClient {
 
     // Faker 的进房回执只带凭据，公开快照随后作为事件到达；等一帧，等不到也保留已加入状态。
     if (!session.snapshot) await waiting;
+    this.requireOpen();
     return {
       game,
       roomId: session.roomId,
@@ -409,7 +414,7 @@ export class AgentGameClient {
         since,
         resolve: () => {
           clearTimeout(waiter.timer);
-          resolve(true);
+          resolve(!this.closed);
         },
         timer: setTimeout(() => {
           session.versionWaiters = session.versionWaiters.filter((entry) => entry !== waiter);
@@ -460,14 +465,29 @@ export class AgentGameClient {
     const privateWaiting = this.waitForEvent(privateEvent, 3_000);
     const result = await this.command(game, GAME_META[game].requestSync, {});
     await privateWaiting;
+    this.requireOpen();
     return result;
   }
 
-  /** 关闭连接；MCP 进程退出前调用。 */
+  private requireOpen(): void {
+    if (this.closed) throw new Error("MCP 会话已结束");
+  }
+
+  /** 显式注销整个会话，结束本地等待，即使尚未建连也不能再经旧引用发起操作。 */
   close(): void {
+    if (this.closed) return;
+    this.closed = true;
     const socket = this.socket;
     this.socket = null;
     this.socketReady = null;
+    this.failPending(new Error("MCP 会话已结束"));
+    for (const event of this.waiters.keys()) this.resolveWaiters(event, undefined);
+    for (const [game, session] of this.sessions) {
+      for (const waiter of session.versionWaiters) waiter.resolve();
+      this.ui.clearSeat(game);
+    }
+    this.sessions.clear();
+    this.seats.clear();
     if (!socket) return;
     try {
       socket.close();
@@ -498,6 +518,7 @@ export class AgentGameClient {
    * 连接关闭后所有游戏的座位凭据仍保留在 `seats`，下一次调用重连并各自接回原位。
    */
   private ensureSocket(): Promise<void> {
+    this.requireOpen();
     if (this.socket?.readyState === WebSocket.OPEN) return Promise.resolve();
     if (this.socketReady) return this.socketReady;
 
@@ -533,16 +554,18 @@ export class AgentGameClient {
       });
       ws.addEventListener("close", (event) => {
         clearTimeout(timer);
-        this.forgetSocket(ws);
         const reason = event.reason || "连接已关闭（Agent 接入未启用，或连接被服务端拒绝）";
-        this.failPending(new Error(reason));
+        if (this.socket === ws) {
+          this.forgetSocket(ws);
+          this.failPending(new Error(reason));
+        }
         if (!settled) {
           settled = true;
           reject(new Error(reason));
         }
       });
       ws.addEventListener("message", (event) => {
-        void this.handleMessage(event.data);
+        if (this.socket === ws) void this.handleMessage(event.data);
       });
     }).catch((error: unknown) => {
       this.socketReady = null;
@@ -558,12 +581,13 @@ export class AgentGameClient {
   }
 
   private async connect(game: GameId): Promise<GameSession> {
+    await this.ensureSocket();
+    this.requireOpen();
     let session = this.sessions.get(game);
     if (!session) {
       session = this.createSession();
       this.sessions.set(game, session);
     }
-    await this.ensureSocket();
     if (session.restoredGeneration !== this.socketGeneration) {
       await this.restoreSeat(game, session);
       session.restoredGeneration = this.socketGeneration;
@@ -590,6 +614,7 @@ export class AgentGameClient {
         },
         { roomId: seat.roomId, sessionToken: seat.sessionToken }
       )) as Record<string, unknown> | undefined;
+      this.requireOpen();
       if (!isRecord(ack)) return;
       session.roomId = typeof ack.roomId === "string" ? ack.roomId : seat.roomId;
       session.sessionToken =

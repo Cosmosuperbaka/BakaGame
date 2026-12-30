@@ -534,6 +534,31 @@ const createRoomCall = (url: string, roomId: string, session?: string) =>
     session
   );
 
+for (const end of ["close", "closeAll"] as const)
+  test(`远程会话 ${end} 后，排队中的工具不能再扣额度、连接或建房`, async () => {
+    const { server, order } = slowCreateServer(0);
+    const url = `http://127.0.0.1:${server.port}`;
+    sessionsRef = newSessions(url);
+    const session = sessionsRef.create("待关闭", "198.51.100.7")!;
+    const gate = Promise.withResolvers<void>();
+    const queue = session.calls.run(
+      () => gate.promise,
+      () => {}
+    );
+    const pending = createRoomCall(`${url}/api/mcp`, "6789", session.id);
+    if (end === "close") sessionsRef.close(session.id);
+    else sessionsRef.closeAll();
+    gate.resolve();
+    await queue;
+    const result = await pending;
+    expect(result.payload.result.isError).toBe(true);
+    expect(result.payload.result.content[0].text).toContain("会话已结束");
+    expect(session.writes).toEqual([]);
+    expect(order).toEqual([]);
+    expect(session.client.holdsSeat()).toBe(false);
+    expect(sessionsRef.get(session.id)).toBeUndefined();
+  });
+
 test("同一会话并发的工具调用按到达顺序串行，不交错", async () => {
   const { server, order } = slowCreateServer(80);
   sessionsRef = newSessions(`http://127.0.0.1:${server.port}`);
