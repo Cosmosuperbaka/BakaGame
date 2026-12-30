@@ -99,12 +99,17 @@ const verify = new AsyncFunction(
   gateStep.with.script
 );
 const sha = "b".repeat(40);
+const encodedManifest = (revision) =>
+  Buffer.from(
+    JSON.stringify({ devDependencies: { bun: revision === sha ? "1.2.3" : "1.2.2" } })
+  ).toString("base64");
 async function decide({
   event = "push",
   selected = "99",
   revision = sha,
   failed,
   mixed = false,
+  missingManifest = false,
 } = {}) {
   const run = {
     path: ".github/workflows/ci.yml",
@@ -118,6 +123,21 @@ async function decide({
   const id = event === "push" ? 12 : Number(selected);
   const github = {
     rest: {
+      repos: {
+        getContent: async (query) => {
+          assert.deepEqual(query, {
+            owner: "owner",
+            repo: "example",
+            path: "Server/package.json",
+            ref: revision,
+          });
+          return {
+            data: missingManifest
+              ? []
+              : { type: "file", encoding: "base64", content: `${encodedManifest(revision)}\n` },
+          };
+        },
+      },
       actions: {
         getWorkflowRun: async ({ run_id }) => {
           assert.equal(run_id, id);
@@ -164,7 +184,12 @@ async function decide({
 test("自动部署锁定当前推送并容忍浏览器失败，手动部署仍须通过同一门禁", async () => {
   const automatic = await decide({ failed: "End-to-End Tests" });
   assert.deepEqual(automatic, {
-    output: { intent: "verified", revision: sha, run_id: "12" },
+    output: {
+      intent: "verified",
+      revision: sha,
+      run_id: "12",
+      server_manifest: encodedManifest(sha),
+    },
     delay: 0,
   });
   assert.ok((await decide({ mixed: true })).delay > 0);
@@ -177,11 +202,17 @@ test("自动部署锁定当前推送并容忍浏览器失败，手动部署仍�
     revision: "a".repeat(40),
   });
   assert.deepEqual(manual, {
-    output: { intent: "manual", revision: "a".repeat(40), run_id: "99" },
+    output: {
+      intent: "manual",
+      revision: "a".repeat(40),
+      run_id: "99",
+      server_manifest: encodedManifest("a".repeat(40)),
+    },
     delay: 0,
   });
   for (const selected of ["", "0", "-1", "main", "1e2", "9007199254740992"])
     await assert.rejects(decide({ event: "workflow_dispatch", selected }), /Invalid CI run ID/);
+  await assert.rejects(decide({ missingManifest: true }), /Server\/package\.json/);
 });
 
 test("获验依赖锁的导出、上传、下载与远端准备失败会阻断部署", () => {
@@ -197,10 +228,23 @@ test("获验依赖锁的导出、上传、下载与远端准备失败会阻断�
   assert.equal(upload.with["if-no-files-found"], "error");
   const download = required(steps, "Fetch the verified npm runtime lock");
   assert.equal(download.with["run-id"], "${{ steps.decide.outputs.run_id }}");
+  const setup = required(steps, "Set up Node for release staging");
+  const stage = required(steps, "Stage the npm runtime lock for the container");
+  assert.ok(steps.indexOf(setup) < steps.indexOf(stage));
+  assert.equal(
+    setup.uses,
+    job("server").steps.find((entry) => entry.uses?.startsWith("actions/setup-node@")).uses
+  );
+  assert.equal(setup.with["node-version"], workflow.env.NODE_VERSION);
+  assert.equal(stage.env.VERIFIED_SERVER_MANIFEST, "${{ steps.decide.outputs.server_manifest }}");
+  assert.match(stage.run, /StageNpmLock\.mjs "\$LOCK" npm-lock-stage "\$MANIFEST"/);
+  assert.match(stage.run, /NPM_BUN_VERSION=.*\.bunVersion/);
   required(steps, "Upload the npm runtime lock");
   for (const name of ["Prepare the runtime dependencies", "Deploy via SSH"]) {
     const step = required(steps, name);
     assert.equal(step.env.DEPLOY_REV, "${{ steps.decide.outputs.revision }}");
     assert.equal(step.env.DEPLOY_INTENT, "${{ steps.decide.outputs.intent }}");
+    for (const key of ["NPM_BUN_VERSION", "NPM_PIN_VERIFY_B64", "RUNTIME_CHECK_B64"])
+      assert.ok(step.with.envs.split(",").includes(key), key);
   }
 });

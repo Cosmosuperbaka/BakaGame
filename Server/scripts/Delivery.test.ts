@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { gunzipSync } from "node:zlib";
-import { mkdtemp, rm, access } from "node:fs/promises";
+import { mkdtemp, rm, access, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isolatedEnvironment, availablePort, startIsolatedServer } from "./IsolatedServer";
@@ -601,6 +601,46 @@ test("部署预算块的求和与作业硬超时自洽（审查 F59）", async (
   expect(script).toContain("DEPLOY_PROBE_BUDGET_MS=$PROBE_MS");
 });
 
+test("核验器只认实际运行的 Bun 版本，包装清单匹配也不能掩盖运行器漂移", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "runtime-pins-"));
+  try {
+    const verifier = await Bun.file(path.join(import.meta.dir, "NpmPinVerify.ts")).text();
+    for (const [name, version] of [
+      ["demo", "2.0.0"],
+      ["bun", "0.0.0"],
+    ]) {
+      await mkdir(path.join(directory, name));
+      await Bun.write(
+        path.join(directory, name, "package.json"),
+        JSON.stringify({ name, version })
+      );
+    }
+    const check = (bunVersion: string, pin = "demo@2.0.0") =>
+      Bun.spawnSync([process.execPath, "--no-env-file", "-"], {
+        cwd: directory,
+        env: {
+          ...isolatedEnvironment(process.env, 1, directory, "runtime-pins"),
+          NPM_MODULES: directory,
+          NPM_PINS: pin,
+          NPM_BUN_VERSION: bunVersion,
+        },
+        stdin: Buffer.from(verifier),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    expect(check(Bun.version).exitCode).toBe(0);
+    for (const invalid of ["", "0.0.0", `^${Bun.version}`]) {
+      const rejected = check(invalid);
+      expect(rejected.exitCode).toBe(1);
+      expect(rejected.stderr.toString()).toContain("Bun");
+    }
+    expect(check(Bun.version, "demo@1.0.0").exitCode).toBe(1);
+    expect(check(Bun.version, "").exitCode).toBe(1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("npm 运行时锁只做搬运与校验，不重新解析（审查 F51）", async () => {
   const good = JSON.stringify({
     lockfileVersion: 3,
@@ -667,12 +707,22 @@ test("npm 运行时锁只做搬运与校验，不重新解析（审查 F51）", 
     steps.findIndex((step) => step.name === DEPLOY_STEP)
   );
   // 两条远端命令各自落在单参数上限之内：上传那条 = 上限内的锁 + 上传脚本 + export 行的零头；
-  // 部署那条不带锁，留出 16 KiB 给 pins 与其余 envs。
+  // 两段核验脚本经 base64 搬运，除此以外再留 16 KiB 给 pins 与其余 envs。
   const ARG_MAX_BYTES = 128 * 1024;
+  const helpers = ["NpmPinVerify.ts", "VerifyRuntime.sh", "DeploymentPolicy.sh"];
+  const helperBytes = (
+    await Promise.all(
+      helpers.map(
+        async (file) =>
+          Buffer.from(await Bun.file(path.join(import.meta.dir, file)).bytes()).toString("base64")
+            .length
+      )
+    )
+  ).reduce((sum, size) => sum + size, 0);
   const uploadScript = steps[uploadIndex]?.with?.script ?? "";
   expect(DEFAULT_MAX_B64_CHARS + Buffer.byteLength(uploadScript) + 512).toBeLessThan(ARG_MAX_BYTES);
   const deployScript = steps.find((step) => step.name === DEPLOY_STEP)?.with?.script ?? "";
-  expect(Buffer.byteLength(deployScript) + 16 * 1024).toBeLessThan(ARG_MAX_BYTES);
+  expect(Buffer.byteLength(deployScript) + helperBytes + 16 * 1024).toBeLessThan(ARG_MAX_BYTES);
   // 依赖准备不带锁本体（从暂存区读上传件），只带 pins 这类小变量。
   expect(envsOf(PREPARE_STEP)).not.toContain("NPM_LOCK_B64");
   const prepareIndex = steps.findIndex((step) => step.name === PREPARE_STEP);
@@ -681,7 +731,7 @@ test("npm 运行时锁只做搬运与校验，不重新解析（审查 F51）", 
     steps.findIndex((step) => step.name === DEPLOY_STEP)
   );
   const prepareScript = steps[prepareIndex]?.with?.script ?? "";
-  expect(Buffer.byteLength(prepareScript) + 16 * 1024).toBeLessThan(ARG_MAX_BYTES);
+  expect(Buffer.byteLength(prepareScript) + helperBytes + 16 * 1024).toBeLessThan(ARG_MAX_BYTES);
 });
 
 test("维护通知只向合成回环发送 Bearer，缺 token/拒绝均失败且不回显凭据", async () => {
@@ -870,6 +920,10 @@ test("部署内嵌 Bash 仅语法检查，不执行发布命令", async () => {
       upload: uploadScript,
       deploy: script,
       inner,
+      runtime: (await Bun.file(path.join(import.meta.dir, "VerifyRuntime.sh")).text()).replaceAll(
+        "\r",
+        ""
+      ),
     })) {
       const file = name + ".sh";
       await Bun.write(path.join(directory, file), body);

@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
+import { isolatedEnvironment } from "./IsolatedServer";
 
 /**
  * 把部署工作流里内嵌的那段脚本放进沙箱真正执行一遍：docker、git、sudo 等换成记账的假命令，
@@ -49,9 +50,12 @@ const innerScript = async (name: string, marker: string): Promise<string> =>
 const marker = (dir: string): string | null =>
   existsSync(`${dir}/.flow-version`) ? readFileSync(`${dir}/.flow-version`, "utf8").trim() : null;
 
-/** 获验修订的 Server/package.json：装依赖时只取它的 overrides。 */
+const TARGET_BUN = "1.2.3";
+const OTHER_BUN = "1.2.2";
+/** 获验修订的 Server/package.json：运行器单独核验，不进入运行时 npm 锁。 */
 const TARGET_MANIFEST = `${JSON.stringify({
   name: "server",
+  devDependencies: { bun: TARGET_BUN },
   dependencies: { elysia: "1.4.30" },
   overrides: { "follow-redirects": ">=1.16.2" },
 })}\n`;
@@ -78,6 +82,11 @@ interface Scenario {
   prepare?: { install: "ok" | "fail"; smoke?: "ok" | "fail"; runs?: number };
   /** 上一次换依赖时换下来的旧树：标记为获验版本（new）或更早的版本（old）。 */
   previousTree?: "new" | "old";
+  /** 各棵树真正执行的版本，独立于依赖摘要。 */
+  currentBun?: string;
+  previousBun?: string;
+  preparedBunDrift?: boolean;
+  restartBunDrift?: boolean;
   /** 本轮的锁本体：上传的内容，以及挂载树里原本有没有锁。不填 = 本轮锁本体没送达。 */
   lock?: { uploaded: "verified" | "corrupt"; hadPrevious: boolean };
 }
@@ -147,14 +156,26 @@ case "$1" in
     entry="$2"
     [[ "$3" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 91
     if [ "$entry" = /app/node_modules/.bin/bun ]; then
-      [[ "$read_only" = true && "$network" = none && "$mount" = */Server/node_modules:/app/node_modules:ro ]] || exit 93
+      [[ "$read_only" = true && "$network" = none && "$mount" = */Server/*:/app/node_modules:ro && "$4" = --no-env-file ]] || exit 93
+      export FLOW_PIN_TREE="\${mount%:/app/node_modules:ro}"
+      if [ "$5" = --version ]; then cat "$FLOW_PIN_TREE/bun/.flow-bun"; exit $?; fi
+      if [[ " \${opts[*]} " = *" NPM_BUN_VERSION="* ]]; then
+        echo "runtime isolated \${FLOW_PIN_TREE##*/Server/}" >> "$FLOW_STATE/calls"
+      else
+        [[ "$mount" = */Server/node_modules:/app/node_modules:ro ]] || exit 93
+        echo "docker isolated $entry" >> "$FLOW_STATE/calls"
+      fi
+    else
+      echo "docker isolated $entry" >> "$FLOW_STATE/calls"
     fi
     shift 3
-    echo "docker isolated $entry" >> "$FLOW_STATE/calls"
     FLOW_ISOLATED=true exec "$0" exec "\${opts[@]}" BakaGame "$entry" "$@"
     ;;
   restart)
     echo "docker restart" >> "$FLOW_STATE/calls"
+    if [ -f "$FLOW_STATE/restart-bun" ]; then
+      cat "$FLOW_STATE/restart-bun" > "$FLOW_REPO/Server/node_modules/bun/.flow-bun"
+    fi
     echo true > "$FLOW_STATE/running"
     # 记下重启那一刻挂着的是哪套依赖：只重启一次、而且是换好之后才重启。
     echo "restart with $(<"$FLOW_REPO/Server/node_modules/.flow-version")" >> "$FLOW_STATE/calls"
@@ -164,14 +185,14 @@ case "$1" in
     if [ "\${FLOW_ISOLATED:-false}" != true ] && [ "$(<"$FLOW_STATE/running")" != true ]; then exit 90; fi
     shift
     workdir=/app
-    modules=/app/node_modules
+    wanted_bun=""
     while [ "$#" -gt 0 ]; do
       case "$1" in
         -i) shift ;;
         -u) shift 2 ;;
         -w) workdir="$2"; shift 2 ;;
         -e)
-          case "$2" in NPM_MODULES=*) modules="\${2#NPM_MODULES=}" ;; esac
+          case "$2" in NPM_BUN_VERSION=*) wanted_bun="\${2#NPM_BUN_VERSION=}" ;; esac
           shift 2
           ;;
         *) break ;;
@@ -215,10 +236,12 @@ case "$1" in
             printf '{"revision":"%s"}\\n' "$commit"
             ;;
           *notify*) [ ! -f "$FLOW_STATE/notify-fails" ] ;;
-          *smoke*) [ "$(<"$FLOW_STATE/smoke")" = ok ] ;;
+          *smoke*) [ -n "$FLOW_PIN_TREE" ] && [ "$(<"$FLOW_STATE/smoke")" = ok ] ;;
           *pins*)
-            if [ "$(cat "$(map "$modules")/.flow-version" 2>/dev/null)" = new ]; then exit 0; fi
-            echo "❌ 运行时依赖与 CI 获验的 npm 锁不符（$modules）" >&2
+            [ "\${FLOW_ISOLATED:-false}" = true ] && [ -n "$FLOW_PIN_TREE" ] && [ -n "$wanted_bun" ] || exit 94
+            if [ "$(<"$FLOW_PIN_TREE/bun/.flow-bun")" != "$wanted_bun" ]; then echo "Bun 版本不符" >&2; exit 1; fi
+            if [ "$(<"$FLOW_PIN_TREE/.flow-version")" = new ]; then exit 0; fi
+            echo "❌ 运行时依赖与 CI 获验的 npm 锁不符" >&2
             exit 1
             ;;
           *probe*)
@@ -278,19 +301,23 @@ source "$script"
   });
 };
 
-const seedRuntimeTrees = (repo: string, scenario: Scenario): string => {
-  // 容器里现有的那棵依赖树：标记写它装的是哪套版本，bun 是锁外手工补进去的。
-  const modules = `${repo}/Server/node_modules`;
+const seedBun = (modules: string, version: string) => {
   mkdirSync(`${modules}/bun/bin`, { recursive: true });
   mkdirSync(`${modules}/@oven/bun-linux-x64`, { recursive: true });
   mkdirSync(`${modules}/.bin`, { recursive: true });
   writeFileSync(`${modules}/bun/package.json`, `{"name":"bun"}\n`);
+  writeFileSync(`${modules}/bun/.flow-bun`, version);
   writeFileSync(`${modules}/@oven/bun-linux-x64/package.json`, `{"name":"@oven/bun-linux-x64"}\n`);
   // Git Bash 的 cp 可能需要 Windows 的原生符号链接权限。Windows 用本地启动文件模拟入口，
   // Linux CI 仍走生产 .bin 的相对链接路径，目标也实际存在。
   writeFileSync(`${modules}/bun/bin/bun`, "fixture bun\n");
   if (process.platform === "win32") writeFileSync(`${modules}/.bin/bun`, "fixture bun\n");
   else symlinkSync("../bun/bin/bun", `${modules}/.bin/bun`);
+};
+
+const seedRuntimeTrees = (repo: string, scenario: Scenario): string => {
+  const modules = `${repo}/Server/node_modules`;
+  seedBun(modules, scenario.currentBun ?? TARGET_BUN);
   writeFileSync(`${modules}/.flow-version`, scenario.pins === "ok" ? "new\n" : "old\n");
   const hash = (lock: string) => createHash("sha256").update(lock).digest("hex");
   writeFileSync(
@@ -298,7 +325,7 @@ const seedRuntimeTrees = (repo: string, scenario: Scenario): string => {
     hash(scenario.pins === "ok" && !scenario.transitiveChange ? NEW_LOCK : OLD_LOCK)
   );
   if (scenario.previousTree) {
-    mkdirSync(`${repo}/Server/.node_modules.deploy-prev/bun`, { recursive: true });
+    seedBun(`${repo}/Server/.node_modules.deploy-prev`, scenario.previousBun ?? TARGET_BUN);
     writeFileSync(
       `${repo}/Server/.node_modules.deploy-prev/.deploy-lock-sha256`,
       hash(scenario.previousTree === "new" ? NEW_LOCK : OLD_LOCK)
@@ -313,7 +340,7 @@ const seedRuntimeTrees = (repo: string, scenario: Scenario): string => {
   return modules;
 };
 
-const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
+const seedDeployment = (scenario: Scenario) => {
   const root = mkdtempSync(path.join(tmpdir(), "deploy-flow-")).replaceAll("\\", "/");
   sandboxes.push(root);
   const repo = `${root}/repo`;
@@ -335,7 +362,8 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   writeFileSync(`${repo}/Server/src/infrastructure/Release.ts`, "// release\n");
   writeFileSync(`${repo}/Server/scripts/DeploymentNotify.ts`, "// notify\n");
   writeFileSync(`${repo}/Server/scripts/DeploymentProbe.ts`, "// probe\n");
-  writeFileSync(`${repo}/Server/scripts/NpmPinVerify.ts`, "// pins\n");
+  // 模拟手动发布到尚未支持 Bun 核验的旧修订，流程必须使用随工作流下发的脚本。
+  writeFileSync(`${repo}/Server/scripts/NpmPinVerify.ts`, "// obsolete\n");
   writeFileSync(`${state}/accepted`, scenario.head);
   if (scenario.stale) writeFileSync(`${state}/stale`, "1");
   writeFileSync(`${state}/head`, `${scenario.head}\n`);
@@ -343,6 +371,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   if (scenario.release === "fail") writeFileSync(`${state}/release-fails`, "1");
   if (scenario.release === "invalid") writeFileSync(`${state}/release-invalid`, "1");
   if (scenario.invalidImage) writeFileSync(`${state}/invalid-image`, "1");
+  if (scenario.restartBunDrift) writeFileSync(`${state}/restart-bun`, OTHER_BUN);
   writeFileSync(`${state}/running`, `${String(scenario.running)}\n`);
   writeFileSync(`${state}/probes`, scenario.probes.map((result) => `${result}\n`).join(""));
   writeFileSync(`${state}/pins`, `${scenario.pins}\n`);
@@ -355,8 +384,18 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     writeFileSync(`${bin}/${name}`, body);
     chmodSync(`${bin}/${name}`, 0o755);
   }
+  return { root, repo, state, bin, modules };
+};
+
+const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
+  const { root, repo, state, bin, modules } = seedDeployment(scenario);
   const baseEnv = {
-    ...process.env,
+    ...isolatedEnvironment(process.env, 1, root, "deploy-flow"),
+    NPM_BUN_VERSION: TARGET_BUN,
+    NPM_PIN_VERIFY_B64: Buffer.from("// pins\n").toString("base64"),
+    RUNTIME_CHECK_B64: Buffer.from(
+      (await Bun.file(path.join(import.meta.dir, "VerifyRuntime.sh")).text()).replaceAll("\r", "")
+    ).toString("base64"),
     DEPLOY_INTENT: scenario.intent ?? "manual",
     DEPLOY_POLICY_B64: Buffer.from(
       (await Bun.file(path.join(import.meta.dir, "DeploymentPolicy.sh")).text()).replaceAll(
@@ -408,7 +447,6 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
           DEPLOY_REV: NEW_REV,
           NPM_LOCK_SHA: lockSha,
           NPM_PINS: pins,
-          NPM_PIN_VERIFY_B64: Buffer.from("// pins\n").toString("base64"),
         },
         60_000
       );
@@ -416,6 +454,11 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
       prepareCodes.push(prepare.status);
     }
   }
+  if (scenario.preparedBunDrift)
+    writeFileSync(
+      `${repo}/Server/.deps-next-${lockSha.slice(0, 12)}/node_modules/bun/.flow-bun`,
+      OTHER_BUN
+    );
   const script = (await innerScript("Deploy via SSH", "BAKA_DEPLOY_EOF")).replaceAll(
     "/BakaGame",
     repo
@@ -442,6 +485,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     code: run.status,
     output: `${uploadOutput}${prepareOutput}${run.stdout}${run.stderr}`,
     installedDigest: read(`${modules}/.deploy-lock-sha256`),
+    installedBun: read(`${modules}/bun/.flow-bun`),
     prepareOutput,
     prepareCodes,
     calls: read(`${state}/calls`).split("\n").filter(Boolean),
@@ -576,8 +620,8 @@ describe.concurrent("部署脚本在沙箱里真正执行", () => {
     expect(run.calls).toContain(`start release {"revision":"${NEW_REV}"}`);
     expect(count(run.calls, "docker restart")).toBe(0);
     expect(count(run.calls, "docker exec // notify")).toBe(0);
-    // 容器没在运行时无从在重启之前核对，只在验收之后核对一次。
-    expect(count(run.calls, "docker exec // pins")).toBe(1);
+    // 停机时也能用隔离镜像核验，启动前、验收后各一次。
+    expect(count(run.calls, "docker exec // pins")).toBe(2);
   }, 120_000);
 
   test("停机容器的本地镜像不可确定时保持停止并还原修订", async () => {
@@ -600,6 +644,108 @@ describe.concurrent("部署脚本在沙箱里真正执行", () => {
     expect(run.output).toContain("没有可回的上一修订");
     expect(count(run.calls, "docker restart")).toBe(1);
     expect(run.head).toBe(NEW_REV);
+  }, 120_000);
+});
+
+describe.concurrent("锁外 Bun 与获验修订一起验收", () => {
+  const base = {
+    head: OLD_REV,
+    lock: { uploaded: "verified", hadPrevious: true },
+    prepare: { install: "ok" },
+  } as const;
+
+  for (const running of [true, false]) {
+    const state = running ? "运行" : "停机";
+    test(`${state}中即使锁相同，Bun 不符也不得安装、预告或启动，并保留回退树`, async () => {
+      const run = await runDeploy({
+        ...base,
+        running,
+        probes: [],
+        pins: "ok",
+        currentBun: OTHER_BUN,
+        previousTree: "new",
+        previousBun: OTHER_BUN,
+      });
+      expect(run.prepareCodes).toEqual([1]);
+      expect(run.prepareOutput).toContain("Bun");
+      expect(run.code).toBe(1);
+      expect(run.calls.some((call) => /npm ci|notify|docker (start|restart)/.test(call))).toBe(
+        false
+      );
+      expect(run.head).toBe(OLD_REV);
+      expect(run.lock).toBe(OLD_LOCK);
+      expect(run.release).toBe(`{"revision":"${OLD_REV}"}`);
+      expect(run.tree.previous).toBe("new");
+      expect(run.installedBun).toBe(OTHER_BUN);
+    }, 120_000);
+
+    test(`${state}中备用树准备后 Bun 漂移，切换前再次拒绝`, async () => {
+      const run = await runDeploy({
+        ...base,
+        running,
+        probes: [],
+        pins: "bad",
+        preparedBunDrift: true,
+      });
+      expect(run.prepareCodes).toEqual([0]);
+      expect(run.code).toBe(1);
+      expect(run.calls.some((call) => /notify|docker (start|restart)/.test(call))).toBe(false);
+      expect(run.head).toBe(OLD_REV);
+      expect(run.lock).toBe(OLD_LOCK);
+      expect(run.tree).toEqual({ current: "old", previous: null, next: "new" });
+    }, 120_000);
+
+    test(`${state}中手动回退复用上一棵树自己的 Bun，不受当前版本和同锁摘要干扰`, async () => {
+      const run = await runDeploy({
+        ...base,
+        running,
+        probes: ["ok"],
+        pins: "ok",
+        currentBun: OTHER_BUN,
+        previousTree: "new",
+      });
+      expect(run.prepareCodes).toEqual([0]);
+      expect(run.code).toBe(0);
+      expect(run.calls).toContain("runtime isolated .node_modules.deploy-prev");
+      expect(run.calls.some((call) => call.includes("npm ci"))).toBe(false);
+      expect(run.installedBun).toBe(TARGET_BUN);
+      expect(run.tree.previous).toBe("new");
+      expect(run.accepted).toBe(NEW_REV);
+    }, 120_000);
+  }
+
+  test("换树后探针失败，原运行器、代码、元数据和锁一起放回", async () => {
+    const run = await runDeploy({
+      ...base,
+      running: true,
+      probes: ["fail", "ok"],
+      pins: "ok",
+      currentBun: OTHER_BUN,
+      previousTree: "new",
+    });
+    expect(run.prepareCodes).toEqual([0]);
+    expect(run.code).toBe(1);
+    expect(run.installedBun).toBe(OTHER_BUN);
+    expect(run.head).toBe(OLD_REV);
+    expect(run.accepted).toBe(OLD_REV);
+    expect(run.release).toBe(`{"revision":"${OLD_REV}"}`);
+    expect(run.lock).toBe(OLD_LOCK);
+    expect(count(run.calls, "docker restart")).toBe(2);
+  }, 120_000);
+
+  test("重启后 Bun 漂移，即使业务探针通过也不推进验收修订", async () => {
+    const run = await runDeploy({
+      ...base,
+      running: true,
+      probes: ["ok"],
+      pins: "ok",
+      restartBunDrift: true,
+    });
+    expect(run.code).toBe(1);
+    expect(run.output).toContain("业务就绪检查通过");
+    expect(run.output).toContain("Bun 版本不符");
+    expect(count(run.calls, "docker restart")).toBe(1);
+    expect(run.accepted).toBe(OLD_REV);
   }, 120_000);
 });
 
@@ -768,6 +914,7 @@ describe.concurrent("直接依赖有变化：部署前一步按获验锁备好�
       "docker exec // pins",
       "docker exec // pins",
       "docker exec // notify",
+      "docker exec // pins",
       "docker restart",
       "docker exec // probe",
       "docker exec // pins",

@@ -3,16 +3,22 @@
  *
  * 生产容器重启不装依赖：部署作业的依赖准备那一步按 CI 获验的 npm 锁在临时目录装好新树，
  * 部署脚本在重启前换上。但「装完」与「装对」是两件事：制品缺失、锁过大而不下发、或准备失败时，
- * 线上完全可能装着与获验树不同的版本。准备那一步用它核对新树（经 NPM_MODULES 指过去），
- * 部署脚本在重启前后各核对一次线上那棵。这里用锁里导出的**直接依赖精确版本清单**
- * （`Server/scripts/StageNpmLock.mjs` 的 pins）在容器内逐包核对，把静默漂移变成部署失败。
+ * 线上完全可能装着与获验树不同的版本。每次须由所核对树的启动入口执行，连同锁外的
+ * Bun 一并核对。包装包的版本与真正执行的二进制可能不同。
  *
  * 必须自包含（只允许 node: 内置模块）：经 stdin 喂给容器里的 bun 执行。
  * 输入：NPM_PINS=name@version,name@version,…（来自获验锁，不含区间）
+ *      NPM_BUN_VERSION 来自获验修订的服务端清单。
  *      NPM_MODULES 可覆盖 node_modules 根，默认 /app/node_modules。
  * 退出码：0 全部一致；1 存在不符或未安装。
  */
 import { readFileSync } from "node:fs";
+
+const bunVersion = process.env.NPM_BUN_VERSION;
+if (!bunVersion || Bun.version !== bunVersion) {
+  console.error(`❌ Bun 实际版本 ${Bun.version} 与获验修订 ${bunVersion || "（未指定）"} 不符`);
+  process.exit(1);
+}
 
 const pins = (process.env.NPM_PINS ?? "")
   .split(",")
@@ -52,4 +58,4 @@ if (mismatched.length > 0) {
   process.exit(1);
 }
 
-console.log(`运行时依赖版本核对通过：${pins.length} 个直接依赖与获验锁一致`);
+console.log(`运行时依赖版本核对通过：Bun ${Bun.version}，${pins.length} 个直接依赖与获验锁一致`);

@@ -11,8 +11,9 @@
  * 下发体积有上限（见 `DEFAULT_MAX_B64_CHARS`）：锁本体经 SSH 调用搬运，单条环境变量有硬边界。
  * 超限时中止获验部署。
  *
- * 用法：node Server/scripts/StageNpmLock.mjs <lock.json> <outDir> [--max-b64-chars N]
- * 输出：stdout 一行 JSON —— { lockSha256, b64Chars, blob, pins, skipped }
+ * Bun 是锁外的运行器，精确版本只读获验修订的服务端清单，不改变锁本体或摘要。
+ * 用法：node Server/scripts/StageNpmLock.mjs <lock.json> <outDir> <target-package.json> [--max-b64-chars N]
+ * 输出：stdout 一行 JSON 摘要，含 lockSha256、pins 和 bunVersion。
  * 退出码：0 成功；1 输入不合口径或超限。
  */
 
@@ -30,6 +31,13 @@ import { resolve } from "node:path";
 export const DEFAULT_MAX_B64_CHARS = 120_000;
 
 const EXACT = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+
+export const extractBunVersion = (manifest) => {
+  const version = manifest?.devDependencies?.bun;
+  if (typeof version !== "string" || !/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(version))
+    throw new Error("获验修订的 Server/package.json 必须固定 Bun 的三段式精确版本");
+  return version;
+};
 
 /** 从锁里取出「直接依赖 → 精确版本」；别名包（npm: 协议）不进核对面。 */
 export const extractPins = (lock) => {
@@ -80,9 +88,10 @@ const main = () => {
   const argv = process.argv.slice(2);
   const lockPath = argv[0];
   const outDir = argv[1];
-  if (!lockPath || !outDir) {
+  const manifestPath = argv[2];
+  if (!lockPath || !outDir || !manifestPath || manifestPath.startsWith("--")) {
     console.error(
-      "用法：node Server/scripts/StageNpmLock.mjs <lock.json> <outDir> [--max-b64-chars N]"
+      "用法：node Server/scripts/StageNpmLock.mjs <lock.json> <outDir> <target-package.json> [--max-b64-chars N]"
     );
     process.exit(1);
   }
@@ -92,6 +101,7 @@ const main = () => {
     console.error("--max-b64-chars 需要一个正整数");
     process.exit(1);
   }
+  const bunVersion = extractBunVersion(JSON.parse(readFileSync(manifestPath, "utf8")));
   const result = stage(readFileSync(lockPath, "utf8"), max);
   mkdirSync(resolve(outDir), { recursive: true });
   writeFileSync(resolve(outDir, "npm-lock.sha256"), `${result.lockSha256}\n`, "utf8");
@@ -101,7 +111,7 @@ const main = () => {
     console.error(`⚠️ 跳过别名依赖（不纳入版本核对）：${result.aliases.join(", ")}`);
   // 摘要不回显 blob 本体：几百 KB 的 base64 进日志只会淹没真正的部署输出。
   const { blob, ...summary } = result;
-  console.log(JSON.stringify({ ...summary, staged: blob !== null }));
+  console.log(JSON.stringify({ ...summary, bunVersion, staged: blob !== null }));
 };
 
 if (import.meta.main) main();

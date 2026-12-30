@@ -34,15 +34,22 @@ test("发布脚本经目录联接执行也必须检查参数、写出产物，�
 
   const lock = join(root, "lock.json");
   const output = join(root, "out");
+  const manifest = join(root, "target-package.json");
   writeFileSync(
     lock,
     JSON.stringify({ lockfileVersion: 3, packages: { "": { dependencies: { demo: "1.2.3" } } } })
   );
-  const staged = run(lock, output);
+  assert.equal(run(lock, output).status, 1);
+  writeFileSync(manifest, JSON.stringify({ devDependencies: { bun: "1.2.3" } }));
+  const staged = run(lock, output, manifest);
   assert.equal(staged.status, 0, staged.stderr);
   assert.equal(JSON.parse(staged.stdout).staged, true);
+  assert.equal(JSON.parse(staged.stdout).bunVersion, "1.2.3");
   assert.equal(readFileSync(join(output, "npm-pins.txt"), "utf8").trim(), "demo@1.2.3");
 
   const module = await import(pathToFileURL(entry).href);
   assert.equal(typeof module.stage, "function");
+  for (const bun of [undefined, 1, "", "latest", "^1.2.3", "1.2", "v1.2.3", "01.2.3", "1.2.3\n"]) {
+    assert.throws(() => module.extractBunVersion({ devDependencies: { bun } }), /Bun/);
+  }
 });
