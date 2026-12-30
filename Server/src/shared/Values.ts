@@ -64,6 +64,7 @@ export {
   isCEETournamentAverageMetric,
   sumCEETournamentStats,
   totalCEETournamentStats,
+  packCEETournamentLines,
   unpackCEETournamentLines,
 } from "./CEETournamentStats";
 export { CEE_TOURNAMENT_EVP_PICKED, pickCEETournamentStars } from "./CEETournamentStars";

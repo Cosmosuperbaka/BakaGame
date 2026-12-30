@@ -19,6 +19,7 @@ import {
   type CEETournamentStatLine,
   type CEETournamentStatSheet,
 } from "../src/shared/CEETournamentStats";
+import { packCEETournamentLines } from "../src/shared/Values";
 import { createDefaultCEESettings } from "../src/shared/CEEDefaults";
 import { tournamentCharacter } from "./support/CEETournamentRecords";
 
@@ -500,6 +501,7 @@ describe("Rating", () => {
     const { lines } = packCEETournamentStats(stats);
     expect(lines.every((row) => row.length === lines[0]!.length)).toBe(true);
     expect(unpackCEETournamentLines(lines)).toEqual(stats.lines);
+    expect(packCEETournamentLines(unpackCEETournamentLines(lines))).toEqual(lines);
   });
 });
 

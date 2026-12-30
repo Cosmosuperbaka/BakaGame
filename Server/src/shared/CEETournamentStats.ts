@@ -147,7 +147,9 @@ const SUMMED = [
 ] as const satisfies readonly (keyof CEETournamentStats)[];
 
 const COLUMNS = [...SUMMED, "streak"] as const;
-const packLines = (lines: readonly CEETournamentStatLine[]): CEETournamentPackedLine[] =>
+export const packCEETournamentLines = (
+  lines: readonly CEETournamentStatLine[]
+): CEETournamentPackedLine[] =>
   lines.map(({ memberId, entrantId, rating, parts, ...line }) => [
     memberId,
     entrantId,
@@ -162,13 +164,16 @@ export const packCEETournamentTotals = ({
 }: CEETournamentMatchStats): CEETournamentPackedTotals => ({
   matchId,
   questions,
-  lines: packLines(lines),
+  lines: packCEETournamentLines(lines),
 });
 export const packCEETournamentStats = (
   stats: CEETournamentMatchStats
 ): CEETournamentPackedStats => ({
   ...packCEETournamentTotals(stats),
-  games: stats.games.map(({ lines, ...game }) => ({ ...game, lines: packLines(lines) })),
+  games: stats.games.map(({ lines, ...game }) => ({
+    ...game,
+    lines: packCEETournamentLines(lines),
+  })),
 });
 export const unpackCEETournamentLines = (
   lines: readonly CEETournamentPackedLine[]
