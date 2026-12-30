@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,7 +10,7 @@ import UPNG from "upng-js";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(scriptDir, "..");
 const sourceDir = path.join(clientDir, "public");
-const outputDir = path.join(clientDir, ".generated-public");
+const outputRoot = path.join(clientDir, ".generated-public");
 const imageExtensions = new Set([
   ".apng",
   ".bmp",
@@ -55,7 +55,8 @@ const DISPLAY_MAX_HEIGHT_PX = {
   "/assets/favicon.png": 64,
 };
 
-async function convertDirectory(source, output, relativeDir = "", assetMap = {}, encode) {
+async function convertDirectory(source, outputDir, relativeDir, assetMap, encode) {
+  const output = path.join(outputDir, relativeDir);
   await mkdir(output, { recursive: true });
   const entries = await readdir(source, { withFileTypes: true });
   const outputNames = new Set();
@@ -71,18 +72,13 @@ async function convertDirectory(source, output, relativeDir = "", assetMap = {},
     outputNames.add(normalizedTarget);
   }
 
-  await Promise.all(
+  // 某个任务失败后也要等同批写入结束，防止清理时又有子目录被写回来。
+  const results = await Promise.allSettled(
     entries.map(async (entry) => {
       const sourcePath = path.join(source, entry.name);
       const childRelative = path.join(relativeDir, entry.name);
       if (entry.isDirectory()) {
-        await convertDirectory(
-          sourcePath,
-          path.join(output, entry.name),
-          childRelative,
-          assetMap,
-          encode
-        );
+        await convertDirectory(sourcePath, outputDir, childRelative, assetMap, encode);
         return;
       }
       if (!entry.isFile()) return;
@@ -116,6 +112,8 @@ async function convertDirectory(source, output, relativeDir = "", assetMap = {},
       }
     })
   );
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
 }
 
 async function isApng(filePath) {
@@ -188,15 +186,30 @@ function createEncoder(concurrency) {
   };
 }
 
-export async function preparePublicWebp() {
-  await rm(outputDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+async function checkOutputRoot() {
+  if (!(await lstat(outputRoot)).isDirectory())
+    throw new Error("公共资源生成目录不能是链接或普通文件");
+}
+
+export async function preparePublicWebp(source = sourceDir) {
+  // 配置完成后 Vite 仍会复制或提供这些文件，不能在下一次准备时清空共用目录。
+  await mkdir(outputRoot, { recursive: true });
+  await checkOutputRoot();
+  const publicDir = await mkdtemp(path.join(outputRoot, "build-"));
+  const dispose = async () => {
+    await checkOutputRoot();
+    await rm(publicDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  };
   const assetMap = {};
-  // 所有目录共用一个编码队列，避免递归 Promise.all 同时耗尽原生线程。
-  const encode = createEncoder(4);
-  await convertDirectory(sourceDir, outputDir, "", assetMap, encode);
-  return { publicDir: outputDir, assetMap };
+  try {
+    await convertDirectory(source, publicDir, "", assetMap, createEncoder(4));
+    return { publicDir, assetMap, dispose };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
 }
 
 if (import.meta.main) {
-  await preparePublicWebp();
+  console.log((await preparePublicWebp()).publicDir);
 }

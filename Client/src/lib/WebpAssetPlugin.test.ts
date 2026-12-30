@@ -1,8 +1,10 @@
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import sharp from "sharp";
 import { publicWebpPlugin } from "../../scripts/vite-plugins/PublicWebp";
-import { preparePublicWebp } from "../../scripts/prepare-public-webp.mjs";
+import { preparePublicWebp, stickerAssetUrl } from "../../scripts/prepare-public-webp.mjs";
 
 describe("publicWebpPlugin", () => {
   const dummyAssetMap: Record<string, string> = {
@@ -16,6 +18,7 @@ describe("publicWebpPlugin", () => {
   const plugin = publicWebpPlugin(async () => ({
     publicDir: path.resolve("."),
     assetMap: dummyAssetMap,
+    dispose: async () => {},
   }));
 
   beforeAll(async () => {
@@ -26,8 +29,47 @@ describe("publicWebpPlugin", () => {
     expect(plugin.name).toBe("public-webp");
   });
 
+  it("预览只消费已构建产物，不创建需要释放的转码目录", async () => {
+    const prepare = vi.fn(async () => ({
+      publicDir: "unused",
+      assetMap: {},
+      dispose: async () => {},
+    }));
+    const instance = publicWebpPlugin(prepare);
+    await instance.config({}, { isPreview: true });
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
   it("publishes the generated directory as publicDir", async () => {
     await expect(plugin.config()).resolves.toEqual({ publicDir: path.resolve(".") });
+  });
+
+  it("同一个插件实例只准备一次，关闭后释放自己持有的目录", async () => {
+    const dispose = vi.fn(async () => {});
+    const prepare = vi.fn(async () => ({ publicDir: "fixture", assetMap: {}, dispose }));
+    const instance = publicWebpPlugin(prepare);
+    await Promise.all([instance.config(), instance.config()]);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(dispose).not.toHaveBeenCalled();
+    await instance.closeBundle();
+    await instance.closeBundle();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    await instance.config();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    await instance.closeBundle();
+    expect(dispose).toHaveBeenCalledTimes(2);
+  });
+
+  it("准备失败不复用被拒绝的任务，下次启动可以重新生成", async () => {
+    const dispose = vi.fn(async () => {});
+    const prepare = vi
+      .fn(async () => ({ publicDir: "retry", assetMap: {}, dispose }))
+      .mockRejectedValueOnce(new Error("转换失败"));
+    const instance = publicWebpPlugin(prepare);
+    await expect(instance.config()).rejects.toThrow("转换失败");
+    await expect(instance.config()).resolves.toEqual({ publicDir: "retry" });
+    await instance.closeBundle();
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 
   describe("configureServer middleware", () => {
@@ -141,10 +183,36 @@ describe("publicWebpPlugin", () => {
 const TRANSCODE_TIMEOUT_MS = 60_000;
 
 describe("preparePublicWebp", () => {
+  it("两个并发构建独立持有普通资源和哈希贴纸，关闭其一不影响另一份", async () => {
+    const source = await mkdtemp(path.join(tmpdir(), "public-input-"));
+    onTestFinished(() => rm(source, { recursive: true, force: true }));
+    await mkdir(path.join(source, "emojis"));
+    const png = await sharp({
+      create: { width: 2, height: 2, channels: 3, background: "#50a080" },
+    })
+      .png()
+      .toBuffer();
+    await writeFile(path.join(source, "emojis", "demo.png"), png);
+    const prepare = async () => {
+      const prepared = await preparePublicWebp(source);
+      onTestFinished(prepared.dispose);
+      return prepared;
+    };
+    const [one, two] = await Promise.all([prepare(), prepare()]);
+    expect(one.publicDir).not.toBe(two.publicDir);
+    const sticker = stickerAssetUrl("demo.png", png).slice(1);
+    const bytes = await readFile(path.join(one.publicDir, sticker));
+    await one.dispose();
+    await expect(access(one.publicDir)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(path.join(two.publicDir, sticker))).toEqual(bytes);
+    expect(await readFile(path.join(two.publicDir, "emojis/demo.webp"))).toEqual(bytes);
+  });
+
   it(
     "generates valid publicDir and accurate assetMap from public assets and emojis",
     async () => {
-      const { publicDir, assetMap } = await preparePublicWebp();
+      const { publicDir, assetMap, dispose } = await preparePublicWebp();
+      onTestFinished(dispose);
       expect(publicDir).toContain(".generated-public");
       expect(assetMap["/assets/Faker.png"]).toBe("/assets/Faker.webp");
       expect(assetMap["/assets/CEE.png"]).toBe("/assets/CEE.webp");
@@ -162,11 +230,12 @@ describe("preparePublicWebp", () => {
 
       // 验证动图 PNG（如 QQ 音乐 10 级徽章 APNG）转码后完整保留多帧动画，未被降级为单帧静态图
       const vip10Path = path.join(publicDir, "assets/qqmusic-vip/VIP-10.webp");
-      const vip10Meta = await sharp(vip10Path, { animated: true }).metadata();
+      // 以字节读取，避免图像库的文件缓存阻止 Windows 在测试结束时释放临时目录。
+      const vip10Meta = await sharp(await readFile(vip10Path), { animated: true }).metadata();
       expect(vip10Meta.pages).toBeGreaterThan(1);
 
       // 按显示尺寸出档：源图是设计原始尺寸，产物却要当 48px 高的动画标与 32px 的标签图标用。
-      const logo = await sharp(path.join(publicDir, "assets/logo.webp"), {
+      const logo = await sharp(await readFile(path.join(publicDir, "assets/logo.webp")), {
         animated: true,
       }).metadata();
       // 动图按帧竖向堆叠报告总高，帧高取 pageHeight，帧宽就是 width。
@@ -176,7 +245,9 @@ describe("preparePublicWebp", () => {
       // 出档只许改尺寸：帧数与循环保持原样，否则动画标被压成静图也一片绿。
       expect(logo.pages).toBeGreaterThan(1);
       expect(logo.loop).toBe(0);
-      const favicon = await sharp(path.join(publicDir, "assets/favicon.webp")).metadata();
+      const favicon = await sharp(
+        await readFile(path.join(publicDir, "assets/favicon.webp"))
+      ).metadata();
       expect(favicon.height).toBe(64);
       // 宽高同比缩放，不被裁切也不被拉伸（原始 1114×1080）。
       expect(favicon.width).toBe(66);

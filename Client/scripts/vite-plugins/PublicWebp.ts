@@ -1,8 +1,10 @@
 /** 把 public 图片构建期转制 WebP 并改写引用路径。 */
+import type { ConfigEnv } from "vite";
 import { preparePublicWebp } from "../prepare-public-webp.mjs";
 
 export function publicWebpPlugin(prepare = preparePublicWebp) {
   let assetMap: Record<string, string> = {};
+  let pending: ReturnType<typeof prepare> | undefined;
 
   const rewritePaths = (text: string) => {
     let transformed = text;
@@ -14,10 +16,19 @@ export function publicWebpPlugin(prepare = preparePublicWebp) {
 
   return {
     name: "public-webp",
-    async config() {
-      const prepared = await prepare();
+    async config(_config?: unknown, env?: Pick<ConfigEnv, "isPreview">) {
+      if (env?.isPreview) return;
+      const prepared = await (pending ??= prepare().catch((error: unknown) => {
+        pending = undefined;
+        throw error;
+      }));
       assetMap = prepared.assetMap;
       return { publicDir: prepared.publicDir };
+    },
+    async closeBundle() {
+      const current = pending;
+      pending = undefined;
+      if (current) await (await current).dispose();
     },
     configureServer(server: {
       middlewares: {

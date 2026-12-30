@@ -427,12 +427,3 @@ export function creditsManifestPlugin(options: { clientDir?: string } = {}) {
     },
   };
 }
-
-// ==================== Vite 插件：公共资源 WebP 流水线 ====================
-// 目录重建与路径映射共用同一份状态，因此收在一个插件里：生成放在 config 钩子，
-// 只有真正创建 dev server / 构建时执行。若放在配置函数顶层，任何 import 本文件的
-// 工具（knip）都会在加载配置时重转码整站图片并递归删除 .generated-public。
-//
-// 映射允许源码中直接使用真实源文件路径（如 /assets/Faker.png），
-// 开发模式下通过中间件自动透明 rewrite 到 .webp，
-// 构建打包时通过 transform 自动改写 HTML 与代码中的路径至最终 .webp 产物。
