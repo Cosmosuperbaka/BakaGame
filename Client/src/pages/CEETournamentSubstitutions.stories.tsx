@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { CEETournamentSelfView, CEETournamentView } from "@bakagame/shared";
 import { packCEETournamentLines, unpackCEETournamentLines } from "@bakagame/shared/values";
 import { tournamentPageScene } from "@/stories/CEETournamentPageScene";
@@ -24,7 +24,7 @@ type Story = StoryObj<typeof meta>;
 
 const MOBILE = { viewport: { value: "mobile", isRotated: false } };
 
-/** 为一场未开打的对局预置一名替补，便于直接验收改派、撤销与指定新席位。 */
+/** 瑞士轮的个人对局中，一方已有替补，另一方仍可指定。 */
 function withWaitingSubstitution({
   view,
   self,
@@ -32,19 +32,13 @@ function withWaitingSubstitution({
   view: CEETournamentView;
   self: CEETournamentSelfView;
 }) {
-  const waiting = view.matches.find((match) => !match.begun && !match.result && !match.exhibition);
-  if (!waiting) return { view, self };
-  const teamId = waiting.entrantIds[0]!;
-  const original = view.players.find((player) => player.teamId === teamId || player.id === teamId);
+  const waiting = view.matches.find((match) => match.status === "waiting" && !match.exhibition);
+  if (!waiting) throw new Error("提前安排替补需要一场尚未开题的正式赛");
+  const original = view.players.find((player) => player.id === waiting.entrantIds[0]);
   const replacement = view.members.find(
-    (member) =>
-      member.awaiting === null &&
-      !waiting.entrantIds.includes(member.id) &&
-      !view.players.some(
-        (player) => waiting.entrantIds.includes(player.teamId ?? "") && player.id === member.id
-      )
+    (member) => member.awaiting === null && !waiting.entrantIds.includes(member.id)
   );
-  if (!original || !replacement) return { view, self };
+  if (!original || !replacement) throw new Error("提前安排替补需要原选手和一名可用的替补");
   return {
     self,
     view: {
@@ -59,7 +53,7 @@ function withWaitingSubstitution({
                   originalLabel: original.label,
                   memberId: replacement.id,
                   label: replacement.label,
-                  entrantId: teamId,
+                  entrantId: original.id,
                 },
               ],
             }
@@ -149,7 +143,7 @@ function withRunningSubstitute({
           label: subLabel,
           games: 1,
           totalGames: 2,
-          tookOver: false,
+          tookOver: null,
         },
       ],
     },
@@ -204,42 +198,44 @@ function withFinishedContrast({
   };
 }
 
-async function openFirstWaitingSubDialog(canvasElement: HTMLElement, switchToQq = false) {
-  const { view } = tournamentScene("playoffs", "manager");
-  const waiting = view.matches.find((match) => !match.begun && !match.result && !match.exhibition);
-  if (!waiting) return;
+async function openWaitingSubDialog(canvasElement: HTMLElement, switchToQq = false) {
   const canvas = within(canvasElement);
-  const card = await canvas.findByRole("button", { name: new RegExp(waiting.title) });
+  const card = await canvas.findByRole("button", { name: /替补 / });
   await userEvent.click(await untilPointerReady(card));
   const detail = await findDialog();
-  await userEvent.click(await detail.findByRole("button", { name: "替补" }));
+  await userEvent.click(
+    await untilPointerReady(await detail.findByRole("button", { name: "替补" }))
+  );
   const editor = await findDialog("单场替补");
+  await expect(await editor.findByRole("button", { name: "改派" })).toBeEnabled();
   const assign = await editor.findByRole("button", { name: "指定替补" });
   await userEvent.click(await untilPointerReady(assign));
   if (switchToQq) {
-    await userEvent.click(await editor.findByRole("radio", { name: "填 QQ 号" }));
+    const qq = await editor.findByRole("radio", { name: "填 QQ 号" });
+    await userEvent.click(await untilPointerReady(qq));
   }
+  const target = switchToQq
+    ? await editor.findByRole("textbox", { name: "QQ 号" })
+    : await editor.findByRole("group", { name: "选择替补成员" });
+  await waitFor(() => expect(target).toBeVisible());
   dropFocus();
 }
 
 export const 提前安排替补: Story = {
-  ...tournamentPageScene("playoffs", {
+  ...tournamentPageScene("major", {
     role: "manager",
     tab: "bracket",
+    query: "?stage=m&view=stage",
     alter: withWaitingSubstitution,
   }),
-  play: async ({ canvasElement }) => openFirstWaitingSubDialog(canvasElement, false),
+  play: async ({ canvasElement }) => openWaitingSubDialog(canvasElement),
 };
 
 export const 提前安排替补手机: Story = {
-  ...tournamentPageScene("playoffs", {
-    role: "manager",
-    tab: "bracket",
-    alter: withWaitingSubstitution,
-  }),
+  ...提前安排替补,
   tags: ["mobile"],
   globals: MOBILE,
-  play: async ({ canvasElement }) => openFirstWaitingSubDialog(canvasElement, true),
+  play: async ({ canvasElement }) => openWaitingSubDialog(canvasElement, true),
 };
 
 export const 对阵图替补同显: Story = tournamentPageScene("playoffs", {
