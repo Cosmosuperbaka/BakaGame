@@ -742,7 +742,7 @@ jobs:
             say "拉取远端代码"
             git fetch --no-tags origin "$REF"
             source <(printf '%s' "${DEPLOY_POLICY_B64:?}" | base64 -d)
-            PREV_REV=${ACCEPTED:-$CURRENT}
+            PREV_REV=$RESTORE_REV
             git reset --hard "$DEPLOY_REV" >/dev/null
             COMMIT=$(git rev-parse HEAD)
             [ "$COMMIT" = "$DEPLOY_REV" ] || exit 1
@@ -1026,8 +1026,8 @@ jobs:
 
             # 拉起占用该片的重启预算。没有在线玩家，只做后续探针验收。
             for c in $REVIVED; do
-              sudo docker start "$c" >/dev/null
               RESTART_STARTED=true
+              sudo docker start "$c" >/dev/null
             done
 
             # ---------- 4. 停机预告与客户端排空 (Graceful Drain) ----------
@@ -1128,6 +1128,11 @@ jobs:
                 /app/node_modules/.bin/bun --no-env-file - < Server/scripts/DeploymentProbe.ts; then
                 echo "❌ $SHARD 重启后业务就绪失败"
                 container_failure_lines "$SHARD"
+                # 探针失败前也可能已经接到比赛写入。旧读端会跳过整届赛事，却仍能通过健康检查。
+                if (( TARGET_FORMAT > ACCEPTED_FORMAT )); then
+                  echo "❌ 不能自动降级赛事存档，保留现场。请重试本轮或发布同代兼容修订"
+                  exit 1
+                fi
                 # 本轮修订起不来：放回上一修订再拉起一次，把停机压到一次重启的时长。
                 # 只回这一次；回去之后仍不就绪就停手交运维，不做第二轮自动动作。
                 if restore_previous_revision; then

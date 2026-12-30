@@ -70,10 +70,13 @@ interface Scenario {
   release?: "fail" | "invalid";
   invalidImage?: boolean;
   transitiveChange?: boolean;
-  intent?: "fast" | "verified" | "rollback";
+  intent?: "fast" | "verified" | "manual" | "rollback";
   stale?: boolean;
   /** 挂载树当前所在的修订。 */
   head: string;
+  /** 上次验收失败时，挂载树可能已经向前写入了下一代存档。 */
+  accepted?: string;
+  tournamentFormats?: Record<string, string>;
   /** 探针依次返回的结果；用完之后一律算通过。 */
   probes: ("ok" | "fail")[];
   /** 容器里现有依赖树的版本核对结果。 */
@@ -103,8 +106,12 @@ case "$1" in
   update-ref) echo "$3" > "$FLOW_STATE/accepted" ;;
   merge-base) [ ! -f "$FLOW_STATE/stale" ] ;;
   reset) echo "$3" > "$FLOW_STATE/head" ;;
+  ls-tree)
+    if [ -f "$FLOW_STATE/format-$3" ]; then echo "$5"; fi
+    ;;
   show)
     case "$2" in
+      *:Server/src/infrastructure/db/CEETournamentFormat.version) cat "$FLOW_STATE/format-\${2%%:*}" ;;
       *:Server/package.json) cat "$FLOW_STATE/target-package.json" ;;
       *:Server/.npmrc) echo "legacy-peer-deps=true" ;;
       *) echo "假 git 不认识的 show：$2" >&2; exit 95 ;;
@@ -364,7 +371,10 @@ const seedDeployment = (scenario: Scenario) => {
   writeFileSync(`${repo}/Server/scripts/DeploymentProbe.ts`, "// probe\n");
   // 模拟手动发布到尚未支持 Bun 核验的旧修订，流程必须使用随工作流下发的脚本。
   writeFileSync(`${repo}/Server/scripts/NpmPinVerify.ts`, "// obsolete\n");
-  writeFileSync(`${state}/accepted`, scenario.head);
+  writeFileSync(`${state}/accepted`, scenario.accepted ?? scenario.head);
+  for (const [revision, format] of Object.entries(scenario.tournamentFormats ?? {})) {
+    writeFileSync(`${state}/format-${revision}`, format);
+  }
   if (scenario.stale) writeFileSync(`${state}/stale`, "1");
   writeFileSync(`${state}/head`, `${scenario.head}\n`);
   if (scenario.notify) writeFileSync(`${state}/notify-fails`, "1");
@@ -515,6 +525,89 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
 const count = (calls: string[], call: string) => calls.filter((line) => line === call).length;
 
 describe.concurrent("部署脚本在沙箱里真正执行", () => {
+  test("赛事存档升代后验收失败不启动旧读端，旧验收标记不前移", async () => {
+    const run = await runDeploy({
+      running: true,
+      head: OLD_REV,
+      intent: "verified",
+      tournamentFormats: { [NEW_REV]: "2" },
+      probes: ["fail", "ok"],
+      pins: "ok",
+      lock: { uploaded: "verified", hadPrevious: true },
+    });
+    expect(run.code).toBe(1);
+    expect(run.output).toContain("不能自动降级赛事存档");
+    expect(count(run.calls, "docker restart")).toBe(1);
+    expect(count(run.calls, "docker exec // probe")).toBe(1);
+    expect(run.head).toBe(NEW_REV);
+    expect(run.accepted).toBe(OLD_REV);
+    expect(run.lock).toBe(NEW_LOCK);
+    expect(run.release).toContain(NEW_REV);
+  }, 120_000);
+
+  test("赛事存档升代前的准备失败仍可还原，同代验收失败仍可回退", async () => {
+    const base = { running: true, head: OLD_REV, pins: "ok" } as const;
+    const stopped = await runDeploy({
+      ...base,
+      probes: [],
+      notify: "fail",
+      tournamentFormats: { [NEW_REV]: "2" },
+    });
+    expect(stopped.code).toBe(1);
+    expect(stopped.head).toBe(OLD_REV);
+    expect(count(stopped.calls, "docker restart")).toBe(0);
+    const rollback = await runDeploy({
+      ...base,
+      probes: ["fail", "ok"],
+      tournamentFormats: { [NEW_REV]: "2", [OLD_REV]: "2" },
+    });
+    expect(rollback.output).toContain("已自动回到上一修订并恢复服务");
+    expect(rollback.head).toBe(OLD_REV);
+    expect(count(rollback.calls, "docker restart")).toBe(2);
+  }, 120_000);
+
+  test("赛事存档禁止人工降代、跳过未验收写入或使用损坏的代号", async () => {
+    const started = "c".repeat(40);
+    for (const scenario of [
+      { head: OLD_REV, tournamentFormats: { [OLD_REV]: "2" } },
+      { head: started, accepted: OLD_REV, tournamentFormats: { [started]: "2" } },
+      { head: OLD_REV, tournamentFormats: { [NEW_REV]: "2x" } },
+    ]) {
+      const run = await runDeploy({
+        ...scenario,
+        running: true,
+        probes: [],
+        pins: "ok",
+        intent: "manual",
+      });
+      expect(run.code).toBe(1);
+      expect(run.output).toContain("赛事存档");
+      expect(run.head).toBe(scenario.head);
+      expect(count(run.calls, "docker exec // notify")).toBe(0);
+      expect(count(run.calls, "docker restart")).toBe(0);
+    }
+  }, 120_000);
+
+  test("赛事存档已升代后再部署失败绝不恢复更旧的验收基线", async () => {
+    const started = "c".repeat(40);
+    const base = {
+      head: started,
+      accepted: OLD_REV,
+      running: true,
+      pins: "ok",
+      tournamentFormats: { [started]: "2", [NEW_REV]: "2" },
+    } as const;
+    const prepare = await runDeploy({ ...base, probes: [], notify: "fail" });
+    expect(prepare.code).toBe(1);
+    expect(prepare.head).toBe(started);
+    expect(prepare.accepted).toBe(OLD_REV);
+    const retried = await runDeploy({ ...base, probes: ["fail"] });
+    expect(retried.code).toBe(1);
+    expect(retried.head).toBe(NEW_REV);
+    expect(count(retried.calls, "docker restart")).toBe(1);
+    expect(retried.accepted).toBe(OLD_REV);
+  }, 120_000);
+
   test("拒绝旧的抢先发布和回滚指令，忽略过期或重复的获验修订", async () => {
     const base = { running: true, head: OLD_REV, pins: "ok" } as const;
     for (const [intent, head, stale] of [
