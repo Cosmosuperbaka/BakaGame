@@ -40,7 +40,7 @@ function SubjectMedia({ subject }: { subject: CEESubjectSummary }) {
 }
 
 /** 副名下面的出处只在几行名字一模一样时才有，由服务端决定带不带。 */
-function CharacterOption({ character, banned }: { character: CEECharacterMatch; banned: boolean }) {
+function CharacterOption({ character, note }: { character: CEECharacterMatch; note?: string }) {
   return (
     <SearchOptionContent
       media={<CEECharacterImage character={character} className="size-9" />}
@@ -50,7 +50,7 @@ function CharacterOption({ character, banned }: { character: CEECharacterMatch; 
           .filter(Boolean)
           .join(" · ") || undefined
       }
-      trailing={banned ? "已被选择" : undefined}
+      trailing={note}
     />
   );
 }
@@ -125,10 +125,19 @@ function buildStatus(view: {
 const isBannedOption = (option: Option, bannedIds: number[]) =>
   option.kind === "character" && bannedIds.includes(option.character.id);
 
-/** 一行结果：角色带「已被选择」，作品带封面与年份。 */
-function ResultRow({ option, banned }: { option: Option; banned: boolean }) {
+/** 只标记实际点选的角色，换词后其它候选不会冒充正在提交的那一个。 */
+function ResultRow({
+  option,
+  banned,
+  pending,
+}: {
+  option: Option;
+  banned: boolean;
+  pending: boolean;
+}) {
   if (option.kind === "subject") return <SubjectOption subject={option.subject} />;
-  return <CharacterOption character={option.character} banned={banned} />;
+  const note = pending ? "等待确认" : banned ? "已被选择" : undefined;
+  return <CharacterOption character={option.character} note={note} />;
 }
 
 /** 查询范围切换钮：当前范围实心并带 `aria-pressed`。 */
@@ -314,7 +323,11 @@ export function CEESearch({
         getKey={optionKey}
         isOptionDisabled={(option) => isBannedOption(option, bannedIds)}
         renderOption={(option) => (
-          <ResultRow option={option} banned={isBannedOption(option, bannedIds)} />
+          <ResultRow
+            option={option}
+            banned={isBannedOption(option, bannedIds)}
+            pending={pendingCharacter === optionKey(option)}
+          />
         )}
         onSelect={pickOption}
         pendingKey={pendingCharacter ?? pendingSubject}

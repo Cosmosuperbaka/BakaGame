@@ -134,11 +134,17 @@ describe("CEE 角色搜索", () => {
       const input = screen.getByRole("combobox");
       await user.type(input, "虹夏{Enter}");
       await user.click(await screen.findByRole("option", { name: /伊地知虹夏/ }));
+      expect(screen.getByRole("option", { name: /伊地知虹夏.*等待确认/ })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
+      expect(screen.getAllByText("等待确认")).toHaveLength(1);
       await user.clear(input);
       await user.type(input, "后藤{Enter}");
       await waitFor(() => expect(searchCharacters).toHaveBeenCalledWith("后藤"));
       const next = await screen.findByRole("option", { name: /後藤ひとり/ });
       expect(next).toHaveAttribute("aria-disabled", "true");
+      expect(next).not.toHaveTextContent("等待确认");
       await user.click(next);
       expect(onSelect).toHaveBeenCalledTimes(1);
       await act(async () => {
@@ -146,6 +152,7 @@ describe("CEE 角色搜索", () => {
         else ack.reject(new Error("上一猜出错"));
       });
       expect(input).toHaveValue("后藤");
+      expect(screen.queryByText("等待确认")).not.toBeInTheDocument();
       expect(screen.queryByText("上一猜出错")).not.toBeInTheDocument();
       const ready = screen.getByRole("option", { name: /後藤ひとり/ });
       expect(ready).not.toHaveAttribute("aria-disabled", "true");
