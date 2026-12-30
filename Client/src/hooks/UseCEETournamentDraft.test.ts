@@ -8,7 +8,10 @@ import { deferred } from "@/test/Deferred";
 import { useCEETournamentDraft, useCEETournamentDraftNotice } from "./UseCEETournamentDraft";
 
 const send = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/CEEWs", () => ({ CEE_COMMAND_POLICY: {}, send }));
+vi.mock("@/lib/CEEWs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/CEEWs")>()),
+  send,
+}));
 
 const CUP = "7KQ2MXWA";
 const open = (saved: string, latest: number) =>
