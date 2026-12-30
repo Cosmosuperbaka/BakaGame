@@ -85,6 +85,11 @@ export class MusicCache {
   ): Promise<T> {
     const now = this.now();
     if (!options.background) this.lastUserRequestAt = now;
+    // 取不到播放地址时不写缓存。只在入口合并一次，按需刷新和定时维护也沿用同一条期限规则。
+    const ttlForResult =
+      options.cacheNegative === false
+        ? (value: T) => (value ? (options.ttlForResult?.(value) ?? ttlMs) : 0)
+        : options.ttlForResult;
     const entry = this.cache.get(key);
     if (!options.force && entry) {
       if (now < entry.hardExpireAt) {
@@ -96,7 +101,7 @@ export class MusicCache {
             ttlMs,
             loader,
             options.priority ?? entry.priority,
-            options.ttlForResult as ((value: unknown) => number) | undefined
+            ttlForResult
           );
         return cloneMusicPayload(entry.value as T);
       }
@@ -106,24 +111,19 @@ export class MusicCache {
     const existing = this.inFlight.get(key) as Promise<T> | undefined;
     if (existing) return cloneMusicPayload(await existing);
 
-    const allowNegative = options.cacheNegative !== false;
     if (this.canKeepRefresher?.() === false) {
       this.refreshers.delete(key);
     } else {
       this.refreshers.set(key, {
         ttlMs,
         loader,
-        ttlForResult: options.ttlForResult as ((value: unknown) => number) | undefined,
+        ttlForResult: ttlForResult as ((value: unknown) => number) | undefined,
       });
     }
     const request = loader()
       .then((value) => {
-        // 负结果不写缓存：上游抖动可能返回空地址 / 空值，一旦落缓存就会被钉死整个 TTL，
-        // 玩家重试也只会拿到同一个空值。`cacheNegative` 缺省为 true 以保持既有缓存语义，
-        // 播放地址这类「重试可能成功」的取值显式传 false，只跳过空结果、正常地址照旧缓存。
-        const effectiveTtl = Math.max(0, options.ttlForResult?.(value) ?? ttlMs);
-        const storeResult = (allowNegative || Boolean(value)) && effectiveTtl > 0;
-        if (storeResult) {
+        const effectiveTtl = ttlForResult?.(value) ?? ttlMs;
+        if (effectiveTtl > 0) {
           const fetchedAt = this.now();
           const serializedSize =
             value === undefined ? 32 : Math.max(32, JSON.stringify(value).length * 2);
@@ -163,12 +163,12 @@ export class MusicCache {
     return cloneMusicPayload(entry.value as T);
   }
 
-  private async refreshCacheEntry(
+  private async refreshCacheEntry<T>(
     key: string,
     ttlMs: number,
-    loader: () => Promise<unknown>,
+    loader: () => Promise<T>,
     priority: number,
-    ttlForResult?: (value: unknown) => number
+    ttlForResult?: (value: T) => number
   ) {
     if (this.inFlight.has(key) || this.isUpstreamBusy()) return;
     try {

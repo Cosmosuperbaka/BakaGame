@@ -194,6 +194,34 @@ describe("MusicCache 并发与负结果", () => {
     expect(calls).toBe(3);
   });
 
+  for (const refresh of ["按需", "维护"] as const)
+    test(`${refresh}刷新沿用非空策略与自定义期限，空地址不覆盖旧地址也不续期`, async () => {
+      let now = 0;
+      let calls = 0;
+      const { cache, maintenance } = createCache({ now: () => now, isUpstreamBusy: () => false });
+      const read = () =>
+        cache.cached("url", 1_000, async () => ["有效", "", undefined, "更新"][calls++], {
+          cacheNegative: false,
+          ttlForResult: () => 100,
+        });
+
+      expect(await read()).toBe("有效");
+      for (const at of [80, 200]) {
+        now = at;
+        if (refresh === "维护") await maintenance();
+        else {
+          expect(await read()).toBe("有效");
+          await flush();
+        }
+        expect(cache.peek("url")).toBe("有效");
+      }
+      expect(calls).toBe(3);
+      now = 300;
+      expect(cache.peek("url")).toBeUndefined();
+      expect(await read()).toBe("更新");
+      expect(calls).toBe(4);
+    });
+
   test("force 绕过缓存强制回源，invalidate 丢弃后下次回源", async () => {
     const now = 0;
     let calls = 0;
