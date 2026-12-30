@@ -62,7 +62,7 @@ function requireNode(record: CEETournamentRecord, nodeId: string): CEETournament
 }
 
 type Contest = Pick<CEETournamentMatchRecord, "draft" | "frozen" | "entrantIds" | "substitutions">;
-/** 打几局、哪几条名次线上要分出先后。赛程里的由赛制决定，局数可以单场改；混战固定一局。 */
+/** 打几局、哪几条名次线上要分出先后。实际只有两方时可单场改局数，三方以上固定一局。 */
 export function ceeTournamentFormatOf(
   record: CEETournamentRecord,
   { draft, frozen, entrantIds }: Contest
@@ -216,7 +216,7 @@ function checkDraft(
       ...draft,
       title,
       contest,
-      // 混战固定一局，填了也不起作用。
+      // 实际上场的有三方以上，单场指定的局数不起作用。
       bestOf: entrantIds.length > 2 ? null : draft.bestOf,
       rules: cleanCEETournamentRules(draft.rules),
     },

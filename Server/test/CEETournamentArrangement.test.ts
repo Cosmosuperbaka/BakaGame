@@ -134,7 +134,7 @@ describe("安排对局", () => {
     expect(codeOf(() => extendCEETournamentMatch(done, "m2", endAt + HOUR))).toBe("MATCH_FINISHED");
   });
 
-  test("局数可以单场改；混战固定一局，填了也不留下", () => {
+  test("两方对局可以单场改局数，三方以上固定一局，填了也不留下", () => {
     const single = stageOf("a", "single", [seedsOf(TEAMS)], { bestOf: 3 });
     const record = withStages(tournamentWithTeams(4), single);
     const plain = node(record, "m1", "a-u1-0");
@@ -146,6 +146,28 @@ describe("安排对局", () => {
     const heat = place(mixed, "m1", nodeContest("a-f1-0"), { bestOf: 5 });
     expect(matchOf(heat, "m1").draft.bestOf).toBeNull();
     expect(ceeTournamentFormatOf(heat, matchOf(heat, "m1")).bestOf).toBe(1);
+  });
+
+  test("混战里只坐了两方，淘汰赛沿用普通局数，瑞士轮和循环赛默认一局，均可单场改", () => {
+    const entries = [seedsOf([...TEAMS, "team5"])];
+    const common = { size: 3, bestOf: 3 } as const;
+    const swiss = { ...common, deciderBestOf: 5 } as const;
+    for (const [stage, nodeId, expected] of [
+      [stageOf("a", "single", entries, common), "a-u1-1", 3],
+      [stageOf("a", "double", entries, common), "a-u1-1", 3],
+      [stageOf("a", "league", entries, { ...common, points: [3, 1, 0] }), "a-g1-1", 1],
+      [stageOf("a", "swiss", entries, swiss), "a-r1-1", 1],
+      [stageOf("a", "swiss", entries, { ...swiss, wins: 1, losses: 1 }), "a-r1-1", 1],
+    ] as const) {
+      const record = node(withStages(tournamentWithTeams(5), stage), "m1", nodeId);
+      const match = matchOf(record, "m1");
+      expect(match.entrantIds).toHaveLength(2);
+      expect(ceeTournamentFormatOf(record, match)).toEqual({ bestOf: expected, cuts: [1] });
+      const draft = { ...match.draft, bestOf: 7 as const };
+      const changed = rearrangeCEETournamentMatch(record, "m1", draft, NOW);
+      const started = freezeCEETournamentMatch(changed, "m1");
+      expect(matchOf(started, "m1").frozen!.bestOf).toBe(7);
+    }
   });
 });
 

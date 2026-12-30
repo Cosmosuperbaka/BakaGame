@@ -122,7 +122,7 @@ export const CEETournamentBestOfSchema = t.Union([
 ]);
 const bestOf = CEETournamentBestOfSchema;
 export type CEETournamentBestOf = Static<typeof bestOf>;
-/** 每场几方：2 是一对一，更多是混战；混战固定只打一局，局数各项对它不起作用。 */
+/** 每场几方。混战默认一局，只有淘汰赛凑成两方的场次沿用阶段的普通局数。 */
 const size = integer(2, LIMITS.entrants);
 const place = integer(1, LIMITS.entrants);
 const wins = integer(1, LIMITS.swissWins);
@@ -156,7 +156,7 @@ const CEETournamentFormatSchema = t.Union([
   ),
   /**
    * 瑞士轮：同战绩的互相对阵，前 up 名记一胜、后 down 名记一负，先到 wins 胜晋级、先到 losses 负淘汰；
-   * deciderBestOf 用在定去留的对局。混战里名次居中的胜负都不变，所以轮数到顶后按战绩排名。
+   * deciderBestOf 用在一对一赛制里定去留的对局。混战里名次居中的胜负都不变，所以轮数到顶后按战绩排名。
    */
   t.Object(
     {
@@ -325,7 +325,7 @@ export const CEETournamentMatchDraftSchema = t.Object(
     startAt: timestamp,
     endAt: timestamp,
     contest: CEETournamentContestSchema,
-    /** 这一场单独的局数；null 按赛制，表演赛是一局。 */
+    /** 实际只有两方时可单独指定局数。null 按赛制，表演赛默认一局。 */
     bestOf: nullable(bestOf),
     rules: CEETournamentRuleOverridesSchema,
   },
