@@ -1,4 +1,5 @@
 import { AppError } from "../../domain/Errors";
+import { parseNetworkRoutes, type NetworkOrigins } from "../../shared/NetworkRoutes";
 import {
   isRoomSnapshotGame,
   parseRoomSnapshotGames,
@@ -18,6 +19,7 @@ const DEFAULT_CLIENT_URL = "http://localhost:5173";
 export interface EnvBootstrap {
   /** `CLIENT_URL`：逗号分隔的可信来源列表，同时是 CORS 与 WebSocket 的准入名单。 */
   clientUrl: string;
+  networkOrigins?: NetworkOrigins;
   serverUrl: string;
   serverListenHost: string;
   serverPort: number;
@@ -66,6 +68,19 @@ const resolveListenHost = (serverUrl: URL): string => {
   return "0.0.0.0";
 };
 
+export const readNetworkOrigins = (raw: string | undefined): NetworkOrigins | undefined => {
+  if (!raw?.trim()) return undefined;
+  const items = raw.split(",").map((item) => item.trim().replace(/\/$/, ""));
+  const pair = parseNetworkRoutes({
+    default: items[0],
+    international: items[1],
+    preferred: "default",
+  });
+  if (!pair || items.length !== 2)
+    throw new AppError("CONFIG_ERROR", "GAME_ROUTE_ORIGINS 需要两个不同的 HTTPS 来源");
+  return { default: pair.default, international: pair.international };
+};
+
 export const readBootstrapEnv = (): EnvBootstrap => {
   const rawPort = Bun.env.SERVER_PORT ?? "4850";
   const serverPort = Number(rawPort);
@@ -87,6 +102,7 @@ export const readBootstrapEnv = (): EnvBootstrap => {
 
   return {
     clientUrl,
+    networkOrigins: readNetworkOrigins(Bun.env.GAME_ROUTE_ORIGINS),
     serverUrl: serverUrl.toString().replace(/\/$/, ""),
     serverListenHost: resolveListenHost(serverUrl),
     serverPort,

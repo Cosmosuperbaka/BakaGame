@@ -87,7 +87,7 @@ export const createHttpRoutes = ({
       })
     )
     // ==================== 站点配置（入口可见性，公开只读） ====================
-    .use(siteConfigRoutes({ features: siteFeatures }))
+    .use(siteConfigRoutes({ features: siteFeatures, networkOrigins: env.networkOrigins }))
     // ==================== MCP 发现（Agent 只凭站点链接即可找到远程端点） ====================
     .use(
       mcpDiscoveryRoutes({

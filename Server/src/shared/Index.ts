@@ -13,6 +13,7 @@ export * from "./CEERanked";
 export * from "./CEETournament";
 export type { AdminRuntimeSetting } from "./RuntimeSettings";
 export type { SiteFeatures } from "./SiteFeatures";
+export type { NetworkRoute, NetworkOrigins, NetworkRoutes } from "./NetworkRoutes";
 export type { AdminBangumiMirrorStatus } from "./BangumiMirror";
 export type {
   ApiContract,

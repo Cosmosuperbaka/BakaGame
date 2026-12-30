@@ -123,6 +123,7 @@ export {
   lyricSungEnd,
 } from "./SonGuessrValues";
 export { OPEN_SITE_FEATURES, SITE_FEATURE_KEYS, parseSiteFeatures } from "./SiteFeatures";
+export { NETWORK_ROUTES, parseNetworkRoutes } from "./NetworkRoutes";
 export {
   PUBLIC_STATUS_COMPONENT_IDS,
   PUBLIC_STATUS_GROUPS,

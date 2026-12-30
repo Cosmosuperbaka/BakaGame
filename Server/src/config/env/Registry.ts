@@ -60,6 +60,16 @@ export const ENV_ENTRIES: EnvEntry[] = [
     ],
   },
   {
+    name: "GAME_ROUTE_ORIGINS",
+    layer: "T0",
+    documented: true,
+    sample: "",
+    note: [
+      "两条已验证的游戏线路，按默认、国际顺序填写两个 HTTPS 来源，以逗号分隔。留空沿用主站。",
+      "例如 https://local.example.com,https://global.example.com。两者必须回到同一个游戏实例。",
+    ],
+  },
+  {
     name: "SERVER_URL",
     layer: "T0",
     documented: true,
