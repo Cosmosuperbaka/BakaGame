@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import { tournamentManagePath } from "@/lib/tournament/Labels";
 import { tournamentScene, type TournamentMoment } from "@/stories/fixtures/CEETournament";
 import { chooseOption } from "@/test/ChooseOption";
+import { deferred } from "@/test/Deferred";
 import { CEETournamentScopeContext, useCEETournamentScopeValue } from "../CEETournamentScope";
 import { CEETournamentPairing } from "./CEETournamentPairing";
 
@@ -74,6 +75,47 @@ const spot = (view: CEETournamentView, round = "u1") => ({
 });
 
 describe("主办方自己排对阵", () => {
+  it("排好请求未回应时不能继续换位，失败后继续用原稿", async () => {
+    const { view } = open("unplaced", "o");
+    const response = deferred<object>();
+    send.mockReturnValueOnce(response.promise);
+    await chooseOption(seat("第 1 场", 1), new RegExp(`^${heats()[2]!.names[0]}`));
+    const before = heats();
+    await userEvent.click(button("排好"));
+    expect(seat("第 1 场", 1)).toBeDisabled();
+    await act(async () => response.reject({ code: "INVALID_STATE", message: "未保存" }));
+    expect(seat("第 1 场", 1)).toBeEnabled();
+    expect(heats()).toEqual(before);
+    await userEvent.click(button("排好"));
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(sent()[1]![1]).toMatchObject(spot(view));
+  });
+
+  it("同一批人已在别处重新排过，不能把上次换位的草稿当作新一轮提交", async () => {
+    const placed = (cup: CEETournamentView, flip = false) => ({
+      ...cup,
+      stages: cup.stages.map((stage) => ({
+        ...stage,
+        manual: stage.manual.map((round) => ({
+          ...round,
+          placed: true,
+          groups: flip ? [...round.groups].reverse() : round.groups,
+        })),
+      })),
+    });
+    const { view, push } = open("unplaced", "o", { alter: placed });
+    await userEvent.click(button("改对阵"));
+    const before = heats();
+    await chooseOption(seat("第 1 场", 1), new RegExp(`^${before[1]!.names[0]}`));
+    expect(button("保存")).toBeEnabled();
+    push(placed(view, true));
+    expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+    await userEvent.click(button("改对阵"));
+    expect(heats()[0]!.names).toEqual(before[2]!.names);
+    expect(button("保存")).toBeDisabled();
+    expect(sent()).toEqual([]);
+  });
+
   it("先摆一份按种子排的，换人就是两方对调，点「排好」才发出去", async () => {
     const { view } = open("unplaced", "o");
     const [draft] = view.stages[0]!.manual;
@@ -93,6 +135,34 @@ describe("主办方自己排对阵", () => {
     const groups = draft!.groups.map((ids) => [...ids]);
     [groups[0]![0], groups[2]![0]] = [groups[2]![0]!, groups[0]![0]!];
     expect(sent()).toEqual([["cee.tournament.drawPlace", { ...spot(view), groups }]]);
+  });
+
+  it.each([true, false])("自己收回后保留原对阵，推送先到 %s", async (pushFirst) => {
+    const original = tournamentScene("unplaced", "manager").view;
+    const { push } = open("unplaced", "o", {
+      alter: (cup) => ({
+        ...cup,
+        stages: cup.stages.map((stage) => ({
+          ...stage,
+          manual: stage.manual.map((round) => ({
+            ...round,
+            placed: true,
+            groups: [...round.groups].reverse(),
+          })),
+        })),
+      }),
+    });
+    const reply = deferred<object>();
+    send.mockReturnValueOnce(reply.promise);
+    await userEvent.click(button("收回"));
+    expect(button("改对阵")).toBeDisabled();
+    if (pushFirst) push(original);
+    await act(async () => reply.resolve({}));
+    if (!pushFirst) push(original);
+    await userEvent.click(button("排好"));
+    expect(sent()[1]![1]).toMatchObject({
+      groups: [...original.stages[0]!.manual[0]!.groups].reverse(),
+    });
   });
 
   it("排好的能改、能收回；没改动时不能保存，改到一半可以不改了", async () => {

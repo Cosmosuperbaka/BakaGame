@@ -22,6 +22,7 @@ function Heat({
   group,
   titles,
   pools,
+  busy,
   onChange,
 }: {
   title: string;
@@ -29,6 +30,7 @@ function Heat({
   group: number;
   titles: readonly string[];
   pools: readonly number[];
+  busy: boolean;
   onChange: (groups: string[][]) => void;
 }) {
   const { entrants } = useCEETournamentScope();
@@ -53,6 +55,7 @@ function Heat({
             ) : null}
             <Select
               value={id}
+              disabled={busy}
               onValueChange={(next) => onChange(seatAt(groups, [group, slot], next))}
             >
               <SelectTrigger
@@ -122,6 +125,23 @@ function seatingHint(stage: CEETournamentStageView, pools: readonly number[]): s
   return drawsPlaces(stage) ? "排的是签位，一次排完，各轮对手跟着定。" : null;
 }
 
+function useSeatingDraft(round: CEETournamentManualRound, reset: () => void) {
+  const [draft, setDraft] = useState<Seating | null>(null);
+  const [editing, setEditing] = useState(false);
+  // 参赛方没变，别的主办方也可能已整轮重排。撤回的是自己刚提交的那轮时保留原座次。
+  const order = round.placed ? JSON.stringify(round.groups) : null;
+  const [previous, setPrevious] = useState(order);
+  if (order !== previous) {
+    setPrevious(order);
+    if (round.placed || editing) setDraft(null);
+    setEditing(false);
+    reset();
+  }
+  const groups = draft ?? round.groups;
+  const dirty = draft !== null && JSON.stringify(groups) !== JSON.stringify(round.groups);
+  return { groups, dirty, editing, setEditing, setDraft };
+}
+
 function Round({
   stage,
   round,
@@ -131,11 +151,8 @@ function Round({
 }) {
   const { view, self } = useCEETournamentScope();
   const { submit, error, blocking, busy, reset } = useCEETournamentForm();
-  const [draft, setDraft] = useState<Seating | null>(null);
-  const [editing, setEditing] = useState(false);
   const { round: key, placed, pools } = round;
-  const groups = draft ?? round.groups;
-  const dirty = JSON.stringify(groups) !== JSON.stringify(round.groups);
+  const { groups, dirty, editing, setEditing, setDraft } = useSeatingDraft(round, reset);
   const begun = roundBegun(stage, key, view.matches);
   const open = !placed || editing;
   const hint = seatingHint(stage, pools);
@@ -155,7 +172,7 @@ function Round({
     });
     if (!done) return;
     // 收回以后还停在刚才那一份上：点错了，再排一次就回来。
-    if (!next) setDraft(before);
+    setDraft(next ? null : before);
     setEditing(false);
     useCEEStore.getState().showToast(`${title}${next ? "排好了" : "已收回"}`, "success");
   };
@@ -205,6 +222,7 @@ function Round({
               <Button
                 variant="outline"
                 size="sm"
+                disabled={busy}
                 onClick={() => {
                   reset();
                   setDraft(null);
@@ -215,7 +233,7 @@ function Round({
               </Button>
             </>
           )}
-          {self?.admin && placed && !editing ? (
+          {self?.admin && placed && !editing && !busy ? (
             <CEETournamentVoidButton stageId={stage.id} round={key} title={title} />
           ) : null}
         </span>
@@ -233,6 +251,7 @@ function Round({
                 group={group}
                 titles={titles}
                 pools={pools}
+                busy={busy}
                 onChange={setDraft}
               />
             ))}
@@ -256,7 +275,7 @@ export function CEETournamentManualRounds({ stage }: { stage: CEETournamentStage
         {rounds.map((round) => (
           // 来的人变了（前面改判、换了种子），照旧的一份改到一半的就不能用了。
           <Round
-            key={`${round.round} ${round.groups.flat().sort().join()}`}
+            key={JSON.stringify([stage.id, round.round, round.pools, round.groups.flat().sort()])}
             stage={stage}
             round={round}
           />
