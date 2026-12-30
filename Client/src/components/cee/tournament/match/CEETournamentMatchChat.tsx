@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
@@ -214,14 +206,8 @@ function MatchChatBody({
 }) {
   const { messages, channel } = match.chat;
   const scope = chatScopeDescriptor(match);
-  const recalledChannelsRef = useRef(new Map<string, TournamentChatChannel>());
-  const latestChannelRef = useRef<TournamentChatChannel | null>(channel);
   const inputRef = useRef<HTMLInputElement>(null);
   const sendIconRef = useRef<HTMLSpanElement>(null);
-
-  useEffect(() => {
-    latestChannelRef.current = channel;
-  }, [channel]);
 
   const commonMessages = useMemo(() => toCommonMessages(messages), [messages]);
   const lastMessage = messages.at(-1);
@@ -232,62 +218,35 @@ function MatchChatBody({
     isLastMine
   );
 
-  // 供 useChatSend 复用发送抛掷与失败收回；收回时若曾因频道变化被拒，原样恢复锁定的旧频道。
-  const setDraftText = useCallback(
-    (action: SetStateAction<string>) => {
-      setDraft((prev) => {
-        const nextText = typeof action === "function" ? action(prev.text) : action;
-        if (!nextText.trim()) return EMPTY_CHAT_DRAFT;
-        const recalled =
-          !prev.text.trim() && recalledChannelsRef.current.has(nextText)
-            ? recalledChannelsRef.current.get(nextText)!
-            : null;
-        if (recalled) {
-          recalledChannelsRef.current.delete(nextText);
-          return { text: nextText, composedChannel: recalled };
-        }
-        return editChatDraft(prev, nextText, latestChannelRef.current);
-      });
-    },
-    [setDraft]
-  );
-
+  const setDraftText = (action: SetStateAction<string>) => {
+    setDraft((prev) => {
+      const next = typeof action === "function" ? action(prev.text) : action;
+      return next.trim() ? editChatDraft(prev, next, channel) : EMPTY_CHAT_DRAFT;
+    });
+  };
   const guard = chatDraftGuard(draft, channel);
   const sendBlocked = scope.readOnly || guard !== null;
-
-  const onSendMessage = useCallback(
-    async (raw: string) => {
-      const targetChannel = draft.composedChannel ?? channel;
-      if (!targetChannel) return;
-      const payload = {
-        matchId: match.id,
-        channel: targetChannel,
-        text: raw,
-      };
-      try {
-        if (onSend) {
-          await onSend(payload);
-        } else {
-          await send("cee.tournament.chat", payload);
-        }
-      } catch (error) {
-        if (protocolErrorCode(error) === "INVALID_PHASE") {
-          recalledChannelsRef.current.set(raw, targetChannel);
-        }
-        throw error;
-      }
-    },
-    [channel, draft.composedChannel, match.id, onSend]
-  );
+  const targetChannel = draft.composedChannel ?? channel;
 
   const { thrown, capsuleRef, handoff, handoffId, finishRecall, handleSend } = useChatSend({
     messages: commonMessages,
     myPlayerId,
     text: draft.text,
     setText: setDraftText,
+    restoreDraft: (text) => {
+      // 拒绝和等待超时都按发出时的频道恢复。后来另写的同文草稿也有独立身份。
+      const recalled = { text, composedChannel: targetChannel };
+      setDraft((current) => (current.text ? current : recalled));
+      return () => setDraft((current) => (current === recalled ? EMPTY_CHAT_DRAFT : current));
+    },
     inputRef,
     sendIconRef,
-    onSendMessage,
+    onSendMessage: async (text) => {
+      if (!targetChannel) return;
+      const payload = { matchId: match.id, channel: targetChannel, text };
+      if (onSend) await onSend(payload);
+      else await send("cee.tournament.chat", payload);
+    },
     onError: (error) => {
       if (protocolErrorCode(error) === "INVALID_PHASE") return;
       reportTournamentError(error);

@@ -1,8 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CEETournamentChatMessage, CEETournamentMatchView } from "@bakagame/shared";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
+import { chatThrow } from "@/lib/motion/Throw";
+import { deferred } from "@/test/Deferred";
 import { stubMatchMedia } from "@/test/MatchMedia";
 import { matchScene, practiceMatchScene } from "@/stories/fixtures/CEETournament";
 import { CEETournamentMatchChat } from "./CEETournamentMatchChat";
@@ -89,21 +91,68 @@ describe("CEETournamentMatchChat", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
-  it("并发遇到服务端 INVALID_PHASE 时收回草稿并锁定原频道等待确认", async () => {
-    send.mockImplementationOnce(() =>
-      rejectedProtocol({ code: "INVALID_PHASE", message: "聊天范围已经改变，请确认后重发" })
-    );
+  it.each(["INVALID_PHASE", "RATE_LIMITED", "TIMEOUT"])(
+    "切到全场后才收到 %s，收回的队聊仍等待确认",
+    async (code) => {
+      const pending = deferred();
+      send.mockReturnValueOnce(pending.promise);
+      const player = matchScene("player");
+      const { rerender } = render(<CEETournamentMatchChat match={withChat(player, "team")} />);
+      const input = screen.getByRole("textbox", { name: "对局聊天消息" });
+      await userEvent.type(input, "临门一脚{Enter}");
+      rerender(<CEETournamentMatchChat match={withChat(player, "all")} />);
+      pending.reject({ code, message: "请稍后再试" });
+      await waitFor(() => expect(input).toHaveValue("临门一脚"), { timeout: 2000 });
+      expect(await screen.findByText(/刚写的队聊草稿已暂停发送/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "发送对局聊天" })).toBeDisabled();
+      await userEvent.type(input, "{Enter}");
+      expect(send).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("未收到回执时先收回原频道，迟到的成功不能抹掉后来写的同文草稿", async () => {
+    const pending = deferred();
+    send.mockReturnValueOnce(pending.promise);
     const player = matchScene("player");
     const { rerender } = render(<CEETournamentMatchChat match={withChat(player, "team")} />);
-
     const input = screen.getByRole("textbox", { name: "对局聊天消息" });
-    await userEvent.type(input, "临门一脚{Enter}");
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-
-    rerender(<CEETournamentMatchChat match={withChat(player, "all")} />);
-    await waitFor(() => expect(input).toHaveValue("临门一脚"), { timeout: 2000 });
-    expect(await screen.findByText(/刚写的队聊草稿已暂停发送/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "照原计划" } });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.keyDown(input, { key: "Enter" });
+      rerender(<CEETournamentMatchChat match={withChat(player, "all")} />);
+      await act(() => vi.advanceTimersByTimeAsync(chatThrow.waitMs + 1));
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(input).toHaveValue("照原计划"), { timeout: 2000 });
     expect(screen.getByRole("button", { name: "发送对局聊天" })).toBeDisabled();
+    await userEvent.clear(input);
+    await userEvent.type(input, "照原计划");
+    await act(async () => pending.resolve());
+    expect(input).toHaveValue("照原计划");
+    expect(screen.getByRole("button", { name: "发送对局聊天" })).toBeEnabled();
+  });
+
+  it("较早的队聊失败不覆盖新草稿，同文重写和换场都不继承旧回执", async () => {
+    const first = deferred();
+    const second = deferred();
+    send.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const player = matchScene("player");
+    const { rerender } = render(<CEETournamentMatchChat match={withChat(player, "team")} />);
+    const input = screen.getByRole("textbox", { name: "对局聊天消息" });
+    await userEvent.type(input, "甲{Enter}乙{Enter}");
+    rerender(<CEETournamentMatchChat match={withChat(player, "all")} />);
+    await userEvent.type(input, "新草稿");
+    await act(async () => first.reject({ code: "INVALID_PHASE", message: "频道改变" }));
+    expect(input).toHaveValue("新草稿");
+    await userEvent.clear(input);
+    await userEvent.type(input, "甲");
+    expect(screen.getByRole("button", { name: "发送对局聊天" })).toBeEnabled();
+    const other = { ...player, id: "another" };
+    rerender(<CEETournamentMatchChat match={withChat(other, "all")} />);
+    await act(async () => second.reject({ code: "INVALID_PHASE", message: "已换场" }));
+    expect(screen.getByRole("textbox", { name: "对局聊天消息" })).toHaveValue("");
   });
 
   it("裁判视角展示工作人员徽标与队聊所属队名，且发言为全场", async () => {
