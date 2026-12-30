@@ -431,8 +431,13 @@ export const initServerSentry = (env: AppEnv): void => {
       Sentry.createTransport(options, async ({ body }) => {
         const payload = typeof body === "string" ? body : new Uint8Array(body);
         const response = await Sentry.suppressTracing(() =>
-          sendToSentryIngest(payload, (signal) =>
-            fetch(options.url, { method: "POST", headers: options.headers, body: payload, signal })
+          sendToSentryIngest(payload, (attempt) =>
+            fetch(options.url, {
+              method: "POST",
+              headers: options.headers,
+              body: payload,
+              ...attempt,
+            })
           )
         );
         return {

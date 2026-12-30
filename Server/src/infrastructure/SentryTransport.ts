@@ -55,15 +55,14 @@ export const isUpstreamNetworkFailure = (error: unknown): boolean =>
     return UPSTREAM_NETWORK_MESSAGE_PATTERN.test(`${name} ${message}`);
   });
 
+type SendEnvelope = (options: { signal: AbortSignal; keepalive?: false }) => Promise<Response>;
+
 /** 两次请求共用原来的十秒预算。限流、明确退避、非错误遥测都不重试。 */
-const sendWithRetry = async (
-  body: string | Uint8Array,
-  send: (signal: AbortSignal) => Promise<Response>
-): Promise<Response> => {
+const sendWithRetry = async (body: string | Uint8Array, send: SendEnvelope): Promise<Response> => {
   const deadline = AbortSignal.timeout(10_000);
-  if (!canRetrySentryEvent(body)) return send(deadline);
+  if (!canRetrySentryEvent(body)) return send({ signal: deadline });
   try {
-    const response = await send(AbortSignal.timeout(6500));
+    const response = await send({ signal: AbortSignal.timeout(6500) });
     if (
       ![500, 502, 503, 504].includes(response.status) ||
       response.headers.has("retry-after") ||
@@ -76,7 +75,8 @@ const sendWithRetry = async (
   }
   await waitForSentryRetry();
   deadline.throwIfAborted();
-  return send(deadline);
+  // Bun 默认从池里复用连接。仅补发时新建连接，避免再次命中异常链路。
+  return send({ signal: deadline, keepalive: false });
 };
 
 /** Sentry 不可达时，终端仍能区分本站 SDK 和客户端隧道。不能再把这条告警送回 SDK。 */
@@ -112,10 +112,7 @@ export const createSentrySender = (
     failures = 0;
     total = 0;
   };
-  return async (
-    body: string | Uint8Array,
-    send: (signal: AbortSignal) => Promise<Response>
-  ): Promise<Response> => {
+  return async (body: string | Uint8Array, send: SendEnvelope): Promise<Response> => {
     let response: Response;
     try {
       response = await sendWithRetry(body, send);

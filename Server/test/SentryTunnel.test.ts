@@ -687,11 +687,13 @@ describe("隧道自身故障的可见出口（采集链路不允许静默）", (
       }) + '\n{"type":"event"}\n{}';
     for (const endStatus of [200, 503]) {
       const sent: unknown[] = [];
+      const keepalive: (boolean | undefined)[] = [];
       const reported: string[] = [];
       const app = sentryTunnelRoutes({
         allowedProjectIds,
         fetcher: fakeFetch((_, init) => {
           sent.push(init?.body);
+          keepalive.push(init?.keepalive);
           if (sent.length === 1 && endStatus === 200)
             throw new DOMException("timeout", "TimeoutError");
           return new Response(null, { status: sent.length === 1 ? 502 : endStatus });
@@ -704,6 +706,7 @@ describe("隧道自身故障的可见出口（采集链路不允许静默）", (
       expect(result.status).toBe(endStatus === 200 ? 200 : 502);
       const raw = new TextEncoder().encode(body);
       expect(sent).toEqual([raw, raw]);
+      expect(keepalive).toEqual([undefined, false]);
       expect(reported).toEqual(endStatus === 200 ? [] : ["UPSTREAM_UNAVAILABLE"]);
     }
   });

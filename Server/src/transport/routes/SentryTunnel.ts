@@ -376,14 +376,14 @@ const sendEnvelopeToSentry = (
   targetUrl: string,
   rawEnvelope: Uint8Array<ArrayBuffer>
 ): Promise<Response> =>
-  sendToSentryIngest(rawEnvelope, (signal) =>
+  sendToSentryIngest(rawEnvelope, (attempt) =>
     fetcher(targetUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-sentry-envelope",
       },
       body: rawEnvelope,
-      signal,
+      ...attempt,
     })
   );
 

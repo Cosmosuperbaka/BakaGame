@@ -124,6 +124,7 @@ describe("Sentry (服务端异常监控托管与优雅排空)", () => {
       expect((await send()).statusCode).toBe(429);
       expect(request).toHaveBeenCalledTimes(2);
       expect(request.mock.calls[0]?.[1]?.body).toEqual(request.mock.calls[1]?.[1]?.body);
+      expect(request.mock.calls.map(([, init]) => init?.keepalive)).toEqual([undefined, false]);
       await send();
       expect(request).toHaveBeenCalledTimes(2);
       expect(dropped).toEqual(["ratelimit_backoff"]);
