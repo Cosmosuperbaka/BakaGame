@@ -1,16 +1,16 @@
 import { expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { nextDailyRunAt, scheduleDatasetBackup } from "../src/infrastructure/DatasetBackup";
+import { sqliteDirectory, writeSqliteFixture } from "./support/SqliteFixture";
 
 const makeDataset = (directory: string) => {
   const dbPath = join(directory, "bangumi.sqlite");
-  const db = new Database(dbPath);
-  db.exec("CREATE TABLE subjects(id INTEGER PRIMARY KEY, name TEXT)");
-  db.query("INSERT INTO subjects VALUES (1, '最初')").run();
-  db.close();
+  writeSqliteFixture(dbPath, (db) => {
+    db.exec("CREATE TABLE subjects(id INTEGER PRIMARY KEY, name TEXT)");
+    db.query("INSERT INTO subjects VALUES (1, '最初')").run();
+  });
   return dbPath;
 };
 
@@ -24,8 +24,8 @@ const read = (path: string) => {
 };
 
 test("启动时立即备份，且备份是可读的完整快照", () => {
-  const directory = mkdtempSync(join(tmpdir(), "bakagame-backup-"));
-  const dbPath = makeDataset(directory);
+  using files = sqliteDirectory("bakagame-backup-");
+  const dbPath = makeDataset(files.path);
   const backupPath = `${dbPath}.backup`;
 
   const spy = spyOn(globalThis, "setTimeout");
@@ -40,8 +40,8 @@ test("启动时立即备份，且备份是可读的完整快照", () => {
 });
 
 test("每日备份轮转为两代：新快照换入，上一份留作 .prev", () => {
-  const directory = mkdtempSync(join(tmpdir(), "bakagame-backup-"));
-  const dbPath = makeDataset(directory);
+  using files = sqliteDirectory("bakagame-backup-");
+  const dbPath = makeDataset(files.path);
   const backupPath = `${dbPath}.backup`;
 
   const spy = spyOn(globalThis, "setTimeout");
@@ -68,8 +68,8 @@ test("每日备份轮转为两代：新快照换入，上一份留作 .prev", ()
 });
 
 test("备份失败不毁掉现有快照：旧文件与上一代都原样保留，也不残留临时文件", () => {
-  const directory = mkdtempSync(join(tmpdir(), "bakagame-backup-"));
-  const dbPath = makeDataset(directory);
+  using files = sqliteDirectory("bakagame-backup-");
+  const dbPath = makeDataset(files.path);
   const backupPath = `${dbPath}.backup`;
   const results: Array<{ ok: boolean; error: string | null }> = [];
 
@@ -96,8 +96,8 @@ test("备份失败不毁掉现有快照：旧文件与上一代都原样保留�
 });
 
 test("启动时已有足够新的快照就不重做，避免重启用坏库覆盖唯一的好快照", () => {
-  const directory = mkdtempSync(join(tmpdir(), "bakagame-backup-"));
-  const dbPath = makeDataset(directory);
+  using files = sqliteDirectory("bakagame-backup-");
+  const dbPath = makeDataset(files.path);
   const backupPath = `${dbPath}.backup`;
   const results: Array<{ ok: boolean; error: string | null }> = [];
 
@@ -128,8 +128,8 @@ test("启动时已有足够新的快照就不重做，避免重启用坏库覆�
 });
 
 test("下次备份落在本地 04:00（已过点则顺延到次日）", () => {
-  const directory = mkdtempSync(join(tmpdir(), "bakagame-backup-"));
-  const dbPath = makeDataset(directory);
+  using files = sqliteDirectory("bakagame-backup-");
+  const dbPath = makeDataset(files.path);
   const backupPath = `${dbPath}.backup`;
 
   const at = (iso: string) => () => new Date(iso).getTime();
@@ -152,13 +152,13 @@ test("下次备份落在本地 04:00（已过点则顺延到次日）", () => {
 });
 
 test("源库缺失时备份失败不抛出，只记一条警告", () => {
-  const directory = mkdtempSync(join(tmpdir(), "bakagame-backup-"));
+  using files = sqliteDirectory("bakagame-backup-");
   const warnings: string[] = [];
   const spy = spyOn(globalThis, "setTimeout");
   try {
     const stop = scheduleDatasetBackup({
-      dbPath: join(directory, "missing.sqlite"),
-      backupPath: join(directory, "missing.sqlite.backup"),
+      dbPath: join(files.path, "missing.sqlite"),
+      backupPath: join(files.path, "missing.sqlite.backup"),
       logger: { warn: (message) => warnings.push(message) },
     });
     expect(warnings).toHaveLength(1);
@@ -170,14 +170,14 @@ test("源库缺失时备份失败不抛出，只记一条警告", () => {
 });
 
 test("每次备份都回报结果：成功与失败都能留痕", () => {
-  const directory = mkdtempSync(join(tmpdir(), "bakagame-backup-"));
-  const dbPath = makeDataset(directory);
+  using files = sqliteDirectory("bakagame-backup-");
+  const dbPath = makeDataset(files.path);
   const results: Array<{ ok: boolean; error: string | null }> = [];
   const onResult = (result: { ok: boolean; error: string | null }) => results.push(result);
   scheduleDatasetBackup({ dbPath, backupPath: `${dbPath}.backup`, onResult })();
   scheduleDatasetBackup({
-    dbPath: join(directory, "missing.sqlite"),
-    backupPath: join(directory, "missing.backup"),
+    dbPath: join(files.path, "missing.sqlite"),
+    backupPath: join(files.path, "missing.backup"),
     onResult,
   })();
   expect(results[0]).toEqual({ ok: true, error: null });
