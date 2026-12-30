@@ -332,6 +332,23 @@ describe("CEE 本地角色资料", () => {
     }
   });
 
+  test("年份全在将来时仍从显式追加作品里抽题，不放宽年份也不绕过可用性检查", async () => {
+    const { repository } = create();
+    for (const useSubjectPerYear of [false, true]) {
+      const scope = { ...settings(), startYear: 2027, endYear: 2028, useSubjectPerYear };
+      const choose = (addedSubjects: number[], roll = 0) =>
+        repository.chooseRandomCharacter({ ...scope, addedSubjects }, () => roll);
+      await expect(choose([])).rejects.toMatchObject({ code: "CEE_NO_SUBJECT" });
+      await expect(choose([15, 999])).rejects.toMatchObject({ code: "CEE_SUBJECT_NOT_FOUND" });
+      await expect(choose([17])).rejects.toMatchObject({ code: "CEE_NO_CHARACTER" });
+      expect((await choose([17, 11, 10, 15])).id).toBe(3);
+      expect((await choose([17, 11, 10, 15], 0.99)).id).toBe(1);
+      await expect(
+        repository.chooseRandomCharacter({ ...scope, endYear: 2026, addedSubjects: [11] })
+      ).rejects.toMatchObject({ code: "CEE_NO_SUBJECT" });
+    }
+  });
+
   test("本地不可用、主角超限和没有作品保留不同错误，仍有合格作品时继续出题", async () => {
     const { repository, dbPath } = create();
     const db = new Database(dbPath);

@@ -118,11 +118,16 @@ export class CEEQuestionPicker {
     const currentYear = new Date(this.now()).getUTCFullYear();
     const startYear = Math.max(SUBJECT_YEAR_BOUNDS.min, settings.startYear);
     const endYear = Math.min(currentYear, SUBJECT_YEAR_BOUNDS.max, settings.endYear);
-    if (endYear < startYear) throw new AppError("CEE_NO_SUBJECT", "年份范围内没有已上映作品");
-    const count = settings.useSubjectPerYear ? endYear - startYear + 1 : 1;
-    const years = Array.from({ length: count }, (_, i) => startYear + i);
     const rejected: RejectedSubjects = {};
     const added = this.explicitSubjects(settings.addedSubjects, settings, rejected);
+    if (endYear < startYear) {
+      // 合法的未来年份没有热度榜，但显式追加的作品不受榜单年份限制。
+      if (settings.startYear > settings.endYear || !settings.addedSubjects.length)
+        throw new AppError("CEE_NO_SUBJECT", "年份范围内没有已上映作品");
+      return added.length ? added[roll(added.length)] : noQuestion(rejected);
+    }
+    const count = settings.useSubjectPerYear ? endYear - startYear + 1 : 1;
+    const years = Array.from({ length: count }, (_, i) => startYear + i);
     const baseCount = settings.topNSubjects * count;
     let yearIndex = settings.useSubjectPerYear ? roll(count) : 0;
     if (baseCount === 0 && !added.length) return noQuestion(rejected);
