@@ -378,7 +378,7 @@ function FlowStageHeader({
           </Hint>
         ) : null}
         <span className="ml-auto flex shrink-0 items-center">
-          <FlowStageStatus status={stage.status} />
+          {card.progress && <FlowStageStatus status={card.progress.status} />}
         </span>
       </span>
       <span className="line-clamp-1 font-ui text-xs text-muted-foreground tabular-nums">

@@ -54,6 +54,22 @@ function renderBracket(
 }
 
 describe("CEETournamentFlowBoard", () => {
+  it("完整流程里参赛方到齐、尚未开打的第一阶段仍显示未开始", () => {
+    const { scene } = renderBracket("unplaced");
+    expect(scene.view.stages[0]?.status).toBe("running");
+    const flow = within(screen.getByRole("region", { name: "完整对阵流程图" }));
+    expect(flow.getByText("第一阶段").closest("button")).toHaveTextContent("未开始");
+    expect(flow.queryByText("进行中")).toBeNull();
+  });
+
+  it("第一阶段打完后，第二阶段只把已经开题的那一组标为进行中", () => {
+    renderBracket("placed");
+    const flow = within(screen.getByRole("region", { name: "完整对阵流程图" }));
+    expect(flow.getByText("第一阶段").closest("button")).toHaveTextContent("已结束");
+    expect(flow.getByText("第二阶段·胜者组").closest("button")).toHaveTextContent("进行中");
+    expect(flow.getByText("第二阶段·0-1").closest("button")).toHaveTextContent("未开始");
+  });
+
   it("按下后移到图外松手，再移回不会误拖；丢失捕获后也停止平移", () => {
     renderBracket("unplaced");
     const board = screen.getByRole("region", { name: "完整对阵流程图" });
