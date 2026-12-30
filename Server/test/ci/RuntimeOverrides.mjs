@@ -2,8 +2,40 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "yaml";
 
-import { overridesDrift, overridesOf } from "../../scripts/ExportNpmLock.mjs";
+import { overridesDrift, overridesOf, pin } from "../../scripts/ExportNpmLock.mjs";
 import { readRepoFile } from "./support/Workflow.mjs";
+
+test("运行时锁按完整声明范围核对实装版本，包括零主版本、下界、预发布与别名", () => {
+  for (const [range, resolved] of [
+    ["^0.34.1", "0.35.5"],
+    ["^0.0.3", "0.0.4"],
+    ["^4.99.99", "4.6.7"],
+    ["~3.27.99", "3.27.0"],
+    ["~1.1.3", "1.2.0"],
+    ["^2.1.0", "2.2.0-beta.1"],
+    ["1.0.1", "1.0.2"],
+    ["npm:other@^0.1.0", "0.2.0"],
+  ]) {
+    assert.throws(() => pin("pkg", range, () => resolved), /与声明区间/);
+  }
+  for (const [range, resolved] of [
+    ["^0.34.1", "0.34.9"],
+    ["^1.2.0", "1.3.1"],
+    ["~1.1.3", "1.1.3"],
+    ["^2.1.0-beta.1", "2.1.0-beta.2"],
+    ["1.0.1", "1.0.1"],
+  ]) {
+    assert.equal(
+      pin("pkg", range, () => resolved),
+      resolved
+    );
+  }
+  const installed = (name) => (name === "pkg" ? "1.1.5" : "9.0.0");
+  assert.equal(pin("pkg", "npm:@scope/other@^1.1.0", installed), "npm:@scope/other@1.1.5");
+  assert.throws(() => pin("pkg", "1.x", installed), /形态未支持/);
+  assert.throws(() => pin("pkg", "1.2.3-01", installed), /形态未支持/);
+  assert.throws(() => pin("pkg", "^1.0.0", () => undefined), /找不到已安装版本/);
+});
 
 /**
  * 依赖覆写的两份声明必须一致，用 `node --test` 运行（`test:ci`）。

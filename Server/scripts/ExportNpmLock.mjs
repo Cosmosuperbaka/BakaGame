@@ -26,12 +26,21 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
+import semver from "semver";
 import { parse as parseYaml } from "yaml";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,34 +72,28 @@ const installedVersion = (name) => {
  * 支持的 range 形态就是 Server/package.json 现在用到的那几种。
  * 认不出的形态一律失败：宁可让 CI 报错，也不要悄悄产出一份「看着对」的锁。
  */
-const pin = (name, specifier) => {
+const pin = (name, specifier, versionOf = installedVersion) => {
   if (specifier.startsWith("workspace:") || specifier.startsWith("catalog:"))
     fail(`${name} 用的是 workspace/catalog 协议，npm 侧无法这样安装，需要人工决定它的运行时形态`);
-  if (/^(git|file|github|npm:[^@]+@[^0-9])/.test(specifier) || /:\/\/|github:/.test(specifier))
+  if (/^(git|file|github)/.test(specifier) || /:\/\/|github:/.test(specifier))
     fail(`${name} 的 specifier "${specifier}" 不是注册表版本区间，本脚本不猜它的锁内容`);
-  const aliased = specifier.match(/^npm:((?:@[^/]+\/)?[^@]+)@(.+)$/);
-  if (aliased) {
-    const target = pin(aliased[1], aliased[2]);
-    return `npm:${aliased[1]}@${target}`;
-  }
-  const exact = specifier.match(/^(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$/);
-  if (exact) return specifier;
-  const caret = specifier.match(/^\^(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$/);
-  const tilde = specifier.match(/^~(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$/);
-  if (!caret && !tilde) fail(`${name} 的 specifier "${specifier}" 形态未支持，请改脚本或改清单`);
-  const resolved = installedVersion(name);
+  // 别名安装在声明名下，不能从另一个同名依赖推断其实际版本。
+  const alias = specifier.match(/^npm:((?:@[\w.-]+\/)?[\w.-]+)@(.+)$/);
+  const range = alias?.[2] ?? specifier;
+  const version = range.replace(/^[~^]/, "");
+  if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version) || !semver.valid(version))
+    fail(`${name} 的 specifier "${specifier}" 形态未支持，请改脚本或改清单`);
+  const resolved = versionOf(name);
   if (!resolved)
     fail(
       `${name} 在 node_modules 里找不到已安装版本（先跑 pnpm install --frozen-lockfile 再导出）`
     );
-  const [major, minor] = resolved.split(".").map(Number);
-  const [, wantMajor, wantMinor] = (caret ?? tilde).map(Number);
-  if (major !== wantMajor || (tilde && minor !== wantMinor))
+  if (!semver.satisfies(resolved, range) || (version === range && version !== resolved))
     fail(
       `${name} 已解析到 ${resolved}，与声明区间 "${specifier}" 不符：` +
         "要么 node_modules 与清单不同步，要么这条区间的语义超出了本脚本的支持面"
     );
-  return resolved;
+  return alias ? `npm:${alias[1]}@${resolved}` : resolved;
 };
 
 /** 选择器的一段（`name` 或 `name@range`）里的包名；作用域包的第一个 `@` 属于包名。 */
@@ -166,7 +169,7 @@ const manifestOf = (serverManifest, rootManifest) => {
 /**
  * npm 的调用方式。
  * Windows 上 `npm` 是 `npm.cmd` 垫片，不经 shell 就 spawn 不到它；
- * 经 npm/pnpm 的脚本入口调用时 `npm_execpath` 直接指向 npm-cli.js，那就用当前 node 起它，
+ * 只有 npm 的脚本入口才会把 `npm_execpath` 指向 npm-cli.js，不能误用 pnpm 的入口，
  * 既绕开垫片又保证「用的就是这个 node 旁边的那套 npm」。
  * 退回 shell 时只拼常量旗标、不拼任何路径（工作目录走 cwd），所以没有注入面，
  * 也不会踩 Node 的「args + shell」弃用警告。
@@ -181,7 +184,8 @@ const npmRun = (work, quiet) => {
     env: { ...process.env, npm_config_user_agent: "npm" },
   };
   const cli = process.env.npm_execpath;
-  if (cli && existsSync(cli)) return execFileSync(process.execPath, [cli, ...NPM_ARGS], options);
+  if (cli && basename(cli) === "npm-cli.js" && existsSync(cli))
+    return execFileSync(process.execPath, [cli, ...NPM_ARGS], options);
   if (process.platform === "win32")
     return execFileSync(`npm ${NPM_ARGS.join(" ")}`, [], { ...options, shell: true });
   return execFileSync("npm", NPM_ARGS, options);
@@ -204,9 +208,7 @@ const main = () => {
   const declared = Object.keys(serverManifest.dependencies ?? {});
   if (declared.length === 0) fail("Server/package.json 里没有 dependencies，产物没有意义");
 
-  const work = join(tmpdir(), `bakagame-npm-lock-${process.pid}`);
-  rmSync(work, { recursive: true, force: true });
-  mkdirSync(work, { recursive: true });
+  const work = mkdtempSync(join(tmpdir(), "bakagame-npm-lock-"));
   try {
     writeFileSync(join(work, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
     // 安装行为必须与生产一致：Server/.npmrc 里那条 legacy-peer-deps 就是为了让容器装得动。
