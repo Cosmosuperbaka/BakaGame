@@ -4,6 +4,12 @@ import { LRUCache } from "lru-cache";
 import { AppError } from "../domain/Errors";
 import { assertOutboundUrl, fetchWithGuardedRedirects } from "./OutboundGuard";
 type ImageFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+type ScheduleDeadline = (expire: () => void, ms: number) => () => void;
+
+const scheduleDeadline: ScheduleDeadline = (expire, ms) => {
+  const timer = setTimeout(expire, ms);
+  return () => clearTimeout(timer);
+};
 
 export class CEEImageHints {
   private readonly cache = new LRUCache<string, string>({
@@ -17,18 +23,21 @@ export class CEEImageHints {
   private readonly queue: PQueue;
   private readonly maxQueuedRequests: number;
   private readonly requestTimeoutMs: number;
+  private readonly scheduleDeadline: ScheduleDeadline;
   constructor(
     options: {
       fetcher?: ImageFetcher;
       maxConcurrentRequests?: number;
       maxQueuedRequests?: number;
       requestTimeoutMs?: number;
+      scheduleDeadline?: ScheduleDeadline;
     } = {}
   ) {
     this.fetcher = options.fetcher ?? fetch;
     this.queue = new PQueue({ concurrency: Math.max(1, options.maxConcurrentRequests ?? 2) });
     this.maxQueuedRequests = Math.max(1, options.maxQueuedRequests ?? 32);
     this.requestTimeoutMs = Math.max(1, options.requestTimeoutMs ?? 10_000);
+    this.scheduleDeadline = options.scheduleDeadline ?? scheduleDeadline;
   }
   async render(imageUrl: string, level: number): Promise<string> {
     const normalized = Math.max(0, Math.min(100, Math.floor(level)));
@@ -41,7 +50,7 @@ export class CEEImageHints {
       throw new AppError("IMAGE_UNAVAILABLE", "图片提示请求排队过多");
     const deadline = Date.now() + this.requestTimeoutMs;
     const controller = new AbortController();
-    const timer = setTimeout(
+    const cancelDeadline = this.scheduleDeadline(
       () => controller.abort(new AppError("IMAGE_UNAVAILABLE", "图片提示请求超时")),
       this.requestTimeoutMs
     );
@@ -59,7 +68,7 @@ export class CEEImageHints {
         throw new AppError("IMAGE_UNAVAILABLE", "暂时无法生成图片提示");
       })
       .finally(() => {
-        clearTimeout(timer);
+        cancelDeadline();
         this.inFlight.delete(key);
       });
     this.inFlight.set(key, result);

@@ -203,29 +203,49 @@ test("跨键共享有界下载解码队列，同键合并且队列饱和拒绝",
 
 test("挂起响应体截止会取消读取，释放槽位与在途项，恢复可重试", async () => {
   const png = await bitmap();
+  const reading = deferred();
+  const timers = new Map<() => void, number>();
   let calls = 0,
     canceled = false;
   const hints = new CEEImageHints({
     maxConcurrentRequests: 1,
-    requestTimeoutMs: 25,
+    requestTimeoutMs: 5_000,
+    scheduleDeadline: (expire, ms) => {
+      timers.set(expire, ms);
+      return () => timers.delete(expire);
+    },
     fetcher: async () => {
       if (++calls > 1) return new Response(png);
       return new Response(
-        new ReadableStream<Uint8Array>({
-          start() {},
-          cancel() {
-            canceled = true;
+        new ReadableStream<Uint8Array>(
+          {
+            pull() {
+              reading.resolve();
+            },
+            cancel() {
+              canceled = true;
+            },
           },
-        })
+          // 不预读，只有消费者真正挂在 read() 上才推进截止计时器。
+          { highWaterMark: 0 }
+        )
       );
     },
   });
-  await expect(hints.render("https://images.invalid/hung.png", 1)).rejects.toMatchObject({
+  const hung = hints.render("https://images.invalid/hung.png", 1);
+  await reading.promise;
+  expect([...timers.values()]).toEqual([5_000]);
+  const [expire] = timers.keys();
+  expire!();
+  await expect(hung).rejects.toMatchObject({
     code: "IMAGE_UNAVAILABLE",
+    message: "图片提示请求超时",
   });
   expect(canceled).toBe(true);
+  expect(timers.size).toBe(0);
   expect(
     (await hints.render("https://images.invalid/hung.png", 1)).startsWith("data:image/webp;base64,")
   ).toBe(true);
   expect(calls).toBe(2);
+  expect(timers.size).toBe(0);
 });
