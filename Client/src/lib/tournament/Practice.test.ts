@@ -24,18 +24,18 @@ describe("tournamentErrorMessage", () => {
     expect(
       tournamentErrorMessage({
         code: "PRACTICE_LIMIT",
-        message: "这个赛事的练习房已经开满了",
+        message: "这个赛事的训练房已经开满了",
       })
-    ).toBe("这个赛事的练习房已经开满了");
-    expect(tournamentErrorMessage({ code: "PRACTICE_LIMIT", message: "" })).toContain("练习房");
+    ).toBe("这个赛事的训练房已经开满了");
+    expect(tournamentErrorMessage({ code: "PRACTICE_LIMIT", message: "" })).toContain("训练房");
     expect(tournamentErrorMessage({ code: "SEAT_OCCUPIED", message: "" })).toBe(
       "这个席位已经有人了"
     );
     expect(tournamentErrorMessage({ code: "ALREADY_SEATED", message: "" })).toContain("离席");
     expect(tournamentErrorMessage({ code: "SEAT_CHANGED", message: "" })).toContain("换人");
-    expect(tournamentErrorMessage({ code: "MATCH_CHANGED", message: "" })).toContain("练习房");
+    expect(tournamentErrorMessage({ code: "MATCH_CHANGED", message: "" })).toContain("训练房");
     expect(tournamentErrorMessage({ code: "NODE_NOT_FOUND", message: "" })).toContain("赛程");
-    expect(tournamentErrorMessage({ code: "MATCH_NOT_OPEN", message: "" })).toContain("练习房");
+    expect(tournamentErrorMessage({ code: "MATCH_NOT_OPEN", message: "" })).toContain("训练房");
     expect(tournamentErrorMessage({ code: "SEAT_NOT_FOUND", message: "" })).toContain("席位");
     expect(tournamentErrorMessage({ code: "MATCH_NOT_FINISHED", message: "" })).toContain("打完");
     expect(tournamentErrorMessage({ code: "MATCH_NOT_PLAYED", message: "" })).toContain("回放");

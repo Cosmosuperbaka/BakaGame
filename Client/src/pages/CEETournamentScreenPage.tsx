@@ -310,7 +310,7 @@ export default function CEETournamentScreenPage() {
             {match.practice ? (
               <Badge variant="restricted" className="shrink-0 font-ui">
                 <FlaskConical aria-hidden="true" className="size-3.5" />
-                练习房 · 不计入赛事
+                训练房 · 不计入赛事
               </Badge>
             ) : null}
             <div className="ml-auto flex shrink-0 items-center">
@@ -335,14 +335,14 @@ export default function CEETournamentScreenPage() {
           }
         >
           {error?.code === "LOGIN_REQUIRED"
-            ? "请先登录后再打开练习房直播画面。"
-            : "找不到这场对局，或者需要先登录才能查看。如果是练习房链接，请先登录。"}
+            ? "请先登录后再打开训练房直播画面。"
+            : "找不到这场对局，或者需要先登录才能查看。如果是训练房链接，请先登录。"}
         </CEETournamentEmpty>
       ) : (
         <CEETournamentSync
           error={error}
           gone={gone}
-          goneText={wasPractice ? "这间练习房已经关闭或过期。" : "这场对局已经被主办方撤掉。"}
+          goneText={wasPractice ? "这间训练房已经关闭或过期。" : "这场对局已经被主办方撤掉。"}
           connectingText="正在打开直播画面"
           back={back}
           onRetry={retry}

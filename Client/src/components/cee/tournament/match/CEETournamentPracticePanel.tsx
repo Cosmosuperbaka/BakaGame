@@ -26,7 +26,7 @@ type RoomConfirm = "restart" | "close";
 
 const SEAT_ACTIONS: readonly PracticeSeatAction[] = ["sit", "leave", "clear", "bot"];
 
-/** 练习房控制条与席位区：开打前默认展开，开打后自动收成一条，不挤占作答与裁决区。 */
+/** 训练房控制条与席位区：开打前默认展开，开打后自动收成一条，不挤占作答与裁决区。 */
 export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatchView }) {
   const { practice } = match;
   const id = useId();
@@ -90,7 +90,7 @@ export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatc
       matchId: match.id,
     });
     if (failure) return failure;
-    useCEEStore.getState().showToast("练习房已关闭", "info");
+    useCEEStore.getState().showToast("训练房已关闭", "info");
     void navigate(tournamentPath(match.tournamentId, "home"), { replace: true });
     return null;
   };
@@ -101,7 +101,7 @@ export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatc
   const webSeated = match.seatId !== null && !isBakaClient();
   return (
     <section
-      aria-label="练习房"
+      aria-label="训练房"
       className="cee-practice overflow-hidden rounded-md border bg-panel"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 py-1.5 sm:px-3 sm:py-2">
@@ -188,7 +188,7 @@ export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatc
                 }}
               >
                 <X aria-hidden="true" />
-                关闭练习房
+                关闭训练房
               </Button>
             </>
           ) : null}
@@ -215,7 +215,7 @@ export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatc
         onOpenChange={(next) => !next && setAsking(null)}
         origin={origin}
         title="从头再来？"
-        description="会清空本间练习房的比分、作答记录、数据和回放，当前席位会保留。正在打的内容会被清掉。"
+        description="会清空本间训练房的比分、作答记录、数据和回放，当前席位会保留。正在打的内容会被清掉。"
         confirmLabel="从头再来"
         onConfirm={() =>
           confirm("cee.tournament.practiceRestart", {
@@ -228,9 +228,9 @@ export function CEETournamentPracticePanel({ match }: { match: CEETournamentMatc
         open={asking === "close"}
         onOpenChange={(next) => !next && setAsking(null)}
         origin={origin}
-        title="关闭练习房？"
+        title="关闭训练房？"
         description="关闭后房间会立即解散，正在里面的所有人都会退出，进度和回放不会保留。"
-        confirmLabel="关闭练习房"
+        confirmLabel="关闭训练房"
         onConfirm={closeRoom}
       />
     </section>

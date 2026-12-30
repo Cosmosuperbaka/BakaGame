@@ -400,7 +400,7 @@ export class CEETournamentPracticeRoom {
         manage: manage ?? false,
         switchRole,
       },
-      clientNotice: "练习房可以用网页作答，正式比赛须使用官方客户端。",
+      clientNotice: "训练房可以用网页作答，正式比赛须使用官方客户端。",
     };
   }
 }

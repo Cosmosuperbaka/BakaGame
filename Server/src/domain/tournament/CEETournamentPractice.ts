@@ -128,19 +128,19 @@ function customTemplate(setup: CEETournamentPracticeSetup): Template {
   const title = cleanCEETournamentMatchTitle(setup.title);
   const { sides, bestOf, pauseWithoutDirector } = setup;
   if (sides.reduce((total, side) => total + side.size, 0) > LIMITS.seatsPerMatch)
-    throw new AppError("INVALID_LINEUP", "练习房的总席位数超过上限");
+    throw new AppError("INVALID_LINEUP", "训练房的总席位数超过上限");
   if (sides.length > 2 && bestOf !== 1)
     throw new AppError("INVALID_SETTINGS", "多方混战只能打一局");
   const cuts = setup.cuts ?? [1];
   if (cuts.some((rank) => rank >= sides.length) || (sides.length === 2 && !cuts.includes(1)))
-    throw new AppError("INVALID_SETTINGS", "练习房的名次线与参赛方数量不符");
+    throw new AppError("INVALID_SETTINGS", "训练房的名次线与参赛方数量不符");
   const entrants = sides.map(({ name, headStart }, index) => ({
     id: `side${index + 1}`,
     name: cleanCEETournamentName(name, "参赛方名称", LIMITS.labelLength),
     ...(headStart ? { headStart } : {}),
   }));
   if (new Set(entrants.map(({ name }) => name)).size !== entrants.length)
-    throw new AppError("INVALID_NAME", "练习房的参赛方名称不能重复");
+    throw new AppError("INVALID_NAME", "训练房的参赛方名称不能重复");
   return {
     source: { nodeId: null, matchId: null, title, stageName: null, exhibition: false },
     frozen: {
@@ -238,7 +238,7 @@ export function snapshotCEETournamentPractice(
   const frozen = { ...template.frozen, rules: cleanCEETournamentRules(template.frozen.rules) };
   const seats = practiceLineup(template);
   if (seats.length > LIMITS.seatsPerMatch)
-    throw new AppError("INVALID_LINEUP", "练习房的总席位数超过上限");
+    throw new AppError("INVALID_LINEUP", "训练房的总席位数超过上限");
   const sides = frozen.entrants.map(({ id, name }) => ({
     name,
     memberIds: seats.filter((seat) => seat.entrantId === id).map((seat) => seat.memberId),

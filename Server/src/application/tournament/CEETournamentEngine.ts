@@ -431,12 +431,12 @@ export class CEETournamentEngine {
     for (const room of this.practices.values())
       if (room.closesAt <= now()) this.closePractice(room);
     if (this.roomsOf(parent).length >= LIMITS.practicesPerTournament)
-      throw new AppError("PRACTICE_LIMIT", "这个赛事的练习房已经开满了");
+      throw new AppError("PRACTICE_LIMIT", "这个赛事的训练房已经开满了");
     if (
       [...this.practices.values()].filter((room) => room.creatorId === accountId).length >=
       LIMITS.practicesPerAccount
     )
-      throw new AppError("PRACTICE_LIMIT", "你开的练习房已经到上限，请先关掉用不上的");
+      throw new AppError("PRACTICE_LIMIT", "你开的训练房已经到上限，请先关掉用不上的");
     const options = {
       now,
       random,

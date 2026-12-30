@@ -121,14 +121,14 @@ function MatchBadge({ match }: { match: CEETournamentMatchView | null }) {
     <span className="flex shrink-0 items-center gap-1.5">
       <Badge variant="restricted" className="shrink-0 font-ui">
         <FlaskConical aria-hidden="true" className="size-3" />
-        练习房
+        训练房
       </Badge>
       {dutyBadge}
     </span>
   );
 }
 
-/** 没登录打开练习房或仅成员场次链接时提示先登录。 */
+/** 没登录打开训练房或仅成员场次链接时提示先登录。 */
 function LoginGate({
   explicit,
   back,
@@ -151,8 +151,8 @@ function LoginGate({
       }
     >
       {explicit
-        ? "请先登录后再进入练习房。"
-        : "找不到这场对局，或者需要先登录才能查看。如果是练习房链接，请先登录。"}
+        ? "请先登录后再进入训练房。"
+        : "找不到这场对局，或者需要先登录才能查看。如果是训练房链接，请先登录。"}
     </CEETournamentEmpty>
   );
 }
@@ -203,7 +203,7 @@ export default function CEETournamentMatchPage() {
   } = useCEETournamentMatch(tournamentId, matchId);
   const [knownPractice, setKnownPractice] = useState<string | null>(null);
   if (match?.practice && knownPractice !== match.id) setKnownPractice(match.id);
-  // 一题已经开打才保护。暂停、恢复读秒、局间和断线保留的旧题都不是正在进行的作答；练习房不保护。
+  // 一题已经开打才保护。暂停、恢复读秒、局间和断线保留的旧题都不是正在进行的作答；训练房不保护。
   useCEESecureScreen(
     Boolean(
       live &&
@@ -226,7 +226,7 @@ export default function CEETournamentMatchPage() {
   const needsLogin =
     error?.code === "LOGIN_REQUIRED" ||
     (gone && error?.code === "MATCH_NOT_FOUND" && accountStatus === "guest");
-  const goneText = wasPractice ? "这间练习房已经关闭或过期。" : "这场对局已经被主办方撤掉。";
+  const goneText = wasPractice ? "这间训练房已经关闭或过期。" : "这场对局已经被主办方撤掉。";
   return (
     <CEETournamentShell
       path={tournamentMatchPath(tournamentId, matchId)}

@@ -208,7 +208,7 @@ it("打完的对局不会再变，断线了比分板也不说停住", () => {
   expect(screen.getByRole("region", { name: "比分" })).not.toHaveAttribute("data-lost");
 });
 
-it("练习房的直播画面在标题旁标明练习房与不计入赛事", () => {
+it("训练房的直播画面在标题旁标明训练房与不计入赛事", () => {
   const match = practiceMatchScene("director");
   presetCEE({ connected: true });
   presetCEETournament({ match: watched(match) });
@@ -222,10 +222,10 @@ it("练习房的直播画面在标题旁标明练习房与不计入赛事", () =
       </Routes>
     </MemoryRouter>
   );
-  expect(screen.getByText("练习房 · 不计入赛事")).toBeInTheDocument();
+  expect(screen.getByText("训练房 · 不计入赛事")).toBeInTheDocument();
 });
 
-it("练习房在直播画面打开期间被关闭时提示已关闭，并回到赛事页而不是死对局页", async () => {
+it("训练房在直播画面打开期间被关闭时提示已关闭，并回到赛事页而不是死对局页", async () => {
   const match = practiceMatchScene("director");
   presetAccount({ status: "signedIn", profile: STORY_PROFILE });
   presetCEE({ connected: true });
@@ -255,12 +255,12 @@ it("练习房在直播画面打开期间被关闭时提示已关闭，并回到�
       </Routes>
     </MemoryRouter>
   );
-  expect(screen.getByText("这间练习房已经关闭或过期。")).toBeInTheDocument();
+  expect(screen.getByText("这间训练房已经关闭或过期。")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "返回赛事" }));
   expect(await screen.findByText("赛事对阵图")).toBeInTheDocument();
 });
 
-it("练习房直播画面按单/多阶段与表演赛口径显示副标题，不重复阶段名", () => {
+it("训练房直播画面按单/多阶段与表演赛口径显示副标题，不重复阶段名", () => {
   const match = practiceMatchScene("director", {
     source: {
       nodeId: null,
@@ -342,7 +342,7 @@ it("导播大屏不展示任何对局聊天或私聊消息，防止泄密", () =
   expect(screen.queryByText("准备开题")).toBeNull();
 });
 
-it("练习房直播画面同样不展示任何对局聊天或私聊消息", () => {
+it("训练房直播画面同样不展示任何对局聊天或私聊消息", () => {
   const match = practiceMatchScene("director", {
     patch: {
       chat: {

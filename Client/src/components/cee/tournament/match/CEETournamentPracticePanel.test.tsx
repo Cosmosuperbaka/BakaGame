@@ -102,7 +102,7 @@ describe("席位与房间操作", () => {
     expect(screen.queryByRole("button", { name: "腾空" })).toBeNull();
     expect(screen.queryByRole("button", { name: "空位填满模拟选手" })).toBeNull();
     expect(screen.queryByRole("button", { name: "从头再来" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "关闭练习房" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "关闭训练房" })).toBeNull();
     expect(screen.getByRole("button", { name: "复制链接" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "离席" }));
@@ -171,7 +171,7 @@ describe("席位与房间操作", () => {
     ]);
   });
 
-  it("从头再来与关闭练习房都需要先确认，确认后发对应命令", async () => {
+  it("从头再来与关闭训练房都需要先确认，确认后发对应命令", async () => {
     const match = practiceMatchScene("referee", { manage: true });
     show(match);
     // 开打后席位默认收起，点一下可展开换人。
@@ -189,9 +189,9 @@ describe("席位与房间操作", () => {
     ]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    await userEvent.click(screen.getByRole("button", { name: "关闭练习房" }));
-    const closeDialog = within(await screen.findByRole("dialog", { name: "关闭练习房？" }));
-    await userEvent.click(closeDialog.getByRole("button", { name: "关闭练习房" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭训练房" }));
+    const closeDialog = within(await screen.findByRole("dialog", { name: "关闭训练房？" }));
+    await userEvent.click(closeDialog.getByRole("button", { name: "关闭训练房" }));
     expect(sent().at(-1)).toEqual([
       "cee.tournament.practiceClose",
       { tournamentId: match.tournamentId, matchId: match.id },
@@ -218,16 +218,16 @@ describe("席位与房间操作", () => {
     ]);
   });
 
-  it("关闭练习房失败时保留在当前页并在确认弹窗展示错误原因", async () => {
+  it("关闭训练房失败时保留在当前页并在确认弹窗展示错误原因", async () => {
     send.mockImplementationOnce(() =>
       rejectedProtocol({ code: "INTERNAL_ERROR", message: "关房失败，请稍后重试" })
     );
     const match = practiceMatchScene("referee", { manage: true });
     show(match);
 
-    await userEvent.click(screen.getByRole("button", { name: "关闭练习房" }));
-    const closeDialog = within(await screen.findByRole("dialog", { name: "关闭练习房？" }));
-    await userEvent.click(closeDialog.getByRole("button", { name: "关闭练习房" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭训练房" }));
+    const closeDialog = within(await screen.findByRole("dialog", { name: "关闭训练房？" }));
+    await userEvent.click(closeDialog.getByRole("button", { name: "关闭训练房" }));
 
     expect(await closeDialog.findByText("关房失败，请稍后重试")).toBeInTheDocument();
     expect(screen.queryByText("回到赛事主页")).toBeNull();

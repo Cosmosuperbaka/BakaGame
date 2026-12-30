@@ -48,7 +48,7 @@ export function CEETournamentReplayStage({
         load={load}
         solo
         page
-        title={log.match.practice ? `练习房 · ${baseTitle}` : baseTitle}
+        title={log.match.practice ? `训练房 · ${baseTitle}` : baseTitle}
         actions={
           <CEETournamentCopyLink
             path={tournamentReplayPath(log.match.tournamentId, log.match.id, number)}

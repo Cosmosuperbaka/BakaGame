@@ -13,30 +13,30 @@ import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
 import { isVacantSeat } from "./Live";
 import { matchName, type MatchName } from "./Locate";
 
-// ==================== 练习房纯派生与错误文案 ====================
+// ==================== 训练房纯派生与错误文案 ====================
 
 type PracticeSource = CEETournamentPayload<"cee.tournament.practiceCreate">["source"];
 
-/** 赛事与练习房命令的错误码兜底文案；服务端已带具体中文说明时保留原句，不覆盖细化原因。 */
+/** 赛事与训练房命令的错误码兜底文案；服务端已带具体中文说明时保留原句，不覆盖细化原因。 */
 const TOURNAMENT_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   LOGIN_REQUIRED: "请先登录后再操作",
   FORBIDDEN: "当前身份没有权限执行这项操作",
   AGENTS_NOT_ALLOWED: "赛事不支持 Agent 进入",
-  PRACTICE_LIMIT: "练习房数量已达上限，请先关闭用不上的练习房",
+  PRACTICE_LIMIT: "训练房数量已达上限，请先关闭用不上的训练房",
   NODE_NOT_FOUND: "赛程已经变化，请重新选择要模拟的场次",
-  MATCH_NOT_FOUND: "对局或练习房不存在，或者你没有观看权限",
-  MATCH_NOT_OPEN: "请先进入这间练习房",
+  MATCH_NOT_FOUND: "对局或训练房不存在，或者你没有观看权限",
+  MATCH_NOT_OPEN: "请先进入这间训练房",
   SEAT_NOT_FOUND: "这个席位不存在",
   SEAT_OCCUPIED: "这个席位已经有人了",
   ALREADY_SEATED: "你已经坐在别的席位，请先离席",
   SEAT_CHANGED: "这个席位已经换人了",
-  MATCH_CHANGED: "练习房状态已变化，请确认后再试",
+  MATCH_CHANGED: "训练房状态已变化，请确认后再试",
   MATCH_NOT_FINISHED: "这场还没打完，打完才能看",
   MATCH_NOT_PLAYED: "这场没有开过题，没有可看的回放",
 };
 
 /**
- * 把赛事/练习房命令的失败转成玩家看得懂的中文一句：
+ * 把赛事/训练房命令的失败转成玩家看得懂的中文一句：
  * - 不走房间反作弊的 LOGIN_REQUIRED 文案（那一句写着「创建、加入或旁观该房间」）；
  * - 保留服务端给出的细分中文原因（如赛事上限 vs 个人上限），服务端没给时按错误码兜底。
  */
@@ -53,7 +53,7 @@ export function tournamentErrorMessage(error: unknown): string {
   return "操作失败，请重试";
 }
 
-/** 统一上报赛事/练习房命令失败：弹中文提示，需要登录时顺带打开登录弹窗。 */
+/** 统一上报赛事/训练房命令失败：弹中文提示，需要登录时顺带打开登录弹窗。 */
 export function reportTournamentError(error: unknown): void {
   const store = useCEEStore.getState();
   store.showToast(tournamentErrorMessage(error), "error");
@@ -85,7 +85,7 @@ export function practiceSourceName(
   return { title, tag: [name.tag, "表演赛"].filter(Boolean).join(" · ") };
 }
 
-/** 练习房列表卡片上的一句进度说明。 */
+/** 训练房列表卡片上的一句进度说明。 */
 export function practiceStatusText({
   status,
   game,

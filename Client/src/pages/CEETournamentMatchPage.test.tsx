@@ -170,7 +170,7 @@ describe("进不去与被撤掉", () => {
   });
 });
 
-describe("练习房与正式对局隔离", () => {
+describe("训练房与正式对局隔离", () => {
   it("未排期的总决赛与赛程弹窗同名，阶段只在页首标签出现一次", () => {
     const { source } = practiceEntries()[0]!;
     expect(source.matchId).toBeNull();
@@ -183,16 +183,16 @@ describe("练习房与正式对局隔离", () => {
     expect(banner.textContent?.match(/淘汰赛/g)).toHaveLength(1);
   });
 
-  it("正式对局不出现任何练习房控件与标识", () => {
+  it("正式对局不出现任何训练房控件与标识", () => {
     open("referee");
-    expect(screen.queryByRole("region", { name: "练习房" })).toBeNull();
-    expect(screen.queryByText("练习房")).toBeNull();
+    expect(screen.queryByRole("region", { name: "训练房" })).toBeNull();
+    expect(screen.queryByText("训练房")).toBeNull();
     expect(screen.queryByText("不计入赛事")).toBeNull();
     expect(screen.queryByRole("button", { name: "从头再来" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "关闭练习房" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "关闭训练房" })).toBeNull();
   });
 
-  it("练习房在页首标明练习房与不计入赛事，坐下后不开启防截屏、不弹客户端拦截，并显示网页提示", () => {
+  it("训练房在页首标明训练房与不计入赛事，坐下后不开启防截屏、不弹客户端拦截，并显示网页提示", () => {
     const match = practiceMatchScene("player", {
       manage: true,
       patch: { clientIssue: "required" },
@@ -211,16 +211,16 @@ describe("练习房与正式对局隔离", () => {
         </MemoryRouter>
       </TooltipProvider>
     );
-    expect(screen.getByRole("banner")).toHaveTextContent("练习房");
+    expect(screen.getByRole("banner")).toHaveTextContent("训练房");
     expect(screen.getByRole("banner")).toHaveTextContent("不计入赛事");
-    expect(screen.getByRole("region", { name: "练习房" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "训练房" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "我方的猜测" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "要用客户端作答" })).toBeNull();
     expect(screen.getByText(match.practice!.clientNotice)).toBeInTheDocument();
     expect(secure).toHaveBeenLastCalledWith(false);
   });
 
-  it("练习房被关闭或过期时提示练习房已关闭，不写成被主办方撤掉", () => {
+  it("训练房被关闭或过期时提示训练房已关闭，不写成被主办方撤掉", () => {
     const match = practiceMatchScene("referee", { manage: true });
     presetAccount({ status: "signedIn", profile: STORY_PROFILE });
     presetCEETournament({ match: watched(match) });
@@ -249,9 +249,9 @@ describe("练习房与正式对局隔离", () => {
         </MemoryRouter>
       </TooltipProvider>
     );
-    expect(screen.getByText("这间练习房已经关闭或过期。")).toBeInTheDocument();
+    expect(screen.getByText("这间训练房已经关闭或过期。")).toBeInTheDocument();
     expect(screen.queryByText(/主办方撤掉/)).toBeNull();
-    expect(screen.queryByRole("region", { name: "练习房" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "训练房" })).toBeNull();
     expect(screen.queryByRole("region", { name: "对局聊天" })).toBeNull();
   });
 
@@ -272,7 +272,7 @@ describe("练习房与正式对局隔离", () => {
     expect(promptLogin).toHaveBeenCalledOnce();
   });
 
-  it("练习房打完后可看本场数据与回放，并隐藏换裁判与导播", async () => {
+  it("训练房打完后可看本场数据与回放，并隐藏换裁判与导播", async () => {
     const match = practiceMatchScene("finished", {
       manage: true,
       patch: { duties: ["referee", "director"] },

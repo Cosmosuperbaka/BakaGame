@@ -472,7 +472,7 @@ export function practiceMatchScene(
     switchRole = false,
     occupants,
     status,
-    clientNotice = "练习房可以用网页作答，正式比赛须使用官方客户端。",
+    clientNotice = "训练房可以用网页作答，正式比赛须使用官方客户端。",
     patch = {},
   }: PracticeSceneOptions = {},
   now = Date.now()

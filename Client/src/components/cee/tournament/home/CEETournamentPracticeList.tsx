@@ -20,7 +20,7 @@ function PracticeCard({ entry }: { entry: CEETournamentPracticeEntry }) {
   const playing = entry.status === "playing";
   const paused = entry.status === "paused";
   const label = [
-    "练习房",
+    "训练房",
     name.tag,
     name.title,
     status,
@@ -64,13 +64,13 @@ function PracticeCard({ entry }: { entry: CEETournamentPracticeEntry }) {
   );
 }
 
-/** 赛事页上正在开着的练习房列表：只给名单里的人看，没有房间时不占地方。 */
+/** 赛事页上正在开着的训练房列表：只给名单里的人看，没有房间时不占地方。 */
 export function CEETournamentPracticeList() {
   const { self } = useCEETournamentScope();
   const practices = self?.practices ?? [];
   if (!practices.length) return null;
   return (
-    <CEETournamentSection title="练习房" hint={`${practices.length} 间 · 不计入赛事`}>
+    <CEETournamentSection title="训练房" hint={`${practices.length} 间 · 不计入赛事`}>
       <ul className="cee-matches grid gap-3">
         {practices.map((entry) => (
           <li key={entry.matchId}>

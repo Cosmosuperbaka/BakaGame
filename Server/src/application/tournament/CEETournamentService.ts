@@ -891,7 +891,7 @@ export class CEETournamentService {
         accessCEETournament(record, ceeTournamentVisitorOf(watch))
       )
     )
-      throw new AppError("FORBIDDEN", "只有赛事管理员和裁判可以开练习房");
+      throw new AppError("FORBIDDEN", "只有赛事管理员和裁判可以开训练房");
     return parent;
   }
 
@@ -900,7 +900,7 @@ export class CEETournamentService {
     await this.identify(watch, 0);
     requireIdentity(watch);
     if (!open?.practice || open !== watch.match || open.matchId !== matchId)
-      throw new AppError("MATCH_NOT_OPEN", "请先进入这间练习房");
+      throw new AppError("MATCH_NOT_OPEN", "请先进入这间训练房");
     return this.requirePractice(watch, open);
   }
 
@@ -922,7 +922,7 @@ export class CEETournamentService {
     requireIdentity(watch);
     const room = this.requirePractice(watch, target);
     if (!room.canManage(ceeTournamentVisitorOf(watch)))
-      throw new AppError("FORBIDDEN", "只有开房的人、管理员或裁判可以管理练习房");
+      throw new AppError("FORBIDDEN", "只有开房的人、管理员或裁判可以管理训练房");
     return room;
   }
 
@@ -995,7 +995,7 @@ export class CEETournamentService {
         return;
       }
       if (this.requirePractice(watch, payload).runtime !== runtime)
-        throw new AppError("MATCH_CHANGED", "练习房已经从头再来");
+        throw new AppError("MATCH_CHANGED", "训练房已经从头再来");
     };
     checkRoom();
     const replay = await (runtime.practice?.replays ?? this.replays).open(runtime, match, () =>
