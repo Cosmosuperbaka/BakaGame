@@ -50,8 +50,10 @@ function usePointerIdle(): boolean {
       timer = window.setTimeout(() => setIdle(true), IDLE_MS);
     };
     window.addEventListener("pointermove", wake);
+    window.addEventListener("pointerdown", wake);
     return () => {
       window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
       window.clearTimeout(timer);
     };
   }, []);
@@ -65,7 +67,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-/** 动一动鼠标才出来的操作：切换视角、开关 X 光与退出。按 X 键开关 X 光，按 V 键切换视角。 */
+/** 移动鼠标或轻触画面唤醒操作。按 X 键开关 X 光，按 V 键切换视角。 */
 function Controls({
   match,
   live,

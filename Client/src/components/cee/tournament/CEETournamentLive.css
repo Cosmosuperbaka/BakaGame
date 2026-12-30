@@ -513,7 +513,7 @@ html:has(.cee-screen) {
   grid-template-columns: 27rem minmax(0, 1fr);
 }
 
-/* 操作只在动鼠标或键盘走到时出来，停下就收起，不占画面。 */
+/* 操作在移动鼠标、轻触画面或键盘走到时出现，收起时不能误触。 */
 .cee-screen-controls {
   position: absolute;
   inset-block-start: 1rem;
@@ -531,6 +531,7 @@ html:has(.cee-screen) {
 
 .cee-screen-controls[data-idle]:not(:focus-within) {
   opacity: 0;
+  pointer-events: none;
 }
 
 .cee-screen:has(.cee-screen-controls[data-idle]:not(:focus-within)) {

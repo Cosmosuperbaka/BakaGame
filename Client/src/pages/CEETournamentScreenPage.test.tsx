@@ -1,8 +1,9 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { StateWatchView } from "@/lib/StateWatch";
 import { tournamentMatchPath, tournamentPath, tournamentScreenPath } from "@/lib/tournament/Labels";
 import { stubMatchMedia } from "@/test/MatchMedia";
@@ -108,6 +109,27 @@ it("导播按 X 键开 X 光，不用把鼠标移进画面", async () => {
   open("director");
   await userEvent.keyboard("x");
   expect(xray().map(([, payload]) => payload)).toEqual([{ on: true }]);
+});
+
+it("直播操作隐藏时不能被点中，触屏按下即可唤醒，再点开关才切换 X 光", async () => {
+  const style = document.createElement("style");
+  style.textContent = readFileSync("src/components/cee/tournament/CEETournamentLive.css", "utf8");
+  document.head.append(style);
+  onTestFinished(() => style.remove());
+  open("director");
+  const toggle = screen.getByRole("switch");
+  const exit = screen.getByRole("button", { name: "退出直播画面" });
+  expect(getComputedStyle(toggle).pointerEvents).toBe("none");
+  expect(getComputedStyle(exit).pointerEvents).toBe("none");
+  act(() => toggle.focus());
+  expect(getComputedStyle(toggle).pointerEvents).toBe("auto");
+  act(() => toggle.blur());
+  expect(getComputedStyle(toggle).pointerEvents).toBe("none");
+  fireEvent.pointerDown(document.body, { pointerType: "touch", pointerId: 1 });
+  expect(getComputedStyle(toggle).pointerEvents).toBe("auto");
+  expect(xray()).toEqual([]);
+  await userEvent.click(toggle);
+  expect(xray()).toHaveLength(1);
 });
 
 it("断线、重开在途或失败时，导播的开关和快捷键都不能改 X 光，恢复全量后可以", async () => {
