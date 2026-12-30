@@ -268,7 +268,7 @@ function useFlowPan(scrollerRef: RefObject<HTMLDivElement | null>) {
     active: boolean;
   } | null>(null);
 
-  const end = (target: HTMLDivElement, pointerId: number) => {
+  const end = ({ currentTarget: target, pointerId }: PointerEvent<HTMLDivElement>) => {
     if (!drag.current || drag.current.pointerId !== pointerId) return;
     if (drag.current.active) {
       target.removeAttribute("data-panning");
@@ -294,6 +294,8 @@ function useFlowPan(scrollerRef: RefObject<HTMLDivElement | null>) {
     onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
       const current = drag.current;
       if (!current || current.pointerId !== event.pointerId) return;
+      // 越过横向阈值之前还没捕获鼠标，可能已经在图外松开了主键。
+      if ((event.buttons & 1) === 0) return end(event);
       const delta = event.clientX - current.startX;
       if (!current.active) {
         if (Math.abs(delta) < DRAG_THRESHOLD) return;
@@ -303,9 +305,9 @@ function useFlowPan(scrollerRef: RefObject<HTMLDivElement | null>) {
       }
       event.currentTarget.scrollLeft = current.startScroll - delta;
     },
-    onPointerUp: (event: PointerEvent<HTMLDivElement>) => end(event.currentTarget, event.pointerId),
-    onPointerCancel: (event: PointerEvent<HTMLDivElement>) =>
-      end(event.currentTarget, event.pointerId),
+    onPointerUp: end,
+    onPointerCancel: end,
+    onLostPointerCapture: end,
   };
 }
 

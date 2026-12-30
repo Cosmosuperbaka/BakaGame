@@ -54,6 +54,31 @@ function renderBracket(
 }
 
 describe("CEETournamentFlowBoard", () => {
+  it("按下后移到图外松手，再移回不会误拖；丢失捕获后也停止平移", () => {
+    renderBracket("unplaced");
+    const board = screen.getByRole("region", { name: "完整对阵流程图" });
+    Object.defineProperties(board, { scrollWidth: { value: 960 }, clientWidth: { value: 360 } });
+    const mouse = { pointerType: "mouse", pointerId: 1, button: 0 };
+    const start = { ...mouse, buttons: 1, clientX: 160 };
+    const drag = { ...mouse, buttons: 1, clientX: 100 };
+
+    // 垂直移出时尚未越过横向拖动阈值，图板没有捕获这次松手。
+    fireEvent.pointerDown(board, start);
+    fireEvent.pointerUp(document.body, { ...start, buttons: 0 });
+    fireEvent.pointerMove(board, { ...drag, buttons: 0 });
+    expect(board.scrollLeft).toBe(0);
+    expect(board).not.toHaveAttribute("data-panning");
+
+    fireEvent.pointerDown(board, start);
+    fireEvent.pointerMove(board, drag);
+    expect(board.scrollLeft).toBe(60);
+    expect(board).toHaveAttribute("data-panning");
+    fireEvent.lostPointerCapture(board, drag);
+    expect(board).not.toHaveAttribute("data-panning");
+    fireEvent.pointerMove(board, { ...drag, clientX: 40 });
+    expect(board.scrollLeft).toBe(60);
+  });
+
   it("五阶段未开打时完整展示所有阶段、场次卡、席位来源与跨阶段晋级标签", () => {
     renderBracket("unplaced");
     const flowRoot = screen.getByRole("region", { name: "完整对阵流程图" });
