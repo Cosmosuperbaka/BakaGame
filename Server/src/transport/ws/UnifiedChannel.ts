@@ -36,6 +36,11 @@ import {
 } from "./Handshake";
 import type { createSiteChannel } from "./SiteChannel";
 
+interface UnifiedConnectionData {
+  registeredGames?: Set<GameId>;
+  socketClosed?: boolean;
+}
+
 export interface UnifiedSocketDependencies {
   env: AppEnv;
   logger: EventLogger;
@@ -75,7 +80,7 @@ export const createUnifiedSocketHandlers = ({
    * 一条永远不订阅、不进房的影子记录。登记只发生在该游戏的第一条命令到来时。
    */
   const ensureGameConnection = (ws: GameSocketLike, game: GameId): void => {
-    const data = ws.data as { registeredGames?: Set<GameId> };
+    const data = ws.data as UnifiedConnectionData;
     const registered = (data.registeredGames ??= new Set<GameId>());
     if (registered.has(game)) return;
     registered.add(game);
@@ -109,16 +114,22 @@ export const createUnifiedSocketHandlers = ({
    * 与另外两款游戏的字段判成非法。错误回包沿用旧入口的形状（同上，带 traceId）。
    */
   const handleUnifiedMessage = async (ws: GameSocketLike, incoming: unknown): Promise<void> => {
+    const data = ws.data as UnifiedConnectionData;
+    if (data.socketClosed) return;
     const identity = salvageMessageIdentity(incoming);
-    const respondError = (code: string, text: string) =>
+    const respondError = (code: string, text: string) => {
+      if (data.socketClosed) return;
       sendPacket(
         ws,
         createErrorPacket(identity?.id ?? "unknown", code, text, undefined, identity?.traceId)
       );
+    };
     try {
       if (!isRecord(incoming) || typeof incoming.type !== "string")
         throw new AppError("INVALID_MESSAGE", "消息必须为 JSON 对象");
       if (await handleTabSessionCommand(ws, incoming)) return;
+      // 即使不是身份命令，await 也会让出执行权。关闭钩子清理后不得再订阅或登记游戏。
+      if (data.socketClosed) return;
       if (handleSiteCommand(ws, incoming)) return;
       const game = gameOfMessage(incoming);
       ensureGameConnection(ws, game);
@@ -150,16 +161,16 @@ export const createUnifiedSocketHandlers = ({
     },
     message: (ws: GameSocketLike, incoming: unknown) => handleUnifiedMessage(ws, incoming),
     close: async (ws: GameSocketLike) => {
+      const data = ws.data as UnifiedConnectionData;
+      data.socketClosed = true;
       releaseHandshakeLease(ws);
-      (ws.data as { socketClosed?: boolean }).socketClosed = true;
       const connectionId = connectionIdOf(ws);
       if (!connectionId) return;
       tabSessions.release(connectionId);
       sitePresence.unsubscribe(connectionId);
       // 配对码随连接作废；已接管的租约按身份记账，等同一身份回来，超时才结束。
       sitePages.dropConnection(connectionId);
-      const registered = (ws.data as { registeredGames?: Set<GameId> }).registeredGames;
-      for (const game of registered ?? []) {
+      for (const game of data.registeredGames ?? []) {
         try {
           await endpoints[game].service.unregisterConnection(connectionId);
         } catch (error) {
