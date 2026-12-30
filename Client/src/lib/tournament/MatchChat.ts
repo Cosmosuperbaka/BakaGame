@@ -35,11 +35,6 @@ export const CHAT_ROLE_LABEL: Record<CEETournamentChatMessage["role"], string> =
   director: "导播",
 };
 
-export const CHAT_CHANNEL_LABEL: Record<TournamentChatChannel, string> = {
-  team: "队内频道",
-  all: "全场频道",
-};
-
 export const EMPTY_CHAT_DRAFT: TournamentChatDraft = {
   text: "",
   composedChannel: null,
