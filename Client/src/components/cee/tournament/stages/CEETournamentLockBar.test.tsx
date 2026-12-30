@@ -1,5 +1,5 @@
 import { manage, send, sent } from "@/test/TournamentManageKit";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type {
@@ -8,6 +8,7 @@ import type {
   CEETournamentView,
 } from "@bakagame/shared";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
+import { deferred } from "@/test/Deferred";
 
 const bar = () => within(screen.getByRole("group", { name: "锁定赛制" }));
 const button = (name: string) => bar().getByRole("button", { name });
@@ -81,6 +82,9 @@ describe("站点管理员强行修改", () => {
     expect(listed.map(({ textContent }) => textContent)).toEqual([
       expect.stringContaining(match!.title),
     ]);
+    // 弹窗中的撤销快捷键不能偷偷更换正在确认的草稿。
+    await userEvent.keyboard("{Control>}z{/Control}");
+    expect(screen.getByDisplayValue("小组赛 B 组")).toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "强行保存" }));
     const saves = sent("cee.tournament.stages") as {
       force?: true;
@@ -89,6 +93,45 @@ describe("站点管理员强行修改", () => {
     expect(saves.map(({ force }) => force)).toEqual([undefined, true]);
     expect(saves[1]!.stages.map(({ name }) => name)).toContain("小组赛 B 组");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("等待作废清单时继续修改，旧清单不能确认新草稿，重新保存才展示新的清单", async () => {
+    const view = await manage("groups", "format", undefined, asAdmin);
+    await userEvent.click(button("强行修改"));
+    await appear("不改了");
+    await userEvent.click(screen.getByRole("button", { name: "新阶段" }));
+    const name = await screen.findByDisplayValue("正赛");
+    const save = screen.getByRole("button", { name: "保存赛制" });
+    const first = deferred();
+    send.mockReturnValueOnce(first.promise);
+    await userEvent.click(save);
+    expect(save).toBeDisabled();
+    await userEvent.type(name, "第二版");
+    await act(async () => {
+      first.reject({
+        code: "FORCE_REQUIRED",
+        message: "赛制已经锁定",
+        details: { draws: [], matchIds: [view.matches[0]!.id] },
+      });
+    });
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(screen.queryByRole("dialog", { name: "强行改动赛制？" })).toBeNull();
+    expect(name).toHaveValue("正赛第二版");
+    send.mockImplementationOnce(() =>
+      rejectedProtocol({
+        code: "FORCE_REQUIRED",
+        message: "赛制已经锁定",
+        details: { draws: [], matchIds: [] },
+      })
+    );
+    await userEvent.click(save);
+    const dialog = within(await screen.findByRole("dialog", { name: "强行改动赛制？" }));
+    expect(dialog.queryByRole("list")).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "强行保存" }));
+    const saves = sent("cee.tournament.stages");
+    expect(saves.map(({ force }) => force)).toEqual([undefined, undefined, true]);
+    expect(saves[2].stages).toEqual(saves[1].stages);
+    expect(saves[2].stages.at(-1).name).toBe("正赛第二版");
   });
 
   it("没有别的要作废，也再问一次；不改就什么都没发", async () => {

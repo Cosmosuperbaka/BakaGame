@@ -14,10 +14,13 @@ const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   target.matches("textarea, [contenteditable], input:not([type=radio], [type=checkbox])");
 
-function useUndoKeys({ undo, redo }: Steps) {
+function useUndoKeys({ undo, redo }: Steps, confirming: boolean) {
   useEffect(() => {
+    // 确认放弃或强行保存时，窗口级快捷键不能改动弹窗背后的草稿。
+    if (confirming) return;
     const handle = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || typing(event.target)) return;
+      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || typing(event.target))
+        return;
       const key = event.key.toLowerCase();
       const again = key === "y" || (key === "z" && event.shiftKey);
       if (key !== "z" && !again) return;
@@ -26,7 +29,7 @@ function useUndoKeys({ undo, redo }: Steps) {
     };
     addEventListener("keydown", handle);
     return () => removeEventListener("keydown", handle);
-  }, [undo, redo]);
+  }, [confirming, undo, redo]);
 }
 
 function StepButton({
@@ -74,7 +77,7 @@ export function CEETournamentDraftBar({
 }) {
   const [confirming, setConfirming] = useState(false);
   const { origin, capture } = useOriginTracker();
-  useUndoKeys({ undo, redo });
+  useUndoKeys({ undo, redo }, confirming || form.loss !== null);
   return (
     <div className="cee-toolbar sticky top-0 z-sticky flex flex-wrap items-center gap-x-1 gap-y-2 border-b py-2">
       <StepButton label="撤销" run={undo}>

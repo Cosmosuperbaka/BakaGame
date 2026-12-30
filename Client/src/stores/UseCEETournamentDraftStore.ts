@@ -35,6 +35,10 @@ export interface CEETournamentDraftBasis {
 }
 export interface CEETournamentStoredDraft extends CEETournamentDraftBasis {
   list: readonly CEETournamentDraftStep[];
+  /** 在途请求只属于发出时的草稿。期间可以续写，放弃或换账号后回执不再生效。 */
+  saving?: CEETournamentDraftStep;
+  /** 请求预览作废清单时看到的版本与提交内容。编辑、撤销、重做或换版本都会作废。 */
+  preview?: { latest: number; revision: number; stages: string };
   /** 正停在第几步。 */
   at: number;
   /** 与已经存着的不一样，丢了可惜。 */

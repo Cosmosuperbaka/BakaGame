@@ -7,8 +7,10 @@ import {
   useCEETournamentDraftStore,
   type CEETournamentDraftBasis,
   type CEETournamentDraftPart,
+  type CEETournamentStoredDraft,
 } from "@/stores/UseCEETournamentDraftStore";
 import { useCEETournamentForm, type CEETournamentForm } from "./UseCEETournamentForm";
+import { useTabShown } from "./UseTabShown";
 
 /** 能退回去的步数。 */
 const STEPS = 100;
@@ -30,13 +32,26 @@ export interface CEETournamentDraft<T> {
 }
 
 /** 推送带来新的一号以后，草稿算是照着哪一份改的。 */
-function basisOf(draft: CEETournamentDraftBasis, saved: string, latest: number) {
+function basisOf(
+  draft: CEETournamentDraftBasis,
+  saved: string,
+  latest: number,
+  sawConflict: boolean
+) {
   const { base, revision, stored, refused } = draft;
-  // 几张表共用一个修订号：这张表的内容没变，就只是别的表动过，跟上就行。存好以后又接着改的、
-  // 被拒后看过说明的，往后也算照着新的这一份。其余的停在原来那一号，交上去由服务端拦下。
-  return latest !== revision && (saved === base || stored !== null || refused)
-    ? { base: saved, revision: latest, stored: null, refused: false }
-    : { base, revision, stored, refused };
+  if (latest <= revision) return draft;
+  if (stored) {
+    // 整表成功只写下一号，服务端可能规范化内容。跳过这一号时，不能把别人的修改算作自己的。
+    const accepted = JSON.stringify(stored.value);
+    if (latest > revision + 1 && saved !== accepted)
+      return { base: accepted, revision: revision + 1, stored: null, refused: false };
+  } else if (saved !== base && !(refused && sawConflict)) return draft;
+  return { base: saved, revision: latest, stored: null, refused: false };
+}
+
+function forgetPreview(key: string, preview: CEETournamentStoredDraft["preview"]) {
+  const { drafts, patch } = useCEETournamentDraftStore.getState();
+  if (preview && drafts[key]?.preview === preview) patch(key, { preview: undefined });
 }
 
 /**
@@ -59,26 +74,46 @@ export function useCEETournamentDraft<T>(
     kept !== undefined &&
     kept.stored !== null &&
     kept.stored === kept.list[kept.at] &&
-    latest !== kept.revision;
+    latest > kept.revision;
   const draft = settled ? undefined : kept;
-  const { base, revision, stored, refused } = basisOf(
-    draft ?? { base: savedText, revision: latest, stored: null, refused: false },
-    savedText,
-    latest
-  );
+  const step = draft?.list[draft.at];
+  const shown = useTabShown();
+  const { submit, ...form } = useCEETournamentForm(undefined, (code) => {
+    if (
+      code === "TOURNAMENT_CHANGED" &&
+      step &&
+      useCEETournamentDraftStore.getState().drafts[key]?.saving === step
+    )
+      patch(key, { refused: true });
+  });
+  // 推送先于回执时，仍按实际发出的版本认领这次保存。只有本页看到冲突说明后才能接受新版本。
+  const { base, revision, stored, refused } = !draft
+    ? { base: savedText, revision: latest, stored: null, refused: false }
+    : draft.saving
+      ? draft
+      : basisOf(draft, savedText, latest, shown && form.error !== null);
+  const preview =
+    draft?.preview?.latest === latest && draft.preview.revision === revision
+      ? draft.preview
+      : undefined;
+  const loss = preview && !draft?.saving ? form.loss : null;
+  // 离开页面仍然保留草稿，只有看过清单的那次会话可以确认。
+  useEffect(() => () => forgetPreview(key, preview), [key, preview]);
   const value = draft ? (draft.list[draft.at]!.value as T) : saved;
   const dirty =
     draft !== undefined &&
-    JSON.stringify(value) !== (stored ? JSON.stringify(stored.value) : savedText);
+    (!!draft.saving ||
+      JSON.stringify(value) !== (stored ? JSON.stringify(stored.value) : savedText));
   useEffect(() => {
+    if (!kept || useCEETournamentDraftStore.getState().drafts[key] !== kept) return;
     if (settled) drop(key);
-    else patch(key, { base, revision, stored, refused, dirty });
-  }, [key, settled, base, revision, stored, refused, dirty, drop, patch]);
-  const { submit, ...form } = useCEETournamentForm(undefined, (code) => {
-    // 别处先改过。
-    if (code === "TOURNAMENT_CHANGED") patch(key, { refused: true });
-  });
-  const go = (at: number) => () => patch(key, { at });
+    else if (kept.revision !== revision || kept.dirty !== dirty || kept.preview !== preview)
+      patch(key, { base, revision, stored, refused, dirty, preview });
+  }, [key, kept, settled, base, revision, stored, refused, dirty, preview, drop, patch]);
+  const go = (at: number) => () => {
+    form.reset();
+    patch(key, { at, preview: undefined });
+  };
   return {
     value,
     dirty,
@@ -90,7 +125,7 @@ export function useCEETournamentDraft<T>(
       const before = list.slice(0, continuing ? at : at + 1);
       const steps = [...before, { value: next, merge }].slice(-STEPS);
       const basis = current ?? { base, revision, stored, refused };
-      put(key, { ...basis, list: steps, at: steps.length - 1, dirty: true });
+      put(key, { ...basis, list: steps, at: steps.length - 1, dirty: true, preview: undefined });
     },
     undo: draft && draft.at > 0 ? go(draft.at - 1) : null,
     redo: draft && draft.at < draft.list.length - 1 ? go(draft.at + 1) : null,
@@ -100,10 +135,46 @@ export function useCEETournamentDraft<T>(
     },
     form: {
       ...form,
+      busy: form.busy || !!draft?.saving,
+      loss,
+      reset: () => {
+        form.reset();
+        forgetPreview(key, preview);
+      },
       submit: async (type, payload) => {
         const sent = useCEETournamentDraftStore.getState().drafts[key];
+        if (
+          !sent ||
+          sent.saving ||
+          !step ||
+          sent.list[sent.at] !== step ||
+          sent.revision !== revision
+        )
+          return;
+        const request =
+          type === "cee.tournament.stages" && "stages" in payload
+            ? { latest, revision, stages: JSON.stringify(payload.stages) }
+            : undefined;
+        if (
+          "force" in payload &&
+          payload.force &&
+          (!loss ||
+            !request ||
+            !preview ||
+            sent.preview !== preview ||
+            preview.stages !== request.stages ||
+            payload.tournamentId !== tournamentId ||
+            !("revision" in payload) ||
+            payload.revision !== revision)
+        )
+          return;
+        patch(key, { saving: step, preview: request, refused: false });
         const done = await submit(type, payload);
-        if (done && sent) patch(key, { stored: sent.list[sent.at]! });
+        if (useCEETournamentDraftStore.getState().drafts[key]?.saving !== step) {
+          form.reset();
+          return;
+        }
+        patch(key, { saving: undefined, ...(done && { stored: step, preview: undefined }) });
         return done;
       },
     },

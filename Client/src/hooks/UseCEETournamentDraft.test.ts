@@ -4,6 +4,7 @@ import { useAccountStore } from "@/stores/UseAccountStore";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentDraftStore } from "@/stores/UseCEETournamentDraftStore";
 import { STORY_PROFILE } from "@/stories/fixtures/Account";
+import { deferred } from "@/test/Deferred";
 import { useCEETournamentDraft, useCEETournamentDraftNotice } from "./UseCEETournamentDraft";
 
 const send = vi.hoisted(() => vi.fn());
@@ -18,10 +19,33 @@ const open = (saved: string, latest: number) =>
     },
     { initialProps: { saved, latest } }
   );
-const store = async (result: ReturnType<typeof open>["result"]) =>
-  act(async () => {
-    await result.current.form.submit("cee.tournament.remove", { tournamentId: CUP });
+type DraftResult = ReturnType<typeof open>["result"];
+const saveStages = (result: DraftResult, force?: true) =>
+  result.current.form.submit("cee.tournament.stages", {
+    tournamentId: CUP,
+    revision: result.current.revision,
+    stages: [],
+    force,
   });
+const store = async (result: DraftResult, force?: true) =>
+  act(async () => {
+    await saveStages(result, force);
+  });
+const loss = { draws: [], matchIds: ["first"] };
+const forceRequired = { code: "FORCE_REQUIRED", details: loss };
+const holdSave = (result: DraftResult) => {
+  const reply = deferred<object>();
+  send.mockReturnValueOnce(reply.promise);
+  act(() => {
+    void saveStages(result);
+  });
+  return {
+    accept: () => act(async () => reply.resolve({})),
+    preview: () => act(async () => reply.reject(forceRequired)),
+    refuse: () =>
+      act(async () => reply.reject({ code: "TOURNAMENT_CHANGED", message: "别处先改过" })),
+  };
+};
 
 describe("管理页上一直开着的草稿", () => {
   beforeEach(() => {
@@ -118,6 +142,141 @@ describe("管理页上一直开着的草稿", () => {
     act(() => result.current.undo?.());
     expect(result.current).toMatchObject({ value: "乙", dirty: false });
   });
+
+  it.each(["丙", "甲"])(
+    "存好后跳过一版，本表已被改成%s，不能替续写的草稿接受新版本",
+    async (saved) => {
+      const first = open("甲", 1);
+      act(() => first.result.current.change("乙", "name"));
+      const saving = holdSave(first.result);
+      act(() => first.result.current.change("乙续", "name"));
+      first.unmount();
+      await saving.accept();
+      const { result } = open(saved, 3);
+      expect(result.current).toMatchObject({ value: "乙续", dirty: true, revision: 2 });
+    }
+  );
+
+  it("存好后只跳过别的表的修改，或紧接着收到了规范化后的本表，仍能续写", async () => {
+    const { result, rerender } = open("甲", 1);
+    act(() => result.current.change(" 乙 "));
+    const first = holdSave(result);
+    act(() => result.current.change("乙续"));
+    rerender({ saved: "乙", latest: 2 });
+    await first.accept();
+    expect(result.current).toMatchObject({ value: "乙续", dirty: true, revision: 2 });
+    const next = holdSave(result);
+    act(() => result.current.change("乙续二"));
+    await next.accept();
+    rerender({ saved: "乙续", latest: 5 });
+    expect(result.current).toMatchObject({ value: "乙续二", dirty: true, revision: 5 });
+  });
+
+  it("保存中撤销回旧值并离开，回来仍能保存这次撤销", async () => {
+    const first = open("甲", 1);
+    act(() => first.result.current.change("乙"));
+    const saving = holdSave(first.result);
+    act(() => first.result.current.undo?.());
+    first.unmount();
+    await saving.accept();
+    expect(open("乙", 2).result.current).toMatchObject({ value: "甲", dirty: true, revision: 2 });
+  });
+
+  it("放弃后重新起草，迟到的成功不能把新草稿带到别处刚改过的版本", async () => {
+    const { result, rerender } = open("甲", 1);
+    act(() => result.current.change("乙"));
+    const saving = holdSave(result);
+    act(() => result.current.discard());
+    act(() => result.current.change("新草稿"));
+    await saving.accept();
+    rerender({ saved: "乙", latest: 2 });
+    expect(result.current).toMatchObject({ value: "新草稿", dirty: true, revision: 1 });
+  });
+
+  it("换账号后，旧请求的拒绝不能替新账号确认冲突或留下报错", async () => {
+    const signIn = (id: string) =>
+      act(() =>
+        useAccountStore.setState({ status: "signedIn", profile: { ...STORY_PROFILE, id } })
+      );
+    signIn("first");
+    const { result, rerender } = open("甲", 1);
+    act(() => result.current.change("乙"));
+    const saving = holdSave(result);
+    signIn("second");
+    act(() => result.current.change("新草稿"));
+    rerender({ saved: "丙", latest: 3 });
+    await saving.refuse();
+    expect(result.current).toMatchObject({
+      value: "新草稿",
+      dirty: true,
+      revision: 1,
+      form: { error: null },
+    });
+  });
+
+  it("离开前没看到拒绝和新版，重新打开不能直接覆盖", async () => {
+    const first = open("甲", 1);
+    act(() => first.result.current.change("乙"));
+    const saving = holdSave(first.result);
+    first.unmount();
+    await saving.refuse();
+    const { result } = open("丙", 3);
+    expect(result.current).toMatchObject({ value: "乙", dirty: true, revision: 1 });
+  });
+
+  it("作废清单给的是这一笔，照原样确认才带上强制提交", async () => {
+    const { result } = open("甲", 1);
+    act(() => result.current.change("乙"));
+    send.mockRejectedValueOnce(forceRequired).mockResolvedValueOnce({});
+    await store(result);
+    expect(result.current.form.loss).toEqual(loss);
+    await store(result, true);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.lastCall?.[1]).toMatchObject({ revision: 1, force: true });
+  });
+
+  it("离开后草稿还在，旧页面的确认回调已经不能强制提交", async () => {
+    const first = open("甲", 1);
+    act(() => first.result.current.change("乙"));
+    send.mockRejectedValueOnce(forceRequired);
+    await store(first.result);
+    expect(first.result.current.form.loss).toEqual(loss);
+    first.unmount();
+    expect(open("甲", 1).result.current.value).toBe("乙");
+    await store(first.result, true);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["撤销重做", "别的表改过", "当前表改过", "晚到的清单", "重新编辑", "取消确认"])(
+    "%s后原来的作废清单失效，不能再拿它确认",
+    async (action) => {
+      const { result, rerender } = open("甲", 1);
+      act(() => result.current.change("乙"));
+      const saving = holdSave(result);
+      if (action === "晚到的清单") act(() => result.current.change("丙"));
+      await saving.preview();
+      const previous = result.current.form.submit;
+      if (action === "撤销重做") {
+        act(() => result.current.undo?.());
+        act(() => result.current.redo?.());
+      }
+      if (action === "别的表改过") rerender({ saved: "甲", latest: 2 });
+      if (action === "当前表改过") rerender({ saved: "丙", latest: 2 });
+      if (action === "重新编辑") act(() => result.current.change("丁"));
+      if (action === "取消确认") act(() => result.current.form.reset());
+      expect(result.current.form.loss).toBeNull();
+      await store(result, true);
+      await act(async () => {
+        await previous("cee.tournament.stages", {
+          tournamentId: CUP,
+          revision: 1,
+          stages: [],
+          force: true,
+        });
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it("离开赛事页时说一声哪张表没保存，回来接着改，撤销也还在；没有真改动的不留", () => {
     const toast = vi.spyOn(useCEEStore.getState(), "showToast");
