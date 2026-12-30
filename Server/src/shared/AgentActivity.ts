@@ -9,6 +9,12 @@ export type AgentFocusKind = (typeof AGENT_FOCUS_KINDS)[number];
 
 /** 站点通道的三个命令：订阅、上报焦点、离开。它们由统一入口直接处理，不进任何游戏服务。 */
 export const SITE_SUBSCRIBE_COMMAND = "site.subscribe";
+/** 只下发可互换的公开图床。旧服务端或专用图床不提供候选，页面继续使用原地址。 */
+export interface SiteSubscription {
+  subscribed: true;
+  controlled: boolean;
+  bangumiImages?: { official: string; mirror: string };
+}
 export const SITE_FOCUS_COMMAND = "site.focus";
 export const SITE_LEAVE_COMMAND = "site.leave";
 

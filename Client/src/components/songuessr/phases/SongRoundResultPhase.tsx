@@ -5,6 +5,7 @@ import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { PhaseHeader } from "@/components/common/PhaseHeader";
+import { BangumiImage } from "@/components/common/BangumiImage";
 import { SettlementActions } from "@/components/common/room/SettlementActions";
 import { ScoreTable, type ScoreTableColumn } from "@/components/common/room/ScoreTable";
 import { followDelay, listItem } from "@/lib/motion/Choreography";
@@ -239,19 +240,22 @@ export function AnimeAnswerCard({
   song: AnswerSong | null;
   trackKind?: string;
 }) {
+  const placeholder = (
+    <div className="flex h-28 w-20 shrink-0 items-center justify-center rounded-md bg-background">
+      <Film className="h-9 w-9 text-muted-foreground" aria-hidden="true" />
+    </div>
+  );
   return (
     <>
       <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-start sm:text-left">
         {anime.imageUrl ? (
-          <img
+          <BangumiImage
             src={anime.imageUrl}
-            alt=""
             className="h-28 w-20 rounded-md object-cover shadow-sm"
+            fallback={placeholder}
           />
         ) : (
-          <div className="flex h-28 w-20 shrink-0 items-center justify-center rounded-md bg-background">
-            <Film className="h-9 w-9 text-muted-foreground" aria-hidden="true" />
-          </div>
+          placeholder
         )}
         <div className="min-w-0 flex-1">
           <h3 className="break-words text-xl font-semibold">{anime.nameCn || anime.name}</h3>

@@ -12,6 +12,8 @@ import {
 } from "./songuessr/Fixtures";
 import { WhoIsFakerService } from "../src/application/WhoIsFakerService";
 import type { AppEnv } from "../src/config/Env";
+import { DEFAULT_IMAGE_URL } from "../src/config/env/Bangumi";
+import { OFFICIAL_ORIGIN } from "../src/infrastructure/BangumiImagePaths";
 import { EventLogger } from "../src/infrastructure/EventLogger";
 import { currentNeteaseOwnerIp } from "../src/infrastructure/music/MusicIpScope";
 import { CEEPayloadSchemas } from "../src/shared/CEE";
@@ -414,6 +416,27 @@ test("统一入口保留各游戏的严格校验与可归因错误包", async ()
     socket.close();
   } finally {
     await stop();
+  }
+});
+
+test("订阅只广播默认公开图床，独立部署的图片前缀不参与测速", async () => {
+  for (const bangumiImageUrl of [DEFAULT_IMAGE_URL, "https://img.example.com/own"]) {
+    const { port, stop } = start({ bangumiImageUrl });
+    try {
+      const viewer = await openSocket(port);
+      const reply = nextMessage(viewer, (m) => m.type === "ack" && m.id === "sub");
+      send(viewer, { id: "sub", type: "site.subscribe", payload: {} });
+      expect((await reply).payload).toEqual({
+        subscribed: true,
+        controlled: false,
+        ...(bangumiImageUrl === DEFAULT_IMAGE_URL
+          ? { bangumiImages: { mirror: DEFAULT_IMAGE_URL, official: OFFICIAL_ORIGIN } }
+          : {}),
+      });
+      viewer.close();
+    } finally {
+      await stop();
+    }
   }
 });
 

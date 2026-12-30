@@ -1,8 +1,8 @@
-const OFFICIAL_ORIGIN = "https://lain.bgm.tv";
+export const OFFICIAL_ORIGIN = "https://lain.bgm.tv";
 const OFFICIAL_HOST = new URL(OFFICIAL_ORIGIN).hostname;
 
 /**
- * 挑好要用的那一档，同一张图全站只有一个地址，浏览器与边缘的缓存才能互相命中：
+ * 同一张图统一路径与尺寸档位，页面选图床时只替换来源：
  *
  * - 作品封面一律 `/r/200/`（最长显示 80×112 的 2x）；
  * - 角色大图 `/r/400/`（最长显示 96×128 的 2x）；

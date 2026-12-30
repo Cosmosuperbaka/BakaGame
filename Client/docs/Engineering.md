@@ -61,6 +61,8 @@
 
 ## 7. 环境适应性
 
+- 同一设备上的图片来源按实测选择，测速不占用游戏命令，不收集玩家正在看的图片。已显示的图片不因选路切换而重新加载，单图失败只能在配对来源之间有限回退。
+
 - 业务日期展示禁止无参 `toLocaleDateString()`，必须用 `Intl.DateTimeFormat` 显式锁定语言与基准时区；相对时间用原生 `Intl.RelativeTimeFormat`，抽到独立工具模块避免触发 Fast Refresh 规则；SSR/SSG 场景的相对时间节点标记 `suppressHydrationWarning`。
 - 信封 id 与追踪号不得假设存在 `crypto.randomUUID()`（HTTP 局域网等非安全上下文没有），降级用同样可用的 `crypto.getRandomValues` 生成符合 RFC 4122 v4 的值，不得抛 `TypeError` 阻断对局，也不用 `Math.random`。信封 id 要含时间戳、单调计数器与随机熵；命令的追踪号取当前活动跨度的追踪号，与同一跨度里的错误上报同号，没有活动跨度才自造。
 - 浏览器存储一律经 `lib/SafeStorage` 访问：存储被禁用时取 `localStorage` 本身就抛 `SecurityError`，写满与隐私模式也会抛，业务代码不各写 `try/catch`，也不直接碰 `window.localStorage`；读不到、写不进按返回值降级，不阻断对局。

@@ -2,6 +2,8 @@ import { Elysia } from "elysia";
 
 import { eachGame, type GameServices } from "../application/GameRegistry";
 import type { AppEnv } from "../config/Env";
+import { DEFAULT_IMAGE_URL } from "../config/env/Bangumi";
+import { OFFICIAL_ORIGIN } from "../infrastructure/BangumiImagePaths";
 import { describeError, EventLogger } from "../infrastructure/EventLogger";
 
 import { globalMiddleware } from "./Middleware";
@@ -168,7 +170,16 @@ export const createApp = ({
     sitePresence,
     sitePages,
     tabSessions,
-    siteChannel: createSiteChannel({ sitePresence, sitePages, tabSessions }),
+    siteChannel: createSiteChannel({
+      sitePresence,
+      sitePages,
+      tabSessions,
+      // 只给默认公开图床配对，独立部署的自定义前缀不广播、不替换。
+      bangumiImages:
+        env.bangumiImageUrl === DEFAULT_IMAGE_URL
+          ? { official: OFFICIAL_ORIGIN, mirror: DEFAULT_IMAGE_URL }
+          : undefined,
+    }),
   });
   // 状态聚合器只建一份：HTTP 快照、历史接口与 WS 实时通道读同一份缓存、记同一本账，
   // 各建一套会让页面在轮询与推送之间看到两种口径。

@@ -1,4 +1,10 @@
-import type { ServerMessage, SitePageCommand, SitePageResult } from "@bakagame/shared";
+import type {
+  ServerMessage,
+  SitePageCommand,
+  SitePageResult,
+  SiteSubscription,
+} from "@bakagame/shared";
+import { configureBangumiImages } from "@/lib/BangumiImages";
 import {
   PAGE_REATTACH_GRACE_MS,
   SITE_PAGE_ACTIONS,
@@ -201,9 +207,11 @@ export function connectSiteSocket(): () => void {
     const current = Symbol();
     subscription = current;
     void siteWsClient
-      .send<{ controlled?: unknown }>(SITE_SUBSCRIBE_COMMAND, {})
+      .send<Partial<SiteSubscription>>(SITE_SUBSCRIBE_COMMAND, {})
       .then((ack) => {
-        if (subscription !== current || ack.controlled === true) return;
+        if (subscription !== current) return;
+        configureBangumiImages(ack.bangumiImages);
+        if (ack.controlled === true) return;
         // 服务端已经没有这份租约：不必等到超时，当场解锁。
         releaseOnReconnect = false;
         if (getPageControl().status === "controlled") endPageControl(() => "连接中断，接管已结束");

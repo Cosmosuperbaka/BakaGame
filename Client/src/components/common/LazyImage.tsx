@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/Utils";
+import { BangumiImage } from "./BangumiImage";
 
 /**
  * 列表里的图：自带地址就直接用；没有时等它滚进视口再向服务端要一次。
@@ -60,8 +61,6 @@ export function LazyImage({
 }) {
   const container = useRef<HTMLSpanElement>(null);
   const [image, setImage] = useState<string | undefined>(initial ?? resolvedImages.get(cacheKey));
-  // 记下加载失败的地址而不是布尔值：换图或升级成清晰图后自动重试，与 PlayerAvatar 同口径。
-  const [failedSrc, setFailedSrc] = useState<string | undefined>();
   // `request` 常是内联箭头函数，放进依赖会让 effect 每次渲染重跑；用 ref 取最新值。
   const latestRequest = useRef(request);
   useEffect(() => {
@@ -100,14 +99,12 @@ export function LazyImage({
         className
       )}
     >
-      {image && image !== failedSrc ? (
-        <img
+      {image ? (
+        <BangumiImage
           src={image}
-          alt=""
           className={cn("h-full w-full object-cover", imageClassName)}
           loading="lazy"
-          decoding="async"
-          onError={() => setFailedSrc(image)}
+          fallback={fallback}
         />
       ) : (
         fallback

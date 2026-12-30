@@ -2,7 +2,7 @@ import { readPositiveNumber } from "./Parse";
 import { resolve } from "node:path";
 
 /** 图床地址，也是原版网页默认的图片加速地址；路径与 Bangumi 官方图床一致。 */
-const DEFAULT_IMAGE_URL = "https://bangumi.baka.website";
+export const DEFAULT_IMAGE_URL = "https://bangumi.baka.website";
 
 /** 搜索服务的回环缺省地址：独立部署时由 `MEILISEARCH_URL` 覆盖为对本进程可达的地址。 */
 const DEFAULT_MEILISEARCH_URL = "http://127.0.0.1:7700";

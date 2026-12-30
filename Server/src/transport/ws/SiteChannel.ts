@@ -13,6 +13,7 @@ import {
   SiteFocusPayloadSchema,
   SitePageResultSchema,
   type SitePageResult,
+  type SiteSubscription,
 } from "../../shared/AgentActivity";
 import { isRecord } from "../../shared/Json";
 import {
@@ -34,6 +35,7 @@ export interface SiteChannelDependencies {
   sitePresence: SitePresence;
   sitePages: SitePages;
   tabSessions: TabSessions;
+  bangumiImages?: SiteSubscription["bangumiImages"];
 }
 
 /**
@@ -44,6 +46,7 @@ export const createSiteChannel = ({
   sitePresence,
   sitePages,
   tabSessions,
+  bangumiImages,
 }: SiteChannelDependencies) => {
   /**
    * 标签页接管的人类侧命令：开/关租约、回报指令结果。
@@ -163,7 +166,8 @@ export const createSiteChannel = ({
       const controlled =
         tabKey !== undefined &&
         sitePages.attach(tabKey, connectionId, (payload) => sendPacket(ws, payload));
-      sendPacket(ws, createAck(envelope, { subscribed: true, controlled }));
+      const subscription: SiteSubscription = { subscribed: true, controlled, bangumiImages };
+      sendPacket(ws, createAck(envelope, subscription));
       return true;
     }
     if ((ws.data as { isAgent?: boolean }).isAgent !== true)

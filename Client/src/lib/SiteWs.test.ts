@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "@/test/Deferred";
+import { configureBangumiImages } from "./BangumiImages";
+
+vi.mock("./BangumiImages", () => ({ configureBangumiImages: vi.fn() }));
 
 const state = vi.hoisted(() => ({
   send: vi.fn<(type: string, payload: Record<string, unknown>) => Promise<unknown>>(async () => ({
@@ -80,6 +83,23 @@ afterEach(() => {
 });
 
 describe("站点通道", () => {
+  it("站点订阅下发公开图床，重连后丢弃旧连接的迟到结果", async () => {
+    const old = deferred<unknown>();
+    const pair = { mirror: "https://img.example.com", official: "https://original.example.com" };
+    vi.mocked(configureBangumiImages).mockClear();
+    state.send
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ controlled: true, bangumiImages: pair });
+    const stop = connectSiteSocket();
+    for (const connected of [true, false, true])
+      for (const handler of state.statuses) handler(connected);
+    await Promise.resolve();
+    old.resolve({});
+    await Promise.resolve();
+    expect(configureBangumiImages).toHaveBeenCalledExactlyOnceWith(pair);
+    stop();
+  });
+
   it("站点先于路由就绪时等宿主挂载再订阅，重复挂载不重发，换连接后重订阅", () => {
     state.ready = true;
     for (const handler of state.statuses) handler(true);
