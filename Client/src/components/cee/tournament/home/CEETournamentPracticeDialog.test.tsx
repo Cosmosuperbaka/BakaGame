@@ -35,7 +35,7 @@ async function openCustomMode(view = tournamentScene("playoffs", "referee").view
         <Route
           path="/tournament"
           element={
-            <CEETournamentPracticeDialog view={view} open origin={null} onClose={() => {}} />
+            <CEETournamentPracticeDialog live view={view} open origin={null} onClose={() => {}} />
           }
         />
         <Route path={tournamentMatchPath(view.id, ":matchId")} element={<p>已进入训练房</p>} />
@@ -63,6 +63,7 @@ describe("CEETournamentPracticeDialog", () => {
             element={
               mounted ? (
                 <CEETournamentPracticeDialog
+                  live
                   view={view}
                   open={open}
                   origin={null}
@@ -100,7 +101,7 @@ describe("CEETournamentPracticeDialog", () => {
           <Route
             path="/tournament"
             element={
-              <CEETournamentPracticeDialog view={view} open origin={null} onClose={() => {}} />
+              <CEETournamentPracticeDialog live view={view} open origin={null} onClose={() => {}} />
             }
           />
           <Route path={tournamentMatchPath(view.id, ":matchId")} element={<p>已进入训练房</p>} />
@@ -176,6 +177,21 @@ describe("CEETournamentPracticeDialog", () => {
     });
   });
 
+  it("读模板时不能先提交旧设置，读取失败后可以用原草稿创建", async () => {
+    const pending = deferred<undefined>();
+    send.mockReturnValueOnce(pending.promise);
+    const { dialog } = await openCustomMode();
+    const create = dialog.getByRole("button", { name: "创建训练房" });
+    await userEvent.click(dialog.getByRole("button", { name: "读取并复制" }));
+    await userEvent.click(create);
+    expect(send.mock.calls.map(([type]) => type)).toEqual(["cee.tournament.practiceTemplate"]);
+    expect(create).toBeDisabled();
+    await act(async () => pending.resolve(undefined));
+    expect(create).toBeEnabled();
+    await userEvent.click(create);
+    expect(await screen.findByText("已进入训练房")).toBeInTheDocument();
+  });
+
   it("支持只复制单题限时，且慢请求回包不会覆盖等待期间编辑的标题", async () => {
     const { view } = tournamentScene("playoffs", "referee");
     const pending = deferred<{ setup: CEETournamentPracticeSetup }>();
@@ -192,6 +208,7 @@ describe("CEETournamentPracticeDialog", () => {
     const titleInput = dialog.getByRole("textbox", { name: "训练房标题" });
     await userEvent.clear(titleInput);
     await userEvent.type(titleInput, "等待中改的标题");
+    expect(dialog.getByRole("button", { name: "创建训练房" })).toBeDisabled();
 
     pending.resolve({
       setup: {
@@ -270,6 +287,7 @@ describe("CEETournamentPracticeDialog", () => {
 
     await userEvent.click(dialog.getByRole("combobox", { name: "模板来源" }));
     await userEvent.click(await screen.findByRole("option", { name: "赛事 · 赛事通用规则" }));
+    expect(dialog.getByRole("button", { name: "创建训练房" })).toBeEnabled();
 
     pending.resolve({ setup: { ...defaultPracticeSetup(view), bestOf: 7 } });
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -325,6 +343,7 @@ describe("CEETournamentPracticeDialog", () => {
     const modeSwitch = within(dialog.getByRole("radiogroup", { name: "训练房创建方式" }));
     await userEvent.click(modeSwitch.getByRole("radio", { name: "复制对局" }));
     await waitFor(() => expect(dialog.queryByRole("combobox", { name: "模板复制项" })).toBeNull());
+    expect(dialog.getByRole("button", { name: "创建训练房" })).toBeEnabled();
 
     pending.resolve({ setup: { ...defaultPracticeSetup(view), bestOf: 7 } });
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -386,7 +405,7 @@ describe("CEETournamentPracticeDialog", () => {
     const { view } = tournamentScene("playoffs", "referee");
     const { rerender } = render(
       <MemoryRouter>
-        <CEETournamentPracticeDialog view={view} open origin={null} onClose={() => {}} />
+        <CEETournamentPracticeDialog live view={view} open origin={null} onClose={() => {}} />
       </MemoryRouter>
     );
 
@@ -402,12 +421,19 @@ describe("CEETournamentPracticeDialog", () => {
 
     rerender(
       <MemoryRouter>
-        <CEETournamentPracticeDialog view={view} open={false} origin={null} onClose={() => {}} />
+        <CEETournamentPracticeDialog
+          live
+          view={view}
+          open={false}
+          origin={null}
+          onClose={() => {}}
+        />
       </MemoryRouter>
     );
     rerender(
       <MemoryRouter>
         <CEETournamentPracticeDialog
+          live
           view={{ ...view, stages: [], matches: [] }}
           open
           origin={null}
@@ -425,6 +451,7 @@ describe("CEETournamentPracticeDialog", () => {
     render(
       <MemoryRouter>
         <CEETournamentPracticeDialog
+          live
           view={{ ...view, stages: [], matches: [] }}
           open
           origin={null}

@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { AnimatePresence, motion, useIsPresent } from "framer-motion";
 import { AlertTriangle, Check, Copy, Plus, Trash2 } from "lucide-react";
 import type {
   CEETournamentBestOf,
@@ -50,22 +58,30 @@ const RULE_TAB_OPTIONS = RULE_SECTIONS.map((section) => ({
 
 type CopyFeedback = { token: string; tone: "success" | "warning"; text: string };
 
+interface CustomFormProps {
+  view: CEETournamentView;
+  setup: CEETournamentPracticeSetup;
+  onChange: Dispatch<SetStateAction<CEETournamentPracticeSetup>>;
+  copying: boolean;
+  onCopyingChange: (copying: boolean) => void;
+  disabled: boolean;
+}
+
 function TemplateCopyBar({
   view,
   setup,
   onChange,
-}: {
-  view: CEETournamentView;
-  setup: CEETournamentPracticeSetup;
-  onChange: Dispatch<SetStateAction<CEETournamentPracticeSetup>>;
-}) {
+  copying,
+  onCopyingChange,
+  disabled,
+}: CustomFormProps) {
   const sources = useMemo(() => practiceTemplateSources(view), [view]);
   const [selectedKey, setSelectedKey] = useState(
     () => sources.find((item) => item.kind !== "tournament")?.key ?? sources[0]?.key ?? ""
   );
   const [scope, setScope] = useState<PracticeCopyScope>("all");
   const [feedback, setFeedback] = useState<CopyFeedback | null>(null);
-  const [loadingToken, setLoadingToken] = useState<string | null>(null);
+  const present = useIsPresent();
   const requestSeqRef = useRef(0);
   const latestSetupRef = useRef(setup);
   const { run } = useCEETournamentAction();
@@ -74,11 +90,13 @@ function TemplateCopyBar({
     latestSetupRef.current = setup;
   }, [setup]);
 
-  useEffect(() => {
+  // 切换模式开始退场、赛事失联或表单卸载时，先作废旧读取，再让创建按钮解除等待。
+  useLayoutEffect(() => {
     return () => {
       requestSeqRef.current += 1;
+      onCopyingChange(false);
     };
-  }, []);
+  }, [disabled, present, onCopyingChange]);
 
   if (!sources.length) return null;
 
@@ -86,11 +104,10 @@ function TemplateCopyBar({
   const scopeLabel = practiceCopyScopeLabel(scope);
   const currentToken = `${active.key}:${scope}`;
   const copied = feedback?.token === currentToken && feedback.tone === "success";
-  const loading = loadingToken === currentToken;
 
   const cancelPending = () => {
     requestSeqRef.current += 1;
-    setLoadingToken(null);
+    onCopyingChange(false);
     setFeedback(null);
   };
 
@@ -126,6 +143,7 @@ function TemplateCopyBar({
   };
 
   const handleCopy = async () => {
+    if (disabled || !present || copying) return;
     const seq = ++requestSeqRef.current;
     const beforeSnapshot = capturePracticeScope(latestSetupRef.current, scope);
     const sourceName = `${active.group} · ${active.label}`;
@@ -133,14 +151,14 @@ function TemplateCopyBar({
       applyWithGuard(defaultPracticeSetup(view), beforeSnapshot, scope, currentToken, sourceName);
       return;
     }
-    setLoadingToken(currentToken);
+    onCopyingChange(true);
     const reply = await run(
       "cee.tournament.practiceTemplate",
       { tournamentId: view.id, source: active.source },
       { key: `practiceTemplate:${seq}` }
     );
     if (seq !== requestSeqRef.current) return;
-    setLoadingToken(null);
+    onCopyingChange(false);
     if (!reply) return;
     applyWithGuard(reply.setup, beforeSnapshot, scope, currentToken, sourceName);
   };
@@ -204,7 +222,8 @@ function TemplateCopyBar({
           variant="outline"
           size="sm"
           className="h-8 shrink-0"
-          loading={loading}
+          loading={copying}
+          disabled={disabled || !present}
           aria-label={copied ? `已复制 ${scopeLabel}` : "读取并复制"}
           onClick={() => void handleCopy()}
         >
@@ -434,15 +453,8 @@ function SidesEditor({
  * 自定义训练房设置表单：支持从赛事通用规则、任意阶段、对局或场次按整套、整段或单个值读取并复制，
  * 并用函数式更新与请求世代防护慢请求覆盖玩家最新输入或来源切换。
  */
-export function CEETournamentPracticeCustomForm({
-  view,
-  setup,
-  onChange,
-}: {
-  view: CEETournamentView;
-  setup: CEETournamentPracticeSetup;
-  onChange: Dispatch<SetStateAction<CEETournamentPracticeSetup>>;
-}) {
+export function CEETournamentPracticeCustomForm(props: CustomFormProps) {
+  const { setup, onChange } = props;
   const [section, setSection] = useState<RuleSection>("scoring");
   const isBrawl = setup.sides.length > 2;
   const cuts = setup.cuts ?? [1];
@@ -457,7 +469,7 @@ export function CEETournamentPracticeCustomForm({
 
   return (
     <div className="space-y-4">
-      <TemplateCopyBar view={view} setup={setup} onChange={onChange} />
+      <TemplateCopyBar {...props} />
 
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <label className="space-y-1.5 text-xs">

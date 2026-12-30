@@ -197,10 +197,12 @@ function BackHome({ tournamentId, denied }: { tournamentId: string; denied: bool
 /** 训练房入口：权限晚到时平滑淡入；宽屏放在顶栏操作区，窄屏移到元信息区避免挤换行。 */
 function PracticeTrigger({
   visible,
+  live,
   wide,
   onOpen,
 }: {
   visible: boolean;
+  live: boolean;
   wide: boolean;
   onOpen: (origin: OriginPoint | null) => void;
 }) {
@@ -218,6 +220,7 @@ function PracticeTrigger({
           <Button
             size={wide ? "sm" : "xs"}
             variant="outline"
+            disabled={!live}
             onClick={(event) => onOpen(originOfEvent(event))}
           >
             <FlaskConical aria-hidden="true" />
@@ -258,6 +261,7 @@ export default function CEETournamentPage() {
   const practiceButton = (
     <PracticeTrigger
       visible={canCreatePractice}
+      live={live}
       wide={wide}
       onOpen={(origin) => setPracticeDialog({ open: true, origin })}
     />
@@ -327,7 +331,11 @@ export default function CEETournamentPage() {
       </CEETournamentShell>
       {view && canCreatePractice ? (
         <CEETournamentPracticeDialog
+          key={view.id}
           view={view}
+          live={live}
+          failure={error}
+          onRetry={retry}
           open={practiceDialog.open}
           origin={practiceDialog.origin}
           onClose={() => setPracticeDialog((current) => ({ ...current, open: false }))}

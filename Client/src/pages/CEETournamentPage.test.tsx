@@ -26,7 +26,9 @@ import {
 } from "@/lib/tournament/Labels";
 import { metricOf, playerRows, statMatches } from "@/lib/tournament/Stats";
 import { tournamentEntrants } from "@/lib/tournament/Entrants";
+import { defaultPracticeSetup } from "@/lib/tournament/PracticeSetup";
 import { stubMatchMedia } from "@/test/MatchMedia";
+import { deferred } from "@/test/Deferred";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentDraftStore } from "@/stores/UseCEETournamentDraftStore";
 import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
@@ -611,6 +613,70 @@ describe("切页签", () => {
 });
 
 describe("唯一训练房入口", () => {
+  it("失联时不打开训练房，已开的弹窗保留草稿，重新同步后才能读取模板和开房", async () => {
+    const { view } = open("playoffs", "betting", "home");
+    const { self } = tournamentScene("playoffs", "referee");
+    const retry = vi.fn();
+    const stale = watched(view, { live: false, lostAt: Date.now() });
+    act(() =>
+      useCEETournamentStore.setState({
+        self: { ...self, canCreatePractice: true },
+        tournament: stale,
+        retryTournament: retry,
+      })
+    );
+    const trigger = await screen.findByRole("button", { name: "训练房" });
+    expect(trigger).toBeDisabled();
+    act(() => useCEETournamentStore.setState({ tournament: watched(view) }));
+    await userEvent.click(trigger);
+    const dialog = within(await screen.findByRole("dialog", { name: "创建训练房" }));
+    await userEvent.click(dialog.getByRole("radio", { name: "自定义设置" }));
+    const title = await dialog.findByRole("textbox", { name: "训练房标题" });
+    await userEvent.clear(title);
+    await userEvent.type(title, "断线前的设置");
+    const read = dialog.getByRole("button", { name: "读取并复制" });
+    const create = dialog.getByRole("button", { name: "创建训练房" });
+    const request = deferred<unknown>();
+    send.mockReturnValueOnce(request.promise);
+    await userEvent.click(read);
+    expect(send).toHaveBeenCalledTimes(1);
+    act(() => {
+      useCEEStore.setState({ connected: false });
+      useCEETournamentStore.setState({ tournament: stale });
+    });
+    expect(dialog.getByRole("button", { name: "取消" })).toBeEnabled();
+    expect(read).toBeDisabled();
+    expect(create).toBeDisabled();
+    act(() => {
+      useCEEStore.setState({ connected: true });
+      useCEETournamentStore.setState({
+        tournament: { ...stale, error: { code: "TIMEOUT", message: "重新打开失败" } },
+      });
+    });
+    await userEvent.click(dialog.getByRole("button", { name: "重试" }));
+    expect(retry).toHaveBeenCalledOnce();
+    act(() => useCEETournamentStore.setState({ tournament: stale }));
+    await userEvent.click(read);
+    await userEvent.click(create);
+    expect(send).toHaveBeenCalledTimes(1);
+    act(() => useCEETournamentStore.setState({ tournament: watched(view) }));
+    await act(async () => request.resolve({ setup: { ...defaultPracticeSetup(view), bestOf: 7 } }));
+    expect(title).toHaveValue("断线前的设置");
+    expect(dialog.getByRole("radio", { name: "BO3" })).toBeChecked();
+    expect(read).toBeEnabled();
+    expect(create).toBeEnabled();
+    send.mockResolvedValueOnce(undefined);
+    await userEvent.click(create);
+    expect(send).toHaveBeenLastCalledWith(
+      "cee.tournament.practiceCreate",
+      {
+        tournamentId: view.id,
+        source: { custom: expect.objectContaining({ title: "断线前的设置" }) },
+      },
+      undefined
+    );
+  });
+
   it("有开房资格时页首显示唯一的训练房按钮，点开可创建训练房", async () => {
     const { view, self } = tournamentScene("playoffs", "referee");
     presetCEE({ connected: true });

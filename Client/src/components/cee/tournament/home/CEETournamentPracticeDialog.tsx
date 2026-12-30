@@ -21,6 +21,7 @@ import {
 import { Input } from "@/components/ui/Input";
 import { PresenceBoundary } from "@/components/ui/PresenceBoundary";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { CEETournamentStaleNotice } from "@/components/cee/tournament/CEETournamentStaleNotice";
 import { useCreatePractice } from "@/hooks/UseCEEPracticeCreate";
 import { useScrollFade } from "@/hooks/UseScrollFade";
 import { phaseSwap } from "@/lib/motion/Choreography";
@@ -44,6 +45,7 @@ import {
   stageContest,
 } from "@/lib/tournament/Rules";
 import { cn } from "@/lib/Utils";
+import type { ProtocolError } from "@/lib/WebsocketClient";
 import { CEETournamentPracticeCustomForm } from "./CEETournamentPracticeCustomForm";
 
 type PracticeSource = CEETournamentPayload<"cee.tournament.practiceCreate">["source"];
@@ -302,7 +304,15 @@ function CopyPracticePanel({
   );
 }
 
-function PracticeDialogBody({ view, onClose }: { view: CEETournamentView; onClose: () => void }) {
+interface PracticeDialogBodyProps {
+  view: CEETournamentView;
+  live: boolean;
+  failure?: ProtocolError | null;
+  onRetry?: () => void;
+  onClose: () => void;
+}
+
+function PracticeDialogBody({ view, live, failure, onRetry, onClose }: PracticeDialogBodyProps) {
   const options = useMemo(() => collectPracticeOptions(view), [view]);
   const [mode, setMode] = useState<PracticeMode>(() => (options.length > 0 ? "copy" : "custom"));
   const [query, setQuery] = useState("");
@@ -310,8 +320,10 @@ function PracticeDialogBody({ view, onClose }: { view: CEETournamentView; onClos
   const [customSetup, setCustomSetup] = useState<CEETournamentPracticeSetup>(() =>
     defaultPracticeSetup(view)
   );
+  const [copying, setCopying] = useState(false);
   const present = useIsPresent();
-  const practice = useCreatePractice(view.id, present, onClose);
+  const active = present && live;
+  const practice = useCreatePractice(view.id, active, onClose);
 
   const normalized = query.trim().toLowerCase();
   const filtered = useMemo(
@@ -325,14 +337,15 @@ function PracticeDialogBody({ view, onClose }: { view: CEETournamentView; onClos
   );
   const selected = filtered.find((item) => item.key === selectedKey) ?? filtered[0] ?? null;
   const customError = mode === "custom" ? validatePracticeSetup(customSetup) : null;
-  const canCreate = mode === "copy" ? Boolean(selected) : customError === null;
+  const canCreate =
+    active && !copying && (mode === "copy" ? Boolean(selected) : customError === null);
 
   const submit = () => {
+    if (!canCreate || practice.busy) return;
     if (mode === "copy") {
       if (selected) void practice.create(selected.source);
       return;
     }
-    if (customError) return;
     void practice.create({ custom: sanitizePracticeSetup(customSetup) });
   };
 
@@ -347,8 +360,14 @@ function PracticeDialogBody({ view, onClose }: { view: CEETournamentView; onClos
           复制任意对局或场次，或自定义参赛方与规则并按项复制已有数值；不会计入正式赛事。
         </DialogDescription>
       </DialogHeader>
+      {!live ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span role="status">设置已保留，赛事同步后可继续。</span>
+          <CEETournamentStaleNotice stale failure={failure} onRetry={onRetry} />
+        </div>
+      ) : null}
       <DialogBody>
-        <div className="space-y-4">
+        <div className="space-y-4" inert={!active || practice.busy}>
           <SegmentedControl
             aria-label="训练房创建方式"
             value={mode}
@@ -377,6 +396,9 @@ function PracticeDialogBody({ view, onClose }: { view: CEETournamentView; onClos
                     view={view}
                     setup={customSetup}
                     onChange={setCustomSetup}
+                    copying={copying}
+                    onCopyingChange={setCopying}
+                    disabled={!active || practice.busy}
                   />
                 )}
               </motion.div>
@@ -400,7 +422,7 @@ function PracticeDialogBody({ view, onClose }: { view: CEETournamentView; onClos
             </motion.p>
           ) : null}
         </AnimatePresence>
-        <Button variant="outline" onClick={onClose} disabled={practice.busy}>
+        <Button variant="outline" onClick={onClose} disabled={live && practice.busy}>
           取消
         </Button>
         <Button disabled={!canCreate} loading={practice.busy} onClick={submit}>
@@ -417,15 +439,12 @@ function PracticeDialogBody({ view, onClose }: { view: CEETournamentView; onClos
  * 每次重新打开时按最新赛事视图重建表单状态，关闭期间保持原内容以免打断退场动画。
  */
 export function CEETournamentPracticeDialog({
-  view,
   open,
   origin,
-  onClose,
-}: {
-  view: CEETournamentView;
+  ...body
+}: PracticeDialogBodyProps & {
   open: boolean;
   origin: OriginPoint | null;
-  onClose: () => void;
 }) {
   const [prevOpen, setPrevOpen] = useState(open);
   const [sessionId, setSessionId] = useState(0);
@@ -435,9 +454,9 @@ export function CEETournamentPracticeDialog({
   }
 
   return (
-    <Dialog open={open} origin={origin} onOpenChange={(next) => next || onClose()}>
+    <Dialog open={open} origin={origin} onOpenChange={(next) => next || body.onClose()}>
       <DialogContent framed className="max-w-2xl">
-        <PracticeDialogBody key={sessionId} view={view} onClose={onClose} />
+        <PracticeDialogBody key={sessionId} {...body} />
       </DialogContent>
     </Dialog>
   );
