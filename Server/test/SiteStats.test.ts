@@ -280,6 +280,59 @@ describe("Sentry 概览", () => {
     expect(calls).toHaveLength(6);
   });
 
+  test("分页列表保留问题，但缺失、不合法或比列表更小的总数不能当作总量", async () => {
+    for (const hits of [null, "", "5.5", "-1", "0", "9007199254740992"]) {
+      const issues = [
+        {
+          id: "1",
+          shortId: "WEB-1",
+          title: "TypeError",
+          level: "error",
+          count: "12",
+          userCount: 3,
+          lastSeen: "2026-10-20T00:00:00Z",
+        },
+      ];
+      const fetcher = (async (input: string | URL | Request) =>
+        new URL(requestUrlText(input)).pathname.endsWith("/issues/")
+          ? Response.json(issues, { headers: hits === null ? {} : { "x-hits": hits } })
+          : Response.json({ data: [{ "count()": 0 }] })) as typeof fetch;
+      const client = new SentryApiClient(
+        deriveSentryApiConfig("https://key@o123.ingest.us.sentry.io/456", ["456"], "tok"),
+        new EventLogger(() => {}),
+        fetcher
+      );
+      const overview = await client.overview();
+      expect(overview.issues).toHaveLength(1);
+      expect(overview.unresolvedIssues).toBeNull();
+      expect(overview.errors24h).toBe(0);
+    }
+  });
+
+  test("空聚合或非法统计不报零错误，独立取得的零个问题仍然有效", async () => {
+    for (const data of [
+      [],
+      [{}],
+      [{ "count()": null }],
+      [{ "count()": -1 }],
+      [{ "count()": 0.5 }],
+    ]) {
+      const fetcher = (async (input: string | URL | Request) =>
+        new URL(requestUrlText(input)).pathname.endsWith("/issues/")
+          ? Response.json([], { headers: { "x-hits": "0" } })
+          : Response.json({ data })) as typeof fetch;
+      const client = new SentryApiClient(
+        deriveSentryApiConfig("https://key@o123.ingest.us.sentry.io/456", ["456"], "tok"),
+        new EventLogger(() => {}),
+        fetcher
+      );
+      const overview = await client.overview();
+      expect(overview.errors24h).toBeNull();
+      expect(overview.unresolvedIssues).toBe(0);
+      expect(overview.warnings.join(" ")).toContain("报错次数");
+    }
+  });
+
   test("查询出现失败时只短暂缓存：令牌修好后不必等满一分钟才恢复", async () => {
     let clock = Date.parse("2026-10-20T00:00:00Z");
     let healthy = false;

@@ -129,7 +129,7 @@ describe("运行状况", () => {
     admin.stats.sentry.mockResolvedValue(ADMIN_SENTRY);
     renderPanel(<OverviewPanel />);
     expect(
-      await screen.findByText("近 24 小时报错 1,284 次，还有 23 个问题没解决")
+      await screen.findByText("近 24 小时报错 1,284 次，有 23 个问题仍未解决")
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "数据库连接池耗尽" })).toHaveAttribute(
       "href",
@@ -138,6 +138,32 @@ describe("运行状况", () => {
     expect(screen.getByText("通常 230 毫秒，慢的时候 1.9 秒")).toBeInTheDocument();
     expect(screen.getByText(ADMIN_SENTRY.warnings[0])).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/p75|p95/);
+  });
+
+  it("零结果只说明选定的时段，不替历史问题作判断", async () => {
+    admin.stats.sentry.mockResolvedValue({
+      ...ADMIN_SENTRY,
+      errors24h: 0,
+      unresolvedIssues: 0,
+      issues: [],
+      warnings: [],
+    });
+    renderPanel(<OverviewPanel />);
+    expect(await screen.findByText("近 24 小时没有报错，也没有出现未解决的问题")).toBeVisible();
+    expect(document.body).not.toHaveTextContent("没有遗留的问题");
+  });
+
+  it("缺总数时仍显示问题，不能用这一页的条数充当总数", async () => {
+    admin.stats.sentry.mockResolvedValue({
+      ...ADMIN_SENTRY,
+      errors24h: null,
+      unresolvedIssues: null,
+      warnings: [],
+    });
+    renderPanel(<OverviewPanel />);
+    expect(await screen.findByText("近 24 小时有未解决的问题，暂时无法统计总数")).toBeVisible();
+    expect(screen.getByRole("list", { name: "没解决的问题" })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("没有报错");
   });
 
   it("监控读不出来只影响自己这一块", async () => {

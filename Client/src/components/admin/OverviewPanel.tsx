@@ -251,21 +251,18 @@ function PageViews({ data }: { data: AdminOverview }) {
   );
 }
 
-const healthSentence = (data: SentryOverview): string =>
-  [
-    data.errors24h === null
-      ? null
-      : data.errors24h
-        ? `近 24 小时报错 ${formatNumber(data.errors24h)} 次`
-        : "近 24 小时没有报错",
-    data.unresolvedIssues === null
-      ? null
-      : data.unresolvedIssues
-        ? `还有 ${formatNumber(data.unresolvedIssues)} 个问题没解决`
-        : "没有遗留的问题",
-  ]
-    .filter(Boolean)
-    .join("，");
+function healthSentence({ errors24h, unresolvedIssues, issues }: SentryOverview): string {
+  const facts: string[] = [];
+  if (errors24h !== null) facts.push(errors24h ? `报错 ${formatNumber(errors24h)} 次` : "没有报错");
+  if (unresolvedIssues === null) {
+    if (issues.length) facts.push("有未解决的问题，暂时无法统计总数");
+  } else if (unresolvedIssues > 0) {
+    facts.push(`有 ${formatNumber(unresolvedIssues)} 个问题仍未解决`);
+  } else {
+    facts.push(errors24h === 0 ? "也没有出现未解决的问题" : "没有出现未解决的问题");
+  }
+  return facts.length ? `近 24 小时${facts.join("，")}` : "";
+}
 
 function Issues({ issues }: { issues: SentryOverview["issues"] }) {
   return (
@@ -332,6 +329,7 @@ function Requests({ items }: { items: NonNullable<SentryOverview["transactions"]
 function Health() {
   const query = useAdminQuery(adminQueries.sentry(), "报错监控没有读出来");
   const { data } = query;
+  const summary = data && healthSentence(data);
   return (
     <Block id="overview-health" title="运行状况">
       <QueryState query={query} skeleton={<Skeleton className="h-60 rounded-md" />} />
@@ -339,7 +337,7 @@ function Health() {
         <EmptyNote className="py-8">没有接入报错监控</EmptyNote>
       ) : (
         <div className="grid grid-cols-1 gap-3">
-          {healthSentence(data) ? <p className="text-sm">{healthSentence(data)}</p> : null}
+          {summary ? <p className="text-sm">{summary}</p> : null}
           {data.issues.length ? <Issues issues={data.issues} /> : null}
           {data.transactions?.length ? <Requests items={data.transactions} /> : null}
           {data.warnings.map((warning) => (

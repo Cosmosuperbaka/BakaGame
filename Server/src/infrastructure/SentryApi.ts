@@ -166,16 +166,21 @@ export class SentryApiClient {
         permalink: issue.permalink ?? null,
         project: issue.project?.slug ?? null,
       }));
-    const hits = Number(response.headers.get("x-hits"));
+    // 列表只取最常见的几项。缺少有效的总量时仍展示列表，不把当前页当成全部。
+    const header = response.headers.get("x-hits");
+    const hits = header && /^\d+$/.test(header) ? Number(header) : NaN;
     return {
       items,
-      total: Number.isFinite(hits) && response.headers.has("x-hits") ? hits : items.length,
+      total: Number.isSafeInteger(hits) && hits >= items.length ? hits : null,
     };
   }
 
   private async errorCount(): Promise<number> {
     const rows = await this.table({ dataset: "errors", statsPeriod: "24h" }, ["count()"]);
-    return numberOrNull(rows[0]?.["count()"]) ?? 0;
+    const count = numberOrNull(rows[0]?.["count()"]);
+    if (rows.length !== 1 || count === null || !Number.isSafeInteger(count) || count < 0)
+      throw new Error("未取得有效的报错次数");
+    return count;
   }
 
   private async transactions() {
