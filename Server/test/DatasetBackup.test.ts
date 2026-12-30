@@ -190,3 +190,20 @@ test("下一次每日任务：过了 04:00 顺延到次日", () => {
   expect(nextDailyRunAt(at("2026-10-10T03:00:00"))).toBe(at("2026-10-10T04:00:00"));
   expect(nextDailyRunAt(at("2026-10-10T05:00:00"))).toBe(at("2026-10-11T04:00:00"));
 });
+
+test("春秋切换时区偏移后仍按次日本地 04:00 备份和维护", () => {
+  // 单独进程设置时区，不影响同时执行的其他测试。
+  const probe = Bun.spawnSync(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `import { nextDailyRunAt } from "./src/infrastructure/DatasetBackup";
+       const next = (local) => new Date(nextDailyRunAt(new Date(local).getTime())).toISOString();
+       console.log(next("2026-03-07T04:00:00"), next("2026-10-31T20:00:00"));`,
+    ],
+    { cwd: join(import.meta.dir, ".."), env: { ...process.env, TZ: "America/New_York" } }
+  );
+  expect(probe.exitCode).toBe(0);
+  expect(probe.stdout.toString().trim()).toBe("2026-03-08T08:00:00.000Z 2026-11-01T09:00:00.000Z");
+});

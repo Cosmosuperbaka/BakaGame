@@ -49,7 +49,7 @@ function verifySnapshot(path: string): void {
 export const nextDailyRunAt = (current: number): number => {
   const next = new Date(current);
   next.setHours(BACKUP_HOUR, 0, 0, 0);
-  if (next.getTime() <= current) next.setTime(next.getTime() + DAY_MS);
+  if (next.getTime() <= current) next.setDate(next.getDate() + 1);
   return next.getTime();
 };
 
