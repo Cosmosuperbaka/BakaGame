@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   awardCEETournamentMatch,
+  extendCEETournamentMatch,
   removeCEETournamentMatch,
 } from "../src/domain/tournament/CEETournamentArrangement";
 import { changeCEETournamentStages } from "../src/domain/tournament/CEETournamentDirectory";
@@ -14,6 +15,7 @@ import {
 } from "../src/domain/tournament/CEETournamentPredictions";
 import { rankCEETournamentPurses } from "../src/domain/tournament/CEETournamentWallets";
 import {
+  CEE_TOURNAMENT_LIMITS as LIMITS,
   blankCEETournamentStats,
   type CEETournamentBetSpec,
   type CEETournamentGameScore,
@@ -588,8 +590,13 @@ describe("结果", () => {
     expect(booth.read(early!).status).toBe("open");
     const [late] = booth.open({ kind: "questions", matchId: "show", line: 9.5 });
     expect(countOpenCEETournamentPredictions(booth.record, booth.now)).toBe(2);
+    booth.now = encore.endAt - 1;
+    expect(booth.read(early!).status).toBe("open");
+    expect(booth.balance("我")).toBe(900);
     booth.now = encore.endAt;
     expect([early, late].map((id) => booth.read(id!).status)).toEqual(["void", "void"]);
+    expect(booth.balance("我")).toBe(1_000);
+    expect(countOpenCEETournamentPredictions(booth.record, booth.now)).toBe(0);
     expect(booth.openCode({ kind: "questions", matchId: "show", line: 12.5 })).toBe(
       "INVALID_PREDICTION"
     );
@@ -638,6 +645,8 @@ describe("结果", () => {
 
   test("对局取消时没人押过的撤掉；赛事到时结束还没有结果的退回，正在打的等它打完", () => {
     const booth = bracket();
+    const { endAt } = booth.record.info;
+    booth.rearrange("m1", nodeContest("a-u1-0"), { startAt: endAt - HOUR, endAt });
     const [gone, playing, waiting] = booth.open(
       { kind: "winner", matchId: "m2" },
       { kind: "winner", matchId: "m1" },
@@ -646,9 +655,12 @@ describe("结果", () => {
     booth.change((record) => removeCEETournamentMatch(record, "m2"));
     expect(booth.record.predictions.map(({ id }) => id)).toEqual([playing!, waiting!]);
     expect(gone).toBe("p1");
+    booth.now = endAt - HOUR;
     booth.begin("m1");
-    booth.now = booth.record.info.endAt;
+    booth.now = endAt;
     expect(booth.read(playing!).status).toBe("closed");
+    booth.now += LIMITS.drainMs - 1;
+    expect(booth.read(waiting!).status).toBe("closed");
     booth.finish("m1", ["team1", "team4"]);
     expect(booth.outcome(playing!)).toEqual(["settled", "team1"]);
     expect(booth.read(waiting!)).toMatchObject({
@@ -657,6 +669,69 @@ describe("结果", () => {
     });
     expect(booth.openCode({ kind: "champion", stageId: "a" })).toBe("PREDICTION_EXISTS");
     expect(countOpenCEETournamentPredictions(booth.record, booth.now)).toBe(0);
+  });
+
+  test("两小时的对局只开了题，赛事第十天结束时，单场和全赛预测都退回", () => {
+    const booth = bracket();
+    const [winner, champion, hits, manual] = booth.open(
+      { kind: "winner", matchId: "m1" },
+      { kind: "champion", stageId: "a" },
+      { kind: "totalLine", metric: "hits", memberId: "team1-1", line: 3.5 },
+      custom()
+    );
+    const [pass] = booth.pickem([{ stageId: "a", cut: 1, perfect: 0, winless: 0, pass: 1 }]);
+    booth.bet("我", winner!, "team1", 100);
+    booth.bet("我", champion!, "team1", 100);
+    booth.bet("我", hits!, "over", 100);
+    booth.begin("m1");
+    booth.now = booth.record.info.endAt - 1;
+    expect(booth.purse("我")).toMatchObject({ balance: 700, staked: 300 });
+    booth.now += 1;
+    for (const id of [winner, champion, hits, pass])
+      expect(booth.read(id!)).toMatchObject({
+        status: "void",
+        outcome: { note: "赛事结束时还没有结果，押的都退回" },
+      });
+    expect(booth.purse("我")).toMatchObject({ balance: 1_000, staked: 0, settled: 0 });
+    expect(booth.read(manual!).status).toBe("closed");
+  });
+
+  test("多场相关时按最后一场的收尾截止退回，延长其中一场会重新等待并结算", () => {
+    const booth = bracket();
+    const { endAt } = booth.record.info;
+    booth.rearrange("m1", nodeContest("a-u1-0"), { startAt: endAt - HOUR, endAt });
+    booth.rearrange("m2", nodeContest("a-u1-1"), { startAt: endAt - HOUR, endAt: endAt - 1 });
+    const [champion, earlier] = booth.open(
+      { kind: "champion", stageId: "a" },
+      { kind: "winner", matchId: "m2" }
+    );
+    booth.now = endAt - HOUR;
+    booth.begin("m1");
+    booth.begin("m2");
+    booth.now = endAt + LIMITS.drainMs - 1;
+    expect(booth.read(earlier!).status).toBe("void");
+    expect(booth.read(champion!).status).toBe("closed");
+    booth.now += 1;
+    expect(booth.read(champion!).status).toBe("void");
+    booth.change((record) => extendCEETournamentMatch(record, "m1", booth.now + HOUR));
+    expect(booth.read(champion!).status).toBe("closed");
+    booth.finish("m1", ["team1", "team4"]);
+    expect(booth.read(champion!).status).toBe("void");
+  });
+
+  test("赛事到时但仍安排了正式对局，冠军预测等到相关的最后一场，未开打没有收尾期", () => {
+    const booth = bracket();
+    const { endAt } = booth.record.info;
+    booth.rearrange("m2", nodeContest("a-u1-1"), { startAt: endAt, endAt: endAt + HOUR });
+    const [champion] = booth.open({ kind: "champion", stageId: "a" });
+    booth.bet("我", champion!, "team1", 100);
+    booth.begin("m1");
+    booth.now = endAt + HOUR - 1;
+    expect(booth.read(champion!).status).toBe("closed");
+    expect(booth.balance("我")).toBe(900);
+    booth.now += 1;
+    expect(booth.read(champion!).status).toBe("void");
+    expect(booth.balance("我")).toBe(1_000);
   });
 
   test("有了结果的不能删", () => {

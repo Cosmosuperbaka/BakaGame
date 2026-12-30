@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  CEE_TOURNAMENT_LIMITS as LIMITS,
   unpackCEETournamentLines,
   type CEETournamentPackedLine,
   type CEETournamentBetSpec,
@@ -335,6 +336,64 @@ describe("立刻捡钱", () => {
     await arena.restart("crash");
     const again = await watch(arena.client("观众"), cup, "predictions");
     expect(again.wallet).toEqual(fan.wallet!);
+  });
+
+  test("收尾截止时仍无赛果就退款，重启后沿用，迟到的裁定按新赛果重算", async () => {
+    const endAt = TOURNAMENT_NOW + HOUR;
+    const cup = await quick({
+      info: { endAt },
+      rules: (rules) => ({ ...rules, settings: { ...rules.settings, timeLimit: 0 } }),
+    });
+    const matchId = await openMatch(cup, { draft: { endAt } });
+    const [winner, champion] = await post(
+      cup,
+      { kind: "winner", matchId },
+      { kind: "champion", stageId: "a" }
+    );
+    const fan = await watch(arena.client("观众"), cup, "predictions");
+    const target = { tournamentId: cup.id };
+    for (const id of [winner!, champion!])
+      await fan.send("cee.tournament.bet", {
+        ...target,
+        predictionId: id,
+        option: cup.entrantIds[0]!,
+        stake: 100,
+      });
+    await cup.owner.start();
+    await arena.advance(HOUR + LIMITS.drainMs - 1);
+    await arena.housekeep();
+    expect(cup.owner.match!.phase).toBe("draining");
+    expect(fan.tournament).toMatchObject({ phase: "finished", predictions: 0 });
+    expect(fan.wallet).toMatchObject({ balance: 800, staked: 200 });
+    expect(fan.predictions!.predictions.map(({ status }) => status)).toEqual(["closed", "closed"]);
+    await arena.advance(1);
+    await arena.housekeep();
+    expect(cup.owner.match!.phase).toBe("closed");
+    expect(fan.predictions!.predictions.map(({ status }) => status)).toEqual(["void", "void"]);
+    expect(fan.wallet).toMatchObject({
+      balance: 1_000,
+      staked: 0,
+      bets: [{ payout: 100 }, { payout: 100 }],
+    });
+    await arena.restart("crash");
+    const back = await watch(arena.client("观众"), cup, "predictions");
+    expect(back.wallet).toEqual(fan.wallet);
+    expect(back.predictions).toEqual(fan.predictions);
+    const owner = arena.client(cup.owner.userId);
+    await owner.send("cee.tournament.matchAward", {
+      ...target,
+      matchId,
+      ranking: cup.entrantIds.map((id) => [id]),
+      note: "协商裁定",
+    });
+    await arena.advance(MERGE);
+    expect(statusOf(back, winner!)).toBe("void");
+    expect(statusOf(back, champion!)).toBe("settled");
+    expect(back.wallet).toMatchObject({
+      balance: 1_050,
+      staked: 0,
+      bets: [{ payout: 100 }, { payout: 150 }],
+    });
   });
 
   test("打过的一场被站点管理员强行删掉：结算过的也作废，押的退回、赢的收回", async () => {

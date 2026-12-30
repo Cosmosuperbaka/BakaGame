@@ -1,11 +1,7 @@
 // ==================== 赛事：内存里的运行状态 ====================
 // 记录与对局以内存为准，改完按次序落库；在场、倒计时与合议只在内存里，重启后由重连重建。
 import type { CEECharacterSummary } from "../../shared/CEE";
-import {
-  CEE_TOURNAMENT_LIMITS,
-  type CEETournamentMotionEnd,
-  type CEETournamentRuling,
-} from "../../shared/CEETournament";
+import type { CEETournamentMotionEnd, CEETournamentRuling } from "../../shared/CEETournament";
 import {
   ceeTournamentEntrantsOf,
   ceeTournamentLineupOf,
@@ -24,6 +20,7 @@ import {
 } from "../../domain/tournament/CEETournamentPlay";
 import { ceeTournamentPlayProblem } from "../../domain/tournament/CEETournamentPlayFlow";
 import {
+  ceeTournamentDrainAt,
   ceeTournamentRulesOf,
   ceeTournamentStageOf,
   type CEETournamentMatchRecord,
@@ -287,7 +284,7 @@ export function ceeTournamentWindowOf(
   if (now < startAt) return "before";
   if (now < endAt) return "open";
   const answering = play?.question?.phase === "guessing";
-  return answering && now < endAt + CEE_TOURNAMENT_LIMITS.drainMs ? "draining" : "closed";
+  return answering && now < ceeTournamentDrainAt(match) ? "draining" : "closed";
 }
 
 // ---------- 等谁 ----------

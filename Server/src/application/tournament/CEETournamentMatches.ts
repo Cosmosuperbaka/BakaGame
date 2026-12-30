@@ -1,11 +1,7 @@
 // ==================== 赛事：对局推进 ====================
 // 选手的作答、裁判的裁决、计时与掉线都写成事件，由领域层应用；这里只管此刻能不能做、谁来触发。
 import type { CEECharacterSummary, CEECharacterView, CEESettings } from "../../shared/CEE";
-import {
-  CEE_TOURNAMENT_LIMITS,
-  type CEETournamentPayload,
-  type CEETournamentRuling,
-} from "../../shared/CEETournament";
+import type { CEETournamentPayload, CEETournamentRuling } from "../../shared/CEETournament";
 import {
   awardCEETournamentMatch,
   countCompletedCEETournamentGames,
@@ -28,6 +24,7 @@ import {
   requireCEETournamentGuess,
 } from "../../domain/tournament/CEETournamentPlayFlow";
 import {
+  ceeTournamentDrainAt,
   ceeTournamentRulesOf,
   type CEETournamentMatchRecord,
   type CEETournamentRecord,
@@ -438,7 +435,7 @@ export class CEETournamentMatches {
     if (state.autoStartAt !== null)
       due.push({ at: state.autoStartAt, run: () => this.runAutoStep(runtime, scene) });
     if (play?.question?.phase !== "guessing" || match.result) return due;
-    emitAt(match.draft.endAt + CEE_TOURNAMENT_LIMITS.drainMs, {
+    emitAt(ceeTournamentDrainAt(match), {
       type: "voided",
       note: "到结束时间仍没有答完",
       by: [],

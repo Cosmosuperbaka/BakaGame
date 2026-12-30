@@ -2,6 +2,7 @@
 // 一个赛事的全部持久状态，也是落盘格式。赛程、名次与各种状态都由它推导，不另存一份。
 import { Type as t, type Static } from "@sinclair/typebox";
 import {
+  CEE_TOURNAMENT_LIMITS,
   CEETournamentBestOfSchema,
   CEETournamentChronicleSchema,
   CEETournamentCrewSchema,
@@ -364,6 +365,10 @@ export const isCEETournamentApplying = (record: CEETournamentRecord, now: number
 /** 有没有对局真正开打过：开打过就有了比赛记录。 */
 export const isCEETournamentStarted = (record: CEETournamentRecord): boolean =>
   record.chronicle !== null || record.matches.some((match) => match.frozen !== null);
+
+/** 开打过的对局最晚能答到这一刻，到点仍没答完的题作废。 */
+export const ceeTournamentDrainAt = ({ draft }: CEETournamentMatchRecord): number =>
+  draft.endAt + CEE_TOURNAMENT_LIMITS.drainMs;
 
 /** 提前开打的从第一场起就算进行中；过了结束时刻但还有对局在打的，也仍算进行中。 */
 export function ceeTournamentPhaseOf(record: CEETournamentRecord, now: number): CEETournamentPhase {

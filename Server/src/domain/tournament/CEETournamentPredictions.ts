@@ -26,6 +26,7 @@ import {
 } from "./CEETournamentArrangement";
 import { cleanCEETournamentText } from "./CEETournamentDirectory";
 import {
+  ceeTournamentDrainAt,
   ceeTournamentPhaseOf,
   ceeTournamentParticipantIds,
   ceeTournamentScheduleOf,
@@ -93,14 +94,15 @@ function relatedMatches(record: CEETournamentRecord, spec: Spec): CEETournamentM
 }
 
 /**
- * 赛事已经结束，没打的不会再打：还没有结果的就此作废，正在打的、约在后面还能打的仍等它打完。
+ * 赛事结束后仍等相关对局打完。预测只看记录，不依赖此时有没有人打开对局：
+ * 开打过的留足收尾时间，没开打的只等到约定的结束时刻。
  * 自定义的不在内，一直等主办方公布。
  */
 function isAbandoned(record: CEETournamentRecord, spec: Spec, now: number): boolean {
   if (spec.kind === "custom" || ceeTournamentPhaseOf(record, now) !== "finished") return false;
-  const related = relatedMatches(record, spec);
-  return !related.some(
-    (match) => isPlaying(match) || ("matchId" in spec && now < match.draft.endAt)
+  return !relatedMatches(record, spec).some(
+    (match) =>
+      !match.result && now < (match.frozen ? ceeTournamentDrainAt(match) : match.draft.endAt)
   );
 }
 
