@@ -140,9 +140,11 @@ function InviteForm({
 }) {
   const { view, self } = useCEETournamentScope();
   const { discard } = useCEETournamentEnrollDraft(view.id);
+  // 已在名单上的人用链接追加身份，沿用原名，不把还在改的报名草稿一起交出去。
+  const member = known === null ? null : self?.member;
   const form = useCEETournamentForm(
     () => {
-      discard();
+      if (!member || offer?.player) discard();
       onDone?.();
     },
     (refusal) => {
@@ -150,7 +152,8 @@ function InviteForm({
       if (dead) onDead?.(dead);
     }
   );
-  const [label, setLabel] = useLabel(self?.member ?? null);
+  const [inputLabel, setLabel] = useLabel(self?.member ?? null);
+  const label = member?.label ?? inputLabel;
   const [typed, setCode] = useEnrollField("code", broken);
   const code = known ?? typed;
   const [problem, setProblem] = useState(broken ? inviteProblem(broken) : null);
@@ -164,8 +167,29 @@ function InviteForm({
       code: clean,
       label: label.trim(),
     });
-    if (done) toast("已加入赛事");
+    if (done) toast(member ? "已接受邀请" : "已加入赛事");
   };
+  const ignore = member ? (
+    <Button type="button" variant="ghost" disabled={form.busy} onClick={onDone}>
+      忽略邀请
+    </Button>
+  ) : null;
+  if (
+    member &&
+    offer &&
+    offer.staff.every((role) => member.staff.includes(role)) &&
+    (!offer.player || member.player === "approved") &&
+    (offer.team === null ||
+      view.teams.some(({ id, name }) => id === member.teamId && name === offer.team))
+  )
+    return (
+      <>
+        <p className="text-sm text-muted-foreground">
+          这份邀请没有新增身份或队伍，不需要使用这个邀请码。
+        </p>
+        {ignore}
+      </>
+    );
   return (
     <form
       className="space-y-4"
@@ -176,7 +200,7 @@ function InviteForm({
     >
       {offer ? (
         <p className="text-sm leading-relaxed text-muted-foreground">
-          用这个邀请码加入，身份是
+          {member ? "这份邀请包含的身份是" : "用这个邀请码加入，身份是"}
           <span className="text-foreground">{grantText(offer, null)}</span>
           {offer.team ? (
             <>
@@ -200,13 +224,18 @@ function InviteForm({
             description="每个邀请码只能用一次。"
           />
         ) : null}
-        <SettingTextField {...LABEL} value={label} onChange={setLabel} />
+        {member ? (
+          <p className="text-sm">沿用名单上的名字「{member.label}」。</p>
+        ) : (
+          <SettingTextField {...LABEL} value={label} onChange={setLabel} />
+        )}
       </SettingsFields>
       {form.error ? <FormAlert>{form.error}</FormAlert> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" loading={form.busy} disabled={!code.trim() || !label.trim()}>
-          加入赛事
+          {member ? "接受邀请" : "加入赛事"}
         </Button>
+        {ignore}
         {children}
       </div>
     </form>
@@ -426,12 +455,12 @@ export function CEETournamentApplyCard() {
   const [params, setParams] = useTabSearchParams();
   const given = params.get(INVITE_PARAM);
   const code = given === null ? null : cleanInvite(given);
-  const broken = code !== null && inviteProblem(code) !== null;
+  const broken = code === null ? null : inviteProblem(code);
   const step = enrollmentOf(view, self);
   const member = self?.member ?? null;
-  const settled = step === "joined" || step === "pending" || step === "rejected";
-  const inviting = !settled && (code !== null || step === "invite");
-  const key = !settled && !signedIn ? "login" : inviting ? "invite" : step;
+  const inviting = code !== null || step === "invite";
+  const key = !signedIn ? "login" : inviting ? "invite" : step;
+  const memberLink = key === "invite" && code !== null && member !== null;
   const check = useCEETournamentInvite(view.id, key === "invite" && !broken ? code : null);
   if (!enrollmentShown(step, code)) return null;
   const dropCode = () =>
@@ -444,6 +473,7 @@ export function CEETournamentApplyCard() {
     );
   const body = () => {
     if (key === "login") return <LoginFirst code={code} />;
+    if (memberLink && broken) return <FormAlert>{broken}</FormAlert>;
     if (key === "invite")
       return code === null || broken ? (
         <InviteForm code={null} broken={code ?? undefined} onDone={dropCode}>
@@ -458,7 +488,7 @@ export function CEETournamentApplyCard() {
           code={code}
           check={check}
           onDone={dropCode}
-          onIgnore={step === "apply" ? dropCode : null}
+          onIgnore={!memberLink && step === "apply" ? dropCode : null}
         />
       );
     if (step === "joined" && member) return <Joined member={member} />;
@@ -480,8 +510,15 @@ export function CEETournamentApplyCard() {
           className="space-y-3"
         >
           <PresenceBoundary>
-            <h2 className="text-lg font-semibold">{inviting ? TITLE.invite : TITLE[step]}</h2>
+            <h2 className="text-lg font-semibold">
+              {memberLink ? "赛事邀请" : inviting ? TITLE.invite : TITLE[step]}
+            </h2>
             {body()}
+            {memberLink && (broken || check.status !== "usable") ? (
+              <Button variant="ghost" onClick={dropCode}>
+                忽略邀请
+              </Button>
+            ) : null}
           </PresenceBoundary>
         </motion.div>
       </AnimatePresence>
