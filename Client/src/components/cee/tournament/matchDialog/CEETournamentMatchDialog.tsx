@@ -8,7 +8,7 @@ import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { phaseSwap } from "@/lib/motion/Choreography";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import type { MatchAction } from "@/lib/tournament/Arrange";
-import { locateMatch } from "@/lib/tournament/Locate";
+import { locateMatch, type MatchPlace } from "@/lib/tournament/Locate";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentArrangeStep } from "./CEETournamentArrangeStep";
 import { CEETournamentAwardStep } from "./CEETournamentAwardStep";
@@ -42,7 +42,15 @@ function StepBody({ focus, children }: { focus: boolean; children: ReactNode }) 
 }
 
 /** 详情与各项管理操作是同一个弹窗里的几步，做完或返回都回到详情。 */
-function MatchSteps({ target, onClose }: { target: TournamentMatchTarget; onClose: () => void }) {
+function MatchSteps({
+  target,
+  found,
+  onClose,
+}: {
+  target: TournamentMatchTarget;
+  found: MatchPlace;
+  onClose: () => void;
+}) {
   const { view, self } = useCEETournamentScope();
   const { origin, capture } = useOriginTracker();
   const [step, setStep] = useState<Step | null>(null);
@@ -52,8 +60,6 @@ function MatchSteps({ target, onClose }: { target: TournamentMatchTarget; onClos
     useCEEStore.getState().showToast("已删除", "success");
     onClose();
   });
-  const found = locateMatch(view, target);
-  if (!found) return <DialogTitle>这场对局已经被删除</DialogTitle>;
   const { match, node, stage, title } = found;
   const manage = self?.manage ?? false;
   if (manage && view.locked && node?.status === "ready" && !match)
@@ -158,16 +164,25 @@ export function CEETournamentMatchDialog({
   origin: OriginPoint | null;
   onClose: () => void;
 }) {
+  const { view, self } = useCEETournamentScope();
+  const found = target && locateMatch(view, target);
+  // 空场次会跟随新安排；换了对局或管理权限，旧步骤与二次确认必须同时退出。
+  const key = JSON.stringify([
+    view.id,
+    target?.nodeId,
+    found?.match?.id,
+    self?.manage,
+    self?.admin,
+  ]);
   return (
     <Dialog open={open} origin={origin} onOpenChange={(next) => next || onClose()}>
       <DialogContent framed>
-        {target ? (
-          <MatchSteps
-            key={`${target.nodeId} ${target.matchId}`}
-            target={target}
-            onClose={onClose}
-          />
-        ) : null}
+        {target &&
+          (found ? (
+            <MatchSteps key={key} target={target} found={found} onClose={onClose} />
+          ) : (
+            <DialogTitle>这场对局已经被删除</DialogTitle>
+          ))}
       </DialogContent>
     </Dialog>
   );

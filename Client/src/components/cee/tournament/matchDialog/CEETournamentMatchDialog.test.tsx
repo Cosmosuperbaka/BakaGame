@@ -255,7 +255,7 @@ describe("改判", () => {
   });
 });
 
-describe("训练房入口收敛", () => {
+describe("场次与对局操作", () => {
   function DialogHost({
     view,
     self,
@@ -271,6 +271,72 @@ describe("训练房入口收敛", () => {
       </CEETournamentScopeContext.Provider>
     );
   }
+
+  it.each([
+    { byNode: false, gap: false },
+    { byNode: false, gap: true },
+    { byNode: true, gap: false },
+  ])("替换对局不继承旧删除确认（按场次 $byNode，经过空场 $gap）", async ({ byNode, gap }) => {
+    const { view, self } = tournamentScene("playoffs", "manager");
+    const original = view.matches.find((match) => match.nodeId && match.status === "live")!;
+    const target = { nodeId: original.nodeId, matchId: byNode ? null : original.id };
+    const scene = (id: string | null) => {
+      const snapshot = {
+        ...view,
+        stages: view.stages.map((stage) => ({
+          ...stage,
+          nodes: stage.nodes.map((n) => (n.id === target.nodeId ? { ...n, matchId: id } : n)),
+        })),
+        matches: view.matches.flatMap((m) =>
+          m !== original ? [m] : id ? [{ ...m, id, status: "waiting" as const, begun: false }] : []
+        ),
+      };
+      return (
+        <MemoryRouter>
+          <DialogHost view={snapshot} self={self} target={target} />
+        </MemoryRouter>
+      );
+    };
+    const { rerender } = render(scene(original.id));
+    await userEvent.click(screen.getByRole("button", { name: "删除" }));
+    expect(await screen.findByRole("dialog", { name: /^删除「/ })).toBeVisible();
+    if (gap) rerender(scene(null));
+    rerender(scene("replacement"));
+    expect(screen.queryByRole("dialog", { name: /^删除「/ })).toBeNull();
+    if (byNode) expect(screen.getByRole("button", { name: "删除" })).toBeVisible();
+    else expect(screen.getByText("这场对局已经被删除")).toBeVisible();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("失去管理身份后关闭站点管理员的强删确认，恢复权限也不能沿用", async () => {
+    const { view, self } = tournamentScene("finished", "manager");
+    const nodeId = "p-u1-0";
+    const target = { nodeId, matchId: idOf(view, nodeId) };
+    const scene = (admin: boolean) => (
+      <MemoryRouter>
+        <DialogHost view={view} self={{ ...self!, admin, manage: admin }} target={target} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(scene(true));
+    send.mockImplementation((type: string) =>
+      type === "cee.tournament.matchRemove"
+        ? rejectedProtocol({
+            code: "FORCE_REQUIRED",
+            message: "请确认",
+            details: { draws: [], matchIds: [] },
+          })
+        : Promise.resolve({ stats: null })
+    );
+    await userEvent.click(screen.getByRole("button", { name: "删除" }));
+    expect(await screen.findByRole("dialog", { name: /^强行删除/ })).toBeVisible();
+    rerender(scene(false));
+    expect(screen.queryByRole("dialog", { name: /^强行删除/ })).toBeNull();
+    rerender(scene(true));
+    expect(screen.queryByRole("dialog", { name: /^强行删除/ })).toBeNull();
+    expect(send.mock.calls.filter(([type]) => type === "cee.tournament.matchRemove")).toHaveLength(
+      1
+    );
+  });
 
   function openTarget(
     moment: Parameters<typeof tournamentScene>[0],

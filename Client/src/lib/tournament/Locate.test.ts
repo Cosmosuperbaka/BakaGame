@@ -48,6 +48,16 @@ describe("后面哪一场已经照这个赛果开打", () => {
 });
 
 describe("找到一场对局", () => {
+  it("原对局删掉后不跟随原场次，只有按场次打开时才跟随新安排", () => {
+    const old = view.matches.find((item) => item.nodeId !== null)!;
+    const target = { nodeId: old.nodeId, matchId: old.id };
+    const replacement = { ...old, id: "replacement" };
+    expect(locateMatch({ ...view, matches: [] }, target)).toBeNull();
+    const next = { ...view, matches: [replacement] };
+    expect(locateMatch(next, target)).toBeNull();
+    expect(locateMatch(next, { ...target, matchId: null })?.match).toBe(replacement);
+  });
+
   it("按场次找，还没安排对局的也找得到", () => {
     const empty = view.stages.flatMap(({ nodes }) => nodes).find(({ matchId }) => !matchId)!;
     const found = locateMatch(view, { nodeId: empty.id, matchId: null });

@@ -102,7 +102,9 @@ export function locateMatch(
   { nodeId, matchId }: { nodeId: string | null; matchId: string | null }
 ): MatchPlace | null {
   const match = matches.find(({ id }) => id === matchId);
-  const wanted = nodeId ?? match?.nodeId ?? null;
+  // 已点开具体对局时，原场次上的新安排不能接手它的确认和编辑。
+  if (matchId !== null && !match) return null;
+  const wanted = match ? match.nodeId : nodeId;
   for (const stage of stages) {
     const node = stage.nodes.find(({ id }) => id === wanted);
     if (node) {
