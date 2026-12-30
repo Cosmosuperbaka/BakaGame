@@ -595,6 +595,59 @@ describe("原版房间对局代数", () => {
       expect(reads).toBe(2);
     });
 
+    test("答案资料恢复后，后续历史会补回前一次猜测的角色标签", async () => {
+      let reads = 0;
+      const h = await setup({
+        async getRawCharacter(id) {
+          if (++reads === 1) throw new Error("题库暂时不可用");
+          return originalData.getRawCharacter(id);
+        },
+      });
+      const entry = (id: number) => ({ guessData: { ...wire(id, 120), characterTags: ["眼镜"] } });
+      const first = entry(901);
+      h.upstream.broadcast("gameStart", { ...h.start(wire(900, 100)), settings });
+      h.upstream.broadcast("guessHistoryUpdate", {
+        guesses: [{ username: "one", guesses: [first] }],
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(reads).toBe(1);
+      const guesses = [{ username: "one", guesses: [first, entry(902)] }];
+      h.upstream.broadcast("gameEnded", { ...h.end(), guesses });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const summary = (await h.sync()).snapshot.roundSummary!;
+      expect(summary.guesses.map((guess) => guess.feedback.tags[1]?.text)).toEqual([
+        "眼镜",
+        "眼镜",
+      ]);
+      expect(reads).toBe(2);
+    });
+
+    test("只补查失败项，重复历史与持续故障不会让同一条猜测无限重试", async () => {
+      const reads: number[] = [];
+      const h = await setup({
+        async getRawCharacter(id) {
+          reads.push(id);
+          if (id === 901 && reads.filter((item) => item === id).length === 1)
+            throw new Error("暂时不可用");
+          if (id === 902) throw new Error("持续不可用");
+          return originalData.getRawCharacter(id);
+        },
+      });
+      const answer = { ...wire(900, 100), characterTags: ["眼镜"] };
+      h.upstream.broadcast("gameStart", { ...h.start(answer), settings });
+      const entries = [901, 902, 903].map((id) => ({ guessData: wire(id, 120) }));
+      const guesses = [{ username: "one", guesses: entries }];
+      for (let index = 0; index < 4; index++) {
+        h.upstream.broadcast("guessHistoryUpdate", { guesses });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      const rows = (await h.sync()).privateState.guesses;
+      expect(
+        rows.map((row) => row.feedback.tags.some((tag) => tag.text === "眼镜" && tag.matched))
+      ).toEqual([true, false, true]);
+      expect(reads).toEqual([901, 902, 903, 901, 902]);
+    });
+
     test("整局历史分批补查，不挤满题库队列，也不重复查同一个角色", async () => {
       let active = 0;
       let peak = 0;

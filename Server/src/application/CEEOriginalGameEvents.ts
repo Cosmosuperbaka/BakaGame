@@ -150,6 +150,9 @@ function gameStarted(
     });
 }
 
+// 上游会重发整份历史。只保留补查失败的原始视图，下一次收到同一条猜测时最多再试一次。
+const failedSupplements = new WeakMap<CEEGuess, CEEOriginalCharacter>();
+
 function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, value: unknown): void {
   if (!session.answer) return;
   const previous = new Map(session.guesses.map((guess) => [guess.id, guess]));
@@ -161,7 +164,7 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
   const initialSettings = shared?.awaitingAnswerTags
     ? { ...settings, characterTagNum: 0 }
     : settings;
-  const updates: { guess: CEEGuess; source: CEEOriginalCharacter }[] = [];
+  const updates: { guess: CEEGuess; source: CEEOriginalCharacter; retry?: boolean }[] = [];
   const now = ctx.now();
   /** 每条猜测是那个人的第几次。 */
   const nth = new Map<CEEGuess, number>();
@@ -176,7 +179,14 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
         "";
       const id = `${session.roundNumber}:${playerId}:${index}`;
       const existing = previous.get(id);
-      if (existing) return existing;
+      if (existing) {
+        const retry = failedSupplements.get(existing);
+        if (retry && shared) {
+          failedSupplements.delete(existing);
+          updates.push({ guess: existing, source: retry, retry: true });
+        }
+        return existing;
+      }
       const source = originalCharacter(raw.guessData, ctx.options.imageBase);
       const frozen = shared?.freezeGuess(source) ?? source;
       const character = frozen.view;
@@ -212,8 +222,15 @@ function updateHistory(ctx: CEEOriginalContext, session: CEEOriginalSession, val
   // 追上整局历史时只补发一次，单个角色的查询失败不挡住其他角色的反馈。
   if (!shared || !updates.length) return;
   const completedAnswer = supplementAnswer(ctx, session);
-  const tasks = updates.map(async ({ guess, source }) => {
-    const [character, target] = await Promise.all([shared.supplement(source), completedAnswer]);
+  const tasks = updates.map(async ({ guess, source, retry }) => {
+    const [character, target] = await Promise.all([
+      shared.supplement(source),
+      completedAnswer,
+    ]).catch((error: unknown) => {
+      if (!retry && isCurrentRound(ctx, session, key) && session.guesses.includes(guess))
+        failedSupplements.set(guess, source);
+      throw error;
+    });
     if (!isCurrentRound(ctx, session, key) || !session.guesses.includes(guess)) return;
     guess.feedback = buildCEEFeedback(character, target, settings);
   });
