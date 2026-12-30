@@ -580,6 +580,8 @@ jobs:
     name: Android Build (Capacitor)
     runs-on: ubuntu-latest
     needs: [changes]
+    outputs:
+      release_apk: ${{ steps.release_apk.outcome == 'success' }}
     timeout-minutes: 30
     if: ${{ needs.changes.outputs.android == 'true' && needs.changes.outputs.checks_only != 'true' }}
     # step 级 if 读不到 secrets 上下文（GitHub 只给 env/github/needs/vars/inputs…），
@@ -746,11 +748,13 @@ jobs:
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Upload release APK
+        id: release_apk
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: env.HAS_KEYSTORE == 'true'
         with:
           name: android-release-apk
           path: Mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
           retention-days: 14
 
       # 空壳 APK 能编译、能签名、能上传，问题只在真机打开时暴露（白屏）。把「内嵌前端产物」
@@ -896,24 +900,20 @@ jobs:
       # 安卓只发布签过名的 release 包：debug 包的签名摘要对不上 attestation 的期望值，
       # 放进公开下载链等于给玩家发一个进不了反作弊房的客户端。
       - name: Download release APK
-        if: env.HAS_R2 == 'true' && needs.android.result == 'success'
-        continue-on-error: true
+        if: env.HAS_R2 == 'true' && needs.android.result == 'success' && needs.android.outputs.release_apk == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: android-release-apk
           path: inbound/android
 
       - name: Publish Android APK
-        if: env.HAS_R2 == 'true' && needs.android.result == 'success'
+        if: env.HAS_R2 == 'true' && needs.android.result == 'success' && needs.android.outputs.release_apk == 'true'
         env:
           PUBLIC_URL: ${{ steps.cdn.outputs.android }}
         run: |
           set -euo pipefail
-          apk="$(find inbound/android -name '*-release.apk' -print -quit 2>/dev/null || true)"
-          if [ -z "$apk" ]; then
-            echo "::notice::没有 release APK（安卓作业没产出签名包，通常是未配置签名密钥），跳过安卓发布"
-            exit 0
-          fi
+          apk="$(find inbound/android -type f -name '*-release.apk' -print -quit)"
+          [ -n "$apk" ] || { echo "::error::签名制品里没有 release APK"; exit 1; }
           version="$(basename "$apk" | sed -E 's/^BakaGame-(.+)-release\.apk$/\1/')"
           batch=$(node scripts/PublishInstaller.mjs publish android "$version" "$apk")
           [ "$batch" != complete ] || exit 0

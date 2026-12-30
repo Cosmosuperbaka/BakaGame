@@ -35,6 +35,7 @@ const context = (event, ref, desktop, android, hasR2 = true) => ({
   "github.ref": ref,
   "needs.desktop.result": desktop,
   "needs.android.result": android,
+  "needs.android.outputs.release_apk": "true",
   "env.HAS_R2": hasR2 ? "true" : "false",
 });
 
@@ -96,13 +97,36 @@ const DESKTOP_STEPS = [
   "Locate the installer",
   "Publish Windows installer",
 ];
+const APK_STEPS = ["Download release APK", "Publish Android APK"];
 const ANDROID_STEPS = [
-  "Download release APK",
-  "Publish Android APK",
+  ...APK_STEPS,
   // 热更新资源包由安卓作业产出（dist-web 与 APK 同源），发布侧同样只认安卓结果。
   "Download hot-update web bundle",
   "Publish hot-update web bundle",
 ];
+
+test("只在签名制品上传成功后分发 APK；未签名时仍分发热更新", () => {
+  const upload = stepsOf("android").find((item) => item.name === "Upload release APK");
+  const download = stepsOf(job).find((item) => item.name === "Download release APK");
+  assert.equal(upload.with["if-no-files-found"], "error");
+  assert.equal(upload.with.name, download.with.name);
+  assert.equal(upload["continue-on-error"], undefined);
+  assert.equal(download["continue-on-error"], undefined);
+  const publish = stepsOf(job).find((item) => item.name === "Publish Android APK");
+  assert.match(publish.run, /\[ -n "\$apk" \] \|\| \{[^\n]*exit 1/);
+  for (const outcome of ["success", "skipped", "failure"]) {
+    const ready = evaluate(jobOf("android").outputs.release_apk, {
+      [`steps.${upload.id}.outcome`]: outcome,
+    });
+    assert.equal(ready, outcome === "success");
+    const input = {
+      ...context("push", "refs/heads/main", "skipped", "success"),
+      "needs.android.outputs.release_apk": String(ready),
+    };
+    for (const name of ANDROID_STEPS)
+      assert.equal(evaluate(step(name).if.text, input), !APK_STEPS.includes(name) || ready, name);
+  }
+});
 
 test("每个发布步骤只受自己那个平台的作业结果影响", () => {
   // 作业级放行后，步骤级必须再判自己那个平台；否则 desktop=skipped 时会去下载不存在的产物。
