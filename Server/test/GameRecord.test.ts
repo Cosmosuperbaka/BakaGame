@@ -56,7 +56,15 @@ class MemoryGameRecordRepository implements GameRecordRepository, GameReplayRepo
   }
 
   async finishRestoredRoom(room: GameRoomEnd) {
-    for (const row of this.rows.values()) if (this.sameRoom(row, room)) this.pending.delete(row.id);
+    for (const row of this.rows.values()) {
+      if (!this.sameRoom(row, room) || !this.pending.delete(row.id)) continue;
+      row.endedAt = new Date(room.endedAt);
+    }
+  }
+
+  async loadRestoredRoom(room: GameRoomIdentity) {
+    const row = [...this.rows.values()].find((item) => this.sameRoom(item, room));
+    return row ? structuredClone(row) : null;
   }
 
   private sameRoom(row: StoredGameRecordDetail, room: GameRoomIdentity) {
@@ -281,6 +289,148 @@ describe("GameRecordService", () => {
   });
 
   describe("我的对局", () => {
+    for (const game of ["faker", "song", "cee"] as const)
+      test(`${game} 两次重启仍是同一局，重复回合不再累计，换号只开放本人的回合`, async () => {
+        const repository = new MemoryGameRecordRepository();
+        const options = { repository, logger: new EventLogger(() => {}) };
+        const room = { game, roomId: "1234", roomCreatedAt: ROOM_CREATED_AT };
+        const play = (roundNumber: number, userId: string, score: number) =>
+          round({
+            ...room,
+            roundNumber,
+            startedAt: roundNumber * 1_000,
+            endedAt: roundNumber * 1_000 + 500,
+            players: [{ playerId: "p", userId, name: userId, score }],
+          });
+        const original = new GameRecordService(options);
+        original.record(play(1, "a", 1));
+        await original.close();
+        const { id } = only(repository);
+        const middle = new GameRecordService(options);
+        middle.restoreRoom(room);
+        middle.reconcileReplays([game], 2_000);
+        middle.record(play(1, "a", 100));
+        middle.record(play(2, "b", 2));
+        await middle.close();
+        expect(repository.rows.size).toBe(1);
+        expect(only(repository).rounds.map(({ number }) => number)).toEqual([1, 2]);
+        expect(await repository.listReplayRounds(id, "a")).toBeNull();
+        const current = new GameRecordService(options);
+        current.restoreRoom(room);
+        current.reconcileReplays([game], 3_000);
+        current.record(play(3, "a", 4));
+        current.record(play(4, "b", 8));
+        current.finishRoom({ ...room, endedAt: 5_000 });
+        current.record(play(5, "b", 100));
+        await current.close();
+        expect(repository.rows.size).toBe(1);
+        expect(only(repository)).toMatchObject({ id, roundCount: 4, endedAt: new Date(5_000) });
+        expect(only(repository).players).toEqual(
+          expect.arrayContaining([
+            { playerId: "p", userId: "a", name: "a", score: 5 },
+            { playerId: "p#2", userId: "b", name: "b", score: 10 },
+          ])
+        );
+        expect(only(repository).players).toHaveLength(2);
+        const visible = async (userId: string) =>
+          (await repository.listReplayRounds(id, userId))?.rounds.map(({ number }) => number);
+        expect(await visible("a")).toEqual([1, 3]);
+        expect(await visible("b")).toEqual([2, 4]);
+      });
+
+    test("恢复读取挂起期间连续结算再关房，先按序累计，等核对完成才解封", async () => {
+      const repository = new MemoryGameRecordRepository();
+      const options = { repository, logger: new EventLogger(() => {}) };
+      const old = new GameRecordService(options);
+      const room = round();
+      old.record(room);
+      await old.close();
+      const { id } = only(repository);
+      const current = new GameRecordService(options);
+      const read = Promise.withResolvers<void>();
+      const checked = Promise.withResolvers<void>();
+      const saved = Promise.withResolvers<void>();
+      const load = repository.loadRestoredRoom.bind(repository);
+      const save = repository.save.bind(repository);
+      const snapshots: number[][] = [];
+      let reads = 0;
+      repository.loadRestoredRoom = async (identity) => {
+        reads++;
+        await read.promise;
+        return load(identity);
+      };
+      repository.save = async (record, item) => {
+        await save(record, item);
+        if (item)
+          snapshots.push([record.roundCount, record.players[0]!.score, record.endedAt.getTime()]);
+        if (item?.number === 3) saved.resolve();
+      };
+      repository.reconcileReplays = () => checked.promise;
+      current.restoreRoom(room);
+      current.reconcileReplays(["faker"], 3_000);
+      current.record(round({ roundNumber: 2, endedAt: 4_000 }));
+      current.record(round({ roundNumber: 3, endedAt: 5_000 }));
+      expect(current.unreconciledRooms()).toHaveLength(1);
+      current.finishRoom({ ...room, endedAt: 9_000 });
+      expect(reads).toBe(1);
+      expect(snapshots).toEqual([]);
+      read.resolve();
+      await saved.promise;
+      expect(snapshots).toEqual([
+        [2, 2, 4_000],
+        [3, 3, 5_000],
+      ]);
+      expect(repository.pending.has(id)).toBe(true);
+      checked.resolve();
+      await current.close();
+      expect(repository.pending.size).toBe(0);
+      expect(only(repository).endedAt.getTime()).toBe(9_000);
+      expect(reads).toBe(1);
+    });
+
+    test("恢复读取失败不会另起一局，下一回合重新接续，重用房号仍是新局", async () => {
+      const repository = new MemoryGameRecordRepository();
+      const logs: string[] = [];
+      const options = { repository, logger: new EventLogger((message) => logs.push(message)) };
+      const before = new GameRecordService(options);
+      before.record(round());
+      await before.close();
+      const { id } = only(repository);
+      const after = new GameRecordService(options);
+      after.restoreRoom(round());
+      after.reconcileReplays(["faker"], 3_000);
+      const load = repository.loadRestoredRoom.bind(repository);
+      repository.loadRestoredRoom = async () => {
+        throw new Error("记录读不到");
+      };
+      after.record(round({ roundNumber: 2 }));
+      await after.close();
+      expect(repository.rows.size).toBe(1);
+      expect(logs.some((message) => message.includes("对局记录写入失败"))).toBe(true);
+      repository.loadRestoredRoom = load;
+      after.record(round({ roundNumber: 3 }));
+      after.finishRoom({ ...round(), endedAt: 7_000 });
+      after.record(round({ roomCreatedAt: 8_000, startedAt: 9_000, endedAt: 10_000 }));
+      await after.close();
+      expect(repository.rows.size).toBe(2);
+      expect(repository.rows.get(id)?.rounds.map(({ number }) => number)).toEqual([1, 3]);
+      expect(repository.pending.has(id)).toBe(false);
+      expect(repository.pending.size).toBe(1);
+    });
+
+    test("快照恢复前还没结算过，接续时新建记录，关房时释放", async () => {
+      const repository = new MemoryGameRecordRepository();
+      const service = new GameRecordService({ repository, logger: new EventLogger(() => {}) });
+      service.restoreRoom(round());
+      service.reconcileReplays(["faker"], 800);
+      service.record(round());
+      service.finishRoom({ ...round(), endedAt: 4_000 });
+      await service.close();
+      expect(repository.rows.size).toBe(1);
+      expect(only(repository).rounds.map(({ number }) => number)).toEqual([1]);
+      expect(repository.pending.size).toBe(0);
+    });
+
     test("结算、进程排空和同号新房都不公开回放，恢复后无新回合仍在关房时开放", async () => {
       const repository = new MemoryGameRecordRepository();
       const options = { repository, logger: new EventLogger(() => {}) };

@@ -49,6 +49,33 @@ const recordRow = (overrides: Record<string, unknown> = {}) =>
   });
 
 describe("对局记录仓储（连接桩）", () => {
+  test("接续只查同一房间在本环境或升级前的累计行，不读取回合内容", async () => {
+    const stub = createDrizzleStub();
+    const repository = new DatabaseGameRecordRepository(stub.database, "test-a");
+    const room = { game: "song", roomId: "1234", roomCreatedAt: T0 } as const;
+    stub.reply(
+      [tupleOf("rec-1", 2, stamp(T1))],
+      [rowOf(schema.gameRecordPlayer, { recordId: "rec-1", ...players[0] })]
+    );
+    expect(await repository.loadRestoredRoom(room)).toEqual({
+      id: "rec-1",
+      roundCount: 2,
+      endedAt: new Date(T1),
+      players: [players[0]],
+    });
+    expect(stub.queryAt(0).params).toEqual(["song", "1234", stamp(T0), "test-a", 1]);
+    expect(stub.queryAt(0).statement).toContain(
+      "(`game_record`.`replay_pending` = ? or `game_record`.`replay_pending` is null)"
+    );
+    expect(stub.queryAt(1).params).toEqual(["rec-1"]);
+    expect(stub.queries.some(({ statement }) => statement.includes("game_record_round"))).toBe(
+      false
+    );
+    stub.reset();
+    expect(await repository.loadRestoredRoom(room)).toBeNull();
+    expect(stub.queries).toHaveLength(1);
+  });
+
   test("save 在单个事务里落聚合行、玩家与回合，写入按回合号幂等覆盖", async () => {
     const stub = createDrizzleStub();
     const repository = new DatabaseGameRecordRepository(stub.database);

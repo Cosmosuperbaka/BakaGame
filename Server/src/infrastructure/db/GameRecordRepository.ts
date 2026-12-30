@@ -108,6 +108,10 @@ export interface GameRecordRepository {
 
 /** 重启后，快照接续的房间仍须等真正关房才能公开上个进程写下的回合。 */
 export interface GameRecordRecovery {
+  /** 快照房间继续结算前只需读原局及累计分，不带可能很长的回合记录。 */
+  loadRestoredRoom(
+    room: GameRoomIdentity
+  ): Promise<Pick<StoredGameRecord, "id" | "roundCount" | "endedAt" | "players"> | null>;
   reconcileReplays(
     games: readonly RecordedGame[],
     since: Date,
@@ -154,6 +158,24 @@ export class DatabaseGameRecordRepository
   private replayVisible(): SQL {
     const recovering = or(...this.unreconciledRooms().map(sameRoom));
     return and(isNull(gameRecord.replayPending), recovering && not(recovering))!;
+  }
+
+  async loadRestoredRoom(room: GameRoomIdentity) {
+    const db = await this.database.client();
+    // 首次升级的核对可能尚未完成。仍按与补记封存完全相同的房间身份接续旧行。
+    const [row] = await db
+      .select({ id: gameRecord.id, roundCount: gameRecord.roundCount, endedAt: gameRecord.endedAt })
+      .from(gameRecord)
+      .where(
+        and(
+          sameRoom(room),
+          or(eq(gameRecord.replayPending, this.environment), isNull(gameRecord.replayPending))
+        )
+      )
+      .orderBy(desc(gameRecord.roundCount))
+      .limit(1);
+    if (!row) return null;
+    return { ...row, players: (await this.playersOf([row.id])).get(row.id) ?? [] };
   }
 
   async reconcileReplays(

@@ -9,7 +9,7 @@ import type {
   GameRoundRecord,
   RecordedGame,
 } from "../domain/GameRecord";
-import type { EventLogger } from "../infrastructure/EventLogger";
+import { describeError, type EventLogger } from "../infrastructure/EventLogger";
 import type {
   GameRecordRepository,
   GameRecordRecovery,
@@ -51,18 +51,17 @@ export const capTimeline = (
 
 const truncateName = (name: string) => [...name].slice(0, NAME_MAX_LENGTH).join("");
 
+/** 关房也按顺序入队，不把销毁时间提前写进前面尚未提交的回合。 */
+type RoomWrite = StoredGameRecordRound | { closedAt: number };
+
 /** 一局（一个房间）在内存里的聚合状态；房间销毁后清出。 */
-interface RoomSession {
+interface RoomSession extends GameRoomIdentity {
   id: string;
-  game: RecordedGame;
-  roomId: string;
-  startedAt: number;
+  restored: boolean;
   endedAt: number;
   roundCount: number;
-  lastRoundNumber: number;
   players: Map<string, GameRecordPlayer>;
-  /** 待落库的回合；`null` 表示房间已结束，只补写一次聚合行。 */
-  queue: Array<StoredGameRecordRound | null>;
+  queue: RoomWrite[];
   closed: boolean;
   writing?: Promise<void>;
 }
@@ -109,7 +108,7 @@ export class GameRecordService implements GameRecorder {
 
   private trackRecovery(task: Promise<void>): Promise<void> {
     const write = task.catch((error: unknown) => {
-      this.options.logger.warn("房间回放收尾失败", { error: String(error) });
+      this.options.logger.warn("房间回放收尾失败", describeError(error));
     });
     this.pending.add(write);
     void write.finally(() => this.pending.delete(write));
@@ -118,27 +117,11 @@ export class GameRecordService implements GameRecorder {
 
   record(round: GameRoundRecord): void {
     const key = sessionKey(round);
-    if (this.closedKeys.has(key)) {
+    const current = this.sessions.get(key);
+    if (this.closedKeys.has(key) || current?.closed) {
       this.options.logger.warn("房间已结束，忽略迟到的回合记录", {
         game: round.game,
         roomId: round.roomId,
-      });
-      return;
-    }
-    const session = this.sessions.get(key) ?? this.createSession(round);
-    if (session.closed) {
-      this.options.logger.warn("房间已结束，忽略迟到的回合记录", {
-        game: round.game,
-        roomId: round.roomId,
-      });
-      return;
-    }
-    // 回合序号永远递增；重放或重复结算不应把同一回合记两次。
-    if (round.roundNumber <= session.lastRoundNumber) {
-      this.options.logger.warn("忽略重复的回合记录", {
-        game: round.game,
-        roomId: round.roomId,
-        roundNumber: round.roundNumber,
       });
       return;
     }
@@ -150,10 +133,7 @@ export class GameRecordService implements GameRecorder {
       });
       return;
     }
-    session.lastRoundNumber = round.roundNumber;
-    session.roundCount = round.roundNumber;
-    session.endedAt = Math.max(session.endedAt, round.endedAt);
-    for (const player of round.players) this.mergePlayer(session, player);
+    const session = current ?? this.createSession(round);
     session.queue.push({
       number: round.roundNumber,
       startedAt: new Date(round.startedAt),
@@ -170,21 +150,16 @@ export class GameRecordService implements GameRecorder {
     const key = sessionKey(room);
     const session = this.sessions.get(key);
     this.rememberClosed(key);
-    // 恢复后可能没再结算过，仍要释放重启前的回合。收尾排在恢复核对之后，不能被它重新封存。
-    if (this.restored.delete(key)) {
+    // 恢复后没再结算过，仍要释放重启前的回合。有新回合的交给该房间的写入队列收尾。
+    if (this.restored.delete(key) && !session) {
       void this.trackRecovery(
         this.recovery.then(() => this.options.repository.finishRestoredRoom(room))
       );
     }
     // 一回合都没打的房间不是一局，不落空记录。
     if (!session || session.closed) return;
-    if (session.roundCount === 0) {
-      this.sessions.delete(key);
-      return;
-    }
     session.closed = true;
-    session.endedAt = Math.max(session.endedAt, room.endedAt);
-    session.queue.push(null);
+    session.queue.push({ closedAt: room.endedAt });
     this.flush(key, session);
   }
 
@@ -199,10 +174,10 @@ export class GameRecordService implements GameRecorder {
       game: round.game,
       roomId: round.roomId,
       // 重启前后的记录按实际创建时刻匹配，同号的下一间房单独收尾。
-      startedAt: round.roomCreatedAt,
-      endedAt: round.endedAt,
+      roomCreatedAt: round.roomCreatedAt,
+      restored: this.restored.has(sessionKey(round)),
+      endedAt: round.roomCreatedAt,
       roundCount: 0,
-      lastRoundNumber: 0,
       players: new Map(),
       queue: [],
       closed: false,
@@ -233,6 +208,43 @@ export class GameRecordService implements GameRecorder {
     }
   }
 
+  /** 读回原局、累计与关房共用同一条队列；读失败时不能把新回合另存成一局。 */
+  private async write(session: RoomSession, round: RoomWrite): Promise<void> {
+    const { repository, logger } = this.options;
+    if ("closedAt" in round) {
+      session.endedAt = Math.max(session.endedAt, round.closedAt);
+      if (session.restored) {
+        // 避免关房解封后，较晚完成的启动核对或在途回合再次封存。
+        await this.recovery;
+        return repository.finishRestoredRoom(session);
+      }
+      if (session.roundCount > 0) await repository.save(this.snapshot(session));
+      return;
+    }
+    if (session.restored && session.roundCount === 0) {
+      const previous = await repository.loadRestoredRoom(session);
+      if (previous) {
+        session.id = previous.id;
+        session.roundCount = previous.roundCount;
+        session.endedAt = Math.max(session.endedAt, previous.endedAt.getTime());
+        for (const player of previous.players) session.players.set(player.playerId, player);
+      }
+    }
+    // 在原局读回后再去重，快照里的旧结算不能重复累计。
+    if (round.number <= session.roundCount) {
+      logger.warn("忽略重复的回合记录", {
+        game: session.game,
+        roomId: session.roomId,
+        roundNumber: round.number,
+      });
+      return;
+    }
+    session.roundCount = round.number;
+    session.endedAt = Math.max(session.endedAt, round.endedAt.getTime());
+    for (const player of round.players) this.mergePlayer(session, player);
+    await repository.save(this.snapshot(session), round);
+  }
+
   /** 同一局的写入串行执行：回合按结算顺序落库，房间聚合行不会互相覆盖。 */
   private flush(key: string, session: RoomSession): void {
     if (session.writing) return;
@@ -240,13 +252,13 @@ export class GameRecordService implements GameRecorder {
       while (session.queue.length) {
         const round = session.queue.shift()!;
         try {
-          await this.options.repository.save(this.snapshot(session, round), round ?? undefined);
+          await this.write(session, round);
         } catch (error) {
           this.options.logger.warn("对局记录写入失败", {
             game: session.game,
             roomId: session.roomId,
-            roundNumber: round?.number ?? null,
-            error: String(error),
+            roundNumber: "number" in round ? round.number : null,
+            ...describeError(error),
           });
         }
       }
@@ -263,17 +275,14 @@ export class GameRecordService implements GameRecorder {
     void write.finally(() => this.pending.delete(write));
   }
 
-  /**
-   * 落库快照：`roundCount` 取本次待写回合的序号，读到的一半状态也不会出现
-   * 「回合数比实际落库的回合多」。
-   */
-  private snapshot(session: RoomSession, round: StoredGameRecordRound | null): StoredGameRecord {
+  /** 玩家累计与回合序号都只包含当前出队的这一轮及之前的回合。 */
+  private snapshot(session: RoomSession): StoredGameRecord {
     return {
       id: session.id,
       game: session.game,
       roomId: session.roomId,
-      roundCount: round?.number ?? session.roundCount,
-      startedAt: new Date(session.startedAt),
+      roundCount: session.roundCount,
+      startedAt: new Date(session.roomCreatedAt),
       endedAt: new Date(session.endedAt),
       players: [...session.players.values()].map((player) => ({ ...player })),
     };
