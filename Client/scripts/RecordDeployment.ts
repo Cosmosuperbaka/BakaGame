@@ -25,9 +25,11 @@ function matchingVersion(value: unknown, revision: string) {
     : undefined;
 }
 
-async function siteVersion(revision: string, request: Request) {
+async function siteVersion(revision: string, request: Request, offsetMs: number) {
   const url = new URL(GAME_VERSION_MANIFEST_PATH, SITE_ORIGIN);
   url.searchParams.set("build", shortCommit(revision));
+  // 同一边缘节点可能仍持有切换前的响应。每次用不同的公开查询参数重新确认。
+  url.searchParams.set("check", String(offsetMs));
   try {
     const response = await request(url, {
       cache: "no-store",
@@ -50,10 +52,12 @@ async function publishedVersion(env: Env, revision: string, request: Request) {
       // 构建回执损坏时，仍可由独立站点确认同一修订。
     }
   }
-  // 托管站点可晚于登记作业切换。只重查无凭据的公开清单，给后续查重和写入留足时间。
-  for (const delay of [0, 10_000, 20_000, 30_000, 45_000]) {
-    if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay));
-    const version = await siteVersion(revision, request);
+  // 按开始时刻排回读，慢请求占用当次间隔，给作业检出、查重和写入留足时间。
+  const started = performance.now();
+  for (const offsetMs of [0, 10_000, 30_000, 60_000, 105_000, 135_000]) {
+    const delay = offsetMs - (performance.now() - started);
+    if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    const version = await siteVersion(revision, request, offsetMs);
     if (version) return version;
   }
   return undefined;

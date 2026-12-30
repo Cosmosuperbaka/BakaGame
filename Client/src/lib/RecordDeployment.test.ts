@@ -96,17 +96,39 @@ describe("只登记已确认的客户端部署", () => {
     expect(request.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
   });
 
-  it("站点持续不可用时在登记作业预算内停止，绝不把凭据交给站点", async () => {
+  it("站点在两分钟后切换时仍能确认，每次回读使用独立的缓存键", async () => {
     vi.useFakeTimers();
     const started = Date.now();
-    const request = vi.fn(async (_url: URL, _init: RequestInit) => response(manifest, false));
+    const request = vi.fn(async (url: URL, init: RequestInit) => {
+      if (url.origin !== SITE_ORIGIN) return response(init.method === "GET" ? [] : production);
+      return response(
+        Date.now() - started < 125_000 ? { ...manifest, commit: "0000000" } : manifest
+      );
+    });
+    const pending = recordDeployment(main, request);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBe("recorded");
+    const reads = request.mock.calls.filter(([url]) => url.origin === SITE_ORIGIN);
+    expect(new Set(reads.map(([url]) => url.href)).size).toBe(reads.length);
+    for (const [url, init] of reads) {
+      expect(url.searchParams.get("build")).toBe(manifest.commit);
+      expect(init.headers).toBeUndefined();
+    }
+    expect(request.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
+  });
+
+  it("慢请求不累加到等待窗口之外，站点持续不可用时仍留出登记预算", async () => {
+    vi.useFakeTimers();
+    const started = Date.now();
+    const request = vi.fn(async (_url: URL, _init: RequestInit) => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 5900));
+      return response(manifest, false);
+    });
     const pending = recordDeployment(main, request);
     await vi.runAllTimersAsync();
     expect(await pending).toBe("unconfirmed");
     expect(request.mock.calls.length).toBeGreaterThan(1);
-    expect(Date.now() - started + request.mock.calls.length * 6000 + 2 * 8000).toBeLessThan(
-      160_000
-    );
+    expect(Date.now() - started + 2 * 8000).toBeLessThan(160_000);
     for (const [url, init] of request.mock.calls) {
       expect(url.origin).toBe(SITE_ORIGIN);
       expect(init.headers).toBeUndefined();
