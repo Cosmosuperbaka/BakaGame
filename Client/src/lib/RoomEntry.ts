@@ -1,3 +1,6 @@
+/** 建房和加入可以排在建连之后，写出请求时才能确定接收回执的连接。 */
+export type RoomEntryRequest<T> = (beforeSend: () => void) => Promise<T>;
+
 /** 持有一条连接上的入房事务，直到它的 ACK 以及被放弃座位的退房都落定。 */
 export function createRoomEntry<T>(options: {
   generation: () => number;
@@ -16,22 +19,27 @@ export function createRoomEntry<T>(options: {
   } | null = null;
   const cancelled = () => new DOMException("入房操作已取消", "AbortError");
   const run = (
-    request: () => Promise<T>,
+    request: RoomEntryRequest<T>,
     abandoned: () => boolean,
     onFailure?: (error: unknown) => boolean
   ) => {
-    const generation = options.generation();
+    let generation = options.generation();
     const lifetime = lifecycle.signal;
     const isAbandoned = () => lifetime.aborted || abandoned();
     const assertOwner = () => {
       if (generation !== options.generation() || isAbandoned()) throw cancelled();
+    };
+    const beforeSend = () => {
+      // 等待选线、握手或换票时页面可能已退出。已写出的请求仍由下方的代次检查保护。
+      if (isAbandoned()) throw cancelled();
+      generation = options.generation();
     };
     const execute = async () => {
       assertOwner();
       options.begin();
       let receipt: T;
       try {
-        receipt = await request();
+        receipt = await request(beforeSend);
       } catch (error) {
         assertOwner();
         if (onFailure?.(error)) return false;
@@ -63,7 +71,7 @@ export function createRoomEntry<T>(options: {
       lifecycle = new AbortController();
       restoring = null;
     },
-    enter(request: () => Promise<T>, signal?: AbortSignal): Promise<void> {
+    enter(request: RoomEntryRequest<T>, signal?: AbortSignal): Promise<void> {
       return run(request, () => signal?.aborted ?? false).then(() => undefined);
     },
     restore(

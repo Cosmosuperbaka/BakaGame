@@ -331,14 +331,13 @@ const liveStore = createStore<WhoIsFakerGameState>((set, get) => {
     },
 
     createRoom: (params, signal) =>
-      runtime.enter(async () => {
-        return ws.send("room.create", params);
-      }, signal),
+      runtime.enter((beforeSend) => ws.send("room.create", params, { beforeSend }), signal),
 
     joinRoom: (roomId, userName, password, signal) =>
-      runtime.enter(async () => {
-        return ws.send("room.join", { userName, password }, { roomId });
-      }, signal),
+      runtime.enter(
+        (beforeSend) => ws.send("room.join", { userName, password }, { roomId, beforeSend }),
+        signal
+      ),
 
     reconnectRoom: (roomId, signal) => {
       const token = getSessionToken(roomId);

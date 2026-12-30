@@ -302,14 +302,13 @@ export const useSonGuessrStore = create<SonGuessrStore>((set, get) => {
     },
 
     createRoom: (params, signal) =>
-      runtime.enter(async () => {
-        return ws.send("song.room.create", params);
-      }, signal),
+      runtime.enter((beforeSend) => ws.send("song.room.create", params, { beforeSend }), signal),
 
     joinRoom: (roomId, userName, password, signal) =>
-      runtime.enter(async () => {
-        return ws.send("song.room.join", { userName, password }, { roomId });
-      }, signal),
+      runtime.enter(
+        (beforeSend) => ws.send("song.room.join", { userName, password }, { roomId, beforeSend }),
+        signal
+      ),
 
     reconnectRoom: (roomId, signal) => {
       const token = getSonGuessrSessionToken(roomId);

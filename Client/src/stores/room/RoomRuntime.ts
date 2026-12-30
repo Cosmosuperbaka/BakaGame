@@ -1,5 +1,5 @@
 import type { CommandPolicy, CommandSpecMap, GameSendCommand, GameWs } from "@/lib/GameWs";
-import { createRoomEntry } from "@/lib/RoomEntry";
+import { createRoomEntry, type RoomEntryRequest } from "@/lib/RoomEntry";
 import type { ServerMessage } from "@bakagame/shared";
 import type { ServerRestartPhase } from "./RoomCoreSlice";
 import { resolveEndedRoom } from "./RoomEndedEvent";
@@ -76,7 +76,7 @@ export interface RoomRuntimeOptions<
     generationOn: "disconnect" | "everyStatus";
     /** 状态变化时同步基线的作废口径。 */
     syncOn: "resetOnConnect" | "clearRevisionsOnConnect" | "resetOnEveryStatus";
-    /** 写回连接态与展示态；CEE 在这里清空快照与私有态。 */
+    /** 写回连接态与展示态；CEE 断线时保留画面并标记等待回座。 */
     write: (connected: boolean) => void;
     /** 读写服务端重启等待阶段，始终以 store 为单一真相源。 */
     readRestart: () => ServerRestartPhase | null;
@@ -117,7 +117,7 @@ export interface RoomRuntime<
   sync: StateSyncChannel<TSnapshot, TPrivate>;
   generation: () => number;
   isInitialized: () => boolean;
-  enter: (request: () => Promise<TReceipt>, signal?: AbortSignal) => Promise<void>;
+  enter: (request: RoomEntryRequest<TReceipt>, signal?: AbortSignal) => Promise<void>;
   restore: (
     key: string,
     request: () => Promise<TReceipt>,

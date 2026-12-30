@@ -224,8 +224,13 @@ describe("WebSocketClient", () => {
       });
 
       expect(statuses).toEqual([]);
-      const pending = client.send("room.join", { userName: "玩家" });
+      const beforeSend = vi.fn(() => {
+        expect(statuses).toEqual([true]);
+        expect(socket.sent).toHaveLength(1);
+      });
+      const pending = client.send("room.join", { userName: "玩家" }, { beforeSend });
       await Promise.resolve();
+      expect(beforeSend).not.toHaveBeenCalled();
       expect(socket.sent.map((frame) => (JSON.parse(frame) as { type: string }).type)).toEqual([
         "site.session.attach",
       ]);
@@ -233,10 +238,30 @@ describe("WebSocketClient", () => {
       ack(socket, 0, { attached: true });
       await vi.waitFor(() => expect(statuses).toEqual([true]));
       await vi.waitFor(() => expect(socket.sent).toHaveLength(2));
+      expect(beforeSend).toHaveBeenCalledOnce();
       expect((JSON.parse(socket.sent[1]) as { type: string }).type).toBe("room.join");
 
       ack(socket, 1, { roomId: "1234" });
       await expect(pending).resolves.toEqual({ roomId: "1234" });
+      client.disconnect();
+    });
+
+    it("前置帧期间放弃建房，连接可用后不再发送", async () => {
+      const { client, socket } = openWithPrelude(async (exchange) => {
+        await exchange("site.session.attach", { token: "tab" });
+      });
+      const pending = client.send(
+        "cee.room.create",
+        {},
+        {
+          beforeSend: () => {
+            throw new DOMException("已退出", "AbortError");
+          },
+        }
+      );
+      ack(socket, 0, { attached: true });
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      expect(socket.sent).toHaveLength(1);
       client.disconnect();
     });
 

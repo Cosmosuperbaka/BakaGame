@@ -115,7 +115,8 @@ describe("Songuessr store integration", () => {
 
     expect(wsMock.send).toHaveBeenCalledWith(
       "song.room.create",
-      expect.objectContaining({ roomId: "1234", userName: "房主" })
+      expect.objectContaining({ roomId: "1234", userName: "房主" }),
+      { beforeSend: expect.any(Function) }
     );
     expect(getSonGuessrSessionToken("1234")).toBe("created-token");
     expect(getSessionToken("1234")).toBeNull();

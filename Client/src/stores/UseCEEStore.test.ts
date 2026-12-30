@@ -1349,6 +1349,48 @@ describe("CEE 连接生命周期", () => {
     next();
   });
 
+  it.each(["建房", "加入"])("握手途中点击%s，接纳真正发出命令的连接返回的座位", async (action) => {
+    const ready = deferred<void>();
+    const send = vi.spyOn(ceeWsClient, "send").mockImplementation(async (command, _, options) => {
+      if (command === "cee.lobby.subscribeRooms") return { originalAvailable: false };
+      await ready.promise;
+      options?.beforeSend?.();
+      return {
+        source: "native",
+        roomId: "1234",
+        sessionToken: "accepted",
+        snapshot,
+        privateState: null,
+      };
+    });
+    const cleanup = initCEEWs();
+    try {
+      const store = useCEEStore.getState();
+      const pending =
+        action === "建房"
+          ? store.createRoom({
+              source: "native",
+              roomId: "1234",
+              name: "测试",
+              userName: "玩家",
+              visibility: "public",
+              allowSpectators: true,
+            })
+          : store.joinRoom("1234", "玩家");
+      status(true);
+      ready.resolve();
+      await pending;
+      expect(readCEESession("1234")).toBe("accepted");
+      expect(useCEEStore.getState()).toMatchObject({ roomId: "1234", sessionToken: "accepted" });
+      expect(send.mock.calls.map(([command]) => command)).toEqual([
+        action === "建房" ? "cee.room.create" : "cee.room.join",
+        "cee.lobby.subscribeRooms",
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
   it("大厅订阅的晚到 ACK 换了代次就不写就绪标记", async () => {
     let resolveSubscribe!: (value: Record<string, unknown>) => void;
     const subscribe = new Promise<Record<string, unknown>>((resolve) => {

@@ -57,6 +57,8 @@ export interface SendOptions {
   timeout?: number;
   /** 可随失效连接一起中断的只读请求。此选项不进入消息信封。 */
   backgroundRead?: true;
+  /** 建连与前置帧结束后同步核验入房归属。取消时抛出，不发送命令。 */
+  beforeSend?: () => void;
 }
 
 /** 传输层只校验信封，事件的领域 payload 仍由对应消费者负责。 */
@@ -541,6 +543,7 @@ export class WebSocketClient {
       }
     }
 
+    options?.beforeSend?.();
     return withClientSpan(
       `WS ${type}`,
       async (span) => {

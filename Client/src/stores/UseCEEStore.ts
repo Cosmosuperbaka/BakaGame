@@ -333,17 +333,18 @@ export const useCEEStore = create<CEEStore>((set, get) => {
     },
     createRoom: (payload, signal) =>
       runtime.enter(
-        () => afterLeave(() => ws.send("cee.room.create", payload, { timeout: 0 })),
+        (beforeSend) =>
+          afterLeave(() => ws.send("cee.room.create", payload, { timeout: 0, beforeSend })),
         signal
       ),
     joinRoom: (roomId, userName, password, signal) =>
       runtime.enter(
-        () =>
+        (beforeSend) =>
           afterLeave(() =>
             ws.send(
               "cee.room.join",
               { userName, ...(password ? { password } : {}) },
-              { roomId: normalizeCEERoomId(roomId), timeout: 0 }
+              { roomId: normalizeCEERoomId(roomId), timeout: 0, beforeSend }
             )
           ),
         signal

@@ -83,6 +83,40 @@ describe("入房事务", () => {
     expect(discard).toHaveBeenCalledExactlyOnceWith("old");
   });
 
+  it("建连重试后才写出的请求属于新连接，写出后再断线的回执仍要作废", async () => {
+    const room = entry();
+    const ack = deferred<string>();
+    let dispatch!: () => void;
+    const done = room.enter((beforeSend) => {
+      dispatch = beforeSend;
+      return ack.promise;
+    });
+    generation += 1;
+    dispatch();
+    generation += 1;
+    ack.resolve("old");
+    await expect(done).rejects.toMatchObject({ name: "AbortError" });
+    expect(apply).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it("等待线路就绪时已离开，写出前取消且不产生待释放的座位", async () => {
+    const room = entry();
+    const ready = deferred<void>();
+    const send = vi.fn(() => "unexpected");
+    const done = room.enter(async (beforeSend) => {
+      await ready.promise;
+      beforeSend();
+      return send();
+    });
+    room.cancel();
+    ready.resolve();
+    await expect(done).rejects.toMatchObject({ name: "AbortError" });
+    expect(send).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
+  });
+
   it("连接代次变化后到达的回执既不提交也不退房，也不向新连接发旧退房", async () => {
     const room = entry();
     const ack = deferred<string>();

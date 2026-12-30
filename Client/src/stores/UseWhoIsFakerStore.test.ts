@@ -162,7 +162,8 @@ describe("game store integration", () => {
       expect.objectContaining({
         roomId: "1234",
         userName: "房主",
-      })
+      }),
+      { beforeSend: expect.any(Function) }
     );
     expect(getSessionToken("1234")).toBe("created-token");
     expect(useWhoIsFakerStore.getState()).toMatchObject({
