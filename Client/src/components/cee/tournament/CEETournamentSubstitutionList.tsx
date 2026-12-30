@@ -11,15 +11,16 @@ export function CEETournamentSubstitutionList({ title = "替补记录" }: { titl
   const reduced = useReducedMotion();
   const list = view.substitutions;
   if (!list?.length) return null;
-  const finished = view.phase === "finished";
+  // 赛事到期后仍可能有人答最后一题，整届归属要等服务端结算。
+  const settled = view.phase === "finished" && list.every(({ tookOver }) => tookOver !== null);
   return (
     <section aria-label={title} className="space-y-2.5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 className="text-sm font-semibold">{title}</h3>
         <p className="text-xs text-muted-foreground">
-          {finished
-            ? "同一替补在本席打完的小局严格超过一半即接替最终名次归属；历史对局与个人数据仍认实际参赛者。"
-            : "整届结束时，同一替补在本席打完的小局严格超过一半才接替最终名次归属。"}
+          {settled
+            ? "同一替补在本席打完的小局严格超过一半即接替最终名次归属。历史对局与个人数据仍认实际参赛者。"
+            : "整届结算时，同一替补在本席打完的小局严格超过一半才接替最终名次归属。"}
         </p>
       </div>
       <motion.ul
@@ -30,7 +31,7 @@ export function CEETournamentSubstitutionList({ title = "替补记录" }: { titl
       >
         <AnimatePresence initial={false}>
           {list.map((entry) => {
-            const statusKey = entry.tookOver ? "over" : finished ? "stay" : "pending";
+            const statusKey = !settled ? "pending" : entry.tookOver ? "over" : "stay";
             return (
               <motion.li
                 key={`${entry.originalId}:${entry.memberId}`}
@@ -58,11 +59,11 @@ export function CEETournamentSubstitutionList({ title = "替补记录" }: { titl
                       exit="exit"
                       className="flex items-center"
                     >
-                      {entry.tookOver ? (
+                      {statusKey === "over" ? (
                         <Badge variant="active" size="xs">
                           已接替席位
                         </Badge>
-                      ) : finished ? (
+                      ) : statusKey === "stay" ? (
                         <span className="text-xs text-muted-foreground">未过半 · 归属不变</span>
                       ) : (
                         <span className="text-xs text-muted-foreground">待终场结算</span>
