@@ -1,5 +1,63 @@
 import { expect, test } from "./fixtures/Isolation";
 
+for (const asset of ["index", "vendor-react"]) {
+  test(`首屏模块 ${asset} 在发布时失效，重新取页面后进入原大厅`, async ({ page, pageQuality }) => {
+    pageQuality.muteResourceNoise(page);
+    let documents = 0;
+    let attempts = 0;
+    page.on("request", (request) => {
+      if (request.resourceType() === "document") documents++;
+    });
+    await page.route(`**/assets/${asset}-*.js`, (route) => {
+      if (documents > 1) return route.fallback();
+      attempts++;
+      pageQuality.expectHttpError(route.request(), 404);
+      return route.fulfill({ status: 404, contentType: "text/html", body: "Not Found" });
+    });
+    await page.goto("/cee?source=refresh#lobby", { waitUntil: "commit" });
+    await expect(page.getByRole("button", { name: "创建房间", exact: true })).toBeVisible();
+    expect(attempts).toBeGreaterThan(0);
+    expect(documents).toBe(2);
+    expect(page.url()).toMatch(/\/cee\?source=refresh#lobby$/);
+  });
+}
+
+for (const scenario of ["只自动恢复一次", "存储禁用", "离线", "已用过分块恢复"] as const) {
+  test(`首屏模块持续失效时保留手动刷新，${scenario}`, async ({ page, pageQuality }) => {
+    pageQuality.muteResourceNoise(page);
+    if (scenario === "存储禁用") {
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "sessionStorage", {
+          get() {
+            throw new DOMException("Storage disabled", "SecurityError");
+          },
+        });
+      });
+    } else if (scenario === "已用过分块恢复") {
+      await page.addInitScript(() => sessionStorage.setItem("bakagame:chunk-retry", "1"));
+    } else if (scenario === "离线") {
+      await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { value: false }));
+    }
+    const expectedDocuments = scenario === "只自动恢复一次" ? 2 : 1;
+    let documents = 0;
+    page.on("request", (request) => {
+      if (request.resourceType() === "document") documents++;
+    });
+    await page.route("**/assets/index-*.js", (route) => {
+      pageQuality.expectHttpError(route.request(), 404);
+      return route.fulfill({ status: 404, contentType: "text/html", body: "Not Found" });
+    });
+    await page.goto("/cee", { waitUntil: "commit" });
+    const refresh = page.getByRole("button", { name: "刷新页面" });
+    await expect(refresh).toBeVisible();
+    expect(documents).toBe(expectedDocuments);
+    await page.unroute("**/assets/index-*.js");
+    await refresh.click();
+    await expect(page.getByRole("button", { name: "创建房间", exact: true })).toBeVisible();
+    expect(documents).toBe(expectedDocuments + 1);
+  });
+}
+
 for (const { name, path, assets, button } of [
   { name: "CEE 大厅脚本", path: "/cee", assets: ["CEEPage"], button: "创建房间" },
   {

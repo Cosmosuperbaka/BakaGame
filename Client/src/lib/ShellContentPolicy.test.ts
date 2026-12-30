@@ -51,21 +51,34 @@ describe("静态外壳的脚本来源", () => {
     }
   });
 
-  it("只插入策略标签，不改入口其余字节和换行", () => {
+  it("只插入策略标签并压缩首帧脚本，不改入口其余字节和换行", () => {
     const crlf = entry.replace(/\r?\n/g, "\r\n");
     const { page, runtime } = secureShellTemplates(crlf, template, clear);
     const charset = '<meta charset="UTF-8" />';
     const offset = crlf.indexOf(charset) + charset.length;
+    const tag = '<script id="bakagame-theme">';
+    const start = crlf.indexOf(tag) + tag.length;
+    const end = crlf.indexOf("</script>", start);
     for (const html of [page, runtime]) {
-      const content = parse(html)
-        .head.querySelector('meta[http-equiv="Content-Security-Policy"]')!
+      const head = parse(html).head;
+      const content = head
+        .querySelector('meta[http-equiv="Content-Security-Policy"]')!
         .getAttribute("content");
+      const code = head.querySelector("script#bakagame-theme")!.textContent!;
+      expect(code.length).toBeLessThan(end - start);
       expect(html).toBe(
         crlf.slice(0, offset) +
           `\n    <meta http-equiv="Content-Security-Policy" content="${content}" />` +
-          crlf.slice(offset)
+          crlf.slice(offset, start) +
+          code +
+          crlf.slice(end)
       );
     }
+  });
+
+  it("压缩前就拒绝对首帧脚本的改写，即使只是会被删去的注释", () => {
+    const changed = editedEntry((_, theme) => theme.append("\n// altered"));
+    expect(() => secureShellTemplates(changed, template, clear)).toThrow(/与源码不一致/);
   });
 
   it("构建后的外部模块可以移入 head，仍只授权源码里的首帧脚本", () => {

@@ -161,28 +161,39 @@ test.describe("页面 SEO 元信息", () => {
 
   // 静态外壳只服务不执行 JS 的爬虫，对执行 JS 的客户端必须在首帧之前消失，
   // 否则用户进站会先看到一段裸文本（曾是线上实际观感问题）。
-  // 这里把应用脚本全部掐掉，模拟「首屏 JS 最慢」的极端情况：外壳仍不得出现在页面上，
+  // 这里挂起入口请求，模拟「首屏 JS 最慢」的极端情况：外壳仍不得出现在页面上，
   // 而原始 HTML 里必须留有正文——两边都不能少。
   for (const [route, text] of [
     ["/whoisfaker", "出题人现场写词的谁是卧底"],
     ["/cee", "多人猜动漫角色"],
   ]) {
-    test(`${route} 静态外壳对爬虫可见、对执行 JS 的客户端首帧前即被清空`, async ({
-      page,
-      pageQuality,
-    }) => {
+    test(`${route} 静态外壳对爬虫可见、对执行 JS 的客户端首帧前即被清空`, async ({ page }) => {
       const raw = await (await getLoopback(page.request, route)).text();
       expect(raw).toContain(text);
       expect(raw).toContain('<div id="root"><main>');
 
-      // 本例的全部手段就是掐掉每一个脚本，被 abort 的请求必然在控制台留下资源加载失败；
-      // 那是被测手段的副产物，不是页面缺陷，故只静音这一页的这类回显。
-      pageQuality.muteResourceNoise(page);
-      await page.route("**/*.js", (route) =>
-        isLoopbackUrl(route.request().url()) ? route.abort() : route.fallback()
-      );
-      await page.goto(route, { waitUntil: "domcontentloaded" });
-      await expect(page.locator("#root")).toBeEmpty();
+      // 中止下载会触发入口恢复。保持请求未完成，确认清空不依赖入口执行，再放行启动。
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let requested = false;
+      await page.route("**/assets/index-*.js", async (intercept) => {
+        if (isLoopbackUrl(intercept.request().url())) {
+          requested = true;
+          await held;
+        }
+        return intercept.fallback();
+      });
+      try {
+        await page.goto(route, { waitUntil: "commit" });
+        await expect.poll(() => requested).toBe(true);
+        await page.waitForFunction(() => document.readyState === "interactive");
+        await expect(page.locator("#root")).toBeEmpty();
+      } finally {
+        release();
+      }
+      await expect(page.getByRole("button", { name: "创建房间", exact: true })).toBeVisible();
     });
   }
 

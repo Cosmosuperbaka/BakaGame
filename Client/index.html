@@ -60,6 +60,50 @@
         }
         root.classList.toggle("dark", dark);
         root.style.colorScheme = dark ? "dark" : "light";
+
+        // 发布切换时，入口或其静态依赖可能已下线，此时应用内的分块恢复逻辑还不能运行。
+        // 只观察本次启动的入口，避免游戏过程中因其它脚本或预加载失败而重载。
+        let entryFailed = false;
+        const checkEntry = ({ target }) => {
+          if (
+            target instanceof HTMLScriptElement &&
+            target.getAttribute("src")?.startsWith("/assets/") &&
+            target === document.querySelector("script[type=module][src]")
+          )
+            entryFailed = true;
+        };
+        document.addEventListener("error", checkEntry, true);
+        document.addEventListener(
+          "DOMContentLoaded",
+          () => {
+            document.removeEventListener("error", checkEntry, true);
+            if (!entryFailed) return;
+
+            // 和 ChunkRecovery 共用会话内的一次自动重载机会。存储不可用时只提供手动重试。
+            const key = "bakagame:chunk-retry";
+            try {
+              if (navigator.onLine && sessionStorage.getItem(key) !== "1") {
+                sessionStorage.setItem(key, "1");
+                if (sessionStorage.getItem(key) === "1") return location.reload();
+              }
+            } catch {
+              // 隐私模式可能拒绝访问会话存储。
+            }
+            const message = document.createElement("main");
+            message.style.cssText = "margin:20vh auto;text-align:center";
+            const hint = document.createElement("p");
+            hint.textContent = "游戏加载失败，请检查网络后重试。";
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.style.cssText =
+              "margin-top:1em;padding:.5em 1.2em;border:1px solid;border-radius:.5em;cursor:pointer";
+            retry.textContent = "刷新页面";
+            retry.addEventListener("click", () => location.reload());
+            message.append(hint, retry);
+            document.getElementById("root").replaceChildren(message);
+          },
+          { once: true }
+        );
       })();
     </script>
 
