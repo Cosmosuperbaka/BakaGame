@@ -16,7 +16,12 @@ import {
 import { useCEETournamentConfirm, useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import type { OriginPoint } from "@/lib/motion/Origin";
-import { isOwnAdminRow, lockedAdminText, memberChange } from "@/lib/tournament/Roster";
+import {
+  isOwnAdminRow,
+  lockedAdminText,
+  memberChange,
+  sameRosterMember,
+} from "@/lib/tournament/Roster";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentGrantFields } from "./CEETournamentGrantFields";
 import { useCEETournamentScope } from "../CEETournamentScope";
@@ -26,7 +31,15 @@ const accountText = ({ awaiting, seated }: CEETournamentMemberView) => {
   return seated ? "已经上过场，不能换成别人的账号。" : "换了账号才需要填，不改就空着。";
 };
 
-function MemberForm({ member, onClose }: { member: CEETournamentMemberView; onClose: () => void }) {
+function MemberForm({
+  member,
+  onClose,
+  onReload,
+}: {
+  member: CEETournamentMemberView;
+  onClose: () => void;
+  onReload: () => void;
+}) {
   const { view, self } = useCEETournamentScope();
   const form = useCEETournamentForm(onClose);
   const confirm = useCEETournamentConfirm();
@@ -42,8 +55,14 @@ function MemberForm({ member, onClose }: { member: CEETournamentMemberView; onCl
   const qq = qqNumber.trim();
   const wrong = qq !== "" && !QQ_NUMBER_PATTERN.test(qq);
   const lockedIn = isOwnAdminRow(self, member);
+  // 保存会写回姓名、队伍和全部身份。原资料变化时保留输入，由本人决定何时重填。
+  const [original] = useState({ member, lockedIn });
+  const changed = original.lockedIn !== lockedIn || !sameRosterMember(original.member, member);
+  const blocked = changed || !label.trim() || wrong;
   // 这两种人的账号与去留都不在这里改。
   const fixed = member.creator || lockedIn;
+  const removable = !fixed && !member.seated && !changed && !form.busy;
+  if (removing && !removable) setRemoving(false);
   const submit = async () => {
     // 没通过的人不点回「选手」就仍旧是没通过。
     const player = grant.player ? "approved" : member.player === "rejected" ? "rejected" : "none";
@@ -58,7 +77,7 @@ function MemberForm({ member, onClose }: { member: CEETournamentMemberView; onCl
       className="grid min-w-0 grid-cols-1 gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void submit();
+        if (!blocked && !form.busy) void submit();
       }}
     >
       <DialogHeader>
@@ -96,9 +115,17 @@ function MemberForm({ member, onClose }: { member: CEETournamentMemberView; onCl
           error={wrong ? "QQ 号是 5 到 11 位数字" : null}
         />
       )}
-      {form.error ? <FormAlert>{form.error}</FormAlert> : null}
+      {changed && !form.busy ? (
+        <FormAlert>这人的资料已更新。载入最新资料会放弃这次未保存的修改。</FormAlert>
+      ) : form.error ? (
+        <FormAlert>{form.error}</FormAlert>
+      ) : null}
       <DialogFooter className="sm:items-center">
-        {fixed || member.seated ? null : (
+        {changed && !form.busy ? (
+          <Button variant="outline" onClick={onReload}>
+            载入最新资料
+          </Button>
+        ) : removable ? (
           <Button
             variant="ghost"
             className="text-destructive hover:text-destructive cee-footer-start"
@@ -109,27 +136,29 @@ function MemberForm({ member, onClose }: { member: CEETournamentMemberView; onCl
           >
             移出名单
           </Button>
-        )}
-        <Button type="submit" loading={form.busy} disabled={!label.trim() || wrong}>
+        ) : null}
+        <Button type="submit" loading={form.busy} disabled={blocked}>
           保存
         </Button>
       </DialogFooter>
-      <ConfirmDialog
-        open={removing}
-        onOpenChange={setRemoving}
-        origin={origin}
-        title={`把「${member.label}」移出名单？`}
-        description="他的报名与身份都会取消，想回来要重新报名或由你再加一次。"
-        confirmLabel="移出名单"
-        onConfirm={async () => {
-          const failure = await confirm("cee.tournament.memberRemove", {
-            tournamentId: view.id,
-            memberId: member.id,
-          });
-          if (failure === null) onClose();
-          return failure;
-        }}
-      />
+      {removable ? (
+        <ConfirmDialog
+          open={removing}
+          onOpenChange={setRemoving}
+          origin={origin}
+          title={`把「${member.label}」移出名单？`}
+          description="他的报名与身份都会取消，想回来要重新报名或由你再加一次。"
+          confirmLabel="移出名单"
+          onConfirm={async () => {
+            const failure = await confirm("cee.tournament.memberRemove", {
+              tournamentId: view.id,
+              memberId: member.id,
+            });
+            if (failure === null) onClose();
+            return failure;
+          }}
+        />
+      ) : null}
     </form>
   );
 }
@@ -148,11 +177,17 @@ export function CEETournamentMemberDialog({
 }) {
   const { view } = useCEETournamentScope();
   const member = view.members.find(({ id }) => id === memberId);
+  const [version, setVersion] = useState(0);
   return (
     <Dialog open={open} origin={origin} onOpenChange={(next) => next || onClose()}>
       <DialogContent>
         {member ? (
-          <MemberForm key={member.id} member={member} onClose={onClose} />
+          <MemberForm
+            key={`${view.id}/${member.id}/${version}`}
+            member={member}
+            onClose={onClose}
+            onReload={() => setVersion((current) => current + 1)}
+          />
         ) : (
           <DialogTitle>这个人已经不在名单里了</DialogTitle>
         )}

@@ -1,5 +1,5 @@
 import { manage, send, sent } from "@/test/TournamentManageKit";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { CEETournamentMemberView, CEETournamentView } from "@bakagame/shared";
@@ -32,7 +32,102 @@ async function editing(
 }
 const closed = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
+function updateRoster(
+  view: CEETournamentView,
+  id: string,
+  patch: Partial<CEETournamentMemberView>
+) {
+  act(() =>
+    useCEETournamentStore.setState({
+      tournament: watched({
+        ...view,
+        revision: view.revision + 1,
+        members: view.members.map((row) => (row.id === id ? { ...row, ...patch } : { ...row })),
+      }),
+    })
+  );
+}
+
 describe("修改名单上的一个人", () => {
+  it("管理身份已撤回，旧表单不能覆盖；载入最新资料后可以按新身份保存", async () => {
+    const { view, member, dialog, save } = await editing(waiting, { staff: ["admin"] });
+    const name = () => dialog.getByRole("textbox", { name: "参赛名" });
+    await userEvent.type(name(), "二号");
+    await userEvent.type(dialog.getByRole("textbox", { name: "绑定的 QQ 号" }), "12345");
+    const teamId = view.teams[1]!.id;
+    updateRoster(view, member.id, {
+      label: "新名字",
+      staff: ["referee"],
+      player: "approved",
+      teamId,
+    });
+    expect(save()).toBeDisabled();
+    expect(name()).toHaveValue(member.label + "二号");
+    fireEvent.submit(name().closest("form")!);
+    expect(send).not.toHaveBeenCalled();
+    await userEvent.click(dialog.getByRole("button", { name: "载入最新资料" }));
+    expect(name()).toHaveValue("新名字");
+    expect(dialog.getByRole("textbox", { name: "绑定的 QQ 号" })).toHaveValue("");
+    await userEvent.type(name(), "三号");
+    await userEvent.click(save());
+    expect(sent("cee.tournament.member")).toEqual([
+      {
+        tournamentId: view.id,
+        memberId: member.id,
+        label: "新名字三号",
+        staff: ["referee"],
+        player: "approved",
+        teamId,
+        qqNumber: null,
+      },
+    ]);
+  });
+
+  it("他人资料变化不影响当前输入；保存失败可直接重试", async () => {
+    const { view, member, dialog, save } = await editing(waiting);
+    const name = dialog.getByRole("textbox", { name: "参赛名" });
+    await userEvent.type(name, "二号");
+    await userEvent.click(dialog.getByRole("button", { name: "裁判" }));
+    send.mockRejectedValueOnce(new Error("暂时没存上"));
+    await userEvent.click(save());
+    expect(await dialog.findByText("暂时没存上")).toBeInTheDocument();
+    updateRoster(view, view.members.find(({ id }) => id !== member.id)!.id, { label: "另一位" });
+    expect(name).toHaveValue(member.label + "二号");
+    expect(save()).toBeEnabled();
+    await userEvent.click(save());
+    const [before, retry] = sent("cee.tournament.member");
+    expect(retry).toEqual(before);
+    expect(retry).toMatchObject({ label: member.label + "二号", staff: ["referee"] });
+    await closed();
+  });
+
+  it("审批已变，关掉旧窗口再打开就是新资料，不发送旧的审批结果", async () => {
+    const { view, member, save } = await editing(waiting, { player: "rejected" });
+    updateRoster(view, member.id, { player: "approved" });
+    expect(save()).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    expect(send).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: `修改「${member.label}」` }));
+    const fresh = within(await screen.findByRole("dialog", { name: member.label }));
+    expect(fresh.getByRole("button", { name: "选手" })).toHaveAttribute("aria-pressed", "true");
+    expect(fresh.getByRole("button", { name: "保存" })).toBeEnabled();
+    expect(fresh.queryByRole("button", { name: "载入最新资料" })).toBeNull();
+  });
+
+  it("移出确认期间上过场，立即撤下确认，不再允许移除", async () => {
+    const { view, member, dialog } = await editing(waiting);
+    await userEvent.click(dialog.getByRole("button", { name: "移出名单" }));
+    const title = `把「${member.label}」移出名单？`;
+    await screen.findByRole("dialog", { name: title });
+    updateRoster(view, member.id, { awaiting: null, seated: true });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).toBeNull());
+    expect(dialog.queryByRole("button", { name: "移出名单" })).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "载入最新资料" }));
+    expect(dialog.getByRole("textbox", { name: "绑定的 QQ 号" })).toBeDisabled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("改参赛名、身份、队伍与还没登录的 QQ 号，一次存好", async () => {
     const { view, member, dialog, save } = await editing(waiting);
     const showToast = vi.fn();
