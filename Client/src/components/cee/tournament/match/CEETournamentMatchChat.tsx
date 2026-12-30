@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useIsPresent } from "framer-motion";
 import {
   AlertTriangle,
   ArrowDown,
@@ -28,7 +28,7 @@ import { ScrollArea } from "@/components/ui/ScrollArea";
 import { useChatSend } from "@/hooks/UseChatSend";
 import { useStickToBottom } from "@/hooks/UseStickToBottom";
 import { send } from "@/lib/CEEWs";
-import { popover } from "@/lib/motion/Choreography";
+import { collapsible, popover } from "@/lib/motion/Choreography";
 import { headerTappable } from "@/lib/motion/Feedback";
 import { fadeSwap, receiptMark, statusGlyphSwap } from "@/lib/motion/NamedMoves";
 import { chatMessageLaunch } from "@/lib/motion/Throw";
@@ -70,65 +70,68 @@ function ChatGuardBanner({
   onClear,
   onAdopt,
 }: {
-  guard: TournamentChatGuard | null;
+  guard: TournamentChatGuard;
   onClear: () => void;
   onAdopt: () => void;
 }) {
-  const isLeakRisk = guard?.from === "team" && guard.to === "all";
+  const isLeakRisk = guard.from === "team" && guard.to === "all";
+  const present = useIsPresent();
   return (
-    <CollapsibleRegion open={guard !== null}>
-      <AnimatePresence initial={false} mode="wait">
-        <motion.div
-          key={isLeakRisk ? "leak" : "private"}
-          variants={fadeSwap}
-          initial="initial"
-          animate="animate"
-          exit="exit"
-          role="alert"
-          className={cn(
-            "flex flex-col gap-2.5 border-t px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:py-2",
-            isLeakRisk
-              ? "border-warning/50 border-l-2 border-l-warning bg-warning/10 text-foreground"
-              : "bg-muted/40 text-foreground"
-          )}
-        >
-          <p className="flex min-w-0 items-start gap-2 leading-relaxed sm:flex-1 sm:leading-snug">
-            <AlertTriangle
-              aria-hidden="true"
-              className={cn(
-                "mt-0.5 size-3.5 shrink-0",
-                isLeakRisk ? "text-warning" : "text-muted-foreground"
-              )}
-            />
-            <span>
-              {isLeakRisk
-                ? "当前已切为全场可见，刚写的队聊草稿已暂停发送，避免误发全场。"
-                : "当前已进入答题，发言仅队内及裁判导播可见。"}
-            </span>
-          </p>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center sm:gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="h-8 justify-center sm:h-7"
-              onClick={onClear}
-            >
-              清空草稿
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              className="h-8 justify-center sm:h-7"
-              onClick={onAdopt}
-            >
-              {isLeakRisk ? "确认改为全场" : "改为队内发送"}
-            </Button>
-          </div>
-        </motion.div>
-      </AnimatePresence>
-    </CollapsibleRegion>
+    <motion.div
+      variants={collapsible}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      inert={!present}
+    >
+      <motion.div
+        variants={fadeSwap}
+        role="alert"
+        className={cn(
+          "flex flex-col gap-2.5 border-t px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:py-2",
+          isLeakRisk
+            ? "border-warning/50 border-l-2 border-l-warning bg-warning/10 text-foreground"
+            : "bg-muted/40 text-foreground"
+        )}
+      >
+        <p className="flex min-w-0 items-start gap-2 leading-relaxed sm:flex-1 sm:leading-snug">
+          <AlertTriangle
+            aria-hidden="true"
+            className={cn(
+              "mt-0.5 size-3.5 shrink-0",
+              isLeakRisk ? "text-warning" : "text-muted-foreground"
+            )}
+          />
+          <span>
+            {isLeakRisk
+              ? "当前已切为全场可见，刚写的队聊草稿已暂停发送，避免误发全场。"
+              : "当前已进入答题，发言仅队内及裁判导播可见。"}
+          </span>
+        </p>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center sm:gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="h-8 justify-center sm:h-7"
+            disabled={!present}
+            onClick={onClear}
+          >
+            清空草稿
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            className="h-8 justify-center sm:h-7"
+            disabled={!present}
+            onClick={onAdopt}
+          >
+            {isLeakRisk ? "确认改为全场" : "改为队内发送"}
+          </Button>
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -231,6 +234,7 @@ function MatchChatBody({
   onSend?: TournamentChatSendHandler;
 }) {
   const { messages, channel, seatSessionId } = match.chat;
+  const present = useIsPresent();
   const scope = chatScopeDescriptor(match);
   const inputRef = useRef<HTMLInputElement>(null);
   const sendIconRef = useRef<HTMLSpanElement>(null);
@@ -255,7 +259,7 @@ function MatchChatBody({
     });
   };
   const guard = chatDraftGuard(draft, channel);
-  const sendBlocked = scope.readOnly || guard !== null;
+  const sendBlocked = !present || scope.readOnly || guard !== null;
   const targetChannel = draft.composedChannel ?? channel;
 
   const { thrown, capsuleRef, handoff, handoffId, finishRecall, handleSend } = useChatSend({
@@ -353,11 +357,17 @@ function MatchChatBody({
         </AnimatePresence>
       </div>
 
-      <ChatGuardBanner
-        guard={guard}
-        onClear={() => setDraft(EMPTY_CHAT_DRAFT)}
-        onAdopt={() => setDraft((prev) => adoptChatChannel(prev, channel))}
-      />
+      {/* 提示和操作共用一次退场，旧频道的确认不能作用到下一题的草稿。 */}
+      <AnimatePresence initial={false} mode="wait">
+        {present && guard && (
+          <ChatGuardBanner
+            key={guard.to}
+            guard={guard}
+            onClear={() => setDraft(EMPTY_CHAT_DRAFT)}
+            onAdopt={() => setDraft((prev) => adoptChatChannel(prev, guard.to))}
+          />
+        )}
+      </AnimatePresence>
 
       {scope.readOnly ? (
         <div className="flex items-center gap-1.5 border-t bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
@@ -368,6 +378,7 @@ function MatchChatBody({
         <div className="relative flex items-center gap-2 border-t bg-background p-2.5">
           <Input
             ref={inputRef}
+            disabled={!present}
             value={draft.text}
             maxLength={LIMITS.chatLength}
             aria-label="对局聊天消息"

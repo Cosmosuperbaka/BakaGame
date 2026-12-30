@@ -154,6 +154,42 @@ describe("CEETournamentMatchChat", () => {
     );
   });
 
+  it.each(["确认改为全场", "清空草稿"])("已退场的「%s」不能处理回到队内后新写的草稿", (name) => {
+    const player = matchScene("player");
+    const view = (channel: "team" | "all") => (
+      <CEETournamentMatchChat match={withChat(player, channel)} />
+    );
+    const { rerender } = render(view("team"));
+    const input = screen.getByRole("textbox", { name: "对局聊天消息" });
+    fireEvent.change(input, { target: { value: "上一题" } });
+    rerender(view("all"));
+    const oldAction = screen.getByRole("button", { name });
+    rerender(view("team"));
+    fireEvent.change(input, { target: { value: "下一题队内战术" } });
+    // 折叠动画还保留上一帧的按钮，模拟它在收起期间收到点击。
+    fireEvent.click(oldAction);
+    expect(input).toHaveValue("下一题队内战术");
+    expect(screen.getByRole("button", { name: "发送对局聊天" })).toBeEnabled();
+    rerender(view("all"));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "发送对局聊天" })).toBeDisabled();
+  });
+
+  it("收起整个聊天面板后立即停止输入和发送，不等退场动画结束", () => {
+    const player = matchScene("player");
+    render(<CEETournamentMatchChat match={withChat(player, "team")} />);
+    const input = screen.getByRole("textbox", { name: "对局聊天消息" });
+    fireEvent.change(input, { target: { value: "待发送的队内战术" } });
+    const button = screen.getByRole("button", { name: "发送对局聊天" });
+    fireEvent.click(screen.getByRole("button", { name: /对局聊天.*队内/ }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.click(button);
+    expect(send).not.toHaveBeenCalled();
+    expect(input).toBeDisabled();
+    expect(button).toBeDisabled();
+  });
+
   it("清空草稿可解除频道守卫警告", async () => {
     const player = matchScene("player");
     const { rerender } = render(<CEETournamentMatchChat match={withChat(player, "team")} />);
