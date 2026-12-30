@@ -3,7 +3,10 @@ import { attachTabSession } from "@/lib/TabSession";
 import { createWebSocketClient } from "@/lib/WebsocketClient";
 import { createGameWs, type CommandPolicy } from "@/lib/GameWs";
 
-export const sonGuessrWsClient = createWebSocketClient("/api/ws", { prelude: attachTabSession });
+export const sonGuessrWsClient = createWebSocketClient("/api/ws", {
+  socketRole: "song",
+  prelude: attachTabSession,
+});
 
 export type SonGuessrCommandMap = {
   [K in SonGuessrCommand]: { payload: SonGuessrPayload<K>; ack: SonGuessrAck<K> };

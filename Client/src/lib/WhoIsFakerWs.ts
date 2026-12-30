@@ -3,7 +3,10 @@ import { attachTabSession } from "@/lib/TabSession";
 import { createWebSocketClient } from "@/lib/WebsocketClient";
 import { createGameWs, type CommandPolicy } from "@/lib/GameWs";
 
-export const whoIsFakerWsClient = createWebSocketClient("/api/ws", { prelude: attachTabSession });
+export const whoIsFakerWsClient = createWebSocketClient("/api/ws", {
+  socketRole: "faker",
+  prelude: attachTabSession,
+});
 
 export type WhoIsFakerCommandMap = {
   [K in WhoIsFakerCommand]: { payload: WhoIsFakerPayload<K>; ack: WhoIsFakerAck<K> };

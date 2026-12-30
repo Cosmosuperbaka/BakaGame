@@ -33,7 +33,10 @@ afterEach(() => {
 describe("连接身份核对", () => {
   it("建连、等待可用和命令往返分别计时，日志中不携带握手查询串", async () => {
     vi.useFakeTimers();
-    const client = new WebSocketClient("/api/ws", { handshakeQuery: () => "?ticket=private" });
+    const client = new WebSocketClient("/api/ws", {
+      socketRole: "cee",
+      handshakeQuery: () => "?ticket=private",
+    });
     client.connect();
     const socket = FakeSocket.instances[0];
     await vi.advanceTimersByTimeAsync(100);
@@ -46,7 +49,13 @@ describe("连接身份核对", () => {
     await request;
     expect(captureClientLog).toHaveBeenCalledWith("WebSocket 已连接", "info", {
       path: "/api/ws",
+      socketRole: "cee",
       connectDurationMs: 300,
+    });
+    expect(recordClientMetric).toHaveBeenCalledWith("bakagame.websocket.connect.duration", 300, {
+      path: "/api/ws",
+      socketRole: "cee",
+      status: "ok",
     });
     const command = { path: "/api/ws", command: "cee.game.guess" };
     expect(recordClientMetric).toHaveBeenCalledWith("bakagame.websocket.command.wait", 200, {
@@ -59,16 +68,26 @@ describe("连接身份核对", () => {
       40,
       command
     );
-    socket.finishClose();
+    await vi.advanceTimersByTimeAsync(30_000);
+    socket.finishClose(1006, "private reason");
     expect(captureClientLog).toHaveBeenLastCalledWith("WebSocket 已断开", "warning", {
       path: "/api/ws",
+      socketRole: "cee",
+      phase: "open",
+      openDurationMs: 30_040,
+      sinceLastMessageMs: 30_000,
+      closeCode: 1006,
     });
+    expect(JSON.stringify(vi.mocked(recordClientMetric).mock.calls)).not.toContain("private");
     client.disconnect();
   });
 
   it("等身份超时只记等待失败，握手中断才在断开日志里记建连耗时", async () => {
     vi.useFakeTimers();
-    const client = new WebSocketClient("/api/ws", { prelude: () => new Promise(() => {}) });
+    const client = new WebSocketClient("/api/ws", {
+      socketRole: "site",
+      prelude: () => new Promise(() => {}),
+    });
     client.connect();
     FakeSocket.instances[0].open();
     const failed = expect(
@@ -78,7 +97,7 @@ describe("连接身份核对", () => {
     });
     await vi.advanceTimersByTimeAsync(500);
     await failed;
-    expect(recordClientMetric).toHaveBeenCalledTimes(1);
+    expect(recordClientMetric).toHaveBeenCalledTimes(2);
     expect(recordClientMetric).toHaveBeenCalledWith("bakagame.websocket.command.wait", 500, {
       path: "/api/ws",
       command: "cee.ranked.guess",
@@ -91,7 +110,37 @@ describe("连接身份核对", () => {
     FakeSocket.instances[1].finishClose();
     expect(captureClientLog).toHaveBeenLastCalledWith("WebSocket 已断开", "warning", {
       path: "/api/ws",
+      socketRole: "site",
+      phase: "connecting",
       connectDurationMs: 120,
+      closeCode: 1006,
+    });
+    expect(recordClientMetric).toHaveBeenLastCalledWith(
+      "bakagame.websocket.connect.duration",
+      120,
+      {
+        path: "/api/ws",
+        socketRole: "site",
+        status: "error",
+      }
+    );
+    client.disconnect();
+  });
+
+  it("未收到任何应用消息时不捏造间隔，断开日志不带原因原文", async () => {
+    vi.useFakeTimers();
+    const client = new WebSocketClient("/api/ws", { socketRole: "song" });
+    client.connect();
+    const socket = FakeSocket.instances[0];
+    socket.open();
+    await vi.advanceTimersByTimeAsync(500);
+    socket.finishClose(1001, "private reason");
+    expect(captureClientLog).toHaveBeenLastCalledWith("WebSocket 已断开", "warning", {
+      path: "/api/ws",
+      socketRole: "song",
+      phase: "open",
+      closeCode: 1001,
+      openDurationMs: 500,
     });
     client.disconnect();
   });

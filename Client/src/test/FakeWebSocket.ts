@@ -10,7 +10,7 @@ export class FakeSocket {
   sent: string[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((event?: { code: number; reason: string }) => void) | null = null;
   onerror: (() => void) | null = null;
 
   readonly url: string;
@@ -36,9 +36,9 @@ export class FakeSocket {
   }
 
   /** 关闭收尾事件到达。 */
-  finishClose() {
+  finishClose(code = 1006, reason = "") {
     this.readyState = FakeSocket.CLOSED;
-    this.onclose?.();
+    this.onclose?.({ code, reason });
   }
 
   receive(frame: object) {

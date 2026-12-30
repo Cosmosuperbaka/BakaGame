@@ -12,6 +12,7 @@ import { RECONNECTING_TEXT } from "@/lib/ConnectionCopy";
 import { resolveServerBase } from "@/lib/ServerEndpoint";
 import { rejectProtocol } from "@/lib/ProtocolFailure";
 import type { PreludeExchange } from "@/lib/TabSession";
+import { SocketTelemetry, type SocketRole } from "@/lib/SocketTelemetry";
 import { expireClockSample, recordClockSample } from "@/stores/UseServerClock";
 import {
   captureClientLog,
@@ -110,6 +111,8 @@ export type RawSend = (
 ) => Promise<Record<string, unknown>>;
 
 export interface WebSocketClientOptions {
+  /** 共用同一升级路径时，按实际用途区分站点和游戏连接。 */
+  socketRole?: SocketRole;
   /**
    * 包装发送：拿到底层发送函数，返回带玩法专属语义的发送函数（例如被拒后换票重试）。
    * `send` 的类型与运行时行为因此保持一致，不再靠覆盖实例方法加类型强转。
@@ -117,7 +120,7 @@ export interface WebSocketClientOptions {
   sendInterceptor?: (next: RawSend) => RawSend;
   /**
    * 每次建连时现算的握手查询串。一次性凭据（如反作弊房的 ticket）绝不能固定在构造时
-   * 读一次，否则重连必然带上废票。日志与指标仍只记 `path`，避免把凭据写进遥测。
+   * 读一次，否则重连必然带上废票。遥测不得包含握手查询串。
    */
   handshakeQuery?: () => string;
   prelude?: ConnectionPrelude;
@@ -142,6 +145,7 @@ export class WebSocketClient {
   private connectWaiters: Array<{ resolve: () => void; reject: (error: ProtocolError) => void }> =
     [];
   private readonly path: string;
+  private readonly socketRole?: SocketRole;
   private readonly handshakeQuery?: () => string;
   private readonly prelude?: ConnectionPrelude;
   private readonly dispatchSend: RawSend;
@@ -150,6 +154,7 @@ export class WebSocketClient {
 
   constructor(path: string, options: WebSocketClientOptions = {}) {
     this.path = path;
+    this.socketRole = options.socketRole;
     this.handshakeQuery = options.handshakeQuery;
     this.prelude = options.prelude;
     const rawSend: RawSend = (type, payload, sendOptions) =>
@@ -185,8 +190,7 @@ export class WebSocketClient {
     }
 
     this.lastAttemptAt = Date.now();
-    const connectingAt = performance.now();
-    let opened = false;
+    const telemetry = new SocketTelemetry(this.path, this.socketRole);
     try {
       // 生产走同源相对路径（由边缘中间件反代），本地开发由 VITE_SERVER_URL 指定端口。
       // WebSocket 相对地址无法直接构造，必须显式补全协议与主机。
@@ -196,6 +200,7 @@ export class WebSocketClient {
         absoluteBase.replace(/^http/, "ws") + this.path + (this.handshakeQuery?.() ?? "")
       );
     } catch {
+      telemetry.closed();
       this.scheduleReconnect();
       return;
     }
@@ -205,12 +210,7 @@ export class WebSocketClient {
     const socket = this.socket;
     socket.onopen = () => {
       if (this.socket !== socket) return;
-      opened = true;
-      captureClientLog("WebSocket 已连接", "info", {
-        path: this.path,
-        connectDurationMs: performance.now() - connectingAt,
-      });
-      countClientMetric("bakagame.websocket.connections", 1, { path: this.path });
+      telemetry.opened();
       if (this.prelude) void this.runPrelude(this.prelude, socket);
       else this.announceOpen();
     };
@@ -226,6 +226,7 @@ export class WebSocketClient {
         // 仅拒绝坏 JSON；消费者异常由独立边界上报，不伪装成坏帧。
         return;
       }
+      telemetry.received();
       if (message.type === "ack" || message.type === "error") {
         this.settlePending(message, Date.now());
       }
@@ -238,17 +239,13 @@ export class WebSocketClient {
       }
     };
 
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       this.rejectPendingOf(socket);
       if (this.socket !== socket) return;
       this.socket = null;
       this.preluding = false;
       this.clearStableTimer();
-      captureClientLog("WebSocket 已断开", "warning", {
-        path: this.path,
-        ...(opened ? {} : { connectDurationMs: performance.now() - connectingAt }),
-      });
-      countClientMetric("bakagame.websocket.disconnects", 1, { path: this.path });
+      telemetry.closed(event?.code);
       this.statusHandlers.forEach((handler) => handler(false));
       // 偏差样本不立即丢：重连间隙里读秒继续用旧偏差，重连的第一个确认帧再取代它。
       expireClockSample();

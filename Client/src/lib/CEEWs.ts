@@ -17,6 +17,7 @@ import { createGameWs, type CommandPolicy } from "@/lib/GameWs";
 // path 原样拼进 URL、没有首帧注册机制——查询串是不改动公共客户端的最小通道。
 // 必须传函数而不是结果：ticket 一次性、30 秒即焚，构造时读一次会让重连全部带上废票。
 const client = createWebSocketClient("/api/ws", {
+  socketRole: "cee",
   handshakeQuery: bakaChannelQuery,
   prelude: attachTabSession,
   sendInterceptor: (next) => sendWithChannelProof(next),

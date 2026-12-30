@@ -29,7 +29,10 @@ import { createWebSocketClient } from "@/lib/WebsocketClient";
  * 标签页接管也走这条连接：配对码、指令与执行结果都只在持有这份身份的那条 socket 上。
  */
 export const SITE_WS_PATH = "/api/ws";
-export const siteWsClient = createWebSocketClient(SITE_WS_PATH, { prelude: claimTabSession });
+export const siteWsClient = createWebSocketClient(SITE_WS_PATH, {
+  socketRole: "site",
+  prelude: claimTabSession,
+});
 
 const SITE_SUBSCRIBE_COMMAND = "site.subscribe";
 const SITE_AGENTS_EVENT = "site.agents";
