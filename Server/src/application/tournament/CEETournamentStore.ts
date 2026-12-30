@@ -74,8 +74,10 @@ export interface CEETournamentStore {
   insert(row: CEETournamentRow): Promise<void>;
   /** 要么全部写进去，要么都不写。 */
   save(tournamentId: string, batch: CEETournamentBatch): Promise<void>;
-  /** 删除赛事，连同它的对局事件、选手数据与钱包。 */
+  /** 删除后立即不可读；保留编号和来源，以便清理中断后能继续。 */
   remove(tournamentId: string): Promise<void>;
+  /** 分批清理本环境已经删除的赛事，最后释放编号。 */
+  purgeRemoved(stopping: () => boolean): Promise<void>;
   /** 一场对局的全部事件，按发生次序；内容对不上抛 `CEETournamentUnreadable`。 */
   events(matchId: string): Promise<CEETournamentEvent[]>;
   /** 已完成赛事的一页，从最近结束的往前。 */

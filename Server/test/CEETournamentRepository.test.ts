@@ -289,18 +289,46 @@ describe("赛事仓储：写", () => {
     expect(stub.queries).toHaveLength(0);
   });
 
-  test("删除先删赛事，再把日志、选手数据与钱包分批清完", async () => {
+  test("别的环境的赛事不能删，也不能凭同一个编号清它的日志和钱包", async () => {
     const { stub, repository } = setup();
-    stub.reply({ affectedRows: 1 }, { affectedRows: 1_000 }, { affectedRows: 12 });
+    stub.reply({ affectedRows: 0 });
     await repository.remove("cup");
+    expect(stub.queries).toHaveLength(1);
+    expect(stub.queryAt(0).params.slice(-2)).toEqual(["cup", "staging"]);
+    expect(() => new CEETournamentRepository(stub.database, "")).toThrow();
+  });
+
+  test("删除只留下带来源的清理标记，之后各批都要核对标记，最后才释放编号", async () => {
+    const { stub, repository } = setup();
+    await repository.remove("cup");
+    expect(stub.queryAt(0).statement).toStartWith("update `cee_tournament` set");
+    expect(stub.queryAt(0).params.slice(-2)).toEqual(["cup", "staging"]);
+    expect(stub.queryAt(0).params).toContain(JSON.stringify({ removedFrom: "staging" }));
+    stub.reset();
+    stub.reply([tupleOf("cup")], { affectedRows: 1_000 }, { affectedRows: 12 });
+    await repository.purgeRemoved(() => false);
     expect(stub.queries.map(({ statement }) => statement.split(" where")[0])).toEqual([
-      "delete from `cee_tournament`",
+      "select `id` from `cee_tournament`",
       "delete from `cee_tournament_event`",
       "delete from `cee_tournament_event`",
       "delete from `cee_tournament_stat`",
       "delete from `cee_tournament_wallet`",
+      "delete from `cee_tournament`",
     ]);
-    expect(stub.queryAt(0).params).toEqual(["cup", "staging"]);
-    expect(stub.queryAt(1).params).toEqual(["cup", 1_000]);
+    for (const { statement, params } of stub.queries) {
+      expect(statement).toContain("removedFrom");
+      expect(params).toContain("staging");
+    }
+    expect(stub.queryAt(1).statement).toContain("exists (select");
+    expect(stub.queryAt(1).params.at(-1)).toBe(1_000);
+    expect(stub.queryAt(5).params).toContain("cup");
+  });
+
+  test("分批清理中途开始停机，保留标记且不再开下一批", async () => {
+    const { stub, repository } = setup();
+    stub.reply([tupleOf("cup")], { affectedRows: 1_000 });
+    await repository.purgeRemoved(() => stub.queries.length >= 2);
+    expect(stub.queries).toHaveLength(2);
+    expect(stub.queryAt(1).statement).toStartWith("delete from `cee_tournament_event`");
   });
 });

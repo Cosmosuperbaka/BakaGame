@@ -94,6 +94,9 @@ export class CEETournamentEngine {
   private readonly fetching = new Map<string, Promise<CEETournamentRuntime | null>>();
   /** 正在删除的赛事：库里还在，但不能再读回来。 */
   private readonly removing = new Set<string>();
+  /** 启动时接着上个进程清一次；之后只在有新删除或上次没清完时重试。 */
+  private purgeNeeded = true;
+  private purging = false;
   private cancelWake: (() => void) | null = null;
   /** 等着合并推送的几处，值是取消函数。 */
   private readonly merging = new Map<string, () => void>();
@@ -155,6 +158,7 @@ export class CEETournamentEngine {
     if (unreadable.length > 0)
       this.ctx.logger?.error("有赛事读不出来，已跳过，原数据没有改动", { tournaments: unreadable });
     this.loaded = true;
+    this.purgeRemoved();
     this.wake();
   }
   /** 启动后先等赛事读完；等太久就请对方稍后再试，不让命令一直挂着。 */
@@ -296,16 +300,28 @@ export class CEETournamentEngine {
   async remove(id: string): Promise<void> {
     requireCEETournamentRunning(this.ctx);
     const { runtimes, journal, store, presence, logger } = this.ctx;
+    if (this.removing.has(id)) throw new AppError("ACTION_PENDING", "正在删除这场赛事");
     this.removing.add(id);
     // 正好有人在打开它的话，等读完再一起移出去，不然读完又会放回内存。
     await this.fetching.get(id)?.catch(() => null);
     const runtime = runtimes.get(id);
     runtimes.delete(id);
+    let uncertain = false;
     try {
       // 还排着队的改动先写完，免得删掉之后又被写回来。
       await journal.settled(id);
       requireCEETournamentRunning(this.ctx);
-      await store.remove(id);
+      try {
+        await store.remove(id);
+      } catch (error) {
+        // 响应丢失不等于没有提交。确实还在才放回内存，连复核都失败就让下一次打开重新读。
+        const current = await store.find(id).catch(() => undefined);
+        if (current) throw error;
+        if (current === undefined) {
+          uncertain = true;
+          logger?.error("赛事删除结果暂时无法核实", { tournamentId: id, ...describeError(error) });
+        }
+      }
     } catch (error) {
       if (runtime) runtimes.set(id, runtime);
       this.arm();
@@ -320,6 +336,24 @@ export class CEETournamentEngine {
     for (const watch of presence.inMatchesOf(id)) this.publisher.dropMatch(watch);
     this.lobbyChanged();
     this.arm();
+    this.purgeNeeded = true;
+    this.purgeRemoved();
+    if (uncertain) throw new AppError("TOURNAMENT_UNAVAILABLE", "删赛结果暂时无法核实，请稍后重查");
+  }
+
+  private purgeRemoved(): void {
+    if (this.ctx.stopping || !this.purgeNeeded || this.purging) return;
+    this.purging = true;
+    this.purgeNeeded = false;
+    void this.ctx.store
+      .purgeRemoved(() => this.ctx.stopping)
+      .catch((error: unknown) => {
+        this.purgeNeeded = true;
+        this.ctx.logger?.error("已删除赛事的附属数据清理失败，稍后重试", describeError(error));
+      })
+      .finally(() => {
+        this.purging = false;
+      });
   }
 
   /** 改记录：算出新的一份、换上、推送；没有变化就什么都不做。 */
@@ -575,6 +609,7 @@ export class CEETournamentEngine {
       void this.load();
       return;
     }
+    this.purgeRemoved();
     for (const runtime of [...this.ctx.runtimes.values()])
       this.attempt(runtime, null, () => this.tidy(runtime));
     this.attempt(null, null, () => this.publisher.lobby());

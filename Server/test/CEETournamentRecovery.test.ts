@@ -512,6 +512,54 @@ describe("赛事恢复：读库", () => {
     expect(guest.tournament!.id).toBe(cup.id);
   });
 
+  for (const recovery of ["巡检", "重启"])
+    test(`删赛后分批清理失败时不会重现，${recovery}能接着清`, async () => {
+      const { cup, matchId, owner } = await playing();
+      await arena.advance(0);
+      arena.store.fails = (operation) => operation === "purgeRemoved";
+      await arena.service.admin.remove(cup.id);
+      await arena.advance(0);
+      expect(owner.tournament).toBeNull();
+      expect(owner.match).toBeNull();
+      expect(arena.disk.events.has(matchId)).toBe(true);
+      expect(arena.takeErrors()).toEqual(["已删除赛事的附属数据清理失败，稍后重试"]);
+      const target = { tournamentId: cup.id };
+      expect(await arena.client().code("cee.tournament.open", target)).toBe("TOURNAMENT_NOT_FOUND");
+      arena.store.fails = () => false;
+      if (recovery === "重启") await arena.restart("crash");
+      else await arena.housekeep();
+      expect(arena.disk.events.has(matchId)).toBe(false);
+      expect(await arena.service.admin.find(cup.id)).toBeNull();
+    });
+
+  test("删除已提交但回执丢失时重新核对库里的状态，旧页面也要撤回", async () => {
+    const { owner, id: tournamentId } = await openCup(setup());
+    const remove = arena.store.remove.bind(arena.store);
+    spyOn(arena.store, "remove").mockImplementation(async (id) => {
+      await remove(id);
+      throw new Error("连接在提交后中断");
+    });
+    await owner.send("cee.tournament.remove", { tournamentId });
+    expect(owner.tournament).toBeNull();
+    expect(await arena.client().code("cee.tournament.open", { tournamentId })).toBe(
+      "TOURNAMENT_NOT_FOUND"
+    );
+  });
+
+  test("删除和回读都连不上时收起旧页面，恢复后按库里的实际结果重新打开", async () => {
+    const { owner, id: tournamentId } = await openCup(setup());
+    await arena.advance(0);
+    arena.store.fails = (operation) => operation === "remove" || operation === "find";
+    expect(await owner.code("cee.tournament.remove", { tournamentId })).toBe(
+      "TOURNAMENT_UNAVAILABLE"
+    );
+    expect(owner.tournament).toBeNull();
+    expect(arena.takeErrors()).toEqual(["赛事删除结果暂时无法核实"]);
+    arena.store.fails = () => false;
+    await owner.send("cee.tournament.open", { tournamentId });
+    expect(owner.tournament?.id).toBe(tournamentId);
+  });
+
   test("建赛写不进库就算没建成；删赛没删掉就原样放回", async () => {
     const cup = await openCup(setup());
     const { owner } = cup;

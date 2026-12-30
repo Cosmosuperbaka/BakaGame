@@ -1,5 +1,5 @@
 // ==================== 赛事的 MySQL 存储 ====================
-import { and, asc, count, desc, eq, like, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, like, lt, or, sql, type SQL } from "drizzle-orm";
 import type {
   CEETournamentCard,
   CEETournamentRow,
@@ -60,7 +60,9 @@ export class CEETournamentRepository implements CEETournamentStore {
     private readonly database: Database,
     /** 只读写自己部署环境的赛事。 */
     private readonly environment: string
-  ) {}
+  ) {
+    if (!environment.trim()) throw new Error("赛事部署环境不能为空");
+  }
 
   private own(tournamentId: string) {
     return and(eq(ceeTournament.id, tournamentId), eq(ceeTournament.environment, this.environment));
@@ -173,16 +175,47 @@ export class CEETournamentRepository implements CEETournamentStore {
 
   async remove(tournamentId: string): Promise<void> {
     const db = await this.database.client();
-    // 先删赛事本身，剩下的就再也读不到了；中途断开时重来一次会接着清。
-    await db.delete(ceeTournament).where(this.own(tournamentId));
-    for (const table of [ceeTournamentEvent, ceeTournamentStat, ceeTournamentWallet])
-      for (let purged = PURGE_BATCH; purged === PURGE_BATCH;) {
-        const [result] = await db
-          .delete(table)
-          .where(eq(table.tournamentId, tournamentId))
-          .limit(PURGE_BATCH);
-        purged = result.affectedRows;
+    // 空环境永远不是可用的部署环境。单条语句抹掉正文和名册、退出所有正常查询，
+    // 仍占着全局唯一编号，重启后也能确认剩余三张表里的数据归谁清理。
+    await db
+      .update(ceeTournament)
+      .set({
+        environment: "",
+        title: "",
+        ownerUserId: "",
+        listed: false,
+        finished: true,
+        record: { removedFrom: this.environment },
+        card: {},
+        people: {},
+      })
+      .where(this.own(tournamentId));
+  }
+
+  async purgeRemoved(stopping: () => boolean): Promise<void> {
+    const db = await this.database.client();
+    const removed = and(
+      eq(ceeTournament.environment, ""),
+      sql`json_unquote(json_extract(${ceeTournament.record}, '$.removedFrom')) = ${this.environment}`
+    );
+    const rows = await db.select({ id: ceeTournament.id }).from(ceeTournament).where(removed);
+    for (const { id } of rows) {
+      const marked = and(eq(ceeTournament.id, id), removed);
+      const owned = exists(db.select({ id: ceeTournament.id }).from(ceeTournament).where(marked));
+      for (const table of [ceeTournamentEvent, ceeTournamentStat, ceeTournamentWallet]) {
+        let purged = PURGE_BATCH;
+        while (purged === PURGE_BATCH) {
+          if (stopping()) return;
+          const [result] = await db
+            .delete(table)
+            .where(and(eq(table.tournamentId, id), owned))
+            .limit(PURGE_BATCH);
+          purged = result.affectedRows;
+        }
       }
+      if (stopping()) return;
+      await db.delete(ceeTournament).where(marked);
+    }
   }
 
   async events(matchId: string): Promise<CEETournamentEvent[]> {

@@ -22,6 +22,7 @@ import {
 /** 「硬盘」：重开服务时换一个库对象，接着用同一份。 */
 export class CEETournamentDisk {
   readonly rows = new Map<string, string>();
+  readonly removed = new Set<string>();
   readonly events = new Map<string, { tournamentId: string; log: string[] }>();
   /** 键是对局编号。 */
   readonly stats = new Map<string, { tournamentId: string; text: string }>();
@@ -108,10 +109,17 @@ export class CEETournamentMemoryStore implements CEETournamentStore {
   }
   async remove(tournamentId: string) {
     await this.enter("remove", tournamentId);
-    this.disk.rows.delete(tournamentId);
-    for (const entries of [this.disk.events, this.disk.stats, this.disk.wallets])
-      for (const [key, entry] of entries)
-        if (entry.tournamentId === tournamentId) entries.delete(key);
+    if (this.disk.rows.delete(tournamentId)) this.disk.removed.add(tournamentId);
+  }
+  async purgeRemoved(stopping: () => boolean) {
+    await this.enter("purgeRemoved");
+    for (const tournamentId of this.disk.removed) {
+      if (stopping()) return;
+      for (const entries of [this.disk.events, this.disk.stats, this.disk.wallets])
+        for (const [key, entry] of entries)
+          if (entry.tournamentId === tournamentId) entries.delete(key);
+      this.disk.removed.delete(tournamentId);
+    }
   }
   async events(matchId: string) {
     await this.enter("events", matchId);
