@@ -183,6 +183,30 @@ describe("CEE 统一房号路由", () => {
     expect(h.lobbies("gone")).toHaveLength(0);
   });
 
+  test("首屏等候补发时仍更新增强房，不随大厅广播带回过期的原版列表", async () => {
+    const gate = Promise.withResolvers<void>();
+    const h = setup(async (attempt) => {
+      if (attempt === 2) await gate.promise;
+    });
+    for (const id of ["host", "watching", "new"]) h.connect(id);
+    await h.send("watching", "cee.lobby.subscribeRooms", {});
+    h.advance(5_001);
+    await h.send("new", "cee.lobby.subscribeRooms", {});
+    try {
+      await h.send("host", "cee.room.create", createNative("1234"));
+      expect(h.lobbies("new").map((rooms) => rooms.map((room) => room.roomId))).toEqual([
+        [],
+        ["1234"],
+      ]);
+      expect(h.lobbies("watching").at(-1)).toHaveLength(3);
+    } finally {
+      gate.resolve();
+    }
+    await h.service.runHousekeeping();
+    expect(h.lobbies("new").at(-1)).toEqual(h.lobbies("watching").at(-1));
+    expect(h.fetches()).toBe(2);
+  });
+
   test("首屏返回后仍可直接解析原版房号，已入增强房的连接不再接收补发", async () => {
     const gate = Promise.withResolvers<void>();
     const h = setup(() => gate.promise);

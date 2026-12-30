@@ -227,7 +227,7 @@ export class CEEService implements GameService<CEEClientMessage> {
     this.lobbyFanout = new LobbyFanout({
       event: CEE_LOBBY_ROOMS_EVENT,
       now: () => this.now(),
-      broadcast: (payload) => this.native.state.connections.broadcastToLobby(payload),
+      broadcast: (payload) => this.publishLobby(payload),
       summaries: () => this.listRooms(),
     });
     this.native.state.onChange = () => this.broadcastLobby();
@@ -497,6 +497,18 @@ export class CEEService implements GameService<CEEClientMessage> {
     this.lastLobby = serialized;
     this.lobbyFanout.request();
   }
+
+  private publishLobby(payload: unknown): void {
+    const registry = this.native.state.connections;
+    const waiting = this.waitingForRemote;
+    if (!waiting.size || !this.remoteRooms.length) return registry.broadcastToLobby(payload);
+    // 刷新完成前，普通广播还带着上一轮的原版房。首屏正在等新列表的人只同步增强房变化。
+    registry.broadcastToLobby(payload, { except: waiting });
+    registry.broadcastToLobby(createEvent(CEE_LOBBY_ROOMS_EVENT, this.native.listRooms()), {
+      only: waiting,
+    });
+  }
+
   /** 只有成功的列表才对齐别名：上游暂时不可达时保留现有别名，大厅暂不展示原版房。 */
   private refreshRemote(): Promise<void> | undefined {
     if (!this.original.configured || this.now() - this.remoteFetchedAt < REMOTE_ROOMS_TTL_MS)
@@ -525,7 +537,7 @@ export class CEEService implements GameService<CEEClientMessage> {
         if (this.waitingForRemote.size && this.remoteRooms.some((room) => room.isPublic)) {
           this.native.state.connections.broadcastToLobby(
             createEvent(CEE_LOBBY_ROOMS_EVENT, this.listRooms()),
-            this.waitingForRemote
+            { only: this.waitingForRemote }
           );
         }
         this.waitingForRemote.clear();
