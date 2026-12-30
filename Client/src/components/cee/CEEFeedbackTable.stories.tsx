@@ -48,7 +48,10 @@ const works = (...names: string[]) =>
   names.map((nameCn, index) => ({ id: index + 1, name: nameCn, nameCn }));
 const spec = (section: string, ...tags: string[]) => ({
   section,
-  tags: tags.map((tag) => ({ text: tag.replace("*", ""), matched: tag.startsWith("*") })),
+  tags: tags.map((tag) => {
+    const matched = tag.startsWith("*");
+    return { text: matched ? tag.slice(1) : tag, matched };
+  }),
 });
 const CLUES: CEEGuess[] = [
   {
