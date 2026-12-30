@@ -35,7 +35,8 @@ import {
 } from "./CEETournamentRuntime";
 import { CEETournamentTimeline } from "./CEETournamentTimeline";
 
-type Occupant = { kind: "bot" } | { kind: "account"; accountId: string; label: string };
+type Occupant =
+  { kind: "bot" } | { kind: "account"; accountId: string; label: string; seatSessionId: string };
 type Options = Pick<
   CEETournamentContext,
   "now" | "random" | "data" | "franchiseOf" | "presence" | "logger"
@@ -184,6 +185,10 @@ export class CEETournamentPracticeRoom {
   }
   restart(): void {
     this.stop();
+    // 从头再来仍用原房号和席位，重置入座编号以隔离上一场尚未送达的发言。
+    for (const [id, occupant] of this.occupants)
+      if (occupant.kind === "account")
+        this.occupants.set(id, { ...occupant, seatSessionId: createId() });
     this.run = this.begin();
     this.online.clear();
     this.lastDirector = undefined;
@@ -276,7 +281,7 @@ export class CEETournamentPracticeRoom {
         seatId,
         action === "bot"
           ? { kind: "bot" }
-          : { kind: "account", accountId, label: watch.account!.name }
+          : { kind: "account", accountId, label: watch.account!.name, seatSessionId: createId() }
       );
     }
     this.sync();

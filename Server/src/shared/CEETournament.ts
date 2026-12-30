@@ -313,10 +313,11 @@ export const CEETournamentPayloadSchemas = {
   /** 进入一场对局并订阅；以下命令都作用在这条连接当前进入的对局上。 */
   "cee.tournament.matchOpen": t.Object(match, strict),
   "cee.tournament.matchClose": empty,
-  /** 带上撰写时的频道；局面变化后拒收，不能把队内消息意外发给全场。 */
+  /** 带上撰写时的频道和本次入座编号，不能把旧队聊发到全场或换座后的另一队。 */
   "cee.tournament.chat": t.Object(
     {
       matchId: id,
+      seatSessionId: t.Optional(id),
       channel: t.Union([t.Literal("team"), t.Literal("all")]),
       text: text(LIMITS.chatLength),
     },

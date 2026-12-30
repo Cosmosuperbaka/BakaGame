@@ -26,6 +26,11 @@ const accountsOf = (members: readonly CEETournamentMemberRecord[]) =>
 
 type Chat = CEETournamentMatchView["chat"];
 
+function seatSessionIdOf({ practice }: CEETournamentScene, role: CEETournamentMatchRole) {
+  const occupant = role.seatId ? practice?.occupant(role.seatId) : undefined;
+  return occupant?.kind === "account" ? occupant.seatSessionId : undefined;
+}
+
 function channelOf(
   { state, match }: CEETournamentScene,
   role: CEETournamentMatchRole
@@ -58,7 +63,12 @@ export function ceeTournamentChatView(
       ? [accountId === senderAccountId ? { ...message, mine: true } : message]
       : []
   );
-  return { channel: clientIssue ? null : channelOf(scene, role), messages };
+  const seatSessionId = seatSessionIdOf(scene, role);
+  return {
+    channel: clientIssue ? null : channelOf(scene, role),
+    ...(seatSessionId && { seatSessionId }),
+    messages,
+  };
 }
 
 export function sendCEETournamentChat(
@@ -72,7 +82,7 @@ export function sendCEETournamentChat(
   const member = record.members.find((m) => m.id === role.memberId);
   if (!member?.accountId || !channel)
     throw new AppError("FORBIDDEN", "只有本场选手、裁判和导播可以发言");
-  if (channel !== payload.channel)
+  if (channel !== payload.channel || payload.seatSessionId !== seatSessionIdOf(scene, role))
     throw new AppError("INVALID_PHASE", "聊天范围已经改变，请确认后重发");
   const text = acceptChatText(payload.text, {
     maxLength: CEE_TOURNAMENT_LIMITS.chatLength,

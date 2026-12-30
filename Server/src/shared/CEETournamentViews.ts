@@ -643,6 +643,8 @@ export interface CEETournamentMatchView {
   /** 服务端按发送时的范围裁剪。channel 指本人此刻能发到哪里，null 表示只读。 */
   chat: {
     channel: CEETournamentChatMessage["channel"] | null;
+    /** 仅练习房里已入座的本人可见。发言时原样带回，换座或重开后失效。 */
+    seatSessionId?: string;
     messages: CEETournamentChatMessage[];
   };
   /** 正式对局为 null。练习房的赛果、作答与数据只留到从头再来或关房。 */

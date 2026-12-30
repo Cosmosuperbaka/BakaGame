@@ -71,7 +71,12 @@ test("练习房队聊只给发送时在座的队友，换座不会继承历史�
   await seat(owner, 2, "bot");
   await seat(owner, 3, "bot");
   await owner.start();
-  const message = { matchId: target.matchId, channel: "team", text: "只说给队友" } as const;
+  const message = {
+    matchId: target.matchId,
+    channel: "team",
+    seatSessionId: a.match!.chat.seatSessionId!,
+    text: "只说给队友",
+  } as const;
   await a.send("cee.tournament.chat", message);
   expect(b.match!.chat.messages).toMatchObject([{ text: message.text, label: "昵称-甲" }]);
   expect(owner.match!.chat.messages).toHaveLength(1);
@@ -85,6 +90,45 @@ test("练习房队聊只给发送时在座的队友，换座不会继承历史�
   expect(owner.match!.chat.messages).toEqual([]);
 });
 
+test("换队后不能把上一席位的发言发给新队友，重开也不接续旧稿", async () => {
+  const cup = await openCup(setup(), { players: 2 });
+  const { owner } = cup;
+  const target = await enter(cup);
+  const player = arena.web("甲");
+  const rival = arena.web("乙");
+  for (const who of [player, rival]) await who.enter(cup, target.matchId);
+  await seat(player, 0, "sit");
+  await seat(owner, 1, "bot");
+  await seat(owner, 2, "bot");
+  await seat(rival, 3, "sit");
+  await owner.start();
+  const draft = () => ({
+    matchId: target.matchId,
+    channel: "team" as const,
+    seatSessionId: player.match!.chat.seatSessionId!,
+    text: "原队的战术",
+  });
+  const previous = draft();
+  expect(previous.seatSessionId).toBeTruthy();
+  expect(owner.match!.chat).not.toHaveProperty("seatSessionId");
+  expect(rival.frames.join("")).not.toContain(previous.seatSessionId);
+  await seat(player, 0, "leave");
+  await seat(owner, 0, "bot");
+  await seat(owner, 2, "clear");
+  await seat(player, 2, "sit");
+  const current = draft();
+  expect(current.seatSessionId).not.toBe(previous.seatSessionId);
+  expect(await player.code("cee.tournament.chat", previous)).toBe("INVALID_PHASE");
+  expect(rival.frames.join("")).not.toContain(previous.text);
+  await player.send("cee.tournament.chat", { ...current, text: "新队友你好" });
+  expect(rival.match!.chat.messages.map((m) => m.text)).toEqual(["新队友你好"]);
+  await owner.send("cee.tournament.practiceRestart", target);
+  await owner.start();
+  expect(draft().seatSessionId).not.toBe(current.seatSessionId);
+  expect(await player.code("cee.tournament.chat", current)).toBe("INVALID_PHASE");
+  expect(owner.match!.chat.messages).toEqual([]);
+});
+
 test("练习房同一个席位换人，公开消息的本人回显按发言账号判断", async () => {
   const cup = await openCup(setup());
   const { matchId } = await enter(cup);
@@ -92,7 +136,12 @@ test("练习房同一个席位换人，公开消息的本人回显按发言账�
   const second = arena.web("乙");
   for (const who of [first, second]) await who.enter(cup, matchId);
   const send = (who: ArenaClient) =>
-    who.send("cee.tournament.chat", { matchId, text: "我来了", channel: "all" });
+    who.send("cee.tournament.chat", {
+      matchId,
+      text: "我来了",
+      channel: "all",
+      seatSessionId: who.match!.chat.seatSessionId!,
+    });
   await seat(first, 0, "sit");
   await send(first);
   expect(first.match!.chat.messages[0]!.mine).toBe(true);
@@ -119,7 +168,13 @@ test("练习房导播入座再离开，不补发当选手时对方的队聊，�
   await seat(director, 2, "sit");
   await seat(owner, 3, "bot");
   await owner.start();
-  const send = (text: string) => a.send("cee.tournament.chat", { matchId, text, channel: "team" });
+  const send = (text: string) =>
+    a.send("cee.tournament.chat", {
+      matchId,
+      text,
+      channel: "team",
+      seatSessionId: a.match!.chat.seatSessionId!,
+    });
   const texts = (who: ArenaClient) => who.match!.chat.messages.map((item) => item.text);
   await send("仅给甲方和当值人员");
   await seat(director, 2, "leave");

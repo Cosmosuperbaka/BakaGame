@@ -364,6 +364,17 @@ test("练习房通过同表校验和原对局通道：拒绝混填来源，网�
     (await owner.send("cee.tournament.practiceSeat", { ...room, seatId: seats[1]!, action: "bot" }))
       .payload
   ).toEqual({});
+  // 同账号另一页重连可取到同一次入座编号，旧页不能把正文发到后来换入的席位。
+  const tab = await connect("visitor");
+  await tab.send("cee.tournament.matchOpen", practice);
+  const joined = await tab.event(CEE_TOURNAMENT_MATCH_EVENT, /"seatSessionId"/);
+  const seatSessionId = /"seatSessionId":"([^"]+)"/.exec(joined)![1]!;
+  const greeting = { ...room, channel: "all", text: "已经就位" } as const;
+  expect((await web.send("cee.tournament.chat", greeting)).error?.code).toBe("INVALID_PHASE");
+  expect((await web.send("cee.tournament.chat", { ...greeting, seatSessionId })).payload).toEqual(
+    {}
+  );
+  expect(await owner.event(CEE_TOURNAMENT_MATCH_EVENT, /已经就位/)).not.toContain(seatSessionId);
   const ruling = { kind: "start", number: 1, force: false } as const;
   expect(
     (await owner.send("cee.tournament.practiceRole", { ...room, role: "director" })).payload
