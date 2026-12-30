@@ -193,7 +193,7 @@ describe("卧底直链入房归属（真实页面与Store，隔离WS）", () => 
     expect(send).toHaveBeenCalledExactlyOnceWith(
       "room.join",
       { userName: "玩家", password: undefined },
-      { roomId: "Oblivionis" }
+      { roomId: "Oblivionis", beforeSend: expect.any(Function) }
     );
     expect(navigate).not.toHaveBeenCalled();
     view.unmount();
@@ -251,7 +251,7 @@ describe("卧底直链入房归属（真实页面与Store，隔离WS）", () => 
       expect(send).toHaveBeenLastCalledWith(
         "room.join",
         { userName: "玩家", password: "secret" },
-        { roomId: "1234" }
+        { roomId: "1234", beforeSend: expect.any(Function) }
       );
       expect(navigate).not.toHaveBeenCalled();
       view.unmount();
@@ -451,7 +451,7 @@ describe("卧底直链入房的分支与去向（补充）", () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(
       "room.join",
       { userName: "新玩家", password: undefined },
-      { roomId: "1234" }
+      { roomId: "1234", beforeSend: expect.any(Function) }
     );
     expect(window.localStorage.getItem("bakagame:username")).toBe("新玩家");
     view.unmount();
@@ -481,6 +481,7 @@ describe("卧底直链入房的分支与去向（补充）", () => {
         allowSpectators: true,
         userName: "玩家",
       },
+      { beforeSend: expect.any(Function) },
     ]);
     expect(navigate).not.toHaveBeenCalled();
     view.unmount();

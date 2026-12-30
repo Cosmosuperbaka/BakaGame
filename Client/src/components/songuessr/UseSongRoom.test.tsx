@@ -590,7 +590,7 @@ describe("猜歌直链入房的分支与去向（补充）", () => {
     expect(send.mock.calls[0]).toEqual([
       "song.room.join",
       { userName: "玩家", password: undefined },
-      { roomId: "Oblivionis" },
+      { roomId: "Oblivionis", beforeSend: expect.any(Function) },
     ]);
     expect(send.mock.calls[1][1]).toEqual({
       roomId: "Oblivionis",
@@ -721,6 +721,7 @@ describe("猜歌直链入房的分支与去向（补充）", () => {
         solo: true,
         allowAgents: true,
       },
+      { beforeSend: expect.any(Function) },
     ]);
     expect(getSongSoloRoomId()).toBe("5678");
     expect(h.result.current.needsName).toBe(false);

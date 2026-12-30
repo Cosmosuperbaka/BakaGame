@@ -129,7 +129,7 @@ describe("猜歌房间页的入房去向（真实页面与 Store，隔离 WS）"
     expect(send).toHaveBeenLastCalledWith(
       "song.room.join",
       { userName: "玩家", password: "secret" },
-      { roomId: "1234" }
+      { roomId: "1234", beforeSend: expect.any(Function) }
     );
     expect(navigate).not.toHaveBeenCalled();
     view.unmount();

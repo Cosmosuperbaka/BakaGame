@@ -794,7 +794,7 @@ describe("SonGuessrRoomPage 页面级集成测试", () => {
     expect(sendSpy).toHaveBeenCalledWith(
       "song.room.create",
       expect.objectContaining({ name: "单人模式", solo: true }),
-      undefined
+      { beforeSend: expect.any(Function) }
     );
     const createdRoomId = (sendSpy.mock.calls[0]![1] as { roomId: string }).roomId;
     expect(createdRoomId).not.toBe("6688");
