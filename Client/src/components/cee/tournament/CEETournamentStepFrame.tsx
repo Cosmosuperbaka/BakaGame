@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { FormAlert } from "@/components/account/FormAlert";
 import { Button } from "@/components/ui/Button";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader } from "@/components/ui/Dialog";
+import { useCEETournamentWriteProblem } from "@/hooks/UseCEETournamentAction";
 import { CEETournamentDialogTitle } from "./CEETournamentDialogTitle";
 
 /**
@@ -41,13 +42,14 @@ export function CEETournamentStepFrame({
   onSubmit: () => Promise<void>;
   children: ReactNode;
 }) {
-  const hint = problem ?? notice;
+  const blocked = useCEETournamentWriteProblem() ?? problem;
+  const hint = blocked ?? notice;
   return (
     <form
       className="flex min-h-0 min-w-0 flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void onSubmit();
+        if (!busy && blocked === null) void onSubmit();
       }}
     >
       <DialogHeader>
@@ -77,7 +79,7 @@ export function CEETournamentStepFrame({
             返回
           </Button>
         ) : null}
-        <Button type="submit" loading={busy} disabled={problem !== null}>
+        <Button type="submit" loading={busy} disabled={blocked !== null}>
           {submitLabel}
         </Button>
       </DialogFooter>

@@ -233,6 +233,23 @@ describe("管理排好的一场", () => {
     expect(endAt).toBeLessThanOrEqual(Date.now() + HOUR + MINUTE);
   });
 
+  it("确认框打开后赛事失联，旧页面不能发删除命令，同一赛事重新同步后可重试", async () => {
+    const { match, title } = await openMatch("league", "waiting");
+    await press("删除");
+    const confirm = within(await screen.findByRole("dialog", { name: `删除「${title}」？` }));
+    const { tournament } = useCEETournamentStore.getState();
+    act(() => useCEETournamentStore.setState({ tournament: { ...tournament, live: false } }));
+    await userEvent.click(confirm.getByRole("button", { name: "删除" }));
+    expect(sent("cee.tournament.matchRemove")).toEqual([]);
+    expect(confirm.getByRole("button", { name: "取消" })).toBeEnabled();
+    expect(await confirm.findByText(/重新同步/)).toBeVisible();
+    act(() => useCEETournamentStore.setState({ tournament }));
+    await userEvent.click(confirm.getByRole("button", { name: "删除" }));
+    expect(sent("cee.tournament.matchRemove")).toEqual([
+      { tournamentId: tournament.view!.id, matchId: match.id },
+    ]);
+  });
+
   it("删除先问一声；删不掉时原因留在确认框里，删掉了就关上", async () => {
     const { match, title } = await openMatch("league", "waiting");
     await press("删除");

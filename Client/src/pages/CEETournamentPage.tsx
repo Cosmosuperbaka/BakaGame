@@ -54,6 +54,7 @@ import { useAccountStore } from "@/stores/UseAccountStore";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentDraftStore } from "@/stores/UseCEETournamentDraftStore";
 import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
+import { CEETournamentWriteContext } from "@/hooks/UseCEETournamentAction";
 
 /** 只有能管理的人用得到，看比赛的人不必跟着下载。 */
 const ManageTab = lazy(() => import("@/components/cee/tournament/manage/CEETournamentManageTab"));
@@ -270,7 +271,7 @@ export default function CEETournamentPage() {
   // 身份比赛事页晚到一步：地址写着管理页时先等一等，确认不能管理再回主页。
   if (tabs && !active && (tab !== "manage" || self))
     return <BackHome tournamentId={tournamentId} denied={tab === "manage"} />;
-  return (
+  const page = (
     <Tabs
       value={tab}
       // 页签写在地址里，刷新与分享都停在原处；切换不留历史，返回即回大厅。
@@ -342,5 +343,10 @@ export default function CEETournamentPage() {
         />
       ) : null}
     </Tabs>
+  );
+  return (
+    <CEETournamentWriteContext.Provider value={{ tournamentId }}>
+      {page}
+    </CEETournamentWriteContext.Provider>
   );
 }

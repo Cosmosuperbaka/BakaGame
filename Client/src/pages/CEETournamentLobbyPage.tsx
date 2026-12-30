@@ -14,6 +14,7 @@ import {
   CEETournamentShell,
 } from "@/components/cee/tournament/CEETournamentShell";
 import { CEETournamentSync } from "@/components/cee/tournament/CEETournamentSync";
+import { CEETournamentWriteContext } from "@/hooks/UseCEETournamentAction";
 import { CEETournamentTabList } from "@/components/cee/tournament/CEETournamentTabList";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -189,7 +190,7 @@ export default function CEETournamentLobbyPage() {
   }, [active]);
   const playing = view?.tournaments.filter((entry) => entry.live > 0).length ?? 0;
   const canCreate = view?.canCreate ?? false;
-  return (
+  const page = (
     <Tabs
       value={active}
       onValueChange={(next) =>
@@ -207,6 +208,7 @@ export default function CEETournamentLobbyPage() {
             <Button
               size="sm"
               variant={canCreate ? "default" : "outline"}
+              disabled={canCreate && !live}
               onClick={(event) => {
                 capture(event);
                 setCreating(true);
@@ -262,5 +264,8 @@ export default function CEETournamentLobbyPage() {
         onClose={() => setCreating(false)}
       />
     </Tabs>
+  );
+  return (
+    <CEETournamentWriteContext.Provider value="lobby">{page}</CEETournamentWriteContext.Provider>
   );
 }

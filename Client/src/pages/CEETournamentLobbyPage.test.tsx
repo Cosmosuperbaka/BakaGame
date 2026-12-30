@@ -217,6 +217,24 @@ describe("新建赛事", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("大厅失联后已开的新建弹窗保留标题，重开前不能发创建命令", async () => {
+    open({ lobby: { tournaments: [], canCreate: true } });
+    await press("新建赛事");
+    const dialog = within(await screen.findByRole("dialog", { name: "新建赛事" }));
+    const input = dialog.getByRole("textbox", { name: "标题" });
+    await userEvent.type(input, "跨年赛");
+    const submit = dialog.getByRole("button", { name: "新建并去排赛制" });
+    const { lobby } = useCEETournamentStore.getState();
+    act(() => useCEETournamentStore.setState({ lobby: { ...lobby, live: false } }));
+    expect(submit).toBeDisabled();
+    await userEvent.click(submit);
+    expect(send).not.toHaveBeenCalled();
+    expect(dialog.getByText(/重新同步/)).toBeVisible();
+    act(() => useCEETournamentStore.setState({ lobby }));
+    expect(input).toHaveValue("跨年赛");
+    expect(submit).toBeEnabled();
+  });
+
   it("填好标题建成，直接去排赛制", async () => {
     open({ lobby: { tournaments: [], canCreate: true } });
     expect(screen.getByText("现在没有赛事，新建一个吧。")).toBeInTheDocument();

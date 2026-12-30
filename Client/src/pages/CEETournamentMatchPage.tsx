@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { FlaskConical, LogIn, Medal } from "lucide-react";
 import { useParams, useSearchParams } from "react-router";
+import { CEETournamentWriteContext } from "@/hooks/UseCEETournamentAction";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
 import { CEETournamentBroadcast } from "@/components/cee/tournament/match/CEETournamentBroadcast";
@@ -227,7 +228,7 @@ export default function CEETournamentMatchPage() {
     error?.code === "LOGIN_REQUIRED" ||
     (gone && error?.code === "MATCH_NOT_FOUND" && accountStatus === "guest");
   const goneText = wasPractice ? "这间训练房已经关闭或过期。" : "这场对局已经被主办方撤掉。";
-  return (
+  const page = (
     <CEETournamentShell
       path={tournamentMatchPath(tournamentId, matchId)}
       title={title}
@@ -269,5 +270,10 @@ export default function CEETournamentMatchPage() {
         />
       )}
     </CEETournamentShell>
+  );
+  return (
+    <CEETournamentWriteContext.Provider value={{ tournamentId, matchId }}>
+      {page}
+    </CEETournamentWriteContext.Provider>
   );
 }

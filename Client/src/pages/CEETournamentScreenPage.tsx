@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Switch } from "@/components/ui/Switch";
-import { useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
+import { CEETournamentWriteContext, useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { useScrollFade } from "@/hooks/UseScrollFade";
 import { fadeSwap } from "@/lib/motion/NamedMoves";
@@ -285,7 +285,7 @@ export default function CEETournamentScreenPage() {
   const subtitle = match?.practice
     ? matchNameText(practiceSourceName(match.practice.source, match.stages))
     : [match?.stageName, match?.title].filter(Boolean).join(" · ");
-  return (
+  const page = (
     <main className="cee-screen relative flex h-full min-h-0 flex-col gap-4 overflow-hidden px-8 py-6">
       <Seo
         path={tournamentScreenPath(tournamentId, matchId)}
@@ -349,5 +349,10 @@ export default function CEETournamentScreenPage() {
         />
       )}
     </main>
+  );
+  return (
+    <CEETournamentWriteContext.Provider value={{ tournamentId, matchId }}>
+      {page}
+    </CEETournamentWriteContext.Provider>
   );
 }
