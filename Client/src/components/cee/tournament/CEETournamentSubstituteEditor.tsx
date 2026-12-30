@@ -30,6 +30,7 @@ import { CEETournamentDialogTitle } from "./CEETournamentDialogTitle";
 import { CEETournamentSearchInput } from "./CEETournamentSearchInput";
 
 type PickMode = "roster" | "qq";
+type RosterSync = "loading" | { retry: () => void } | undefined;
 
 const MODE_OPTIONS: { value: PickMode; label: string }[] = [
   { value: "roster", label: "从名单选" },
@@ -40,12 +41,12 @@ const SEARCH_THRESHOLD = 6;
 function RosterPicker({
   candidates,
   selectedId,
-  loading,
+  rosterSync,
   onSelect,
 }: {
   candidates: readonly SubstituteCandidate[];
   selectedId: string | null;
-  loading: boolean;
+  rosterSync: RosterSync;
   onSelect: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -56,7 +57,19 @@ function RosterPicker({
           label.toLowerCase().includes(wanted) || (note?.toLowerCase().includes(wanted) ?? false)
       )
     : candidates;
-  const viewKey = loading && !candidates.length ? "loading" : !candidates.length ? "empty" : "list";
+  if (rosterSync && rosterSync !== "loading")
+    return (
+      <div
+        role="status"
+        className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+      >
+        赛事名单暂时无法读取
+        <Button type="button" size="sm" variant="outline" onClick={rosterSync.retry}>
+          重试名单
+        </Button>
+      </div>
+    );
+  const viewKey = rosterSync === "loading" ? "loading" : !candidates.length ? "empty" : "list";
   return (
     <AnimatePresence initial={false} mode="wait">
       <motion.div key={viewKey} variants={fadeSwap} initial="initial" animate="animate" exit="exit">
@@ -155,7 +168,7 @@ function SeatPicker({
   matchId,
   seat,
   candidates,
-  loadingRoster,
+  rosterSync,
   locked,
   onDone,
   onCancel,
@@ -164,7 +177,7 @@ function SeatPicker({
   matchId: string;
   seat: SubstituteSeat;
   candidates: readonly SubstituteCandidate[];
-  loadingRoster: boolean;
+  rosterSync: RosterSync;
   locked: boolean;
   onDone: () => void;
   onCancel: () => void;
@@ -178,7 +191,10 @@ function SeatPicker({
     onDone();
   });
 
-  const problem = mode === "roster" ? (memberId ? null : "先选一名成员") : subQqProblem(qqNumber);
+  // 选中后成员可能离开、被占用或失去同步。恢复时须重新选择，不能提交不可见的旧人选。
+  const selected = !rosterSync && candidates.some(({ id }) => id === memberId);
+  if (memberId !== null && !selected) setMemberId(null);
+  const problem = mode === "roster" ? (selected ? null : "先选一名成员") : subQqProblem(qqNumber);
 
   const submit = async () => {
     if (locked || problem) return;
@@ -228,7 +244,7 @@ function SeatPicker({
               <RosterPicker
                 candidates={candidates}
                 selectedId={memberId}
-                loading={loadingRoster}
+                rosterSync={rosterSync}
                 onSelect={(id) => {
                   form.reset();
                   setMemberId(id);
@@ -294,7 +310,7 @@ function SeatRow({
   matchId,
   seat,
   candidates,
-  loadingRoster,
+  rosterSync,
   locked,
   reduced,
   editing,
@@ -305,7 +321,7 @@ function SeatRow({
   matchId: string;
   seat: SubstituteSeat;
   candidates: readonly SubstituteCandidate[];
-  loadingRoster: boolean;
+  rosterSync: RosterSync;
   locked: boolean;
   reduced: boolean | null;
   editing: boolean;
@@ -412,7 +428,7 @@ function SeatRow({
           matchId={matchId}
           seat={seat}
           candidates={candidates}
-          loadingRoster={loadingRoster}
+          rosterSync={rosterSync}
           locked={locked}
           onDone={onCloseEdit}
           onCancel={onCloseEdit}
@@ -430,7 +446,7 @@ export function CEETournamentSubstituteEditor({
   sides,
   members,
   teams,
-  loadingRoster = false,
+  rosterSync,
   locked,
   backLabel = "返回",
   onBack,
@@ -441,7 +457,7 @@ export function CEETournamentSubstituteEditor({
   sides: readonly SubstituteSide[];
   members: readonly CEETournamentMemberView[];
   teams: readonly CEETournamentTeam[];
-  loadingRoster?: boolean;
+  rosterSync?: RosterSync;
   locked: boolean;
   backLabel?: string;
   onBack: () => void;
@@ -485,7 +501,7 @@ export function CEETournamentSubstituteEditor({
                       matchId={matchId}
                       seat={seat}
                       candidates={substituteCandidates(members, teams, sides, seat.originalId)}
-                      loadingRoster={loadingRoster}
+                      rosterSync={rosterSync}
                       locked={locked}
                       reduced={reduced}
                       editing={editingId === seat.originalId}

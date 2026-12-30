@@ -30,7 +30,8 @@ export function useCEETournamentMatch(tournamentId: string, matchId: string) {
   const retry = useCEETournamentStore((store) => store.retryMatch);
   const connected = useCEEStore((store) => store.connected);
   useEffect(() => watch({ tournamentId, matchId }), [watch, tournamentId, matchId]);
-  const view = state.view?.id === matchId ? state.view : null;
+  const view =
+    state.view?.id === matchId && state.view.tournamentId === tournamentId ? state.view : null;
   if (!view || view.result || state.lostAt === null) return { ...state, view, loss: null, retry };
   const loss: LiveLoss = {
     at: state.lostAt,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type {
   CEECharacterSummary,
@@ -14,7 +14,7 @@ import { readoutSwap } from "@/lib/motion/NamedMoves";
 import { absenceText } from "@/lib/tournament/Live";
 import { awardDraft, awardProblem, rankingOf } from "@/lib/tournament/Schedule";
 import { liveSubstituteSides } from "@/lib/tournament/Substitutions";
-import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
+import { useCEETournament } from "../UseCEETournamentSync";
 import { CEETournamentAwardFields } from "../manage/CEETournamentAwardFields";
 import { CEETournamentCrewFields } from "../manage/CEETournamentCrewFields";
 import { CEETournamentStepFrame } from "../CEETournamentStepFrame";
@@ -207,7 +207,7 @@ export function CEETournamentSwapCrewStep({
   );
 }
 
-/** 对局页准备阶段的替补弹窗：打开期间若尚未同步赛事完整名单，临时订阅以支持从名单挑选。 */
+/** 离开赛事页时会留下只读快照。对局弹窗持有自己的订阅，直到关闭才释放。 */
 export function CEETournamentMatchSubstituteStep({
   match,
   onDone,
@@ -215,24 +215,19 @@ export function CEETournamentMatchSubstituteStep({
   match: CEETournamentMatchView;
   onDone: () => void;
 }) {
-  const tournament = useCEETournamentStore((state) =>
-    state.tournament.view?.id === match.tournamentId ? state.tournament.view : null
-  );
-  const watchTournament = useCEETournamentStore((state) => state.watchTournament);
-  useEffect(() => {
-    if (tournament) return;
-    return watchTournament(match.tournamentId);
-  }, [match.tournamentId, tournament, watchTournament]);
+  const { view, live, error, gone, retry } = useCEETournament(match.tournamentId);
+  const tournament = live ? view : null;
   const locked = !match.actions.substitute;
   return (
     <CEETournamentSubstituteEditor
+      key={JSON.stringify([match.tournamentId, match.id])}
       tournamentId={match.tournamentId}
       matchId={match.id}
       title={match.title}
       sides={liveSubstituteSides(match)}
       members={tournament?.members ?? []}
       teams={tournament?.teams ?? []}
-      loadingRoster={!tournament}
+      rosterSync={tournament ? undefined : error || gone ? { retry } : "loading"}
       locked={locked}
       backLabel="关闭"
       onBack={onDone}
