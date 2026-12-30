@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { deferred } from "@/test/Deferred";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDefaultCEESettings } from "@bakagame/shared/values";
@@ -74,6 +75,49 @@ afterEach(() => {
 });
 
 describe("CEE 操作区", () => {
+  it("候选行等确认时，本局新增本人记录即可收起，迟到回执不清掉下一次输入", async () => {
+    const user = userEvent.setup();
+    const { snapshot, privateState: state } = ceeClueGuessingRoom();
+    const row = state.guesses[0];
+    const character = {
+      ...row.character,
+      id: 8754,
+      name: "测试角色",
+      nameCn: "测试角色",
+      imageUrl: undefined,
+    };
+    const ack = deferred<Record<string, unknown>>();
+    const send = vi.spyOn(ceeWsClient, "send").mockReturnValue(ack.promise);
+    const search = vi
+      .spyOn(useCEEStore.getState(), "searchCharacters")
+      .mockResolvedValue([character]);
+    const view = render(<CEEGameArea snapshot={snapshot} privateState={state} />);
+    const input = screen.getByRole("combobox", { name: "搜索角色" });
+    await user.type(input, "测试角色");
+    await user.click(await screen.findByRole("option", { name: /测试角色/ }));
+    expect(await screen.findByText("等待确认")).toBeInTheDocument();
+    expect(search).toHaveBeenCalledOnce();
+    const guess = {
+      ...row,
+      character,
+      playerId: state.playerId,
+      id: "fresh",
+      syncRound: snapshot.syncRound,
+    };
+    view.rerender(
+      <CEEGameArea
+        snapshot={snapshot}
+        privateState={{ ...state, guesses: [...state.guesses, guess] }}
+      />
+    );
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(screen.queryByText("等待确认")).not.toBeInTheDocument();
+    await user.type(input, "下一次");
+    await act(async () => ack.resolve({}));
+    expect(input).toHaveValue("下一次");
+    expect(send.mock.calls.filter(([cmd]) => cmd === "cee.game.guess")).toHaveLength(1);
+  });
+
   it("指定出题人模式由房主开始后进入选人阶段，候选只取服务端名单", async () => {
     const user = userEvent.setup();
     const send = vi.spyOn(ceeWsClient, "send").mockResolvedValue({});
@@ -146,6 +190,7 @@ describe("CEE 操作区", () => {
     };
     render(<CEEPlayerList snapshot={snapshot} privateState={privateState()} />);
     expect(screen.getByText("3/10 次 · 已提交")).toBeInTheDocument();
+    expect(screen.getByText("等下一轮")).toBeInTheDocument();
     // 进度以图标呈现，整串作为一个图像读给读屏，同一份文案由 Hint 浮层在悬停时给出。
     const marks = screen.getByLabelText("房主 猜测进度：未命中、未命中、猜中");
     expect(marks).toHaveAttribute("data-state", "closed");
@@ -165,7 +210,7 @@ describe("CEE 操作区", () => {
     });
     render(<CEEPlayerList snapshot={snapshot} privateState={privateState()} />);
     expect(screen.getByText("出题")).toBeInTheDocument();
-    expect(screen.getByText("猜测中")).toBeInTheDocument();
+    expect(screen.getByText("进行中")).toBeInTheDocument();
     // 「旁观」只剩分组标题，旁观者行不再重复同一个词。
     expect(screen.getAllByText("旁观")).toHaveLength(1);
   });
@@ -592,7 +637,7 @@ describe("CEE 操作区", () => {
     });
     render(<CEEPlayerList snapshot={snapshot} privateState={privateState()} />);
     expect(screen.getByText("未猜中")).toBeInTheDocument();
-    expect(screen.queryByText("猜测中")).not.toBeInTheDocument();
+    expect(screen.queryByText("进行中")).not.toBeInTheDocument();
   });
 
   it("反作弊房结算只显示「本局已记录」：不点名、不显示判定分", () => {

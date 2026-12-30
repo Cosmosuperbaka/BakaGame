@@ -131,6 +131,11 @@ export function resetCEEStateSync() {
   runtime.sync.reset();
 }
 
+/** 猜测反馈迟到时，复用状态通道的在途去重与入房保护。 */
+export function requestCEEStateSync() {
+  if (!runtime.isEntering()) runtime.sync.flushDeferred();
+}
+
 export const ceeErrorMessage = (error: unknown): string => {
   if (isProtocolError(error)) {
     // 服务端只说得出哪个字段不合格式，玩家看不懂。

@@ -11,6 +11,7 @@ async function useLocalCharacterImages(page: Page) {
     blocked: false,
     live: new Set<() => Promise<void>>(),
   };
+  const loss = { armed: false, guesses: 0, reads: 0, dropped: 0 };
   // SQLite 补全缓存也可能已有图片 URL；阻止这些可选图片绕过 WS 隔离回源。
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
@@ -31,6 +32,19 @@ async function useLocalCharacterImages(page: Page) {
       return;
     }
     const server = socket.connectToServer();
+    let unanswered: string | undefined;
+    let suppressFeedback = false;
+    server.onMessage((message) => {
+      if (typeof message === "string" && unanswered) {
+        const packet = JSON.parse(message) as { type: string; id?: string; event?: string };
+        if (packet.type === "ack" && packet.id === unanswered) {
+          loss.dropped++;
+          return;
+        }
+        if (suppressFeedback && packet.event === "cee.game.privateState") return;
+      }
+      socket.send(message);
+    });
     link.live.add(async () => {
       await server.close();
       await socket.close();
@@ -41,6 +55,18 @@ async function useLocalCharacterImages(page: Page) {
         return;
       }
       const command = JSON.parse(message) as { type: string; id: string };
+      if (command.type === "cee.game.guess") {
+        loss.guesses++;
+        if (loss.armed) {
+          loss.armed = false;
+          unanswered = command.id;
+          suppressFeedback = true;
+        }
+      }
+      if (suppressFeedback && command.type === "cee.room.requestSync") {
+        loss.reads++;
+        suppressFeedback = false;
+      }
       if (command.type === "cee.character.image") {
         socket.send(
           JSON.stringify({
@@ -57,6 +83,7 @@ async function useLocalCharacterImages(page: Page) {
     });
   });
   return {
+    loss,
     /** 掐断当前游戏连接，之后的重连一律被拒，直到 `reconnect`。 */
     drop: async () => {
       link.blocked = true;
@@ -160,8 +187,14 @@ test("增强房双浏览器连续两局、重连、聊天与三档布局", async
     await page.getByRole("button", { name: "确认答案并开始" }).click();
     await expect(guest.getByRole("heading", { name: "猜猜是哪位角色" })).toBeVisible();
     await expect(guest.getByText(/答案对猜题者隐藏/)).toHaveCount(0);
+    // 模拟这一次猜测的 ACK 和私有推送均未送达，后续消息仍可正常接收。
+    guestLink.loss.armed = true;
     await chooseCharacter(guest, "伊地知虹夏");
-    await expect(guest.getByRole("region", { name: "猜测反馈" })).toContainText("伊地知虹夏");
+    await expect(guest.getByRole("region", { name: "猜测反馈" })).toContainText("伊地知虹夏", {
+      timeout: 8000,
+    });
+    await expect(guest.getByRole("combobox", { name: "搜索角色", exact: true })).toHaveValue("");
+    expect(guestLink.loss).toMatchObject({ guesses: 1, reads: 1, dropped: 1 });
     await guest.reload();
     await expect(guest.getByRole("region", { name: "猜测反馈" })).toContainText("伊地知虹夏");
 

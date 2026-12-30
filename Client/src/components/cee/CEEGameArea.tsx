@@ -19,6 +19,7 @@ import { CountdownBadge } from "@/components/common/room/CountdownBadge";
 import { PhaseStage } from "@/components/common/room/PhaseStage";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { useCEEAction } from "@/hooks/UseCEEAction";
+import { useCEEGuess } from "@/hooks/UseCEEGuess";
 import { listItem, skeletonFade } from "@/lib/motion/Choreography";
 import { readoutSwap, receiptCard, receiptMarkFollow } from "@/lib/motion/NamedMoves";
 import { CEESearch } from "./CEESearch";
@@ -55,9 +56,10 @@ export function CEEGameArea({
   snapshot: CEERoomSnapshot;
   privateState: CEEPrivateState;
 }) {
+  const onGuess = useCEEGuess(snapshot, privateState);
   return (
     <PhaseStage phaseKey={`${snapshot.source}:${snapshot.phase}:${snapshot.roundNumber}`}>
-      <CEEPhase snapshot={snapshot} privateState={privateState} />
+      <CEEPhase snapshot={snapshot} privateState={privateState} onGuess={onGuess} />
     </PhaseStage>
   );
 }
@@ -65,9 +67,11 @@ export function CEEGameArea({
 function CEEPhase({
   snapshot,
   privateState,
+  onGuess,
 }: {
   snapshot: CEERoomSnapshot;
   privateState: CEEPrivateState;
+  onGuess: ReturnType<typeof useCEEGuess>;
 }) {
   if (snapshot.phase === "waiting")
     return <CEEWaiting snapshot={snapshot} privateState={privateState} />;
@@ -79,7 +83,7 @@ function CEEPhase({
     return <CEESetter snapshot={snapshot} privateState={privateState} />;
   if (snapshot.phase === "preparing")
     return <CEEPreparing snapshot={snapshot} privateState={privateState} />;
-  return <CEEGuessing snapshot={snapshot} privateState={privateState} />;
+  return <CEEGuessing snapshot={snapshot} privateState={privateState} onGuess={onGuess} />;
 }
 
 /** 等待类阶段的开头：标题 → 说明 → 倒计时，准备题目与等待出题人同一顺序。 */
@@ -436,9 +440,11 @@ function GuessSubmitArea({
 function CEEGuessing({
   snapshot,
   privateState,
+  onGuess,
 }: {
   snapshot: CEERoomSnapshot;
   privateState: CEEPrivateState;
+  onGuess: ReturnType<typeof useCEEGuess>;
 }) {
   const me = snapshot.players.find((player) => player.id === privateState.playerId);
   const [surrenderOpen, setSurrenderOpen] = useState(false);
@@ -485,8 +491,6 @@ function CEEGuessing({
   const handleSurrender = async () => {
     if (await run("cee.game.surrender", {})) setSurrenderOpen(false);
   };
-  const handlePick = async (character: CEECharacterSummary) =>
-    Boolean(await run("cee.game.guess", { characterId: character.id }));
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
@@ -519,7 +523,7 @@ function CEEGuessing({
           subjectSearch={snapshot.settings.subjectSearch}
           bannedIds={privateState.bannedCharacterIds}
           trailing={surrender}
-          onPick={handlePick}
+          onPick={onGuess}
         />
       ) : null}
       <CEEFeedbackTable

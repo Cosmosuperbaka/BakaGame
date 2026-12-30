@@ -163,6 +163,10 @@ export class WebSocketClient {
   private get socket() {
     return this.active?.socket;
   }
+  /** 遥测按实际发起命令的游戏连接归类，不使用偏好或另一款游戏的线路。 */
+  get connectedRoute(): NetworkRoute | undefined {
+    return this.active?.route;
+  }
   private messageHandlers: MessageHandler[] = [];
   private statusHandlers: StatusHandler[] = [];
   private pendingRequests = new Map<string, PendingRequest>();

@@ -34,7 +34,7 @@ type CEEStatus = { label: string; tone: PlayerStatusTone };
 
 const statuses: Record<CEEPlayer["status"], CEEStatus> = {
   waiting: { label: "等待", tone: "default" },
-  playing: { label: "猜测中", tone: "warning" },
+  playing: { label: "进行中", tone: "warning" },
   solved: { label: "猜中", tone: "success" },
   teamWon: { label: "队伍获胜", tone: "success" },
   exhausted: { label: "次数用尽", tone: "default" },
@@ -56,9 +56,16 @@ function resolveCEEStatus(player: CEEPlayer, snapshot: CEERoomSnapshot): CEEStat
   if (snapshot.phase === "waiting" || snapshot.phase === "choosingSetter")
     return player.ready ? { label: "准备", tone: "success" } : { label: "等待", tone: "default" };
   if (snapshot.setterPlayerId === player.id) return { label: "出题", tone: "questioner" };
-  // 结算后仍是「猜测中」的人就是本局没猜中的，不再挂进行中的警示色。
+  // 这里表达整局进度。单次猜测是否正在等待回执只在搜索结果行提示。
   if (snapshot.phase === "settled" && player.status === "playing")
     return { label: "未猜中", tone: "default" };
+  if (
+    snapshot.phase === "guessing" &&
+    player.status === "playing" &&
+    snapshot.settings.syncMode &&
+    player.syncCompleted
+  )
+    return { label: "等下一轮", tone: "default" };
   return statuses[player.status];
 }
 
