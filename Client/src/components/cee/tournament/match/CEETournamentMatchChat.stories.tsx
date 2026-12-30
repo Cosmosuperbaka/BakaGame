@@ -213,7 +213,7 @@ function InteractiveMatchChat({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 p-4">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 p-3 sm:p-4">
       {showControls ? (
         <div
           role="group"
@@ -370,6 +370,12 @@ export const 正式队聊切全场防误发: Story = {
     await expect(canvas.getByRole("button", { name: "发送对局聊天" })).toBeDisabled();
     dropFocus();
   },
+};
+
+export const 正式队聊切全场防误发手机: Story = {
+  ...正式队聊切全场防误发,
+  tags: ["mobile"],
+  globals: { viewport: { value: "mobile", isRotated: false } },
 };
 
 export const 正式折叠未读与草稿保留: Story = {

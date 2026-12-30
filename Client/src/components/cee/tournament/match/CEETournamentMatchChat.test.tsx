@@ -6,7 +6,9 @@ import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import { chatThrow } from "@/lib/motion/Throw";
 import { deferred } from "@/test/Deferred";
 import { stubMatchMedia } from "@/test/MatchMedia";
+import { STORY_PROFILE } from "@/stories/fixtures/Account";
 import { matchScene, practiceMatchScene } from "@/stories/fixtures/CEETournament";
+import { resetAccountStoreForTest, useAccountStore } from "@/stores/UseAccountStore";
 import { CEETournamentMatchChat } from "./CEETournamentMatchChat";
 
 const send = vi.hoisted(() => vi.fn());
@@ -382,6 +384,57 @@ describe("CEETournamentMatchChat", () => {
       expect(await screen.findByRole("textbox", { name: "对局聊天消息" })).toHaveValue(
         "减弱动效收回测试"
       );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("换账号时即使无空快照也立即隔离旧草稿与在途拒绝", async () => {
+    const pending = deferred();
+    send.mockReturnValueOnce(pending.promise);
+    try {
+      act(() =>
+        useAccountStore.setState({ status: "signedIn", profile: { ...STORY_PROFILE, id: "acc-1" } })
+      );
+      const match = withChat(matchScene("referee"), "all");
+      render(<CEETournamentMatchChat match={match} />);
+      const input = () => screen.getByRole("textbox", { name: "对局聊天消息" });
+      fireEvent.change(input(), { target: { value: "旧账号发言" } });
+      fireEvent.keyDown(input(), { key: "Enter" });
+      fireEvent.change(input(), { target: { value: "旧账号未发草稿" } });
+
+      act(() =>
+        useAccountStore.setState({ status: "signedIn", profile: { ...STORY_PROFILE, id: "acc-2" } })
+      );
+      expect(input()).toHaveValue("");
+
+      await act(async () => pending.reject({ code: "INVALID_PHASE", message: "旧账号被拒" }));
+      expect(input()).toHaveValue("");
+    } finally {
+      resetAccountStoreForTest();
+    }
+  });
+
+  it("防误发提示条采用窄屏上下堆叠与等宽双按钮布局，减弱动效下可正常确认或清空", async () => {
+    stubMatchMedia(true);
+    try {
+      const player = matchScene("player");
+      const { rerender } = render(<CEETournamentMatchChat match={withChat(player, "team")} />);
+      fireEvent.change(screen.getByRole("textbox", { name: "对局聊天消息" }), {
+        target: { value: "队内报点草稿" },
+      });
+      rerender(<CEETournamentMatchChat match={withChat(player, "all")} />);
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveClass("flex-col", "sm:flex-row", "border-l-2");
+      expect(screen.getByRole("button", { name: "清空草稿" }).parentElement).toHaveClass(
+        "grid",
+        "grid-cols-2",
+        "sm:flex"
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "确认改为全场" }));
+      expect(screen.getByRole("button", { name: "发送对局聊天" })).toBeEnabled();
     } finally {
       vi.unstubAllGlobals();
     }

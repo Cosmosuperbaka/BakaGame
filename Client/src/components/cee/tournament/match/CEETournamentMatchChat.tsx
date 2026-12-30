@@ -30,7 +30,7 @@ import { useStickToBottom } from "@/hooks/UseStickToBottom";
 import { send } from "@/lib/CEEWs";
 import { popover } from "@/lib/motion/Choreography";
 import { headerTappable } from "@/lib/motion/Feedback";
-import { receiptMark, statusGlyphSwap } from "@/lib/motion/NamedMoves";
+import { fadeSwap, receiptMark, statusGlyphSwap } from "@/lib/motion/NamedMoves";
 import { chatMessageLaunch } from "@/lib/motion/Throw";
 import {
   adoptChatChannel,
@@ -47,6 +47,7 @@ import {
 } from "@/lib/tournament/MatchChat";
 import { reportTournamentError } from "@/lib/tournament/Practice";
 import { cn } from "@/lib/Utils";
+import { useAccountStore } from "@/stores/UseAccountStore";
 
 function ChannelIcon({ channel }: { channel: TournamentChatChannel | null }) {
   if (channel === "team") return <Lock aria-hidden="true" className="size-3 shrink-0" />;
@@ -76,38 +77,57 @@ function ChatGuardBanner({
   const isLeakRisk = guard?.from === "team" && guard.to === "all";
   return (
     <CollapsibleRegion open={guard !== null}>
-      <div
-        role="alert"
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-xs",
-          isLeakRisk
-            ? "border-warning/50 bg-warning/10 text-foreground"
-            : "bg-muted/40 text-foreground"
-        )}
-      >
-        <p className="flex min-w-0 flex-1 items-start gap-1.5 leading-snug">
-          <AlertTriangle
-            aria-hidden="true"
-            className={cn(
-              "mt-0.5 size-3.5 shrink-0",
-              isLeakRisk ? "text-warning" : "text-muted-foreground"
-            )}
-          />
-          <span>
-            {isLeakRisk
-              ? "当前已切为全场可见，刚写的队聊草稿已暂停发送，避免误发全场。"
-              : "当前已进入答题，发言仅队内及裁判导播可见。"}
-          </span>
-        </p>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button type="button" variant="outline" size="xs" onClick={onClear}>
-            清空草稿
-          </Button>
-          <Button type="button" variant="secondary" size="xs" onClick={onAdopt}>
-            {isLeakRisk ? "确认改为全场" : "改为队内发送"}
-          </Button>
-        </div>
-      </div>
+      <AnimatePresence initial={false} mode="wait">
+        <motion.div
+          key={isLeakRisk ? "leak" : "private"}
+          variants={fadeSwap}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          role="alert"
+          className={cn(
+            "flex flex-col gap-2.5 border-t px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:py-2",
+            isLeakRisk
+              ? "border-warning/50 border-l-2 border-l-warning bg-warning/10 text-foreground"
+              : "bg-muted/40 text-foreground"
+          )}
+        >
+          <p className="flex min-w-0 items-start gap-2 leading-relaxed sm:flex-1 sm:leading-snug">
+            <AlertTriangle
+              aria-hidden="true"
+              className={cn(
+                "mt-0.5 size-3.5 shrink-0",
+                isLeakRisk ? "text-warning" : "text-muted-foreground"
+              )}
+            />
+            <span>
+              {isLeakRisk
+                ? "当前已切为全场可见，刚写的队聊草稿已暂停发送，避免误发全场。"
+                : "当前已进入答题，发言仅队内及裁判导播可见。"}
+            </span>
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center sm:gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-8 justify-center sm:h-7"
+              onClick={onClear}
+            >
+              清空草稿
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              className="h-8 justify-center sm:h-7"
+              onClick={onAdopt}
+            >
+              {isLeakRisk ? "确认改为全场" : "改为队内发送"}
+            </Button>
+          </div>
+        </motion.div>
+      </AnimatePresence>
     </CollapsibleRegion>
   );
 }
@@ -512,10 +532,13 @@ export function CEETournamentMatchChat({
   selfMemberId?: string | null;
   onSend?: TournamentChatSendHandler;
 }) {
+  const accountId = useAccountStore((store) => store.profile?.id ?? null);
   // 滚动发布时旧服务没有聊天视图。不能据身份推断频道，也不能让聊天影响对局主体。
   if (!match.chat) return null;
-  // 换座和重开切断草稿与在途回执。单纯换频道保留草稿，交给频道守卫二次确认。
+  // 换座、重开与换账号切断草稿与在途回执。单纯换频道保留草稿，交给频道守卫二次确认。
   const session = JSON.stringify([
+    accountId,
+    selfMemberId,
     match.tournamentId,
     match.id,
     match.seatId,
