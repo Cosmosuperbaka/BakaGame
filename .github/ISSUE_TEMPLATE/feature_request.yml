@@ -8,8 +8,9 @@ body:
       label: 关于哪部分
       options:
         - Who is Faker（谁是卧底）
-        - Songuessr（猜歌）
+        - SonGuessr（听歌猜歌）
         - 那个游戏
+        - 那个游戏的锦标赛
         - 全站或其他
     validations:
       required: true

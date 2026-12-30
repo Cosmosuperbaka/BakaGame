@@ -36,7 +36,7 @@
   description: WhoIsFaker（谁是卧底）
 - name: scope/Song
   color: 5319e7
-  description: Songuessr（猜歌）
+  description: SonGuessr（听歌猜歌）
 - name: scope/CEE
   color: 91ca55
   description: 那个游戏
