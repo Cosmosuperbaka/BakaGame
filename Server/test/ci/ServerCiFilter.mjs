@@ -194,6 +194,28 @@ test("被守护的具体文件清单符合预期（防解析空转）", () => {
   ]);
 });
 
+test("CI 测试直接导入的根脚本须触发服务端或点名单跑同一用例", () => {
+  const dir = join(repoRoot, "Server/test/ci");
+  const inputs = new Set();
+  for (const file of readdirSync(dir).filter((name) => name.endsWith(".mjs"))) {
+    const source = readFileSync(join(dir, file), "utf8");
+    for (const [, path] of source.matchAll(/from\s+["']\.\.\/\.\.\/\.\.\/(scripts\/[^"']+)["']/g)) {
+      inputs.add(path);
+      if (hit("server", path)) continue;
+      assert.equal(hit("knip", path), true, path);
+      assert.equal(conditionOf(job("knip")), "${{ needs.changes.outputs.knip == 'true' }}");
+      const step = stepsOf("knip").find(
+        (item) => item.run === "node --test Server/test/ci/" + file
+      );
+      assert.ok(step, path + " 没有触发 " + file);
+      assert.equal(conditionOf(step), "${{ needs.changes.outputs.server != 'true' }}");
+      assert.equal(step["continue-on-error"], undefined);
+    }
+  }
+  assert.ok(inputs.has("scripts/PublishInstaller.mjs"));
+  assert.ok(inputs.has("scripts/TestImpact.mjs"));
+});
+
 /**
  * F61 的触发集合：工具链一致性断言读的文件必须命中 server 过滤，否则它「在跑但永不触发」，
  * 正是 F55 那一类静默失效。清单写死在这里，脚本新读一个文件却不登记就会红。
@@ -232,6 +254,11 @@ const cases = [
     true,
   ]),
   // F56：只改依赖清单也要跑两端测试与部署门禁。
+  ...["server", "client", "android", "e2e", "knip"].map((job) => [job, ".npmrc", true]),
+  ["server", "scripts/PublishInstaller.mjs", false],
+  ["knip", "scripts/PublishInstaller.mjs", true],
+  ["desktop", "scripts/PublishInstaller.mjs", true],
+  ["android", "scripts/PublishInstaller.mjs", true],
   ["server", "pnpm-lock.yaml", true],
   ["server", "pnpm-workspace.yaml", true],
   ["server", "package.json", true],

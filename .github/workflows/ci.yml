@@ -112,6 +112,7 @@ jobs:
             # 两端测试所依赖的整棵依赖树（overrides 里就有一条 typescript 解析规则），
             # 所以它们必须同时触发 server 与 client —— 见 Agents/Conventions.md §4。
             server:
+              - '.npmrc'
               - 'scripts/FontCacheKey.mjs'
               - 'Server/**'
               - 'Desktop/**'
@@ -125,6 +126,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/workflows/deploy.yml'
             client:
+              - '.npmrc'
               - 'scripts/FontCacheKey.mjs'
               - 'Client/*'
               - 'Client/!(e2e)/**'
@@ -140,6 +142,7 @@ jobs:
               - '.github/workflows/ci.yml'
             # 安卓壳内嵌 Client 构建产物（P3.1），前端一改 APK 内容就变，因此 Client/ 也触发。
             android:
+              - '.npmrc'
               - 'scripts/FontCacheKey.mjs'
               - 'scripts/PublishInstaller.mjs'
               - 'Server/src/shared/**'
@@ -153,7 +156,9 @@ jobs:
               - '.github/workflows/ci.yml'
             # 静态分析：两端源码、根清单与锁文件、Knip 配置。
             knip:
+              - '.npmrc'
               - 'scripts/FontCacheKey.mjs'
+              - 'scripts/PublishInstaller.mjs'
               - 'Client/**'
               - 'Server/**'
               - 'scripts/Test*.mjs'
@@ -163,6 +168,7 @@ jobs:
               - 'knip.jsonc'
               - '.github/workflows/ci.yml'
             e2e:
+              - '.npmrc'
               - 'scripts/FontCacheKey.mjs'
               - 'Client/**'
               - 'Server/**'
@@ -1295,6 +1301,11 @@ jobs:
       - name: Verify affected test selection
         if: ${{ needs.changes.outputs.server != 'true' }}
         run: node --test Server/test/ci/TestImpact.mjs
+
+      # 单改发布脚本也要跑它的中断恢复用例，不为此启动后端部署。
+      - name: Verify installer publication without Server CI
+        if: ${{ needs.changes.outputs.server != 'true' }}
+        run: node --test Server/test/ci/PublishSteps.mjs
 
   e2e:
     name: End-to-End Tests (${{ matrix.suite }})
