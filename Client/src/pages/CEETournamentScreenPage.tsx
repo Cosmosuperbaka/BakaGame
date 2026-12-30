@@ -68,11 +68,13 @@ function isTypingTarget(target: EventTarget | null): boolean {
 /** 动一动鼠标才出来的操作：切换视角、开关 X 光与退出。按 X 键开关 X 光，按 V 键切换视角。 */
 function Controls({
   match,
+  live,
   viewMode,
   onViewModeChange,
   onExit,
 }: {
   match: CEETournamentMatchView | null;
+  live: boolean;
   viewMode: DirectorGuessView;
   onViewModeChange: (next: DirectorGuessView) => void;
   onExit: () => void;
@@ -81,13 +83,16 @@ function Controls({
   const idle = usePointerIdle();
   const xray = match?.xray ?? false;
   const able = match?.actions.xray ?? false;
+  const canToggle = able && live && !busy;
   const canSwitchView = match !== null;
-  const toggle = () => void run("cee.tournament.xray", { on: !xray });
+  const toggle = () => {
+    if (canToggle) void run("cee.tournament.xray", { on: !xray });
+  };
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (isTypingTarget(event.target)) return;
     const key = event.key.toLowerCase();
-    if (key === "x" && able) toggle();
+    if (key === "x") toggle();
     else if (key === "v" && canSwitchView) onViewModeChange(nextDirectorGuessView(viewMode));
   });
   useEffect(() => {
@@ -106,7 +111,7 @@ function Controls({
       ) : null}
       {able ? (
         <label className="flex cursor-pointer items-center gap-2 px-2 text-sm">
-          <Switch checked={xray} disabled={busy} onCheckedChange={toggle} />X 光（按 X 键）
+          <Switch checked={xray} disabled={!canToggle} onCheckedChange={toggle} />X 光（按 X 键）
         </label>
       ) : null}
       <Button variant="ghost" size="sm" onClick={onExit}>
@@ -288,6 +293,7 @@ export default function CEETournamentScreenPage() {
       />
       <Controls
         match={match}
+        live={live}
         viewMode={viewMode}
         onViewModeChange={setViewMode}
         onExit={() => void navigate(back.to)}

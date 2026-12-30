@@ -110,6 +110,28 @@ it("导播按 X 键开 X 光，不用把鼠标移进画面", async () => {
   expect(xray().map(([, payload]) => payload)).toEqual([{ on: true }]);
 });
 
+it("断线、重开在途或失败时，导播的开关和快捷键都不能改 X 光，恢复全量后可以", async () => {
+  const match = open("director");
+  const received = watched(match);
+  const stale = { ...received, live: false, lostAt: Date.now() };
+  for (const state of [
+    stale,
+    { ...stale, lostAt: null },
+    { ...stale, error: { code: "TIMEOUT", message: "请求超时" } },
+  ]) {
+    act(() => useCEETournamentStore.setState({ match: state }));
+    const control = screen.getByRole("switch");
+    await userEvent.click(control);
+    await userEvent.keyboard("x");
+    expect(xray()).toEqual([]);
+    expect(control).toBeDisabled();
+    expect(screen.getByRole("button", { name: "退出直播画面" })).toBeEnabled();
+  }
+  act(() => useCEETournamentStore.setState({ match: received }));
+  await userEvent.click(screen.getByRole("switch"));
+  expect(xray()).toHaveLength(1);
+});
+
 it("不是导播的人按 X 键没有反应，也看不到开关", async () => {
   open("live");
   await userEvent.keyboard("x");
