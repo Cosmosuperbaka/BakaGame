@@ -1,5 +1,30 @@
 import { expect, test } from "./fixtures/Isolation";
 
+test("旧大厅检测到新版后点返回主页，直接取新页面，不再请求过期分块", async ({ page }) => {
+  let documents = 0;
+  const scripts: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "document") documents++;
+    if (documents === 1 && /\/assets\/LandingPage-.*\.js/.test(request.url()))
+      scripts.push(request.url());
+  });
+  await page.addInitScript(() => sessionStorage.setItem("bakagame:chunk-retry", "1"));
+  await page.route("**/?version-check=*", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<meta name="bakagame-build" content="other-build">',
+    })
+  );
+  await page.goto("/cee");
+  await expect(page.getByRole("status").filter({ hasText: "游戏有新版本" })).toBeVisible();
+  expect(documents).toBe(1);
+  await page.getByRole("link", { name: "返回主页" }).click();
+  await expect(page.getByRole("heading", { name: "Who is Faker" })).toBeVisible();
+  expect(scripts).toEqual([]);
+  expect(documents).toBe(2);
+  expect(await page.evaluate(() => sessionStorage.getItem("bakagame:chunk-retry"))).toBe("1");
+});
+
 for (const asset of ["index", "vendor-react"]) {
   test(`首屏模块 ${asset} 在发布时失效，重新取页面后进入原大厅`, async ({ page, pageQuality }) => {
     pageQuality.muteResourceNoise(page);

@@ -409,9 +409,10 @@ function GamePoster({
   // 入口是真链接（抓取器、中键与新标签页拿得到地址）；普通左键立即导航：
   // 旧页连同按下的入口一起定格成过渡快照向前退出，离开当前页读作这次点击的结果。
   const handleEnter = (targetPath: string) =>
-    linkClick(targetPath, () => {
+    linkClick(targetPath, (newDocument) => {
       if (enteringPath) return false;
-      setEnteringPath(targetPath);
+      // 原生导航可能被前进后退缓存还原，不能把旧页面留在「进入中」。
+      if (!newDocument) setEnteringPath(targetPath);
       return undefined;
     });
 

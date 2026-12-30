@@ -9,10 +9,11 @@ function App({ router }: { router: AppRouter }) {
   return (
     <MotionConfig reducedMotion="user">
       <TooltipProvider>
-        {/* 路由已在拍快照之前取好页面。页内还有 Suspense 时立即提交占位，
-            避免 React 等待子组件、浏览器又在等这次 DOM 更新，直到原生过渡超时。 */}
-        <RouterProvider router={router} useTransitions={false} />
-        <VersionUpdateNotice />
+        <VersionUpdateNotice>
+          {/* 路由已在拍快照之前取好页面。页内还有 Suspense 时立即提交占位，
+              避免 React 等待子组件、浏览器又在等这次 DOM 更新，直到原生过渡超时。 */}
+          <RouterProvider router={router} useTransitions={false} />
+        </VersionUpdateNotice>
       </TooltipProvider>
     </MotionConfig>
   );

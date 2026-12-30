@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { RefreshCw } from "lucide-react";
 import { currentCommit } from "virtual:build-info";
 import { Button } from "@/components/ui/Button";
+import { PageBuildChanged } from "@/hooks/UsePageTransition";
 import { bakaClientType } from "@/lib/BakaChannel";
 import { bannerRise } from "@/lib/motion/NamedMoves";
 
@@ -22,13 +23,18 @@ const readBuildFromHtml = (html: string) => {
 };
 
 export interface VersionUpdateNoticeProps {
+  children?: ReactNode;
   /** 是否启用版本检测与展示，全局挂载时默认开启。 */
   active?: boolean;
   /** 点击刷新时的回调，默认刷新当前页面。主要用于单元测试注入。 */
   onReload?: () => void;
 }
 
-export function VersionUpdateNotice({ active = true, onReload }: VersionUpdateNoticeProps) {
+export function VersionUpdateNotice({
+  active = true,
+  onReload,
+  children,
+}: VersionUpdateNoticeProps) {
   const [updateAvailable, setUpdateAvailable] = useState(false);
 
   useEffect(() => {
@@ -101,7 +107,13 @@ export function VersionUpdateNotice({ active = true, onReload }: VersionUpdateNo
     window.location.reload();
   };
 
-  return <VersionUpdateBanner open={active && updateAvailable} onReload={handleReload} />;
+  const changed = active && updateAvailable;
+  return (
+    <PageBuildChanged value={changed}>
+      {children}
+      <VersionUpdateBanner open={changed} onReload={handleReload} />
+    </PageBuildChanged>
+  );
 }
 
 export interface VersionUpdateBannerProps {

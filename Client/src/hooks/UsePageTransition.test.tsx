@@ -5,6 +5,7 @@ import { MemoryRouter, Outlet, createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import {
+  PageBuildChanged,
   usePageLinkClick,
   usePageNavigate,
   usePageTransitionDirection,
@@ -317,10 +318,17 @@ describe("usePageLinkClick", () => {
     );
   }
 
-  const renderProbe = (onNavigate?: () => boolean | void) => {
+  const renderProbe = (onNavigate?: () => boolean | void, changed = false) => {
     const router = createMemoryRouter(
       [
-        { path: "/", element: <LinkProbe onNavigate={onNavigate} /> },
+        {
+          path: "/",
+          element: (
+            <PageBuildChanged value={changed}>
+              <LinkProbe onNavigate={onNavigate} />
+            </PageBuildChanged>
+          ),
+        },
         { path: "/cee", element: <h1>大厅</h1> },
       ],
       { initialEntries: ["/"] }
@@ -336,6 +344,30 @@ describe("usePageLinkClick", () => {
     expect(event.defaultPrevented).toBe(true);
     await waitFor(() => expect(router.state.location.pathname).toBe("/cee"));
   });
+
+  it.each([
+    { online: true, allowed: true, native: true },
+    { online: false, allowed: true, native: false },
+    { online: true, allowed: false, native: false },
+  ])(
+    "发现新版本后按联网状态和页面许可选择导航 $online / $allowed",
+    async ({ online, allowed, native }) => {
+      const connection = vi.spyOn(navigator, "onLine", "get").mockReturnValue(online);
+      try {
+        const guard = vi.fn(() => allowed);
+        const router = renderProbe(guard, true);
+        const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+        fireEvent(screen.getByRole("link", { name: "去大厅" }), event);
+        expect(guard).toHaveBeenCalledWith(online);
+        expect(event.defaultPrevented).toBe(!native);
+        await waitFor(() =>
+          expect(router.state.location.pathname).toBe(allowed && !native ? "/cee" : "/")
+        );
+      } finally {
+        connection.mockRestore();
+      }
+    }
+  );
 
   // 中键与带修饰键的点击是「在新标签页打开」，交还浏览器按 href 处理。
   it.each([

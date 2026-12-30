@@ -34,7 +34,9 @@ vi.mock("@/lib/Api", async (importOriginal) => ({
 vi.mock("@/components/ui/Tooltip", () => ({
   TooltipProvider: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/components/VersionUpdateNotice", () => ({ VersionUpdateNotice: () => null }));
+vi.mock("@/components/VersionUpdateNotice", () => ({
+  VersionUpdateNotice: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("@/layouts/RootLayout", async () => ({
   RootLayout: (await import("react-router")).Outlet,
 }));

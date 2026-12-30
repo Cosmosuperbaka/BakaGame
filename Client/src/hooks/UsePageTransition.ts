@@ -1,4 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, type MouseEvent } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, type MouseEvent } from "react";
 import {
   UNSAFE_ViewTransitionContext,
   useNavigate,
@@ -6,6 +6,9 @@ import {
   type To,
 } from "react-router";
 import { isAboutsPath } from "@/lib/AboutsTabs";
+
+/** 只在站点构建已变化时使用，和页面上的新版本提示共用同一次检测。 */
+export const PageBuildChanged = createContext(false);
 
 /**
  * 页面导航默认走 View Transitions：旧页定格成快照向前退出、新页自后方推入（见 `index.css` 的页面过渡）。
@@ -26,19 +29,28 @@ export function isPlainLeftClick(event: MouseEvent<HTMLElement>): boolean {
 
 /**
  * 站内真链接的点击处理：元素本身是 `a[href]`，抓取器、中键与「在新标签页打开」都拿得到地址；
- * 普通左键截下来走 `usePageNavigate` 的页面过渡，观感与按钮式导航一致。
+ * 普通左键截下来走 `usePageNavigate` 的页面过渡。已发现新版时保留真实链接的原生导航，
+ * 由浏览器取目标页的新外壳，免得长时间未刷新的页面继续索取已下线的脚本。
  * `onNavigate` 返回 false 时不导航（例如已有一次导航在途），但仍吞掉默认跳转。
  */
 export function usePageLinkClick() {
   const navigate = usePageNavigate();
+  const changed = useContext(PageBuildChanged);
   return useCallback(
-    (to: string, onNavigate?: () => boolean | void) => (event: MouseEvent<HTMLElement>) => {
-      if (!isPlainLeftClick(event)) return;
-      event.preventDefault();
-      if (onNavigate?.() === false) return;
-      void navigate(to);
-    },
-    [navigate]
+    (to: string, onNavigate?: (newDocument: boolean) => boolean | void) =>
+      (event: MouseEvent<HTMLElement>) => {
+        if (!isPlainLeftClick(event)) return;
+        const newDocument =
+          changed && navigator.onLine && event.currentTarget.getAttribute("href") === to;
+        if (onNavigate?.(newDocument) === false) {
+          event.preventDefault();
+          return;
+        }
+        if (newDocument) return;
+        event.preventDefault();
+        void navigate(to);
+      },
+    [navigate, changed]
   );
 }
 

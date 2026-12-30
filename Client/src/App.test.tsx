@@ -24,7 +24,7 @@ vi.mock("@/components/Toast", () => ({
   ToastViewport: () => null,
 }));
 vi.mock("@/components/VersionUpdateNotice", () => ({
-  VersionUpdateNotice: () => null,
+  VersionUpdateNotice: ({ children }: { children: ReactNode }) => children,
 }));
 // 路由回归隔离页面与游戏布局；否则首次懒加载布局会额外冷转换 Store/WS 依赖图，
 // 全套并行时可能仍在初始化，路由断言就已耗尽等待窗口。布局内的业务由专项测试覆盖。
