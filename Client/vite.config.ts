@@ -29,10 +29,10 @@ const CLIENT_SECURITY_NOTICE = `/*! BakaGame 客户端安全提示
 
 // MCP 设置里的 Prompt 用页面 origin（5173），让本地 Agent 也能直连同一个远程 MCP；
 // 游戏 WS 一并转发，远程 MCP 端点回连游戏服务时才不会落到 Vite 的 HTML。
-// 发现文件 `/.well-known` 同理：没有后端时会退回 SPA 的 HTML，「JSON 可读」的断言会假绿。
+// 只代理 MCP 的发现文件与服务卡片，其余 .well-known 文件由站点静态目录提供。
 const backendProxy = {
   "/api": { target: BACKEND, changeOrigin: true, ws: true },
-  "/.well-known": { target: BACKEND, changeOrigin: true },
+  "/.well-known/mcp": { target: BACKEND, changeOrigin: true },
 };
 
 export default defineConfig(({ command }) => {

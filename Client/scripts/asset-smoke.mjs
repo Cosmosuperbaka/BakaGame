@@ -167,6 +167,8 @@ try {
     }
   }
 
+  await assertAsset("/.well-known/security.txt", "text/plain");
+
   // 站点地图与分享图由构建期的 seo-artifacts 插件从 PageMeta 生成：
   // 站点地图手工维护时漏改不会报错，缺页只会让搜索引擎更晚发现内容；
   // 分享图必须是 jpg——部分分享抓取器（QQ 实测）不认 webp，卡片显示不出图。

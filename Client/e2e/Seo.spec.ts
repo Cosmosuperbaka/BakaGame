@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { SITE_ORIGIN } from "../src/data/PageMeta";
+import { REPOSITORY_URL, SITE_ORIGIN } from "../src/data/PageMeta";
 import { test, expect, getLoopback, isLoopbackUrl } from "./fixtures/Isolation";
 
 /** 关于页里各有独立地址的三个标签：路径、标签页标题、外壳 H1。 */
@@ -14,6 +14,22 @@ const ABOUTS_TAB_PAGES = [
 // 写入当前路由的 title/description/canonical/robots，真实浏览器同时验证没有重复标签。
 // 页面标题写页面是什么，不堆搜索词；toHaveTitle 用严格相等断言，防止被悄悄加长。
 test.describe("页面 SEO 元信息", () => {
+  test("安全联系文件指向项目的私密报告入口，且在一年内到期", async ({ page }) => {
+    const response = await getLoopback(page.request, "/.well-known/security.txt");
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toMatch(/^text\/plain\b/i);
+    const text = await response.text();
+    const lines = text.trim().split(/\r?\n/);
+    expect(lines).toContain(`Contact: ${REPOSITORY_URL}/security/advisories/new`);
+    expect(lines).toContain(`Policy: ${REPOSITORY_URL}/security/policy`);
+    expect(lines.filter((line) => line.startsWith("Contact:"))).toHaveLength(1);
+    const expires = lines.filter((line) => line.startsWith("Expires: "));
+    expect(expires).toHaveLength(1);
+    const remaining = Date.parse(expires[0]!.slice("Expires: ".length)) - Date.now();
+    expect(remaining).toBeGreaterThan(0);
+    expect(remaining).toBeLessThan(365 * 24 * 60 * 60 * 1000);
+  });
+
   test("客户端安全提示只保留在入口脚本注释里", async ({ page }) => {
     const title = "BakaGame 客户端安全提示";
     const messages: string[] = [];

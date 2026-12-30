@@ -1,5 +1,5 @@
 /**
- * SEO 构建产物：站点地图与分享图。两个产物、同一个来源：PageMeta。
+ * 站点公开文件：站点地图、分享图和安全报告入口，统一从 PageMeta 取地址。
  *
  * 站点地图曾手写在 public/sitemap.xml：新增可收录页面靠人记得同步，漏改没有任何报错，
  * 而缺页只会让搜索引擎更晚发现新内容——静默漂移。改为构建末尾按 PAGE_META 生成，
@@ -18,6 +18,7 @@ import {
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
   PAGE_META,
+  REPOSITORY_URL,
   SITE_ORIGIN,
 } from "../../src/data/PageMeta.ts";
 
@@ -76,6 +77,22 @@ export function seoArtifactsPlugin() {
       distDir = path.resolve(config.root, config.build.outDir);
     },
     async closeBundle() {
+      // RFC 9116 建议有效期短于一年。只公开私密报告入口，不在站点暴露个人邮箱。
+      const expires = new Date();
+      expires.setUTCDate(expires.getUTCDate() + 48 * 7);
+      expires.setUTCHours(0, 0, 0, 0);
+      const wellKnown = path.join(distDir, ".well-known");
+      fs.mkdirSync(wellKnown, { recursive: true });
+      fs.writeFileSync(
+        path.join(wellKnown, "security.txt"),
+        [
+          `Contact: ${REPOSITORY_URL}/security/advisories/new`,
+          `Expires: ${expires.toISOString()}`,
+          `Policy: ${REPOSITORY_URL}/security/policy`,
+          "",
+        ].join("\n")
+      );
+
       // ---- 站点地图 ----
       const seenPaths = new Set<string>();
       for (const page of PAGE_META) {
