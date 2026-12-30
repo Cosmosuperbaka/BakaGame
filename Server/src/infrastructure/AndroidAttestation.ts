@@ -229,6 +229,7 @@ function* childrenOf(buf: Buffer, tlv: Tlv): Generator<Tlv> {
     count += 1;
     if (count > MAX_CHILDREN_PER_CONTAINER) throw new DerError("DER 容器子节点过多");
     const child = readTlv(buf, cursor);
+    if (child.contentEnd > tlv.contentEnd) throw new DerError("DER 子节点超出容器");
     // 每个子节点至少占标识 + 长度两字节，游标必须严格前进，否则生成器永不结束。
     if (child.contentEnd <= cursor) throw new DerError("DER 游标未前进");
     yield child;
@@ -260,9 +261,10 @@ const requireChild = (children: readonly Tlv[], index: number, label: string): T
 };
 
 const enumeratedValue = (buf: Buffer, tlv: Tlv, label: string): number => {
-  let value = 0;
-  for (const byte of requireTag(buf, tlv, TAG_ENUMERATED, label)) value = value * 256 + byte;
-  return value;
+  const bytes = requireTag(buf, tlv, TAG_ENUMERATED, label);
+  // 证明等级和启动状态都只占一个字节；空枚举不能被当作状态零。
+  if (bytes.length !== 1) throw new DerError(`${label} 的枚举长度不正确`);
+  return bytes[0];
 };
 
 const dottedOid = (bytes: Buffer): string => {
@@ -286,12 +288,11 @@ const dottedOid = (bytes: Buffer): string => {
  */
 const serialHex = (bytes: Buffer): string => bytes.toString("hex").replace(/^0+/, "") || "0";
 
-/**
- * BOOLEAN 取值：取最后一个内容字节。
- * 个别厂商把 `true` 编成 `0xFF`（不是 DER 最小形式），Google 的实现同样只看末字节；
- * 长度为 0（BER 的 FALSE 写法）按 `false`。
- */
-const derBoolean = (bytes: Buffer): boolean => bytes.length > 0 && bytes[bytes.length - 1] !== 0;
+/** DER 的真值是 0xff，部分设备写成 0x01。 */
+const derBoolean = (bytes: Buffer): boolean => {
+  if (bytes.length !== 1) throw new DerError("BOOLEAN 长度不正确");
+  return bytes[0] !== 0;
+};
 
 const parseTime = (buf: Buffer, tlv: Tlv | undefined): number => {
   const utc = isUniversal(tlv, TAG_UTCTIME);
@@ -442,8 +443,9 @@ const firstChild = (buf: Buffer, tlv: Tlv): Tlv => {
 
 /* ------------------------------------------------------- KeyDescription 解析 */
 
-const parseRootOfTrust = (bytes: Buffer): RootOfTrust => {
-  const sequence = readTlv(bytes, 0);
+const parseRootOfTrust = (bytes: Buffer, sequence: Tlv): RootOfTrust => {
+  if (!isUniversal(sequence, TAG_SEQUENCE) || (bytes[sequence.start] & 0x20) === 0)
+    throw new DerError("RootOfTrust 不是序列");
   const fields = [...childrenOf(bytes, sequence)];
   if (fields.length !== 3 && fields.length !== 4) throw new DerError("RootOfTrust 字段数不正确");
   const state =
@@ -452,10 +454,11 @@ const parseRootOfTrust = (bytes: Buffer): RootOfTrust => {
     ];
   if (!state) throw new DerError("verifiedBootState 取值未知");
   return {
-    verifiedBootKey: contentBytes(bytes, requireChild(fields, 0, "RootOfTrust")),
-    deviceLocked: derBoolean(contentBytes(bytes, requireChild(fields, 1, "RootOfTrust"))),
+    verifiedBootKey: requireTag(bytes, fields[0], TAG_OCTET_STRING, "verifiedBootKey"),
+    deviceLocked: derBoolean(requireTag(bytes, fields[1], TAG_BOOLEAN, "deviceLocked")),
     verifiedBootState: state,
-    verifiedBootHash: fields.length > 3 ? contentBytes(bytes, fields[3]) : null,
+    verifiedBootHash:
+      fields.length > 3 ? requireTag(bytes, fields[3], TAG_OCTET_STRING, "verifiedBootHash") : null,
   };
 };
 
@@ -485,11 +488,12 @@ const parseApplicationId = (bytes: Buffer): AttestationApplicationId => {
   return { packageNames, signatureDigests };
 };
 
-/** 标签 704/709 的值都是「OCTET STRING 包一段 DER」，统一在这里拆两层包装。 */
-const unbox = (buf: Buffer, field: Tlv, label: string): Buffer => {
+/** 显式标签内恰有一个完整值。704 直接放序列，709 才用字节串包住应用标识。 */
+const explicitValue = (buf: Buffer, field: Tlv): Tlv => {
   const inner = readTlv(buf, field.contentStart);
-  // `requireTag` 已经返回 OCTET STRING 的内容字节，再剥一层会把内层 DER 切短。
-  return requireTag(buf, inner, TAG_OCTET_STRING, label);
+  if ((buf[field.start] & 0x20) === 0 || inner.contentEnd !== field.contentEnd)
+    throw new DerError("授权列表显式标签结构不正确");
+  return inner;
 };
 
 interface AuthorizationEntry {
@@ -506,9 +510,11 @@ const readAuthorizationList = (buf: Buffer, tlv: Tlv): AuthorizationEntry => {
   const entry: AuthorizationEntry = { rootOfTrust: null, applicationId: null };
   for (const field of childrenOf(buf, tlv)) {
     if (isContext(field, TAG_ROOT_OF_TRUST) && !entry.rootOfTrust)
-      entry.rootOfTrust = parseRootOfTrust(unbox(buf, field, "rootOfTrust"));
+      entry.rootOfTrust = parseRootOfTrust(buf, explicitValue(buf, field));
     if (isContext(field, TAG_ATTESTATION_APPLICATION_ID) && !entry.applicationId)
-      entry.applicationId = parseApplicationId(unbox(buf, field, "attestationApplicationId"));
+      entry.applicationId = parseApplicationId(
+        requireTag(buf, explicitValue(buf, field), TAG_OCTET_STRING, "attestationApplicationId")
+      );
   }
   return entry;
 };

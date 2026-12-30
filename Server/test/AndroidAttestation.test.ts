@@ -191,8 +191,10 @@ interface LeafEvidence {
   securityLevel: SecurityLevel;
   bootState: BootState;
   deviceLocked: boolean;
-  /** 用非 DER 的 0xFF 表示 true，个别厂商就这么编。 */
+  /** 覆盖设备返回的两种真值表示。 */
   lockedEncoding?: "der" | "ff";
+  /** 标签 704 内的完整编码，供不同版本和异常输入的用例使用。 */
+  rootOfTrustValue?: Buffer;
   packageName: string;
   signatureDigests: Buffer[];
   challenge: Buffer;
@@ -225,15 +227,14 @@ const applicationIdOf = (evidence: LeafEvidence): Buffer =>
 const authorizationList = (members: readonly Buffer[]): Buffer => sequence(...members);
 
 const buildKeyDescription = (evidence: LeafEvidence): Buffer => {
-  const rootOfTrust =
-    evidence.rootOfTrustIn === "none" ? [] : [context(704, octetString(rootOfTrustOf(evidence)))];
-  const applicationId =
-    evidence.applicationIdIn === "tee" || evidence.applicationIdIn === "software"
+  const members = (list: "tee" | "software") => [
+    ...(evidence.rootOfTrustIn === list
+      ? [context(704, evidence.rootOfTrustValue ?? rootOfTrustOf(evidence))]
+      : []),
+    ...(evidence.applicationIdIn === list
       ? [context(709, octetString(applicationIdOf(evidence)))]
-      : [];
-  const teeMembers = evidence.rootOfTrustIn === "tee" ? [...rootOfTrust, ...applicationId] : [];
-  const softwareMembers =
-    evidence.rootOfTrustIn === "software" ? [...rootOfTrust, ...applicationId] : [];
+      : []),
+  ];
   return sequence(
     integer(400),
     enumerated(evidence.securityLevel),
@@ -241,8 +242,8 @@ const buildKeyDescription = (evidence: LeafEvidence): Buffer => {
     enumerated(evidence.securityLevel),
     octetString(evidence.challenge),
     octetString(Buffer.alloc(0)),
-    authorizationList(softwareMembers),
-    authorizationList(teeMembers)
+    authorizationList(members("software")),
+    authorizationList(members("tee"))
   );
 };
 
@@ -279,7 +280,7 @@ const DEFAULT_EVIDENCE: LeafEvidence = {
   signatureDigests: [randomBytes(32)],
   challenge: randomBytes(32),
   rootOfTrustIn: "tee",
-  applicationIdIn: "tee",
+  applicationIdIn: "software",
 };
 
 /** 搭一条 [叶子, 证明 CA, 根] 的链；信任锚按 hardware/software 分开交给调用方。 */
@@ -372,6 +373,45 @@ const verify = (
 /* -------------------------------------------------------------------- 用例 */
 
 describe("Android Key Attestation 链验证", () => {
+  test("旧版三字段 RootOfTrust 直接放在显式标签内，应用标识另包字节串", async () => {
+    const rootOfTrustValue = sequence(
+      octetString(randomBytes(32)),
+      tlv(0x01, Buffer.from([0xff])),
+      enumerated(0)
+    );
+    expect(await verify(buildChain({ rootOfTrustValue }))).toMatchObject({
+      level: "trusted",
+      verifiedBootState: "verified",
+      deviceLocked: true,
+    });
+  });
+
+  test("拒绝类型不符、额外包裹或带尾随内容的 RootOfTrust", async () => {
+    const sequenceValue = rootOfTrustOf(DEFAULT_EVIDENCE);
+    for (const rootOfTrustValue of [
+      octetString(sequenceValue),
+      Buffer.concat([sequenceValue, integer(1)]),
+      sequence(octetString(randomBytes(32)), integer(1), enumerated(0)),
+      sequence(octetString(randomBytes(32)), tlv(0x01, Buffer.alloc(0)), enumerated(0)),
+      sequence(
+        octetString(randomBytes(32)),
+        tlv(0x01, Buffer.from([0xff])),
+        tlv(0x0a, Buffer.alloc(0))
+      ),
+      sequence(
+        octetString(randomBytes(32)),
+        tlv(0x01, Buffer.from([0xff])),
+        enumerated(0),
+        integer(1)
+      ),
+    ]) {
+      expect(await verify(buildChain({ rootOfTrustValue }))).toMatchObject({
+        level: "rejected",
+        reasons: ["malformed_attestation"],
+      });
+    }
+  });
+
   test("硬件链 + Verified + 未吊销 + 摘要匹配 → trusted", async () => {
     const verdict = await verify(buildChain());
     expect(verdict.level).toBe("trusted");
