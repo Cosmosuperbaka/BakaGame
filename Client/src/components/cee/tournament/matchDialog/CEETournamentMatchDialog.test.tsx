@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -299,7 +299,7 @@ describe("场次与对局操作", () => {
     };
     const { rerender } = render(scene(original.id));
     await userEvent.click(screen.getByRole("button", { name: "删除" }));
-    expect(await screen.findByRole("dialog", { name: /^删除「/ })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("dialog", { name: /^删除「/ })).toBeVisible());
     if (gap) rerender(scene(null));
     rerender(scene("replacement"));
     expect(screen.queryByRole("dialog", { name: /^删除「/ })).toBeNull();
@@ -328,7 +328,7 @@ describe("场次与对局操作", () => {
         : Promise.resolve({ stats: null })
     );
     await userEvent.click(screen.getByRole("button", { name: "删除" }));
-    expect(await screen.findByRole("dialog", { name: /^强行删除/ })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("dialog", { name: /^强行删除/ })).toBeVisible());
     rerender(scene(false));
     expect(screen.queryByRole("dialog", { name: /^强行删除/ })).toBeNull();
     rerender(scene(true));
