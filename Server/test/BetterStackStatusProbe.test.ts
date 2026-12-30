@@ -3,17 +3,14 @@ import {
   BetterStackStatusProbe,
   monitorReadings,
 } from "../src/infrastructure/BetterStackStatusProbe";
+import { combineStatusProbes } from "../src/infrastructure/ExternalStatusProbe";
+import { addSample, emptyCount, latencyOf } from "../src/infrastructure/StatusCounts";
 import { requestUrlText } from "./RequestFixtures";
 import { fakeFetch } from "./support/Fetch";
 
 /** 夹具假令牌：仅供本文件构造探针，不是任何环境的真实凭据。 */
 const fixtureToken = ["test", "token"].join("-");
-const monitor = (
-  status: string,
-  paused = false,
-  averageResponseTime?: number | string,
-  id = "1"
-) => ({
+const monitor = (status: string, paused = false, averageResponseTime?: unknown, id = "1") => ({
   id,
   attributes: {
     status,
@@ -79,6 +76,45 @@ describe("Better Stack 外部监测探针", () => {
     expect(monitorReadings([monitor("up", false, "fast")], { bangumi: "1" })).toEqual({
       bangumi: { level: "operational", latencyMs: null },
     });
+  });
+
+  test("空值和非时长类型不伪造零延迟，真实的零与十进制小数仍可用", () => {
+    const read = (raw: unknown) =>
+      monitorReadings([monitor("up", false, raw)], { bangumi: "1" }).bangumi;
+    for (const raw of [null, false, true, "", "  ", [], [12], {}, "0x10", -1, Infinity, 1e100]) {
+      expect(read(raw)).toEqual({ level: "operational", latencyMs: null });
+    }
+    for (const raw of [0, "0", " 0.0 "]) expect(read(raw)?.latencyMs).toBe(0);
+    expect(read(" 12.6 ")?.latencyMs).toBe(13);
+  });
+
+  test("监测方缺延迟时直连可补齐，双方都缺时不稀释历史均值", async () => {
+    const primary = new BetterStackStatusProbe({
+      apiKey: fixtureToken,
+      monitors,
+      fetcher: fakeFetch(async () =>
+        json([
+          monitor("up", false, null, "111"),
+          monitor("up", false, "", "222"),
+          monitor("up", false, 0, "333"),
+        ])
+      ),
+    });
+    const combined = combineStatusProbes(primary, {
+      read: async () => ({
+        bangumi: { level: "operational", latencyMs: 86 },
+        netease: { level: "operational", latencyMs: 33 },
+      }),
+    });
+    const reading = await combined.read();
+    expect(reading?.bangumi?.latencyMs).toBe(86);
+    expect(reading?.netease?.latencyMs).toBe(0);
+    expect(reading?.qqmusic).toEqual({ level: "operational", latencyMs: null });
+    const samples = emptyCount();
+    addSample(samples, "operational", 115);
+    addSample(samples, "operational", reading?.qqmusic?.latencyMs ?? null);
+    expect(samples.total).toBe(2);
+    expect(latencyOf([samples])).toBe(115);
   });
 
   test("上游异常时回未知，失败结果只短暂缓存：期内不重打，期满恢复重试", async () => {

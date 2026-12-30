@@ -49,8 +49,12 @@ const latencyOfMonitor = (value: unknown): number | null => {
   const attributes = (value as { attributes?: unknown }).attributes;
   if (!attributes || typeof attributes !== "object") return null;
   const raw = (attributes as { average_response_time?: unknown }).average_response_time;
-  const parsed = typeof raw === "number" ? raw : Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : null;
+  // 空值、布尔值和数组经 Number 强制转换可能恰好变成合法读数，挡住直连补测。
+  if (typeof raw !== "number" && !(typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw.trim())))
+    return null;
+  const parsed = Number(raw);
+  const rounded = Math.round(parsed);
+  return parsed >= 0 && Number.isSafeInteger(rounded) ? rounded : null;
 };
 
 export const monitorReadings = (
