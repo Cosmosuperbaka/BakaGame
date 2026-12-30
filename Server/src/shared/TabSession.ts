@@ -7,7 +7,8 @@ const strict = { additionalProperties: false };
 const token = t.String({ pattern: TAB_TOKEN_PATTERN });
 
 export const TabSessionClaimSchema = t.Object({ token: t.Optional(token) }, strict);
-export const TabSessionAttachSchema = t.Object({ token }, strict);
+export const TabSessionAttachSchema = t.Object({ token, routeGrant: t.Optional(token) }, strict);
+export const TabSessionRouteSchema = t.Object({}, strict);
 export const TabSessionAliveSchema = t.Object(
   { nonce: t.String({ minLength: 1, maxLength: 64 }) },
   strict

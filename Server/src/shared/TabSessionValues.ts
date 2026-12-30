@@ -5,6 +5,8 @@
 export const SITE_SESSION_CLAIM_COMMAND = "site.session.claim";
 /** 游戏连接挂上同一身份：不分配、不参与冲突判定，只把身份记到这条连接上。 */
 export const SITE_SESSION_ATTACH_COMMAND = "site.session.attach";
+/** 仅由持有标签页的站点连接申请，给下一次跨域游戏握手用。 */
+export const SITE_SESSION_ROUTE_COMMAND = "site.session.route";
 /** 持有者收到探测后的应答：证明这张标签页真的还开着。 */
 export const SITE_SESSION_ALIVE_COMMAND = "site.session.alive";
 /** 服务端发给现持有者的探测：另一条连接正拿着同一份身份来领取。 */

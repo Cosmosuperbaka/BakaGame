@@ -1,4 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { AppError } from "../domain/Errors";
+import type { PlayerAccount } from "../shared/Model";
 import type { TabSessionClaimAck } from "../shared/TabSession";
 
 /**
@@ -17,7 +19,14 @@ type SendProbe = (nonce: string) => void;
 interface TabHolder {
   connectionId: string;
   sendProbe: SendProbe;
+  grants?: Map<string, { until: number; account?: PlayerAccount }>;
+  issuances?: number[];
 }
+
+const GRANT_LIFETIME_MS = 15_000;
+const GRANTS_PER_WINDOW = 6;
+
+const invalidRoute = () => new AppError("ROUTE_GRANT_INVALID", "请重新连接游戏线路");
 
 interface PendingProbe {
   connectionId: string;
@@ -35,7 +44,8 @@ export interface TabClaim extends TabSessionClaimAck {
  * 落盘恢复的席位就能原样认回来。客户端自造令牌也只是一张没有任何席位的新标签页，
  * 它算不出别人的键，所以这里不需要、也不应该维护一份「发过哪些令牌」的名单。
  *
- * 这份索引只回答一件事：同一份身份此刻是不是被另一张开着的标签页占着。
+ * 这份索引判定同一份身份此刻是不是被另一张开着的标签页占着。跨域游戏连接
+ * 另需一次性凭据，和持有者一起失效；单凭标签页令牌无法取得账号。
  * 复制标签页与 `window.open` 会连 sessionStorage 一起继承，靠本地判定仍可能漏网，
  * 这里是最后一道：现持有者还能应答探测，后来者就换一份新身份。
  */
@@ -64,6 +74,42 @@ export class TabSessions {
   confirmAlive(connectionId: string, nonce: string): void {
     const pending = this.pendingProbes.get(nonce);
     if (pending?.connectionId === connectionId) pending.settle(true);
+  }
+
+  /** 只允许在线的领取者签发。先占用额度再查会话，连失败和并发的请求也有界。 */
+  async issueRoute(
+    connectionId: string,
+    resolveAccount: () => Promise<PlayerAccount | undefined>,
+    now = Date.now
+  ): Promise<string> {
+    const key = this.keysByConnection.get(connectionId);
+    const holder = key && this.holders.get(key);
+    if (!holder || holder.connectionId !== connectionId) throw invalidRoute();
+    const start = now();
+    const recent = (holder.issuances ?? []).filter((time) => time > start - GRANT_LIFETIME_MS);
+    if (recent.length >= GRANTS_PER_WINDOW)
+      throw new AppError("RATE_LIMITED", "线路切换过于频繁，请稍后再试");
+    holder.issuances = [...recent, start];
+    const account = await resolveAccount();
+    const issued = now();
+    if (this.holders.get(key) !== holder || issued >= start + GRANT_LIFETIME_MS)
+      throw invalidRoute();
+    const grants = (holder.grants ??= new Map());
+    for (const [digest, grant] of grants) if (grant.until <= issued) grants.delete(digest);
+    const token = mintTabToken();
+    grants.set(tabKeyOf(token), { until: start + GRANT_LIFETIME_MS, account });
+    return token;
+  }
+
+  /** 无账号的凭据代表游客。无凭据、过期、重放或换了持有者则必须拒绝。 */
+  consumeRoute(key: string, token: string, now = Date.now()): PlayerAccount | undefined {
+    const grants = this.holders.get(key)?.grants;
+    const digest = tabKeyOf(token);
+    const grant = grants?.get(digest);
+    if (!grant) throw invalidRoute();
+    grants?.delete(digest);
+    if (grant.until <= now) throw invalidRoute();
+    return grant.account;
   }
 
   /** 连接关闭：摘掉在线索引，正在等它应答的后来者不必等到超时。 */

@@ -174,6 +174,7 @@ export const createApp = ({
       sitePresence,
       sitePages,
       tabSessions,
+      socketAccount: account && ((headers) => account.service.socketAccount(headers)),
       // 只给默认公开图床配对，独立部署的自定义前缀不广播、不替换。
       bangumiImages:
         env.bangumiImageUrl === DEFAULT_IMAGE_URL

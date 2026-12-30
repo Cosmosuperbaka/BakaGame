@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import { SonGuessrService } from "../src/application/SonGuessrService";
 import type { SonGuessrPrivateState } from "../src/shared/Index";
@@ -21,6 +21,7 @@ import { SonGuessrPayloadSchemas } from "../src/shared/SonGuessr";
 import { WhoIsFakerPayloadSchemas } from "../src/shared/WhoIsFaker";
 import { gameOfMessage } from "../src/transport/GameEndpoints";
 import { createTestApp } from "./AppFixtures";
+import { accountWithLookup, startTestServer } from "./support/AppServer";
 
 const baseEnv = (overrides: Partial<AppEnv> = {}): AppEnv => ({
   maintenanceToken: "test-maintenance-token",
@@ -128,6 +129,40 @@ const request = async (socket: WebSocket, type: string, payload: object, roomId?
   send(socket, { id, type, payload, ...(roomId ? { roomId } : {}) });
   return reply;
 };
+
+test("跨域线路只给主站握手带 Cookie，游戏连接首次登记保留经复核的账号", async () => {
+  const player = { userId: "route-user", image: null };
+  let checked = 0;
+  let valid = true;
+  const { port, stop, whoIsFakerService } = startTestServer({
+    account: accountWithLookup(async (headers) => {
+      if (headers.get("cookie") !== "session=fixture") return undefined;
+      checked += 1;
+      return valid ? player : undefined;
+    }),
+  });
+  const registered = spyOn(whoIsFakerService, "registerConnection");
+  try {
+    const page = await openSocket(port, "/api/ws", { cookie: "session=fixture" });
+    const game = await openSocket(port);
+    const token = (await request(page, "site.session.claim", {})).payload?.token;
+    const routeGrant = (await request(page, "site.session.route", {})).payload?.routeGrant;
+    expect(routeGrant).toBeString();
+    expect(checked).toBe(2);
+    expect(
+      (await request(game, "site.session.attach", { token, routeGrant })).payload?.attached
+    ).toBe(true);
+    expect((await request(game, "lobby.subscribeRooms", {})).type).toBe("ack");
+    expect(registered.mock.calls[0][0].account).toEqual(player);
+    valid = false;
+    expect((await request(page, "site.session.route", {})).error?.code).toBe("ROUTE_GRANT_INVALID");
+    page.close();
+    game.close();
+  } finally {
+    registered.mockRestore();
+    await stop();
+  }
+});
 
 test("猜歌从握手取得账号主人的地址，其他连接点歌不改写归属", async () => {
   const seen: Array<string | undefined> = [];

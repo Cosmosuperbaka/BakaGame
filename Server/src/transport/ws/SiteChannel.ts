@@ -16,14 +16,17 @@ import {
   type SiteSubscription,
 } from "../../shared/AgentActivity";
 import { isRecord } from "../../shared/Json";
+import type { PlayerAccount } from "../../shared/Model";
 import {
   SITE_SESSION_ALIVE_COMMAND,
   SITE_SESSION_ATTACH_COMMAND,
   SITE_SESSION_CLAIM_COMMAND,
   SITE_SESSION_PROBE_EVENT,
+  SITE_SESSION_ROUTE_COMMAND,
   TabSessionAliveSchema,
   TabSessionAttachSchema,
   TabSessionClaimSchema,
+  TabSessionRouteSchema,
 } from "../../shared/TabSession";
 import { createAck, createEvent } from "../Packets";
 import type { SitePages } from "../SitePages";
@@ -36,6 +39,17 @@ export interface SiteChannelDependencies {
   sitePages: SitePages;
   tabSessions: TabSessions;
   bangumiImages?: SiteSubscription["bangumiImages"];
+  socketAccount?: (headers: Headers) => Promise<PlayerAccount | undefined>;
+}
+
+interface TabSocketData {
+  isAgent?: boolean;
+  tabKey?: string;
+  tabClaimPending?: boolean;
+  socketClosed?: boolean;
+  registeredGames?: ReadonlySet<string>;
+  account?: PlayerAccount;
+  request?: Request;
 }
 
 /**
@@ -47,7 +61,52 @@ export const createSiteChannel = ({
   sitePages,
   tabSessions,
   bangumiImages,
+  socketAccount,
 }: SiteChannelDependencies) => {
+  /** 只凭主站握手的 Cookie 重新确认账号。长期挂着的站点连接不能续用已失效的会话。 */
+  const refreshAccount = async (data: TabSocketData) => {
+    if (!data.account) return undefined;
+    const account = data.request && (await socketAccount?.(data.request.headers));
+    if (!account || data.account.userId !== account.userId)
+      throw new AppError("ROUTE_GRANT_INVALID", "登录状态已变化，请重新连接");
+    return account;
+  };
+
+  const attach = (data: TabSocketData, payload: unknown) => {
+    if (!Value.Check(TabSessionAttachSchema, payload))
+      throw new AppError("INVALID_MESSAGE", "标签页身份不合法");
+    const key = tabKeyOf(payload.token);
+    if (payload.routeGrant) {
+      const account = tabSessions.consumeRoute(key, payload.routeGrant);
+      if (data.account && data.account.userId !== account?.userId)
+        throw new AppError("ROUTE_GRANT_INVALID", "线路登录状态不一致");
+      if (account) data.account = account;
+    }
+    data.tabKey = key;
+    return { attached: true, serverEpoch: tabSessions.serverEpoch };
+  };
+
+  const claim = async (ws: GameSocketLike, data: TabSocketData, payload: unknown) => {
+    if (!Value.Check(TabSessionClaimSchema, payload))
+      throw new AppError("INVALID_MESSAGE", "标签页身份不合法");
+    const connectionId = connectionIdFor(ws);
+    data.tabClaimPending = true;
+    try {
+      const { key, ...result } = await tabSessions.claim(connectionId, payload.token, (nonce) => {
+        sendPacket(ws, createEvent(SITE_SESSION_PROBE_EVENT, { nonce }));
+      });
+      // 探测期间可能已经关闭或登记过游戏，迟到的身份不能覆盖现有连接。
+      if (data.socketClosed || data.registeredGames?.size) {
+        tabSessions.release(connectionId);
+        throw new AppError("TAB_SESSION_BOUND", "本连接已经绑定身份");
+      }
+      data.tabKey = key;
+      return result;
+    } finally {
+      data.tabClaimPending = false;
+    }
+  };
+
   /**
    * 标签页接管的人类侧命令：开/关租约、回报指令结果。
    *
@@ -105,10 +164,11 @@ export const createSiteChannel = ({
     if (
       type !== SITE_SESSION_CLAIM_COMMAND &&
       type !== SITE_SESSION_ATTACH_COMMAND &&
+      type !== SITE_SESSION_ROUTE_COMMAND &&
       type !== SITE_SESSION_ALIVE_COMMAND
     )
       return false;
-    const data = ws.data as { isAgent?: boolean; tabKey?: string; socketClosed?: boolean };
+    const data = ws.data as TabSocketData;
     if (data.isAgent === true)
       throw new AppError("TAB_SESSION_FORBIDDEN", "Agent 连接不持有标签页身份");
     const envelope = message as { id: string; type: string; traceId?: string };
@@ -120,30 +180,20 @@ export const createSiteChannel = ({
       sendPacket(ws, createAck(envelope, { ok: true }));
       return true;
     }
-    if (data.tabKey) throw new AppError("TAB_SESSION_BOUND", "本连接已绑定标签页身份");
-    if (type === SITE_SESSION_ATTACH_COMMAND) {
-      if (!Value.Check(TabSessionAttachSchema, message.payload))
-        throw new AppError("INVALID_MESSAGE", "标签页身份不合法");
-      data.tabKey = tabKeyOf(message.payload.token);
-      sendPacket(ws, createAck(envelope, { attached: true, serverEpoch: tabSessions.serverEpoch }));
+    if (type === SITE_SESSION_ROUTE_COMMAND) {
+      if (!Value.Check(TabSessionRouteSchema, message.payload))
+        throw new AppError("INVALID_MESSAGE", "线路申请不合法");
+      const routeGrant = await tabSessions.issueRoute(connectionId, () => refreshAccount(data));
+      if (!data.socketClosed) sendPacket(ws, createAck(envelope, { routeGrant }));
       return true;
     }
-    if (!Value.Check(TabSessionClaimSchema, message.payload))
-      throw new AppError("INVALID_MESSAGE", "标签页身份不合法");
-    const { key, ...claim } = await tabSessions.claim(
-      connectionId,
-      message.payload.token,
-      (nonce) => {
-        sendPacket(ws, createEvent(SITE_SESSION_PROBE_EVENT, { nonce }));
-      }
-    );
-    // 探测要跨一次等待：这期间连接可能已断，不能把死连接登记成持有者。
-    if (data.socketClosed) {
-      tabSessions.release(connectionId);
-      return true;
-    }
-    data.tabKey = key;
-    sendPacket(ws, createAck(envelope, claim));
+    if (data.tabKey || data.tabClaimPending || data.registeredGames?.size)
+      throw new AppError("TAB_SESSION_BOUND", "本连接已经绑定身份");
+    const result =
+      type === SITE_SESSION_ATTACH_COMMAND
+        ? attach(data, message.payload)
+        : await claim(ws, data, message.payload);
+    if (!data.socketClosed) sendPacket(ws, createAck(envelope, result));
     return true;
   };
 
