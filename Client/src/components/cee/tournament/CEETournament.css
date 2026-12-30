@@ -1140,6 +1140,10 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+.cee-bet-multi {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .cee-bet-cells:not([data-held]) > .cee-bet-name {
   grid-column: 1 / -1;
 }

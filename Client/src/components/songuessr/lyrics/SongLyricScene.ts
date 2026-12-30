@@ -124,7 +124,7 @@ export class SongLyricScene extends SongLyricSceneBase {
     const scrolled = this.viewport?.scrollTop ?? 0;
     if (scrolled > 0) from[0] = `translateY(${-scrolled}px) ${from[0] === "none" ? "" : from[0]}`;
     this.cancelAnimations();
-    // 先挂上过渡再切总览：明暗、模糊与逐字遮罩随缩放一起补间（index.css 的 baka-overview-switching），结束后摘掉，不拖慢播放中的逐帧高亮。
+    // 先挂上过渡再切总览：明暗、模糊与逐字遮罩随缩放一起补间（SongLyricKernel.css 的 baka-overview-switching），结束后摘掉，不拖慢播放中的逐帧高亮。
     if (this.ready && !this.reducedMotion.matches) {
       this.element.classList.add("baka-overview-switching");
       this.switchTimer = window.setTimeout(

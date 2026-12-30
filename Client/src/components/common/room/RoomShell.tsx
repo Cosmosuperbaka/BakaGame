@@ -22,6 +22,7 @@ import { cn } from "@/lib/Utils";
 import { CollapsedSidebarRail } from "./CollapsedSidebarRail";
 import { RoomDrawer } from "./RoomDrawer";
 import { RoomHeader } from "./RoomHeader";
+import "./RoomShell.css";
 import {
   COLLAPSED_RAIL_WIDTH,
   ROOM_SIDEBAR_SPECS,
@@ -257,7 +258,7 @@ export function RoomShell({
   const [backLeaveOpen, setBackLeaveOpen] = useState(false);
   useShellBack(() => setBackLeaveOpen(true), !replay);
 
-  // 进房编排只在房间页挂载后的一小段窗口里打开：窗口内挂载的栏依次就位（index.css 的 data-room-entering）；
+  // 进房编排只在房间页挂载后的一小段窗口里打开：窗口内挂载的栏依次就位（RoomShell.css 的 data-room-entering）；
   // 断线重连时房间页不重新挂载，之后补上的栏直接出现，不重播。
   // 窗口从挂载后的第一帧算起：跨页过渡会暂停渲染直到新页就绪，CSS 动画也是那一帧才起播，从挂载就计时会让窗口早于各栏动画收尾。
   const [entering, setEntering] = useState(true);

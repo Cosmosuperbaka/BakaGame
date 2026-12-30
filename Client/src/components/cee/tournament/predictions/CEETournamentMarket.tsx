@@ -166,7 +166,7 @@ function MultipleOption({
             : "bg-background shadow-sm hover:border-primary/40"
       )}
     >
-      <span className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
+      <span className="cee-bet-multi grid items-baseline gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
         <span
           className={cn(
             "cee-bet-name cee-names line-clamp-2 min-w-0 font-serif",
