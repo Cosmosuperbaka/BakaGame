@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { SettingStepper } from "@/components/common/room/settings/NumberFields";
-import { Dialog, DialogContent } from "@/components/ui/Dialog";
+import { Button } from "@/components/ui/Button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/Dialog";
 import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import { nodeDraft, OPEN_CREW } from "@/lib/tournament/Arrange";
@@ -53,6 +61,25 @@ function BatchForm({
       ? [{ match: nodeDraft(found.node, found.stage, windows[index]!), crew }]
       : [];
   });
+  // 其他管理员可能已排完所选场次。自己的安排也可能先收到赛况、后收到回执。
+  if (!matches.length || matches.length !== rows.length)
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>{form.busy ? "正在安排对局" : "所选场次已变化"}</DialogTitle>
+          <DialogDescription>
+            {form.busy
+              ? "正在等待安排结果。"
+              : (form.error ?? "请返回列表，重新选择待安排的场次。")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button loading={form.busy} onClick={onClose}>
+            返回列表
+          </Button>
+        </DialogFooter>
+      </>
+    );
   const submit = async () => {
     const done = await form.submit("cee.tournament.matchCreate", {
       tournamentId: view.id,

@@ -1,5 +1,5 @@
 import { manage, send, sent } from "@/test/TournamentManageKit";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type {
@@ -10,8 +10,11 @@ import type {
 import { toLocalDateTimeInput } from "@/lib/DateTimeInput";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import { locateMatch } from "@/lib/tournament/Locate";
-import type { TournamentMoment } from "@/stories/fixtures/CEETournament";
+import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
+import { tournamentScene, type TournamentMoment } from "@/stories/fixtures/CEETournament";
+import { watched } from "@/stories/StorePresets";
 import { chooseOption } from "@/test/ChooseOption";
+import { deferred } from "@/test/Deferred";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -408,6 +411,49 @@ describe("对局列表", () => {
       )
     );
     await waitFor(() => expect(screen.queryByText(/^选了/)).toBeNull());
+  });
+
+  async function openBatch() {
+    const view = await manage("signup", "matches", locked);
+    await userEvent.click(
+      screen.getByRole("button", { name: "选上「小组赛 A · 第 1 轮」的 2 场" })
+    );
+    await userEvent.click(screen.getByRole("button", { name: "一起安排" }));
+    await step("一起安排 2 场");
+    const arranged = tournamentScene("groups", "manager").view.matches.filter(
+      ({ nodeId }) => nodeId === "a-r1-0" || nodeId === "a-r1-1"
+    );
+    return (count: number) =>
+      act(() => {
+        useCEETournamentStore.setState({
+          tournament: watched({ ...view, matches: [...view.matches, ...arranged.slice(0, count)] }),
+        });
+      });
+  }
+
+  it("批量安排期间别的管理员排完所选场次，不能再提交空列表", async () => {
+    const push = await openBatch();
+    push(1);
+    expect(dialog().getByRole("button", { name: "安排这 1 场" })).toBeEnabled();
+    push(2);
+    expect(dialog().queryByRole("button", { name: /安排这/ })).toBeNull();
+    expect(dialog().getByText(/所选场次已变化/)).toBeInTheDocument();
+    await press("返回列表");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent("cee.tournament.matchCreate")).toHaveLength(0);
+  });
+
+  it("批量安排先收到新赛况时等待自己的回执，不误报场次变化", async () => {
+    const push = await openBatch();
+    const done = deferred<{ matchIds: string[] }>();
+    send.mockReturnValueOnce(done.promise);
+    await press("安排这 2 场");
+    push(2);
+    expect(dialog().getByRole("heading", { name: "正在安排对局" })).toBeInTheDocument();
+    expect(dialog().getByRole("button", { name: "返回列表" })).toBeDisabled();
+    await act(async () => done.resolve({ matchIds: ["first", "second"] }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent("cee.tournament.matchCreate")).toHaveLength(1);
   });
 
   it("还没排赛制时，指个去处", async () => {
