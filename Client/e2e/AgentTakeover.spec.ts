@@ -1,4 +1,5 @@
 import { errors, type Page } from "@playwright/test";
+import { e2e } from "./Endpoints";
 import { expect, test } from "./fixtures/Isolation";
 
 /**
@@ -7,7 +8,7 @@ import { expect, test } from "./fixtures/Isolation";
  * 人类的操作用 `page.mouse` / `page.keyboard` 发真实输入（`isTrusted`），
  * 否则断言不到「人类被挡下、Agent 照常通过」这条分界。
  */
-const MCP_URL = "http://127.0.0.1:4850/api/mcp";
+const MCP_URL = `${e2e.serverUrl}/api/mcp`;
 
 interface PageControl {
   id: string;
@@ -39,6 +40,7 @@ class MockAgent {
   ): Promise<T> {
     const response = await fetch(MCP_URL, {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -69,6 +71,7 @@ class MockAgent {
   async end(): Promise<void> {
     await fetch(MCP_URL, {
       method: "DELETE",
+      redirect: "error",
       headers: { "mcp-session-id": this.session ?? "" },
     });
   }

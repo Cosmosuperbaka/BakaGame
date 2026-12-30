@@ -3,12 +3,26 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer } from "node:net";
 
+/** Playwright 只传两个十进制端口，不接受 URL、主机或任意启动参数。 */
+export function isolatedServerPorts(args: readonly string[]) {
+  if (args.length === 0) return { port: 4850, clientPort: 5173 };
+  if (
+    args.length !== 2 ||
+    args.some((raw) => !/^[1-9]\d{3,4}$/.test(raw) || Number(raw) < 1024 || Number(raw) > 65535) ||
+    args[0] === args[1]
+  ) {
+    throw new Error("隔离服务需要两个不同的十进制端口（1024 到 65535）：后端端口、预览端口");
+  }
+  return { port: Number(args[0]), clientPort: Number(args[1]) };
+}
+
 /** 不继承账号、代理和遥测；仅保留启动运行时所必需的 OS 字段。 */
 export function isolatedEnvironment(
   source: Record<string, string | undefined>,
   port: number,
   directory: string,
-  owner: string
+  owner: string,
+  clientPort?: number
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const key of [
@@ -28,7 +42,8 @@ export function isolatedEnvironment(
     SERVER_PORT: String(port),
     SERVER_LISTEN_HOST: "127.0.0.1",
     SERVER_URL: `http://127.0.0.1:${port}`,
-    CLIENT_URL: "http://localhost:5173",
+    CLIENT_URL:
+      clientPort === undefined ? "http://localhost:5173" : `http://127.0.0.1:${clientPort}`,
     DATABASE_URL: "",
     BANGUMI_ENRICHMENT_PATH: path.join(directory, "enrichment.sqlite"),
     ROOM_SNAPSHOT_DIR: path.join(directory, "room-snapshots"),
@@ -72,7 +87,8 @@ export async function availablePort(): Promise<number> {
 
 export async function startIsolatedServer(
   port: number,
-  entry = path.resolve(import.meta.dir, "../src/Index.ts")
+  entry = path.resolve(import.meta.dir, "../src/Index.ts"),
+  clientPort?: number
 ) {
   const directory = await mkdtemp(path.join(tmpdir(), "bakagame-isolated-"));
   const owner = crypto.randomUUID();
@@ -88,7 +104,7 @@ export async function startIsolatedServer(
       ],
       {
         cwd: path.resolve(import.meta.dir, ".."),
-        env: isolatedEnvironment(process.env, port, directory, owner),
+        env: isolatedEnvironment(process.env, port, directory, owner, clientPort),
         stdout: "ignore",
         stderr: "pipe",
       }
@@ -132,11 +148,13 @@ export async function startIsolatedServer(
             while (!abort.signal.aborted && Date.now() < deadline) {
               try {
                 const proof = await fetch(`${this.baseUrl}/__bakagame_test_owner`, {
+                  redirect: "error",
                   signal: AbortSignal.timeout(500),
                 });
                 if (!proof.ok || (await proof.text()) !== owner)
                   throw new Error("探针并非自有子进程");
                 const response = await fetch(`${this.baseUrl}/health`, {
+                  redirect: "error",
                   signal: AbortSignal.timeout(500),
                 });
                 if (response.ok && ((await response.json()) as { status?: string }).status === "ok")
@@ -174,7 +192,8 @@ export async function startIsolatedServer(
 
 // Playwright 专用启动入口；不复用普通业务实例，临时数据随生命周期销毁。
 if (import.meta.main) {
-  const server = await startIsolatedServer(4850);
+  const { port, clientPort } = isolatedServerPorts(Bun.argv.slice(2));
+  const server = await startIsolatedServer(port, undefined, clientPort);
   const shutdown = async () => {
     await server.stop();
     process.exit(0);

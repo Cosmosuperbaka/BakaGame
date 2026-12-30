@@ -1,4 +1,5 @@
 import { assertLobbyRendering } from "./fixtures/LobbyRendering";
+import { e2e } from "./Endpoints";
 import type { BrowserContext, ElementHandle, Locator, Page } from "@playwright/test";
 import { closeIsolatedContext, expect, isLoopbackUrl, test } from "./fixtures/Isolation";
 
@@ -639,7 +640,7 @@ test("two browser sessions can create and join the same server room", async ({
   const roomId = page.url().split("/").at(-1);
   const guestContext = await isolatedContext();
   const guestPage = await guestContext.newPage();
-  await guestPage.goto("http://127.0.0.1:5173/whoisfaker");
+  await guestPage.goto("/whoisfaker");
   await guestPage.getByPlaceholder("用户名").fill(guestName);
   await guestPage.getByRole("button", { name: new RegExp(roomName) }).click();
 
@@ -917,29 +918,26 @@ test("a decisive vote shows the eliminated player before game over", async ({
 
 /** 只替换第三方歌单查询。设置保存、快照和访客同步均由本地服务处理。 */
 async function stubSongPlaylistLookup(page: Page) {
-  await page.routeWebSocket(
-    (url) => isLoopbackUrl(url) && url.pathname === "/api/ws",
-    (socket) => {
-      const server = socket.connectToServer();
-      socket.onMessage((message) => {
-        const command: { type: string; id: string; payload: { value: string } } | undefined =
-          typeof message === "string" ? JSON.parse(message) : undefined;
-        if (command?.type !== "song.music.playlist.resolve") {
-          server.send(message);
-          return;
-        }
-        const id = command.payload.value;
-        socket.send(
-          JSON.stringify({
-            type: "ack",
-            id: command.id,
-            requestType: command.type,
-            payload: { playlist: { id, name: `合辑${id}`, songCount: 3 } },
-          })
-        );
-      });
-    }
-  );
+  await page.routeWebSocket(e2e.isGameSocket, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const command: { type: string; id: string; payload: { value: string } } | undefined =
+        typeof message === "string" ? JSON.parse(message) : undefined;
+      if (command?.type !== "song.music.playlist.resolve") {
+        server.send(message);
+        return;
+      }
+      const id = command.payload.value;
+      socket.send(
+        JSON.stringify({
+          type: "ack",
+          id: command.id,
+          requestType: command.type,
+          payload: { playlist: { id, name: `合辑${id}`, songCount: 3 } },
+        })
+      );
+    });
+  });
 }
 
 test("two browser sessions can create and join a Songuessr room", async ({
@@ -973,7 +971,7 @@ test("two browser sessions can create and join a Songuessr room", async ({
   const roomId = page.url().split("/").at(-1);
   const guestContext = await isolatedContext();
   const guestPage = await guestContext.newPage();
-  await guestPage.goto("http://127.0.0.1:5173/songuessr");
+  await guestPage.goto("/songuessr");
   await guestPage.getByPlaceholder("用户名").fill(guestName);
   await guestPage.getByRole("button", { name: new RegExp(roomName) }).click();
 
@@ -1013,36 +1011,32 @@ test("two browser sessions can create and join a Songuessr room", async ({
 test("Songuessr direct room URL creates the room and leaving returns cleanly", async ({ page }) => {
   // 只替换必须访问真实网易云的二维码创建/轮询；房间与其余命令仍走隔离真实服务。
   let qrCreates = 0;
-  await page.routeWebSocket(
-    (url) => isLoopbackUrl(url) && url.pathname === "/api/ws",
-    (socket) => {
-      const server = socket.connectToServer();
-      socket.onMessage((message) => {
-        if (typeof message !== "string") {
-          server.send(message);
-          return;
-        }
-        const command = JSON.parse(message) as { type: string; id: string };
-        let payload: unknown;
-        if (command.type === "song.auth.qr.create") {
-          qrCreates += 1;
-          payload = {
-            key: "e2e-qr",
-            qrImage:
-              "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
-          };
-        } else if (command.type === "song.auth.qr.check") {
-          payload = { status: "waiting", message: "隔离夹具等待扫码" };
-        } else {
-          server.send(message);
-          return;
-        }
-        socket.send(
-          JSON.stringify({ type: "ack", id: command.id, requestType: command.type, payload })
-        );
-      });
-    }
-  );
+  await page.routeWebSocket(e2e.isGameSocket, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (typeof message !== "string") {
+        server.send(message);
+        return;
+      }
+      const command = JSON.parse(message) as { type: string; id: string };
+      let payload: unknown;
+      if (command.type === "song.auth.qr.create") {
+        qrCreates += 1;
+        payload = {
+          key: "e2e-qr",
+          qrImage: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+        };
+      } else if (command.type === "song.auth.qr.check") {
+        payload = { status: "waiting", message: "隔离夹具等待扫码" };
+      } else {
+        server.send(message);
+        return;
+      }
+      socket.send(
+        JSON.stringify({ type: "ack", id: command.id, requestType: command.type, payload })
+      );
+    });
+  });
   const roomId = String(1_000 + (Date.now() % 8_900));
   const userName = `直链玩家${Date.now().toString(36)}`;
 
@@ -1090,10 +1084,10 @@ test("private Songuessr rooms stay listed and direct links request the password"
 
   const guestContext = await isolatedContext();
   const guestPage = await guestContext.newPage();
-  await guestPage.goto("http://127.0.0.1:5173/songuessr");
+  await guestPage.goto("/songuessr");
   await guestPage.getByPlaceholder("用户名").fill(`私密访客${unique}`);
   await expect(guestPage.getByText(roomName, { exact: true })).toBeVisible();
-  await guestPage.goto(`http://127.0.0.1:5173/songuessr/room/${roomId}`);
+  await guestPage.goto(`/songuessr/room/${roomId}`);
   await expect(guestPage.getByRole("heading", { name: "输入房间密码" })).toBeVisible();
   await guestPage.getByPlaceholder("请输入密码").fill(password);
   await guestPage.getByRole("button", { name: "加入房间" }).click();
@@ -1119,7 +1113,7 @@ test("Songuessr test room exposes bots and guests can switch to spectator", asyn
 
   const guestContext = await isolatedContext();
   const guestPage = await guestContext.newPage();
-  await guestPage.goto("http://127.0.0.1:5173/songuessr/room/Oblivionis");
+  await guestPage.goto("/songuessr/room/Oblivionis");
   await guestPage.getByPlaceholder("用户名").fill(`旁观访客${unique}`);
   await guestPage.getByRole("button", { name: "进入房间" }).click();
   await guestPage.getByRole("button", { name: "加入旁观" }).click();
@@ -1129,7 +1123,7 @@ test("Songuessr test room exposes bots and guests can switch to spectator", asyn
 });
 
 test("大厅卡片在亮暗移动桌面均不透光、人数用等宽数字且不溢出", async ({ page }) => {
-  await page.routeWebSocket(/ws:\/\/127\.0\.0\.1:4850\/api\/ws/, (socket) => {
+  await page.routeWebSocket(e2e.isGameSocket, (socket) => {
     socket.onMessage((message) => {
       const command = JSON.parse(String(message)) as { id: string; type: string };
       // 这套夹具里没有真实服务端：按旧服务端回「不认识」，页面走无身份路径，大厅不受影响。

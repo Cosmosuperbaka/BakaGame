@@ -1,4 +1,5 @@
 import { test as base, type BrowserContext, type BrowserContextOptions } from "@playwright/test";
+import { e2e } from "../Endpoints";
 import { installLoopbackGuard, isLoopbackUrl } from "./LoopbackGuard";
 import { createPageQuality, type PageQuality } from "./PageQuality";
 export { expect } from "@playwright/test";
@@ -40,7 +41,7 @@ async function closeAllIsolatedContexts(contexts: BrowserContext[]) {
 }
 
 async function grantLoopbackAccess(context: BrowserContext, baseURL?: string) {
-  const origin = new URL(baseURL ?? "http://127.0.0.1:5173").origin;
+  const origin = new URL(baseURL ?? e2e.clientUrl).origin;
   if (!isLoopbackUrl(origin)) throw new Error("Isolated base URL must be loopback");
   await context.grantPermissions(["local-network-access"], { origin });
 }
@@ -89,6 +90,7 @@ export const test = base.extend<IsolationFixtures>({
       await provide(async (options = {}) => {
         const context = await browser.newContext({
           ...options,
+          baseURL: baseURL ?? e2e.clientUrl,
           extraHTTPHeaders: { ...options.extraHTTPHeaders, ...extraHTTPHeaders },
           serviceWorkers: "block",
         });

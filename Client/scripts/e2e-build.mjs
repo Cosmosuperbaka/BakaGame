@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { clientDir, e2eDist } from "./e2e-paths.mjs";
+import { clientDir, e2e, e2eDist } from "./e2e-paths.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -15,7 +15,7 @@ const tscCli = path.join(path.dirname(typescriptPackage), require(typescriptPack
 process.env.NODE_ENV = "production";
 process.env.VITE_SENTRY_DSN = "";
 delete process.env.SENTRY_AUTH_TOKEN;
-process.env.VITE_SERVER_URL = "http://127.0.0.1:4850";
+process.env.VITE_SERVER_URL = e2e.serverUrl;
 const result = spawnSync(process.execPath, [tscCli, "-b"], {
   cwd: clientDir,
   env: process.env,

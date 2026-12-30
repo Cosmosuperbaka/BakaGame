@@ -5,6 +5,7 @@ import {
   type APIResponse,
   type BrowserContext,
 } from "@playwright/test";
+import { e2e } from "../Endpoints.ts";
 
 export function isLoopbackUrl(input: string | URL): boolean {
   const url = new URL(input);
@@ -29,9 +30,7 @@ export async function installLoopbackGuard(context: BrowserContext) {
     try {
       // 本地预览回收空闲连接时，重载页可能刚好复用了旧连接。只让静态 GET 重连一次；
       // 接口、HTTP 错误、重定向及第二次断开都不重试。
-      const asset =
-        route.request().method() === "GET" &&
-        /^http:\/\/127\.0\.0\.1:5173\/assets\/[\w-]+-[\w-]{8}\.(?:woff2|js|css)$/.test(url);
+      const asset = route.request().method() === "GET" && e2e.isPreviewAsset(url);
       response = await route.fetch({ maxRedirects: 0, maxRetries: asset ? 1 : 0 });
     } catch (error) {
       failures.push(`Loopback HTTP failed: ${url}: ${String(error)}`);
@@ -90,8 +89,8 @@ export async function installLoopbackGuard(context: BrowserContext) {
 }
 
 /** APIRequestContext bypasses browser routing: validate first, never follow redirects. */
-export async function getLoopback(request: APIRequestContext, path: string) {
-  const url = new URL(path, "http://127.0.0.1:5173");
+export async function getLoopback(request: Pick<APIRequestContext, "get">, path: string) {
+  const url = new URL(path, e2e.clientUrl);
   if (!isLoopbackUrl(url)) throw new Error(`Forbidden API HTTP egress: ${url}`);
   const response = await request.get(url.href, { maxRedirects: 0 });
   if (response.status() >= 300 && response.status() < 400) {

@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { closeIsolatedContext, expect, isLoopbackUrl, test } from "./fixtures/Isolation";
+import { e2e } from "./Endpoints";
+import { closeIsolatedContext, expect, test } from "./fixtures/Isolation";
 
 /**
  * 只替换可选的角色图片；返回的开关能掐断本页的全部连接（站点与游戏各一条）并暂时拒绝重连，
@@ -24,40 +25,37 @@ async function useLocalCharacterImages(page: Page) {
     }
     return route.fallback();
   });
-  await page.routeWebSocket(
-    (url) => isLoopbackUrl(url) && url.pathname === "/api/ws",
-    (socket) => {
-      if (link.blocked) {
-        void socket.close();
+  await page.routeWebSocket(e2e.isGameSocket, (socket) => {
+    if (link.blocked) {
+      void socket.close();
+      return;
+    }
+    const server = socket.connectToServer();
+    link.live.add(async () => {
+      await server.close();
+      await socket.close();
+    });
+    socket.onMessage((message) => {
+      if (typeof message !== "string") {
+        server.send(message);
         return;
       }
-      const server = socket.connectToServer();
-      link.live.add(async () => {
-        await server.close();
-        await socket.close();
-      });
-      socket.onMessage((message) => {
-        if (typeof message !== "string") {
-          server.send(message);
-          return;
-        }
-        const command = JSON.parse(message) as { type: string; id: string };
-        if (command.type === "cee.character.image") {
-          socket.send(
-            JSON.stringify({
-              type: "ack",
-              id: command.id,
-              requestType: command.type,
-              payload: {
-                imageUrl:
-                  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
-              },
-            })
-          );
-        } else server.send(message);
-      });
-    }
-  );
+      const command = JSON.parse(message) as { type: string; id: string };
+      if (command.type === "cee.character.image") {
+        socket.send(
+          JSON.stringify({
+            type: "ack",
+            id: command.id,
+            requestType: command.type,
+            payload: {
+              imageUrl:
+                "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+            },
+          })
+        );
+      } else server.send(message);
+    });
+  });
   return {
     /** 掐断当前游戏连接，之后的重连一律被拒，直到 `reconnect`。 */
     drop: async () => {

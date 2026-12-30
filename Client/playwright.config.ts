@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig, devices } from "@playwright/test";
+import { e2e } from "./e2e/Endpoints.ts";
 
 const clientDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -15,7 +16,7 @@ export default defineConfig({
   failOnFlakyTests: Boolean(process.env.CI),
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL: e2e.clientUrl,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -30,9 +31,9 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "bun --no-env-file run scripts/IsolatedServer.ts",
+      command: `bun --no-env-file run ./scripts/IsolatedServer.ts ${e2e.serverPort} ${e2e.clientPort}`,
       cwd: path.resolve(clientDir, "../Server"),
-      url: "http://127.0.0.1:4850/health",
+      url: `${e2e.serverUrl}/health`,
       reuseExistingServer: false,
       timeout: 30_000,
     },
@@ -48,7 +49,7 @@ export default defineConfig({
     {
       command: "node scripts/e2e-preview.mjs",
       cwd: clientDir,
-      url: "http://127.0.0.1:5173",
+      url: e2e.clientUrl,
       reuseExistingServer: false,
       timeout: 60_000,
     },
