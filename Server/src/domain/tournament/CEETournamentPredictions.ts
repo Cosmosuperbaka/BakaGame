@@ -26,7 +26,7 @@ import {
 } from "./CEETournamentArrangement";
 import { cleanCEETournamentText } from "./CEETournamentDirectory";
 import {
-  ceeTournamentDrainAt,
+  canStillPlayCEETournamentMatch,
   ceeTournamentPhaseOf,
   ceeTournamentParticipantIds,
   ceeTournamentScheduleOf,
@@ -100,10 +100,7 @@ function relatedMatches(record: CEETournamentRecord, spec: Spec): CEETournamentM
  */
 function isAbandoned(record: CEETournamentRecord, spec: Spec, now: number): boolean {
   if (spec.kind === "custom" || ceeTournamentPhaseOf(record, now) !== "finished") return false;
-  return !relatedMatches(record, spec).some(
-    (match) =>
-      !match.result && now < (match.frozen ? ceeTournamentDrainAt(match) : match.draft.endAt)
-  );
+  return !relatedMatches(record, spec).some((match) => canStillPlayCEETournamentMatch(match, now));
 }
 
 // ---------- 能不能开 ----------

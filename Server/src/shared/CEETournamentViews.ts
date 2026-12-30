@@ -133,7 +133,8 @@ export interface CEETournamentSubstitutionStanding extends Omit<
 > {
   games: number;
   totalGames: number;
-  tookOver: boolean;
+  /** null 表示整届尚未结算，含赛事到期后仍有正式对局可以继续作答的收尾期。 */
+  tookOver: boolean | null;
 }
 export interface CEETournamentStaffMember {
   id: string;

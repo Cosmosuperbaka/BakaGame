@@ -6,6 +6,7 @@ import type {
 import { AppError } from "../Errors";
 import { ceeTournamentLineupOf, requireCEETournamentMatch } from "./CEETournamentArrangement";
 import {
+  canStillPlayCEETournamentMatch,
   ceeTournamentPhaseOf,
   ceeTournamentSubstituteIds,
   type CEETournamentMatchRecord,
@@ -96,8 +97,10 @@ export function ceeTournamentSubstitutionStandings(
   if (!ceeTournamentSubstituteIds(record).size) return [];
   const totals = new Map<string, number>();
   const bySeat = new Map<string, Map<string, number>>();
+  let pending = false;
   for (const match of record.matches) {
     if (match.draft.contest.mode !== "node") continue;
+    if (canStillPlayCEETournamentMatch(match, now)) pending = true;
     const games = completedGamesOf(match);
     for (const seat of match.frozen?.seats ?? []) {
       const id = seat.original?.id ?? seat.memberId;
@@ -109,7 +112,8 @@ export function ceeTournamentSubstitutionStandings(
       bySeat.set(originalId, pair);
     }
   }
-  const finished = ceeTournamentPhaseOf(record, now) === "finished";
+  // 大厅按赛事日期归档，最后一场仍可能答完最后一题，让本席的实打局数再多一局。
+  const final = !pending && ceeTournamentPhaseOf(record, now) === "finished";
   const names = new Map(record.members.map(({ id, label }) => [id, label]));
   return [...bySeat].flatMap(([originalId, pair]) => {
     const totalGames = totals.get(originalId) ?? 0;
@@ -120,7 +124,7 @@ export function ceeTournamentSubstitutionStandings(
       label: names.get(memberId)!,
       games,
       totalGames,
-      tookOver: finished && games * 2 > totalGames,
+      tookOver: final ? games * 2 > totalGames : null,
     }));
   });
 }

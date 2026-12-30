@@ -370,6 +370,13 @@ export const isCEETournamentStarted = (record: CEETournamentRecord): boolean =>
 export const ceeTournamentDrainAt = ({ draft }: CEETournamentMatchRecord): number =>
   draft.endAt + CEE_TOURNAMENT_LIMITS.drainMs;
 
+/** 只靠赛事记录判断还有没有可能打出新的赛果。开过题的等到收尾期结束，未开题的只等到约定的时刻。 */
+export const canStillPlayCEETournamentMatch = (
+  match: CEETournamentMatchRecord,
+  now: number
+): boolean =>
+  !match.result && now < (match.frozen ? ceeTournamentDrainAt(match) : match.draft.endAt);
+
 /** 提前开打的从第一场起就算进行中；过了结束时刻但还有对局在打的，也仍算进行中。 */
 export function ceeTournamentPhaseOf(record: CEETournamentRecord, now: number): CEETournamentPhase {
   if (isCEETournamentDecided(record)) return "finished";

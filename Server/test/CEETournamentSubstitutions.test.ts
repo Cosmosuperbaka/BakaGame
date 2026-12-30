@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { ceeTournamentCardOf } from "../src/application/tournament/CEETournamentListing";
 import type { CEETournamentRecord } from "../src/domain/tournament/CEETournamentRecord";
 import { ceeTournamentSubstitutionStandings } from "../src/domain/tournament/CEETournamentSubstitutions";
+import { CEE_TOURNAMENT_LIMITS as LIMITS } from "../src/shared/CEETournament";
+import { HOUR, TOURNAMENT_NOW } from "./support/CEETournamentRecords";
 import {
   CEETournamentArena,
   MISS,
@@ -203,7 +205,12 @@ test("不允许未注册、封禁、重名、占两席、待赛名单改绑或�
 
 for (const bestOf of [1, 3] as const) {
   test(`个人赛半决赛替补打 BO${bestOf}，决赛原选手打 BO1：只在整届结束按小局严格过半接替`, async () => {
-    const cup = await openCup(setup(), { teams: 4, unit: "solo", rules: single });
+    const cup = await openCup(setup(), {
+      teams: 4,
+      unit: "solo",
+      info: { endAt: TOURNAMENT_NOW + 2 * HOUR },
+      rules: (rules) => ({ ...single(rules), settings: { ...rules.settings, timeLimit: 0 } }),
+    });
     const { owner, id: tournamentId } = cup;
     const first = await openMatch(cup, { draft: { bestOf } });
     const [originalId, other] = owner.match!.entrants.map(({ id }) => id) as [string, string];
@@ -215,12 +222,12 @@ for (const bestOf of [1, 3] as const) {
     expect(owner.tournament!.substitutions![0]).toMatchObject({
       games: 1,
       totalGames: 1,
-      tookOver: false,
+      tookOver: null,
     });
     if (bestOf === 3) await win(cup, sub, player(other), 201);
     expect(owner.match!.result!.ranking[0]).toEqual([originalId]);
     expect(owner.tournament!.phase).toBe("running");
-    expect(owner.tournament!.substitutions![0]!.tookOver).toBe(false);
+    expect(owner.tournament!.substitutions![0]!.tookOver).toBeNull();
     const second = await openMatch(cup);
     const ranking = owner.match!.entrants.map(({ id }) => [id]);
     await owner.send("cee.tournament.matchAward", {
@@ -233,7 +240,27 @@ for (const bestOf of [1, 3] as const) {
     await sub.enter(cup, final);
     expect(sub.match!.seatId).toBeNull();
     expect(player(originalId).match!.seatId).toBe(originalId);
-    await win(cup, player(originalId), player(ranking[0]![0]!), 301);
+    arena.answers = [301];
+    await owner.start();
+    if (bestOf === 1) {
+      // 赛事已经归档，决赛却还在允许答题的收尾期。这时 1/1 不能先接替，答完才变成 1/2。
+      await arena.advance(2 * HOUR);
+      await arena.housekeep();
+      expect(owner.tournament!.phase).toBe("finished");
+      expect(owner.match!.phase).toBe("draining");
+      expect(owner.tournament!.substitutions![0]!.tookOver).toBeNull();
+      expect(owner.tournament!.players.find((p) => p.id === originalId)?.successor).toBeUndefined();
+      // 若一直没答完，到收尾截止时应以实际完成的 1/1 结算。
+      const record = saved(cup);
+      expect(
+        ceeTournamentSubstitutionStandings(record, arena.now + LIMITS.drainMs - 1)[0]!.tookOver
+      ).toBeNull();
+      expect(
+        ceeTournamentSubstitutionStandings(record, arena.now + LIMITS.drainMs)[0]!.tookOver
+      ).toBe(true);
+    }
+    await player(ranking[0]![0]!).guess(...MISS);
+    await player(originalId).guess(301);
     expect(owner.tournament!.phase).toBe("finished");
     const won = bestOf === 3 ? 2 : 1;
     expect(owner.tournament!.substitutions![0]).toMatchObject({
