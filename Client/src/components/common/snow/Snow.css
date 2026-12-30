@@ -4,8 +4,9 @@
 :root {
   --snow-core: oklch(1 0 0);
   /* 单片雪花很小，纯白的芯子在白底上只剩一圈边、像气泡：整片都带一点冷色 */
-  --flake-core: oklch(0.92 0.028 245);
-  --flake-rim: oklch(0.75 0.065 247);
+  /* 渐变色标直接交给 Canvas，部分 WebView 的解析器只接受传统 sRGB 写法。 */
+  --flake-core: #d6e7f7;
+  --flake-rim: #8db2d5;
   --snow-foot: oklch(0.86 0.03 247);
   --snow-edge: oklch(0.7 0.05 248 / 0.5);
   --snow-shadow: oklch(0.45 0.06 255 / 0.15);
@@ -17,8 +18,8 @@
 
 :root.dark {
   --snow-core: oklch(0.93 0.008 245);
-  --flake-core: oklch(0.93 0.008 245);
-  --flake-rim: oklch(0.8 0.03 248);
+  --flake-core: #e4e8ed;
+  --flake-rim: #afc0d1;
   --snow-foot: oklch(0.72 0.03 250);
   --snow-edge: oklch(0.98 0.005 245 / 0.4);
   --snow-shadow: oklch(0.12 0.03 260 / 0.28);

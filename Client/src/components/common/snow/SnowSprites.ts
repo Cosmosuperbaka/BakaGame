@@ -50,8 +50,8 @@ export function paintFlake({ flakeCore, flakeRim }: SnowPalette, crisp: number):
     ctx.fillRect(0, 0, FLAKE_SIZE, FLAKE_SIZE);
     // 只留下圆形的一团：颜色与透明度分开画，任意颜色写法都不必换算出带透明度的版本
     const mask = ctx.createRadialGradient(center, center, center * crisp, center, center, center);
-    mask.addColorStop(0, "rgb(0 0 0 / 1)");
-    mask.addColorStop(1, "rgb(0 0 0 / 0)");
+    mask.addColorStop(0, "#000");
+    mask.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.globalCompositeOperation = "destination-in";
     ctx.fillStyle = mask;
     ctx.fillRect(0, 0, FLAKE_SIZE, FLAKE_SIZE);
@@ -139,9 +139,9 @@ function paintLight({ foot }: SnowPalette): HTMLCanvasElement {
     ctx.fillRect(0, 0, BALL_SIZE, BALL_SIZE);
     const at = BALL_SIZE * 0.36;
     const lit = ctx.createRadialGradient(at, at * 0.9, 0, at, at * 0.9, BALL_SIZE * 0.74);
-    lit.addColorStop(0, "rgb(0 0 0 / 1)");
-    lit.addColorStop(0.45, "rgb(0 0 0 / 0.9)");
-    lit.addColorStop(1, "rgb(0 0 0 / 0)");
+    lit.addColorStop(0, "#000");
+    lit.addColorStop(0.45, "rgba(0, 0, 0, 0.9)");
+    lit.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.globalCompositeOperation = "destination-out";
     ctx.fillStyle = lit;
     ctx.fillRect(0, 0, BALL_SIZE, BALL_SIZE);

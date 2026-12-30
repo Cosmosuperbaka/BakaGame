@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubMatchMedia } from "@/test/MatchMedia";
@@ -5,6 +6,7 @@ import { ledgeGrowth } from "@/lib/motion/Snowfall";
 import { SnowField, SnowLedge } from "./SnowScene";
 
 const frames = new Map<number, FrameRequestCallback>();
+const addColorStop = vi.fn<CanvasGradient["addColorStop"]>();
 let handle = 0;
 
 beforeEach(() => {
@@ -15,7 +17,8 @@ beforeEach(() => {
     return handle;
   });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
-  const gradient = { addColorStop: vi.fn() };
+  addColorStop.mockClear();
+  const gradient = { addColorStop };
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
     this: HTMLCanvasElement
   ) {
@@ -48,6 +51,47 @@ afterEach(() => {
 });
 
 describe("落雪", () => {
+  it("切换明暗时雪花和雪球渐变只使用旧画布能解析的色标", async () => {
+    stubMatchMedia(false);
+    const root = document.documentElement;
+    const wasDark = root.classList.contains("dark");
+    const style = document.createElement("style");
+    style.textContent = readFileSync("src/components/common/snow/Snow.css", "utf8");
+    document.head.append(style);
+    // jsdom 不为画布继承根上的自定义属性，直接读取同一份根样式。
+    const computed = window.getComputedStyle;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((node) =>
+      computed(node instanceof HTMLCanvasElement ? root : node)
+    );
+    const checkStops = () => {
+      const colors = addColorStop.mock.calls.map(([, color]) => color);
+      const current = computed(root);
+      for (const name of ["--flake-core", "--flake-rim"]) {
+        expect(colors).toContain(current.getPropertyValue(name).trim());
+      }
+      for (const color of colors) {
+        expect(color).toMatch(
+          /^(?:#(?:[\da-f]{3}|[\da-f]{6})|rgba?\(\d+, *\d+, *\d+(?:, *[\d.]+)?\))$/i
+        );
+      }
+      return colors;
+    };
+    try {
+      root.classList.remove("dark");
+      const { unmount } = render(<SnowField density="home" />);
+      const light = checkStops();
+      addColorStop.mockClear();
+      await act(async () => {
+        root.classList.add("dark");
+      });
+      expect(checkStops()).not.toEqual(light);
+      unmount();
+    } finally {
+      root.classList.toggle("dark", wasDark);
+      style.remove();
+    }
+  });
+
   it("两张画布都对读屏隐藏；卸载后停掉循环、移走画布", () => {
     stubMatchMedia(false);
     const { container, unmount } = render(<SnowField density="home" />);
