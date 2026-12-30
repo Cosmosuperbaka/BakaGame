@@ -193,6 +193,23 @@ describe("useAudioClipPlayer", () => {
       }
     });
 
+    it("只收到播放请求却一直没有实际起播，不能一直显示正在播放", async () => {
+      vi.useFakeTimers();
+      try {
+        const sendCommand = vi.fn().mockResolvedValue({ refreshed: false });
+        const { result } = mountPlayer(sendCommand);
+        await act(async () => canPlay());
+        Object.defineProperty(mockAudio, "paused", { configurable: true, value: false });
+        await act(async () => void mockAudio.dispatchEvent(new Event("play")));
+        expect(result.current.audioPlaybackState).toBe("idle");
+        await act(async () => vi.advanceTimersByTimeAsync(10_000));
+        expect(result.current.audioStatus).toBe("error");
+        expect(sendCommand).toHaveBeenCalledWith("song.game.audioFailed", { roundNumber: 1 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("短暂停顿不刷新，开播后持续停滞才重新取流", async () => {
       vi.useFakeTimers();
       try {
@@ -364,6 +381,7 @@ describe("useAudioClipPlayer", () => {
       Object.defineProperty(mockAudio, "paused", { configurable: true, value: false });
       await act(async () => {
         mockAudio.dispatchEvent(new Event("play"));
+        mockAudio.dispatchEvent(new Event("playing"));
       });
     };
 
@@ -418,7 +436,7 @@ describe("useAudioClipPlayer", () => {
       mockAudio.currentTime = 15;
       mockAudio.volume = 0;
       await act(async () => {
-        mockAudio.dispatchEvent(new Event("play"));
+        mockAudio.dispatchEvent(new Event("playing"));
       });
       expect(mockAudio.volume).toBeCloseTo(0.65, 5);
     });
@@ -645,6 +663,83 @@ describe("useAudioClipPlayer", () => {
       expect(result.current.audioStatus).toBe("loading");
     });
 
+    it.each([HTMLMediaElement.HAVE_NOTHING, HTMLMediaElement.HAVE_METADATA])(
+      "手机停下预载等待点击（readyState=%i），点击当下请求播放，定位后才出声和开始计时",
+      async (readyState) => {
+        vi.useFakeTimers();
+        try {
+          const { result, sendCommand } = mountPlayer();
+          media.networkState = HTMLMediaElement.NETWORK_IDLE;
+          media.readyState = readyState;
+          await fire("suspend");
+          expect(result.current.audioNeedsGesture).toBe(true);
+          expect(result.current.audioStatus).toBe("loading");
+          await act(async () => vi.advanceTimersByTimeAsync(16_000));
+          expect(sendCommand).not.toHaveBeenCalled();
+          expect(playSpy).not.toHaveBeenCalled();
+          await act(async () => {
+            const click = result.current.playAudio();
+            expect(playSpy).toHaveBeenCalledTimes(1);
+            expect(mockAudio.muted).toBe(true);
+            await click;
+          });
+          await fire("play");
+          expect(result.current.audioPlaybackState).toBe("idle");
+          media.readyState = HTMLMediaElement.HAVE_METADATA;
+          await fire("loadedmetadata");
+          expect(mockAudio.currentTime).toBe(60);
+          media.seeking = true;
+          media.readyState = HTMLMediaElement.HAVE_FUTURE_DATA;
+          await fire("canplay");
+          expect(mockAudio.muted).toBe(true);
+          expect(audioReadyCalls(sendCommand)).toHaveLength(0);
+          media.seeking = false;
+          await fire("seeked");
+          await fire("playing");
+          expect(result.current.audioNeedsGesture).toBe(false);
+          expect(result.current.audioPlaybackState).toBe("playing");
+          expect(mockAudio.muted).toBe(false);
+          expect(playSpy).toHaveBeenCalledTimes(1);
+          expect(audioReadyCalls(sendCommand)).toHaveLength(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+    );
+
+    it("手动起播被拦时可再点，切换回合不会留下静音或沿用上一题的播放入口", async () => {
+      const { result, rerender, sendCommand } = mountPlayer();
+      media.networkState = HTMLMediaElement.NETWORK_IDLE;
+      await fire("suspend");
+      playSpy.mockRejectedValueOnce(new DOMException("blocked", "NotAllowedError"));
+      await act(() => result.current.playAudio());
+      expect(result.current.audioNeedsGesture).toBe(true);
+      expect(mockAudio.muted).toBe(false);
+      await act(() => result.current.playAudio());
+      expect(mockAudio.muted).toBe(true);
+      media.networkState = HTMLMediaElement.NETWORK_LOADING;
+      rerender({ audioUrl: "https://example.com/round-2.mp3", roundNumber: 2 });
+      expect(result.current.audioNeedsGesture).toBe(false);
+      expect(mockAudio.muted).toBe(false);
+      expect(audioReadyCalls(sendCommand)).toHaveLength(0);
+    });
+
+    it("点击后持续没有数据仍会超时，恢复静音开关并给出重试", async () => {
+      vi.useFakeTimers();
+      try {
+        const { result, sendCommand } = mountPlayer();
+        media.networkState = HTMLMediaElement.NETWORK_IDLE;
+        await fire("suspend");
+        await act(() => result.current.playAudio());
+        await act(async () => vi.advanceTimersByTimeAsync(10_000));
+        expect(result.current.audioStatus).toBe("error");
+        expect(mockAudio.muted).toBe(false);
+        expect(sendCommand).toHaveBeenCalledWith("song.game.audioFailed", { roundNumber: 1 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("浏览器停下预载等起播时，有当前帧就算就绪", async () => {
       const { result } = mountPlayer();
 
@@ -748,7 +843,7 @@ describe("useAudioClipPlayer", () => {
       hook.rerender({ audioUrl: "https://example.com/song.mp3" });
       await act(async () => canPlay());
       Object.defineProperty(mockAudio, "paused", { configurable: true, value: false });
-      await act(async () => void mockAudio.dispatchEvent(new Event("play")));
+      await act(async () => void mockAudio.dispatchEvent(new Event("playing")));
       expect(hook.result.current.audioPlaybackState).toBe("playing");
       pause.mockClear();
       return { ...hook, load, pause };
@@ -913,6 +1008,7 @@ describe("useAudioClipPlayer · 自选音质", () => {
     Object.defineProperty(audio, "paused", { configurable: true, value: false });
     await act(async () => {
       audio.dispatchEvent(new Event("play"));
+      audio.dispatchEvent(new Event("playing"));
     });
   };
 

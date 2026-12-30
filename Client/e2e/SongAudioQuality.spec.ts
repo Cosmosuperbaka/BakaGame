@@ -24,6 +24,25 @@ function silentWav() {
 
 test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续播", async ({ page }) => {
   const requests: { quality: SongAudioQualityRequest; roundNumber: number }[] = [];
+  // 首题模拟移动端忽略自动预载，仍用浏览器原生媒体管线完成取流、定位与播放。
+  await page.addInitScript(() => {
+    const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src")!;
+    Object.defineProperty(HTMLMediaElement.prototype, "src", {
+      ...src,
+      set(this: HTMLMediaElement, value: string) {
+        if (value.includes("/audio/fixture/track-")) {
+          this.preload = value.includes("/track-1?") ? "none" : "auto";
+        }
+        src.set!.call(this, value);
+      },
+    });
+    const load = HTMLMediaElement.prototype.load;
+    HTMLMediaElement.prototype.load = function () {
+      // Chromium 主动 load() 会覆盖 preload=none。
+      if (this.src.includes("/audio/fixture/track-1?")) return;
+      load.call(this);
+    };
+  });
   const ticket = (round: number) => `/api/songuessr/audio/fixture/track-${round}`;
   const wav = silentWav();
   await page.route(
@@ -66,7 +85,11 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
                   roundNumber,
                   submitterPlayerId: snapshot.hostPlayerId,
                   audioUrl: ticket(roundNumber),
-                  lyricClip: { startTime: 0, endTime: 25_000, lines: [] },
+                  lyricClip: {
+                    startTime: roundNumber === 1 ? 5_000 : 0,
+                    endTime: 25_000,
+                    lines: [],
+                  },
                 },
               };
               socket.send(
@@ -125,6 +148,17 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
   await expect(player).toHaveAttribute("src", /track-1\?q=hires$/);
   await expect(selector).toHaveText("母带");
   await expect(selector).toHaveAccessibleDescription("本曲播放Hi-Res");
+  const play = page.getByRole("button", { name: "播放片段", exact: true });
+  await expect(play).toBeVisible();
+  await expect.poll(() => player.evaluate((el: HTMLAudioElement) => el.readyState)).toBe(0);
+  await play.click();
+  await expect
+    .poll(() =>
+      player.evaluate(
+        (el: HTMLAudioElement) => !el.paused && !el.muted && el.volume > 0 && el.currentTime > 5.1
+      )
+    )
+    .toBe(true);
   startRound!(2);
   await expect(player).toHaveAttribute("src", /track-2\?q=master$/);
   await expect(selector).toHaveText("母带");

@@ -91,17 +91,25 @@ export default function SonGuessrRoomPage({ solo = false }: { solo?: boolean }) 
     sendCommand,
   });
 
-  const { audioRef, volume, setVolume, audioStatus, audioPlaybackState, playAudio, retryAudio } =
-    useAudioClipPlayer({
-      roomId,
-      phase: snapshot?.phase,
-      ...playback,
-      currentAudioUrl: audioQuality.audioUrl,
-      sourcePending: audioQuality.pending,
-      onSourceError: audioQuality.reportSourceError,
-      isPlayingPhase,
-      sendCommand,
-    });
+  const {
+    audioRef,
+    volume,
+    setVolume,
+    audioStatus,
+    audioNeedsGesture,
+    audioPlaybackState,
+    playAudio,
+    retryAudio,
+  } = useAudioClipPlayer({
+    roomId,
+    phase: snapshot?.phase,
+    ...playback,
+    currentAudioUrl: audioQuality.audioUrl,
+    sourcePending: audioQuality.pending,
+    onSourceError: audioQuality.reportSourceError,
+    isPlayingPhase,
+    sendCommand,
+  });
 
   const [mobilePanel, setMobilePanel] = useState<"none" | "players" | "chat">("none");
 
@@ -251,6 +259,7 @@ export default function SonGuessrRoomPage({ solo = false }: { solo?: boolean }) 
             volume={volume}
             onVolumeChange={setVolume}
             audioStatus={audioStatus}
+            audioNeedsGesture={audioNeedsGesture}
             audioPlaybackState={audioPlaybackState}
             onPlayAudio={() => void playAudio()}
             onRetryAudio={retryAudio}

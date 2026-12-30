@@ -16,6 +16,8 @@ export interface SongGameAreaProps {
   volume: number;
   onVolumeChange: (value: number) => void;
   audioStatus: "loading" | "ready" | "error";
+  /** 浏览器暂停预载，须先点击才能取得片段数据。此时仍未就绪。 */
+  audioNeedsGesture?: boolean;
   audioPlaybackState: "idle" | "playing" | "completed";
   onPlayAudio: () => void;
   onRetryAudio: () => void;

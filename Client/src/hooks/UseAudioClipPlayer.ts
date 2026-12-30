@@ -12,7 +12,7 @@ import { useSongVolume } from "@/hooks/UseSongVolume";
  */
 const MAX_AUTO_RELOADS = 2;
 
-type ClipAudioStatus = "loading" | "ready" | "error";
+type ClipAudioStatus = "loading" | "gesture" | "ready" | "error";
 
 /**
  * 片段起点那一段真的能播：没有在跳转，且数据够往下播。浏览器主动停下预载（网络空闲）时，
@@ -107,6 +107,7 @@ export function useAudioClipPlayer({
   const volumeRef = useRef(volume);
   const playbackStateRef = useRef<"idle" | "playing" | "completed">("idle");
   const carryOverRef = useRef<PlaybackCarryOver | null>(null);
+  const startPreloadRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     sendCommandRef.current = sendCommand;
@@ -221,14 +222,41 @@ export function useAudioClipPlayer({
     let readyState = false;
     let disposed = false;
     let failureRevision = 0;
+    let awaitingGesture = false;
+    let gestureStarted = false;
+    let loadTimeout: number | undefined;
+    // 有些移动浏览器连元数据也要点播放才给。提前请求播放时先静音，防止定位前漏出歌曲开头。
+    const wasMuted = audio.muted;
+    const finishPreload = () => {
+      if (gestureStarted) {
+        if (!readyState) audio.pause();
+        audio.muted = wasMuted;
+      }
+      gestureStarted = false;
+      awaitingGesture = false;
+      window.clearTimeout(loadTimeout);
+    };
     const ready = () => {
       // 每次装载只就绪一次：弱网下播到一半卡住、缓冲回来会再报 canplay，不能因此把进度拽回起点
       // （换音质接着放时，也不能被拽回片段起点）。
       if (disposed || readyState) return;
-      moveToStart();
+      if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) moveToStart();
       // 刚发起跳转或起点的数据还不够播：等 seeked / canplay 再来，期间保持加载中。
-      if (!playableAtClipStart(audio)) return;
+      if (!playableAtClipStart(audio)) {
+        if (
+          isPlayingPhase &&
+          !gestureStarted &&
+          audio.networkState === HTMLMediaElement.NETWORK_IDLE &&
+          audio.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+        ) {
+          awaitingGesture = true;
+          setAudioStatus("gesture");
+        }
+        return;
+      }
       readyState = true;
+      const startedByPlayer = gestureStarted;
+      finishPreload();
       // 先超时后恢复时不能让迟到的换址回执打断已经响起的音乐。
       failureRevision++;
       audioFailureKey.current = null;
@@ -256,7 +284,10 @@ export function useAudioClipPlayer({
 
       // 加载完成后自动播放；浏览器禁止自动播放时保留小型播放按钮作为后备。
       // 换音质接着放时只在换档前正在放才继续放，放完了的停在「已放完」。
-      if (carryOver || audioAutoPlayKey.current !== loadKey) {
+      if (startedByPlayer) {
+        audioAutoPlayKey.current = loadKey;
+        resumePending = false;
+      } else if (carryOver || audioAutoPlayKey.current !== loadKey) {
         audioAutoPlayKey.current = loadKey;
         moveToStart();
         resumePending = false;
@@ -275,6 +306,7 @@ export function useAudioClipPlayer({
       // 就绪之后的出错同样作数：拉后续数据失败或解码出错时元素已经停摆，不转失败态就一直停在
       // 「播放中」，既不上报刷新地址，也不给重试按钮。这一段已经缓冲齐、照常能播完的除外。
       if (readyState && survivesError(audio, { startSeconds, endSeconds })) return;
+      finishPreload();
       // 放到一半出错时记下当时在不在放：换到可播档位后，从出错前的进度接着放。
       if (readyState) failedWhilePlaying = playbackStateRef.current === "playing";
       stopFadeLoop();
@@ -308,7 +340,36 @@ export function useAudioClipPlayer({
         );
       }
     };
+    const armLoadTimeout = () => {
+      window.clearTimeout(loadTimeout);
+      loadTimeout = window.setTimeout(() => {
+        if (!disposed && !readyState && !awaitingGesture && audioFailureKey.current !== loadKey)
+          failed();
+      }, AUDIO_STALL_MS);
+    };
+    startPreloadRef.current = () => {
+      if (disposed || !awaitingGesture || readyState) return;
+      awaitingGesture = false;
+      gestureStarted = true;
+      setAudioStatus("loading");
+      armLoadTimeout();
+      audio.muted = true;
+      if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) moveToStart();
+      // 在点击调用栈内直接发起，不能等到下一次 Effect 才调用 play。
+      void audio.play().catch(() => {
+        if (disposed) return;
+        if (readyState) {
+          setAudioPlaybackState("idle");
+        } else if (gestureStarted) {
+          finishPreload();
+          awaitingGesture = true;
+          setAudioStatus("gesture");
+        }
+      });
+    };
     const playing = () => {
+      if (!readyState) ready();
+      if (!readyState) return;
       startFadeLoop();
       setAudioPlaybackState("playing");
     };
@@ -337,14 +398,16 @@ export function useAudioClipPlayer({
         if (!disposed && !audio.paused && !audio.ended && audio.currentTime === position) failed();
       }, AUDIO_STALL_MS);
     };
+    // 有的内核只报 play 就停住了，并不补发 waiting。实际起播后立即撤销这个计时器。
+    audio.addEventListener("play", waiting);
     audio.addEventListener("waiting", waiting);
     audio.addEventListener("playing", clearStall);
     audio.addEventListener("pause", clearStall);
 
-    audio.addEventListener("loadedmetadata", moveToStart);
+    audio.addEventListener("loadedmetadata", ready);
     audio.addEventListener("timeupdate", stopAtEnd);
     audio.addEventListener("play", keepPlaybackInClip);
-    audio.addEventListener("play", playing);
+    audio.addEventListener("playing", playing);
     audio.addEventListener("pause", halted);
     audio.addEventListener("ended", completed);
     audio.addEventListener("canplay", ready);
@@ -366,13 +429,13 @@ export function useAudioClipPlayer({
     if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) moveToStart();
     if (audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) ready();
     // 有些浏览器一直缓冲却不派发 error，给刷新地址留出时间。迟到的可播事件仍能接手。
-    const loadTimeout = window.setTimeout(() => {
-      if (!disposed && !readyState && audioFailureKey.current !== loadKey) failed();
-    }, AUDIO_STALL_MS);
+    if (!readyState) armLoadTimeout();
     return () => {
       disposed = true;
-      window.clearTimeout(loadTimeout);
+      startPreloadRef.current = null;
+      finishPreload();
       clearStall();
+      audio.removeEventListener("play", waiting);
       audio.removeEventListener("waiting", waiting);
       audio.removeEventListener("playing", clearStall);
       audio.removeEventListener("pause", clearStall);
@@ -391,10 +454,10 @@ export function useAudioClipPlayer({
       }
       stopFadeLoop();
       audio.pause();
-      audio.removeEventListener("loadedmetadata", moveToStart);
+      audio.removeEventListener("loadedmetadata", ready);
       audio.removeEventListener("timeupdate", stopAtEnd);
       audio.removeEventListener("play", keepPlaybackInClip);
-      audio.removeEventListener("play", playing);
+      audio.removeEventListener("playing", playing);
       audio.removeEventListener("pause", halted);
       audio.removeEventListener("ended", completed);
       audio.removeEventListener("canplay", ready);
@@ -435,6 +498,10 @@ export function useAudioClipPlayer({
   }, [audioPlaybackState, audioStatus]);
 
   const playAudio = useCallback(async () => {
+    if (audioStatus === "gesture") {
+      startPreloadRef.current?.();
+      return;
+    }
     const audio = audioRef.current;
     if (
       !audio ||
@@ -469,7 +536,8 @@ export function useAudioClipPlayer({
     audioRef,
     volume,
     setVolume,
-    audioStatus: waitingForSource ? ("loading" as const) : audioStatus,
+    audioStatus: waitingForSource || audioStatus === "gesture" ? ("loading" as const) : audioStatus,
+    audioNeedsGesture: !waitingForSource && audioStatus === "gesture",
     audioPlaybackState: waitingForSource ? ("idle" as const) : audioPlaybackState,
     playAudio,
     retryAudio,

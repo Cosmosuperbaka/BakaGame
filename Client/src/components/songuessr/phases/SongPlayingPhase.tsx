@@ -280,7 +280,13 @@ export function SongPlayingPhase(props: PlayingPhaseProps) {
             {snapshot.settings.showLyrics && hasLyrics ? "歌词片段" : "音乐片段"}
           </h3>
           <SongAudioCue
-            cue={audioStatus === "ready" ? audioPlaybackState : audioStatus}
+            cue={
+              props.audioNeedsGesture
+                ? "idle"
+                : audioStatus === "ready"
+                  ? audioPlaybackState
+                  : audioStatus
+            }
             onPlay={onPlayAudio}
             onRetry={onRetryAudio}
           />
