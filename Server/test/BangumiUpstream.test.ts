@@ -53,6 +53,21 @@ describe("共享上游部件", () => {
     });
   });
 
+  test("等限速时隙时耗尽总预算，不再发出请求", async () => {
+    const { calls, fetcher } = fakeUpstream();
+    const deadline = new AbortController();
+    const upstream = new BangumiUpstream({
+      fetcher,
+      rate: () => 1,
+      now: () => 0,
+      sleep: async () => deadline.abort(new Error("预算耗尽")),
+    });
+    const request = { priority: "interactive" as const, timeoutMs: 1000, signal: deadline.signal };
+    await upstream.fetch("https://api.invalid/first", request);
+    await expect(upstream.fetch("https://api.invalid/next", request)).rejects.toThrow("预算耗尽");
+    expect(calls).toHaveLength(1);
+  });
+
   test("请求超时按调用方给的时限中止", async () => {
     const fetcher = fakeFetch(
       (_: unknown, init?: RequestInit) =>

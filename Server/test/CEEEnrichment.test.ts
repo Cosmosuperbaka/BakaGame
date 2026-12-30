@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,6 +29,65 @@ afterEach(async () => {
 });
 
 describe("CEE 资料补全异常边界", () => {
+  test("排队已耗尽预算的取图不再请求，合并的调用共同失败后可以重试", async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let requests = 0;
+    const enrichment = create({
+      fetcher: async () => {
+        if (++requests === 3) started.resolve();
+        await release.promise;
+        return imageResponse();
+      },
+    });
+    const held = [1, 2, 3].map((id) => enrichment.resolveCharacterImage(id));
+    await started.promise;
+    const deadline = new AbortController();
+    const timer = spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+    const queued = Promise.allSettled([
+      enrichment.resolveCharacterImage(4),
+      enrichment.resolveCharacterImage(4, "grid"),
+    ]);
+    timer.mockRestore();
+    deadline.abort();
+    release.resolve();
+    await Promise.all(held);
+    for (const result of await queued)
+      expect(result).toMatchObject({
+        status: "rejected",
+        reason: { code: "CEE_UPSTREAM_UNAVAILABLE" },
+      });
+    expect(requests).toBe(3);
+    expect(enrichment.readImage(4)).toBeUndefined();
+    expect(await enrichment.resolveCharacterImage(4)).toBeDefined();
+    expect(requests).toBe(4);
+  });
+
+  test("已经开始回源后总预算仍能中断请求，不把超时记为缺图", async () => {
+    const started = Promise.withResolvers<AbortSignal>();
+    let requests = 0;
+    const enrichment = create({
+      fetcher: async (_, init) => {
+        if (++requests > 1) return imageResponse();
+        const signal = init!.signal!;
+        started.resolve(signal);
+        return new Promise<Response>((_, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("已取消")), { once: true });
+        });
+      },
+    });
+    const deadline = new AbortController();
+    const timer = spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+    const image = enrichment.resolveCharacterImage(5);
+    timer.mockRestore();
+    const signal = await started.promise;
+    deadline.abort();
+    await expect(image).rejects.toMatchObject({ code: "CEE_UPSTREAM_UNAVAILABLE" });
+    expect(signal.aborted).toBe(true);
+    expect(await enrichment.resolveCharacterImage(5)).toBeDefined();
+    expect(requests).toBe(2);
+  });
+
   test("按实际等待路径记录取图耗时，同键并发只计一次主动回源", async () => {
     const samples: CEEImageLookupMetric[] = [];
     const replies = [

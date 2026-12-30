@@ -29,6 +29,7 @@ const DirectoryPage = Type.Object({
 });
 
 const MISS_TTL_MS = 300_000;
+const REQUEST_BUDGET_MS = 5_000;
 
 export interface CEECharacterSupplement {
   name?: string;
@@ -328,27 +329,37 @@ export class CEEEnrichment {
     // 冷却由所有出站共享：别处收到限流时这里也不发请求。
     if (this.queue.size >= 6 || this.upstream.cooldownRemainingMs() > 0)
       throw new AppError("BANGUMI_RATE_LIMITED", "资料请求过多，请稍后重试");
-    return this.queue.add(async () => {
-      let response: Response;
-      try {
-        response = await this.upstream.fetch(`${this.apiBase}${path}`, {
-          headers: { Accept: "application/json" },
-          timeoutMs: 5000,
-          priority: "interactive",
-        });
-      } catch (error) {
-        if (isAppError(error) && error.code === "BANGUMI_RATE_LIMITED")
-          throw new AppError("BANGUMI_RATE_LIMITED", "资料请求过多，请稍后重试");
-        throw new AppError("CEE_UPSTREAM_UNAVAILABLE", "暂时无法连接 Bangumi 资料服务");
-      }
-      if (response.status === 404) throw new AppError("CEE_DATA_NOT_FOUND", "Bangumi 资料不存在");
-      if (!response.ok) throw new AppError("CEE_IMPORT_FAILED", "读取 Bangumi 资料失败");
-      try {
-        return await response.json();
-      } catch {
-        throw new AppError("CEE_DATA_INVALID", "Bangumi 资料格式无效");
-      }
-    });
+    // 排队、等待共享限速时隙、读取响应共用一份预算。过期任务不能在玩家离开后继续回源。
+    const signal = AbortSignal.timeout(REQUEST_BUDGET_MS);
+    try {
+      return await this.queue.add(() => this.fetchJson(path, signal), { signal });
+    } catch (error) {
+      if (signal.aborted) throw new AppError("CEE_UPSTREAM_UNAVAILABLE", "读取 Bangumi 资料超时");
+      throw error;
+    }
+  }
+
+  private async fetchJson(path: string, signal: AbortSignal): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await this.upstream.fetch(`${this.apiBase}${path}`, {
+        headers: { Accept: "application/json" },
+        signal,
+        timeoutMs: REQUEST_BUDGET_MS,
+        priority: "interactive",
+      });
+    } catch (error) {
+      if (isAppError(error) && error.code === "BANGUMI_RATE_LIMITED")
+        throw new AppError("BANGUMI_RATE_LIMITED", "资料请求过多，请稍后重试");
+      throw new AppError("CEE_UPSTREAM_UNAVAILABLE", "暂时无法连接 Bangumi 资料服务");
+    }
+    if (response.status === 404) throw new AppError("CEE_DATA_NOT_FOUND", "Bangumi 资料不存在");
+    if (!response.ok) throw new AppError("CEE_IMPORT_FAILED", "读取 Bangumi 资料失败");
+    try {
+      return await response.json();
+    } catch {
+      throw new AppError("CEE_DATA_INVALID", "Bangumi 资料格式无效");
+    }
   }
 
   async close(): Promise<void> {

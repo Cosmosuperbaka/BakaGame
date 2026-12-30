@@ -105,11 +105,14 @@ export class BangumiUpstream {
 
   /** 发出一次请求；每次重试都重新过冷却与限速时隙。 */
   private async attempt(url: string, request: UpstreamRequest): Promise<Response> {
+    request.signal?.throwIfAborted();
     await this.waitCooldown(request);
+    request.signal?.throwIfAborted();
     await this.waitSlot();
     // 等时隙的间隙里别处可能刚收到了限流：再确认一次，别在冷却里发出去。
     await this.waitCooldown(request);
 
+    request.signal?.throwIfAborted();
     const signals = [AbortSignal.timeout(request.timeoutMs)];
     if (request.signal) signals.push(request.signal);
     const response = await this.fetcher(url, {
