@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
 import { injectThemeRegistry } from "./ThemeRegistry.ts";
 
 // HTML 解析器在计算脚本文本前会统一换行。空格和首尾空行仍是脚本内容的一部分。
@@ -6,23 +7,60 @@ const normalize = (text: string) => text.replace(/\r\n?/g, "\n");
 const hash = (code: string) =>
   `'sha256-${createHash("sha256").update(normalize(code)).digest("base64")}'`;
 
-/** 只从受控源码推导授权，不对构建产物里遇到的任意内联脚本签发许可。 */
-export function secureShellTemplates(built: string, source: string, clearCode: string) {
-  const html = normalize(built);
-  const theme = normalize(injectThemeRegistry(source)).match(
-    /<script id="bakagame-theme">([\s\S]*?)<\/script>/
-  );
-  if (!theme?.[1] || !html.includes("<head>")) throw new Error("静态外壳：缺少首帧脚本或 head");
+function* elements(parent: Html.ParentNode): Generator<Html.Element> {
+  for (const child of parent.childNodes) {
+    if (!("tagName" in child)) continue;
+    yield child;
+    yield* elements("content" in child ? child.content : child);
+  }
+}
+
+/** 按解析位置读取原文，不重排标签、转义脚本文本或改动入口的换行。 */
+function inspectShell(html: string) {
+  const doc = parse(html, {
+    sourceCodeLocationInfo: true,
+    onParseError: ({ code }) => {
+      throw new Error(`静态外壳：入口 HTML 解析失败（${code}）`);
+    },
+  });
+  const nodes = [...elements(doc)];
+  const head = nodes.find((node) => node.tagName === "head");
+  const headStart = head?.sourceCodeLocation?.startTag;
+  if (!headStart || !head?.sourceCodeLocation?.endTag) throw new Error("静态外壳：缺少完整的 head");
+  const first = head.childNodes.find((child) => "tagName" in child);
+  const charset =
+    first?.tagName === "meta" &&
+    first.attrs.some(({ name, value }) => name === "charset" && value.toLowerCase() === "utf-8");
+  const offset = (charset && first.sourceCodeLocation?.endOffset) || headStart.endOffset;
 
   // 此时还没有插入 JSON-LD 与清空脚本，入口只应含一份首帧脚本和外部模块。
-  let themeCount = 0;
-  for (const [tag, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
-    if (tag === theme[0]) themeCount++;
-    else if (body.trim() || !/\ssrc\s*=\s*["'][^"']+["']/i.test(attrs)) {
+  let theme: string | undefined;
+  for (const node of nodes) {
+    if (node.tagName !== "script") continue;
+    const { startTag, endTag, attrs } = node.sourceCodeLocation ?? {};
+    if (!startTag || !endTag) throw new Error("静态外壳：脚本标签不完整");
+    const body = html.slice(startTag.endOffset, endTag.startOffset);
+    const tag = html.slice(startTag.startOffset, endTag.endOffset);
+    if (node.parentNode === head && tag === `<script id="bakagame-theme">${body}</script>`) {
+      if (theme !== undefined) throw new Error("静态外壳：首帧脚本必须且只能出现一次");
+      theme = normalize(body);
+      continue;
+    }
+    const src = attrs?.src;
+    const attribute = src && html.slice(src.startOffset, src.endOffset);
+    if (body.trim() || !attribute || !/^src\s*=\s*(?:"[^"]+"|'[^']+')$/i.test(attribute)) {
       throw new Error("静态外壳：入口含未登记的内联脚本");
     }
   }
-  if (themeCount !== 1) throw new Error("静态外壳：首帧脚本必须且只能出现一次");
+  if (!theme?.trim()) throw new Error("静态外壳：缺少首帧脚本");
+  return { theme, offset };
+}
+
+/** 只从受控源码推导授权，不对构建产物里遇到的任意内联脚本签发许可。 */
+export function secureShellTemplates(built: string, source: string, clearCode: string) {
+  const { theme } = inspectShell(injectThemeRegistry(source));
+  const { theme: actual, offset } = inspectShell(built);
+  if (actual !== theme) throw new Error("静态外壳：首帧脚本与源码不一致");
 
   const withPolicy = (scripts: string[]) => {
     const content = [
@@ -33,10 +71,7 @@ export function secureShellTemplates(built: string, source: string, clearCode: s
       "base-uri 'none'",
     ].join("; ");
     const meta = `<meta http-equiv="Content-Security-Policy" content="${content}" />`;
-    return html.replace(
-      /<head>(?:\s*<meta charset="UTF-8"\s*\/?>)?/,
-      (head) => `${head}\n    ${meta}`
-    );
+    return `${built.slice(0, offset)}\n    ${meta}${built.slice(offset)}`;
   };
-  return { page: withPolicy([theme[1], clearCode]), runtime: withPolicy([theme[1]]) };
+  return { page: withPolicy([theme, clearCode]), runtime: withPolicy([theme]) };
 }

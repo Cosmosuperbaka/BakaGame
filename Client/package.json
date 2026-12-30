@@ -85,6 +85,7 @@
     "node-webpmux": "^3.2.1",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
+    "parse5": "^8.1.1",
     "sharp": "^0.35.4",
     "storybook": "10.6.9",
     "subset-font": "2.9.0",

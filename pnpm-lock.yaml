@@ -209,6 +209,9 @@ importers:
       oxlint-tsgolint:
         specifier: 7.1.2000
         version: 7.1.2000
+      parse5:
+        specifier: ^8.1.1
+        version: 8.1.1
       sharp:
         specifier: ^0.35.4
         version: 0.35.5(@types/node@26.6.11)
