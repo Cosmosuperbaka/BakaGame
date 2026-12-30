@@ -775,8 +775,10 @@ describe("WhoIsFakerRoomPage 页面级集成测试", () => {
     unmount();
   });
 
-  it("已登录参与者在游戏结束结算画面看不到回放入口", () => {
+  it("旧服仍下发回放引用时，已登录参与者在游戏结束结算画面看不到回放入口", () => {
     const base = createMockSnapshot();
+    // 旧版按钮还要求本人出现在本局揭晓的角色中。
+    const legacy = { record: { id: "legacy-faker", round: 1 } };
     useWhoIsFakerStore.setState({
       snapshot: createMockSnapshot({
         players: base.players.map((player) =>
@@ -794,6 +796,7 @@ describe("WhoIsFakerRoomPage 页面级集成测试", () => {
           submittedSpeechPlayerIds: [],
         },
         summary: {
+          ...legacy,
           winner: "good",
           reason: "好人胜",
           awardedScores: [{ playerId: "player-1", delta: 2 }],
@@ -804,6 +807,11 @@ describe("WhoIsFakerRoomPage 页面级集成测试", () => {
         },
       }),
     });
+    const { snapshot, privateState } = useWhoIsFakerStore.getState();
+    const me = snapshot?.players.find((player) => player.id === privateState?.playerId);
+    expect(me?.account?.userId).toBe("u-host");
+    expect(snapshot?.summary?.revealedRoles.some(({ playerId }) => playerId === me?.id)).toBe(true);
+    expect(snapshot?.summary).toMatchObject(legacy);
     renderRoomPage();
     expect(screen.getByRole("button", { name: "返回房间等待" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /回放/ })).not.toBeInTheDocument();

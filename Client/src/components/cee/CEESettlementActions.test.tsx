@@ -98,11 +98,27 @@ it("增强房由房主决定下一步，其他人没有准备按钮", () => {
   expect(screen.getByText("等待房主开始下一轮")).toBeInTheDocument();
 });
 
-it("增强房已登录参与者结算画面不提供回放入口", () => {
-  const signedInLate = ceePlayer(LATE, {
-    ready: false,
-    account: { userId: "u-late", image: null },
-  });
-  show(settled([signedInLate], { source: "native" }), LATE.id);
+it("旧服仍下发回放引用时，增强房已登录参与者结算画面不提供回放入口", () => {
+  const { snapshot: base } = ceeSettledRoom();
+  // 取实际得分的非房主席位；中途加入但没参赛的人在旧版也没有入口。
+  const summary = base.roundSummary!;
+  const participant = summary.scores.find((score) => score.playerId !== base.hostPlayerId)!;
+  const legacy = { record: { id: "legacy-cee", round: base.roundNumber } };
+  const snapshot: CEERoomSnapshot = {
+    ...base,
+    source: "native",
+    players: base.players.map((player) =>
+      player.id === participant.playerId
+        ? { ...player, account: { userId: "u-player", image: null } }
+        : player
+    ),
+    roundSummary: { ...summary, ...legacy },
+  };
+  const me = snapshot.players.find((player) => player.id === participant.playerId);
+  expect(me?.account?.userId).toBe("u-player");
+  expect(snapshot.roundSummary?.scores.some(({ playerId }) => playerId === me?.id)).toBe(true);
+  expect(snapshot.roundSummary).toMatchObject(legacy);
+  show(snapshot, participant.playerId);
+  expect(screen.getByText("等待房主开始下一轮")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /回放/ })).not.toBeInTheDocument();
 });

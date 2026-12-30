@@ -805,8 +805,10 @@ describe("SonGuessrRoomPage 页面级集成测试", () => {
     expect(window.sessionStorage.getItem("songuessr_solo_room")).toBe(createdRoomId);
   });
 
-  it("已登录参与者在轮次结算画面看不到回放入口", () => {
+  it("旧服仍下发回放引用时，已登录参与者在轮次结算画面看不到回放入口", () => {
     const base = createMockSnapshot();
+    // 旧版按钮只对同时具备回放引用、参赛记录和账号的席位显示。
+    const legacy = { record: { id: "legacy-song", round: 1 } };
     useSonGuessrStore.setState({
       snapshot: createMockSnapshot({
         phase: "roundResult",
@@ -817,6 +819,7 @@ describe("SonGuessrRoomPage 页面级集成测试", () => {
             : player
         ),
         roundSummary: {
+          ...legacy,
           roundNumber: 1,
           submitterPlayerId: "player-2",
           correctPlayerIds: ["player-1"],
@@ -842,6 +845,11 @@ describe("SonGuessrRoomPage 页面级集成测试", () => {
         },
       }),
     });
+    const { snapshot, privateState } = useSonGuessrStore.getState();
+    const me = snapshot?.players.find((player) => player.id === privateState?.playerId);
+    expect(me?.account?.userId).toBe("u-host");
+    expect(snapshot?.roundSummary?.scores.some(({ playerId }) => playerId === me?.id)).toBe(true);
+    expect(snapshot?.roundSummary).toMatchObject(legacy);
     renderRoomPage();
     expect(screen.getByRole("heading", { name: "答案揭晓" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /回放/ })).not.toBeInTheDocument();
