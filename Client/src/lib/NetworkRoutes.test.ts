@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HTTP_JSON_TIMEOUT_MS } from "@/config/Constants";
 import { deferred } from "@/test/Deferred";
 import {
   beginRouteDiscovery,
@@ -104,7 +105,28 @@ describe("游戏选线", () => {
     expect(getNetworkRoutes()).toMatchObject({ testing: false, results: {} });
   });
 
-  it("请求迟迟不回来也能用主站进房", async () => {
+  it("手动选线时配置请求失败就立即回主站，不丢偏好", async () => {
+    vi.useFakeTimers();
+    setNetworkPreference("default");
+    beginRouteDiscovery(Promise.reject(new Error("offline")));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pendingRouteDiscovery()).toBeUndefined();
+    expect(gameEndpoint(base).origin).toBe(base);
+    expect(getNetworkRoutes().preference).toBe("default");
+  });
+
+  it("手动选线也只等到配置超时，未取得合法配置时不向其他地址建连", async () => {
+    vi.useFakeTimers();
+    setNetworkPreference("international");
+    beginRouteDiscovery(new Promise(() => {}));
+    await vi.advanceTimersByTimeAsync(HTTP_JSON_TIMEOUT_MS - 1);
+    expect(pendingRouteDiscovery()).toBeDefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(pendingRouteDiscovery()).toBeUndefined();
+    expect(gameEndpoint(base).origin).toBe(base);
+  });
+
+  it("自动选线时请求迟迟不回来也能用主站进房", async () => {
     vi.useFakeTimers();
     beginRouteDiscovery(new Promise(() => {}));
     expect(pendingRouteDiscovery()).toBeDefined();

@@ -1,5 +1,6 @@
 import type { NetworkRoute, NetworkRoutes } from "@bakagame/shared";
 import { parseNetworkRoutes } from "@bakagame/shared/values";
+import { HTTP_JSON_TIMEOUT_MS } from "@/config/Constants";
 import { createExternalStore } from "@/lib/ExternalStore";
 import { localStore } from "@/lib/SafeStorage";
 import { whenIdle } from "@/lib/WhenIdle";
@@ -38,7 +39,9 @@ const activeRoutes = new Map<object, NetworkRoute>();
 /** 首次请求与站点握手、页面分块并行。配置故障不得拖住进房。 */
 export const beginRouteDiscovery = (request: Promise<unknown>) => {
   const promise = new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, 1_500);
+    // 自动选线可以先走主站。手选线路要等本次配置给出可信地址，否则首次连接会忽略偏好。
+    const budget = state.get().preference === "auto" ? 1_500 : HTTP_JSON_TIMEOUT_MS;
+    const timer = setTimeout(resolve, budget);
     const end = () => {
       clearTimeout(timer);
       resolve();

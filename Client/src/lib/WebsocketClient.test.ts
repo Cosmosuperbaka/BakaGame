@@ -28,7 +28,13 @@ import {
   type ConnectionPrelude,
 } from "./WebsocketClient";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "@/config/Constants";
-import { configureNetworkRoutes, getNetworkRoutes, setNetworkPreference } from "./NetworkRoutes";
+import { deferred } from "@/test/Deferred";
+import {
+  beginRouteDiscovery,
+  configureNetworkRoutes,
+  getNetworkRoutes,
+  setNetworkPreference,
+} from "./NetworkRoutes";
 import { getClockOffsetMs, resetClockSample } from "@/stores/UseServerClock";
 
 interface MockSocketInstance {
@@ -101,6 +107,51 @@ describe("WebSocket 游戏线路", () => {
     setNetworkPreference("auto");
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["international", "default", "local.example.com"],
+    ["default", "international", "world.example.com"],
+  ] as const)("主站走 %s，刷新后等慢配置确认手选的 %s 线路", async (preferred, choice, host) => {
+    const Socket = createMockSocketClass();
+    vi.stubGlobal("WebSocket", Socket);
+    configureNetworkRoutes(undefined);
+    setNetworkPreference(choice);
+    const config = deferred();
+    beginRouteDiscovery(config.promise);
+    const prelude = vi.fn<ConnectionPrelude>().mockResolvedValue(undefined);
+    const site = new WebSocketClient("/api/ws", { socketRole: "site", prelude });
+    const game = new WebSocketClient("/api/ws", { socketRole: "cee", prelude });
+    const left = new WebSocketClient("/api/ws", { socketRole: "cee", prelude });
+    try {
+      site.connect();
+      game.connect();
+      game.connect();
+      left.connect();
+      left.disconnect();
+      await vi.advanceTimersByTimeAsync(2350);
+      expect(Socket.instances).toHaveLength(1);
+      expect(Socket.instances[0].url).not.toContain(host);
+      configureNetworkRoutes({
+        default: "https://local.example.com",
+        international: "https://world.example.com",
+        preferred,
+      });
+      config.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(Socket.instances).toHaveLength(2);
+      const socket = Socket.instances[1];
+      expect(socket.url).toBe(`wss://${host}/api/ws`);
+      socket.onopen?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(prelude).toHaveBeenCalledWith(expect.any(Function), true);
+      expect(getNetworkRoutes().active).toBe(choice);
+    } finally {
+      game.disconnect();
+      site.disconnect();
+      config.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    }
   });
 
   it("仅游戏连国际线路，绑定完成才可写入，换偏好不打断正在玩的连接", async () => {
