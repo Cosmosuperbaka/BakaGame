@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { recordDeployment } from "../../scripts/RecordDeployment";
 import { SITE_ORIGIN } from "../data/pages/Shared";
 import { GAME_VERSION_MANIFEST_PATH } from "../../../Server/src/shared/ClientUserAgent";
@@ -21,6 +21,10 @@ const requests = (...results: unknown[]) =>
   });
 
 describe("只登记已确认的客户端部署", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("缺凭据、非主线、修订号或组织无效都不外发", async () => {
     const request = requests();
     for (const override of [
@@ -66,7 +70,51 @@ describe("只登记已确认的客户端部署", () => {
     expect(request.mock.calls[0][1].method).toBe("GET");
   });
 
+  it("热更新清单损坏时仍可由绑定同一修订的站点清单确认", async () => {
+    const request = requests(manifest, [production]);
+    const env = { ...main, WEB_PUBLISH_RESULT: "complete", CLIENT_BUILD_MANIFEST: "{" };
+    expect(await recordDeployment(env, request)).toBe("existing");
+    expect(request.mock.calls[0][0].origin).toBe(SITE_ORIGIN);
+    expect(request.mock.calls[0][1].headers).toBeUndefined();
+    expect(request.mock.calls[1][1].method).toBe("GET");
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("独立站点延后切换时只重查公开清单，确认后查重并仅写一次", async () => {
+    vi.useFakeTimers();
+    const old = { ...manifest, commit: "0000000" };
+    const request = requests(old, new Error("timeout"), old, old, manifest, [], production);
+    const pending = recordDeployment(main, request);
+    await vi.advanceTimersByTimeAsync(94_000);
+    expect(request.mock.calls.length).toBeGreaterThan(1);
+    expect(
+      request.mock.calls.every(([url, init]) => url.origin === SITE_ORIGIN && !init.headers)
+    ).toBe(true);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBe("recorded");
+    expect(request.mock.calls.slice(-2).map(([, init]) => init.method)).toEqual(["GET", "POST"]);
+    expect(request.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
+  });
+
+  it("站点持续不可用时在登记作业预算内停止，绝不把凭据交给站点", async () => {
+    vi.useFakeTimers();
+    const started = Date.now();
+    const request = vi.fn(async (_url: URL, _init: RequestInit) => response(manifest, false));
+    const pending = recordDeployment(main, request);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBe("unconfirmed");
+    expect(request.mock.calls.length).toBeGreaterThan(1);
+    expect(Date.now() - started + request.mock.calls.length * 6000 + 2 * 8000).toBeLessThan(
+      160_000
+    );
+    for (const [url, init] of request.mock.calls) {
+      expect(url.origin).toBe(SITE_ORIGIN);
+      expect(init.headers).toBeUndefined();
+    }
+  });
+
   it("旧批次、回执与提交不符、清单版本非法，都不能把构建当成上线", async () => {
+    vi.useFakeTimers();
     for (const change of [
       { WEB_PUBLISH_RESULT: "stale" },
       {
@@ -79,10 +127,14 @@ describe("只登记已确认的客户端部署", () => {
         { ...manifest, commit: "0000000" },
         { ...manifest, version: "1/2" },
       ]) {
-        const request = requests(site);
-        expect(await recordDeployment({ ...main, ...change }, request)).toBe("unconfirmed");
-        expect(request).toHaveBeenCalledTimes(1);
-        expect(request.mock.calls[0][1].headers).toBeUndefined();
+        const request = vi.fn(async (_url: URL, _init: RequestInit) => response(site));
+        const pending = recordDeployment({ ...main, ...change }, request);
+        await vi.runAllTimersAsync();
+        expect(await pending).toBe("unconfirmed");
+        expect(request.mock.calls.length).toBeGreaterThan(1);
+        expect(
+          request.mock.calls.every(([url, init]) => url.origin === SITE_ORIGIN && !init.headers)
+        ).toBe(true);
       }
     }
   });

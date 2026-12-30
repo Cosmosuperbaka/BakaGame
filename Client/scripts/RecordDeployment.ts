@@ -25,21 +25,38 @@ function matchingVersion(value: unknown, revision: string) {
     : undefined;
 }
 
-async function publishedVersion(env: Env, revision: string, request: Request) {
-  if (env.WEB_PUBLISH_RESULT === "published" || env.WEB_PUBLISH_RESULT === "complete") {
-    const version = matchingVersion(JSON.parse(env.CLIENT_BUILD_MANIFEST || "null"), revision);
-    if (version) return version;
-  }
-  // 托管站点独立发布。始终用新请求读取站点，绝不将监控凭据带给它。
+async function siteVersion(revision: string, request: Request) {
   const url = new URL(GAME_VERSION_MANIFEST_PATH, SITE_ORIGIN);
   url.searchParams.set("build", shortCommit(revision));
-  const response = await request(url, {
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(6000),
-  });
-  if (!response.ok) throw new Error("站点版本回读失败");
-  return matchingVersion(await response.json(), revision);
+  try {
+    const response = await request(url, {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(6000),
+    });
+    return response.ok ? matchingVersion(await response.json(), revision) : undefined;
+  } catch {
+    // 切换期间可能超时或暂时返回非清单内容，不能据此登记部署。
+    return undefined;
+  }
+}
+
+async function publishedVersion(env: Env, revision: string, request: Request) {
+  if (env.WEB_PUBLISH_RESULT === "published" || env.WEB_PUBLISH_RESULT === "complete") {
+    try {
+      const version = matchingVersion(JSON.parse(env.CLIENT_BUILD_MANIFEST || "null"), revision);
+      if (version) return version;
+    } catch {
+      // 构建回执损坏时，仍可由独立站点确认同一修订。
+    }
+  }
+  // 托管站点可晚于登记作业切换。只重查无凭据的公开清单，给后续查重和写入留足时间。
+  for (const delay of [0, 10_000, 20_000, 30_000, 45_000]) {
+    if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    const version = await siteVersion(revision, request);
+    if (version) return version;
+  }
+  return undefined;
 }
 
 export async function recordDeployment(env: Env, request: Request = fetch) {
