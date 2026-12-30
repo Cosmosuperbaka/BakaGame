@@ -1,6 +1,7 @@
 import { admin, renderPanel } from "@/test/AdminKit";
 import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AUDIT_ACTION_OPTIONS } from "@/lib/AdminAuditSentence";
 import { ADMIN_AUDIT, LONG_NAME } from "@/stories/fixtures/Admin";
 import { AuditPanel } from "./AuditPanel";
 
@@ -64,8 +65,10 @@ describe("操作记录", () => {
     audit.list.mockResolvedValue({ items: [], total: 0 });
     await events.click(screen.getByRole("combobox", { name: "操作" }));
     const options = await screen.findAllByRole("option");
-    expect(options).toHaveLength(19);
-    expect(options.map((option) => option.textContent).join("")).not.toMatch(/[a-z]/i);
+    const labels = options.map((option) => option.textContent);
+    expect(labels).toEqual(["全部操作", ...AUDIT_ACTION_OPTIONS.map(({ label }) => label)]);
+    expect(labels).toContain("更正回复署名");
+    expect(labels.join("")).not.toMatch(/[a-z]/i);
     await events.click(screen.getByRole("option", { name: "封禁" }));
     await vi.waitFor(() =>
       expect(audit.list).toHaveBeenCalledWith({ action: "user.ban", limit: 30, offset: 0 })
