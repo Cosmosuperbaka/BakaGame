@@ -4,7 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CEETournamentListEntry, CEETournamentLobbyView } from "@bakagame/shared";
+import type {
+  CEETournamentListEntry,
+  CEETournamentLobbyView,
+  CEETournamentView,
+} from "@bakagame/shared";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { QQ_GROUP_URL } from "@/data/PageMeta";
 import { CONNECTION_LOST_TEXT } from "@/lib/ConnectionCopy";
@@ -468,7 +472,7 @@ describe("赛事页返回大厅的标题连贯过渡", () => {
     const { loadArchive } = useCEETournamentStore.getInitialState();
     presetCEETournament({
       lobby: watched(lobbyScene().lobby),
-      tournament: watched(null),
+      tournament: watched<CEETournamentView>(null),
       self: null,
     });
     useCEETournamentStore.setState({
