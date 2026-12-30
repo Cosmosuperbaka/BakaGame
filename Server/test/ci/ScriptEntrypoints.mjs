@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -15,6 +16,40 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { repoRoot } from "./support/Workflow.mjs";
+
+test("从联接进入 Storybook 时，真实包目录和命令参数传入同一个入口", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "story-entry-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const client = join(root, "Client");
+  const link = join(root, "linked");
+  const pkg = join(client, "node_modules", "storybook");
+  mkdirSync(join(client, "scripts"), { recursive: true });
+  mkdirSync(pkg, { recursive: true });
+  copyFileSync(
+    join(repoRoot, "Client", "scripts", "storybook.mjs"),
+    join(client, "scripts", "storybook.mjs")
+  );
+  writeFileSync(
+    join(pkg, "package.json"),
+    JSON.stringify({ exports: { "./internal/bin/dispatcher": "./cli.mjs" } })
+  );
+  writeFileSync(
+    join(pkg, "cli.mjs"),
+    "console.log(JSON.stringify([process.cwd(), ...process.argv.slice(2)])); process.exitCode = 7;"
+  );
+  symlinkSync(client, link, process.platform === "win32" ? "junction" : "dir");
+  for (const args of [
+    ["build", "--output-dir", "out"],
+    ["dev", "--no-open"],
+  ]) {
+    const run = spawnSync(process.execPath, [join(link, "scripts", "storybook.mjs"), ...args], {
+      cwd: link,
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 7, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), [realpathSync.native(client), ...args]);
+  }
+});
 
 test("发布脚本经目录联接执行也必须检查参数、写出产物，导入时不应执行", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "script-entry-"));
