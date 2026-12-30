@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, createMemoryRouter } from "react-router";
-import { RouterProvider } from "react-router/dom";
+import { Suspense, lazy } from "react";
+import { MemoryRouter, Outlet, createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "@/App";
 import {
   usePageLinkClick,
   usePageNavigate,
@@ -129,7 +130,7 @@ function renderRouter(initial: string) {
     ],
     { initialEntries: [initial] }
   );
-  render(<RouterProvider router={router} />);
+  render(<App router={router} />);
 }
 
 afterEach(() => {
@@ -139,6 +140,44 @@ afterEach(() => {
 });
 
 describe("usePageNavigate", () => {
+  it("退出房间后大厅子组件尚未到达，先提交加载画面并结束原生过渡", async () => {
+    const { captures } = stubViewTransition();
+    let finish!: () => void;
+    const Lobby = lazy(
+      () =>
+        new Promise<{ default: () => React.ReactNode }>((resolve) => {
+          finish = () => resolve({ default: () => <p>大厅已就绪</p> });
+        })
+    );
+    const router = createMemoryRouter(
+      [
+        {
+          element: (
+            <Frame>
+              <Suspense fallback={<p>大厅加载中</p>}>
+                <Outlet />
+              </Suspense>
+            </Frame>
+          ),
+          children: [
+            { path: "/cee/room/1234", element: <Go to="/cee" label="退出房间" /> },
+            { path: "/cee", element: <Lobby /> },
+          ],
+        },
+      ],
+      { initialEntries: ["/cee/room/1234"] }
+    );
+    render(<App router={router} />);
+    await userEvent.click(screen.getByRole("button", { name: "退出房间" }));
+    try {
+      await waitFor(() => expect(captures.new?.direction).toBe("back"));
+      expect(screen.getByText("大厅加载中")).toBeInTheDocument();
+    } finally {
+      finish();
+    }
+    expect(await screen.findByText("大厅已就绪")).toBeInTheDocument();
+  });
+
   it("前进到更深一层：方向为 forward，两页只给另一端是本次过渡的候选命名", async () => {
     const { start, captures } = stubViewTransition();
     renderRouter("/");
@@ -286,7 +325,7 @@ describe("usePageLinkClick", () => {
       ],
       { initialEntries: ["/"] }
     );
-    render(<RouterProvider router={router} />);
+    render(<App router={router} />);
     return router;
   };
 
