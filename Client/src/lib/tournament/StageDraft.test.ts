@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CEETournamentStage } from "@bakagame/shared";
 import {
   CEE_TOURNAMENT_FORMATS,
+  CEE_TOURNAMENT_LIMITS as LIMITS,
   ceeTournamentStageSize,
   planCEETournament,
 } from "@bakagame/shared/values";
@@ -12,6 +13,7 @@ import {
   duplicateStage,
   fanOut,
   fromTemplate,
+  idleGroups,
   linkProblem,
   linkStages,
   removeStage,
@@ -139,6 +141,34 @@ describe("加阶段", () => {
     expect(all.map(({ name }) => name)).toEqual(["分组", "小组赛 A", "小组赛 B", "小组赛 C"]);
     expect(problems(all)).toEqual([]);
     expect(fanOut(all, "s1")).toBe(all);
+  });
+
+  it("组数多于人数时只接走有人的组，补足人数后新组仍待安排", () => {
+    const split: CEETournamentStage = {
+      ...template("league", 2)[0]!,
+      format: { kind: "split", groups: 3 },
+    };
+    // 先检查剩余组，避免回归时让空组进入旧的批量创建循环。
+    expect(idleGroups([split], split)).toEqual([[1], [2]]);
+    const all = fanOut([split], split.id);
+    expect(all.slice(1).map(({ id }) => ranksOf(all, id))).toEqual([[[1]], [[2]]]);
+    expect(fanOut(all, split.id)).toBe(all);
+    const larger = patch(all, split.id, {
+      entries: [{ kind: "seeds", count: 6, entrantIds: [] }],
+    });
+    expect(larger.slice(1).map(({ id }) => ranksOf(larger, id))).toEqual([[[1, 2]], [[3, 4]]]);
+    expect(idleGroups(larger, larger[0]!)).toEqual([[5, 6]]);
+  });
+
+  it("批量创建与编辑器的阶段上限一致，放不下整批时保留原稿", () => {
+    const [split] = template("groups", 8);
+    const other = template("league", 4)[0]!;
+    const stages = [
+      split!,
+      ...Array.from({ length: LIMITS.stages - 2 }, (_, index) => ({ ...other, id: `a${index}` })),
+    ];
+    expect(fanOut(stages, split!.id)).toBe(stages);
+    expect(fanOut(stages.slice(0, -1), split!.id)).toHaveLength(LIMITS.stages);
   });
 
   it("编号不重用已经存着的", () => {

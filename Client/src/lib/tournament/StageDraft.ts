@@ -9,6 +9,7 @@ import type {
 } from "@bakagame/shared";
 import {
   CEE_TOURNAMENT_FORMATS,
+  CEE_TOURNAMENT_LIMITS as LIMITS,
   ceeTournamentStageSize,
   ceeTournamentUntilOptions,
   planCEETournamentSwiss,
@@ -112,13 +113,13 @@ const takenRanks = (stages: StageDraft, stageId: string) =>
       )
     )
   );
-/** 分组阶段各组依次占的名次；不是分组的没有。 */
+/** 编辑中人数可能暂时少于组数；末尾的空组没有名次，不能接给任何阶段。 */
 export function groupRanks(stage: CEETournamentStage): number[][] {
   if (stage.format.kind !== "split") return [];
   let last = 0;
-  return shareCEETournament(ceeTournamentStageSize(stage), stage.format.groups).map((size) =>
-    range(last + 1, (last += size))
-  );
+  return shareCEETournament(ceeTournamentStageSize(stage), stage.format.groups)
+    .filter((size) => size > 0)
+    .map((size) => range(last + 1, (last += size)));
 }
 /** 还没有去处的几组。 */
 export function idleGroups(stages: StageDraft, stage: CEETournamentStage): number[][] {
@@ -321,9 +322,18 @@ const entrantsOf = (entry: CEETournamentEntry) =>
 
 /** 给分组里还没有去处的每一组各开一个阶段。 */
 export function fanOut(stages: StageDraft, stageId: string, saved: SavedStages = []): StageDraft {
+  const source = byId(stages, stageId);
+  if (!source) return stages;
+  let remaining = idleGroups(stages, source).length;
+  if (stages.length + remaining > LIMITS.stages) return stages;
   let next = stages;
-  while (idleGroups(next, byId(next, stageId)!).length)
-    next = addStage(next, { after: stageId, saved }).stages;
+  while (remaining > 0) {
+    const added = addStage(next, { after: stageId, saved }).stages;
+    const left = idleGroups(added, source).length;
+    if (left >= remaining) break;
+    next = added;
+    remaining = left;
+  }
   return next;
 }
 
