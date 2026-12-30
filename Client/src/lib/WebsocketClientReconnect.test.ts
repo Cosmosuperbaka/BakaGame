@@ -14,7 +14,9 @@ vi.mock("@/lib/Sentry", () => ({
 }));
 
 import { WebSocketClient } from "./WebsocketClient";
+import { captureClientLog, countClientMetric, recordClientMetric } from "./Sentry";
 import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
   RECONNECT_BASE_DELAY_MS,
   RECONNECT_MIN_INTERVAL_MS,
   RECONNECT_STABLE_MS,
@@ -199,5 +201,116 @@ describe("重连策略", () => {
     setVisibility("visible");
     await advance(MAX_RECONNECT_DELAY_MS);
     expect(FakeSocket.instances).toHaveLength(1);
+  });
+});
+
+describe("长时间没有任何回包的连接", () => {
+  function opened() {
+    vi.useFakeTimers();
+    setVisibility("visible");
+    const client = track(new WebSocketClient("/api/ws", { socketRole: "cee" }));
+    client.connect();
+    const socket = FakeSocket.instances.at(-1)!;
+    socket.open();
+    return { client, socket };
+  }
+
+  it("猜测等满默认超时仍无回包时主动换连接，不等旧连接的 close，也不重发猜测", async () => {
+    const { client, socket } = opened();
+    const states: boolean[] = [];
+    client.onStatus((online) => states.push(online));
+    const guess = expect(client.send("cee.game.guess")).rejects.toMatchObject({ code: "TIMEOUT" });
+    const closing = socket.onclose;
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1);
+    expect(socket.readyState).toBe(FakeSocket.OPEN);
+    socket.receive({ type: "event" }); // 坏帧不能当作有效回包。
+    const search = expect(client.send("cee.character.search")).rejects.toMatchObject({
+      code: "DISCONNECTED",
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    await guess;
+    expect(socket.readyState).toBe(FakeSocket.CLOSING);
+    await search;
+    expect(states).toEqual([true, false]);
+    expect(recordClientMetric).toHaveBeenCalledWith(
+      "bakagame.websocket.command.duration",
+      DEFAULT_REQUEST_TIMEOUT_MS,
+      { command: "cee.game.guess", status: "error", path: "/api/ws" }
+    );
+    expect(captureClientLog).toHaveBeenCalledWith(
+      "WebSocket 已断开",
+      "warning",
+      expect.objectContaining({ socketRole: "cee", trigger: "unresponsive" })
+    );
+    expect(countClientMetric).toHaveBeenCalledWith(
+      "bakagame.websocket.disconnects",
+      1,
+      expect.objectContaining({ phase: "open", trigger: "unresponsive" })
+    );
+    await vi.advanceTimersByTimeAsync(RECONNECT_BASE_DELAY_MS);
+    expect(FakeSocket.instances).toHaveLength(2);
+    const next = FakeSocket.instances[1];
+    next.open();
+    closing?.({ code: 1006, reason: "" });
+    expect(next.sent).toEqual([]);
+    expect(states).toEqual([true, false, true]);
+    const fresh = client.send("cee.character.search");
+    next.receive({ type: "ack", id: JSON.parse(next.sent[0]).id, payload: { ok: true } });
+    await expect(fresh).resolves.toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(MAX_RECONNECT_DELAY_MS);
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it("同连接有合法事件时只结束超时请求，之后的新请求仍能识别无回包", async () => {
+    const { client, socket } = opened();
+    const failed = () =>
+      expect(client.send("cee.game.guess")).rejects.toMatchObject({ code: "TIMEOUT" });
+    const first = failed();
+    socket.receive({ type: "event", event: "cee.room.snapshot", payload: {} });
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+    await first;
+    expect(socket.readyState).toBe(FakeSocket.OPEN);
+    const second = failed();
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+    await second;
+    expect(socket.readyState).toBe(FakeSocket.CLOSING);
+  });
+
+  it("短超时、后台计时器和并发的无超时长任务都不能单独触发换连接", async () => {
+    const { client, socket } = opened();
+    const expire = async (timeout: number) => {
+      const failed = expect(
+        client.send("cee.character.search", {}, { timeout })
+      ).rejects.toMatchObject({
+        code: "TIMEOUT",
+      });
+      await vi.advanceTimersByTimeAsync(timeout);
+      await failed;
+      expect(socket.readyState).toBe(FakeSocket.OPEN);
+    };
+    await expire(200);
+    setVisibility("hidden");
+    await expire(DEFAULT_REQUEST_TIMEOUT_MS);
+    setVisibility("visible");
+    const task = client.send("cee.game.start", {}, { timeout: 0 });
+    const { id } = JSON.parse(socket.sent.at(-1)!);
+    await expire(DEFAULT_REQUEST_TIMEOUT_MS);
+    socket.receive({ type: "ack", id, payload: { started: true } });
+    await expect(task).resolves.toEqual({ started: true });
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it("旧连接关闭期间的请求超时不影响已替换的连接", async () => {
+    const { client, socket } = opened();
+    const old = expect(client.send("cee.game.guess")).rejects.toMatchObject({ code: "TIMEOUT" });
+    client.refreshIdentity();
+    client.connect();
+    const current = FakeSocket.instances[1];
+    current.open();
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+    await old;
+    socket.finishClose();
+    expect(current.readyState).toBe(FakeSocket.OPEN);
+    expect(FakeSocket.instances).toHaveLength(2);
   });
 });

@@ -65,6 +65,21 @@ const isServerMessage = (value: unknown): value is ServerMessage => {
   );
 };
 
+interface ActiveSocket {
+  socket: WebSocket;
+  telemetry: SocketTelemetry;
+  received: number;
+}
+
+/** 主动放弃一个连接时不能再依赖浏览器的 close 事件，它可能很晚才来。 */
+function retireSocket(socket: WebSocket) {
+  socket.onopen = null;
+  socket.onmessage = null;
+  socket.onclose = null;
+  socket.onerror = null;
+  socket.close();
+}
+
 interface PendingRequest {
   resolve: (payload: Record<string, unknown>) => void;
   reject: (error: ProtocolError) => void;
@@ -130,7 +145,10 @@ export interface WebSocketClientOptions {
 const clients = new Set<WebSocketClient>();
 
 export class WebSocketClient {
-  private socket: WebSocket | null = null;
+  private active: ActiveSocket | null = null;
+  private get socket() {
+    return this.active?.socket;
+  }
   private messageHandlers: MessageHandler[] = [];
   private statusHandlers: StatusHandler[] = [];
   private pendingRequests = new Map<string, PendingRequest>();
@@ -191,12 +209,13 @@ export class WebSocketClient {
 
     this.lastAttemptAt = Date.now();
     const telemetry = new SocketTelemetry(this.path, this.socketRole);
+    let socket: WebSocket;
     try {
       // 生产走同源相对路径（由边缘中间件反代），本地开发由 VITE_SERVER_URL 指定端口。
       // WebSocket 相对地址无法直接构造，必须显式补全协议与主机。
       const base = resolveServerBase();
       const absoluteBase = base || `${location.protocol}//${location.host}`;
-      this.socket = new WebSocket(
+      socket = new WebSocket(
         absoluteBase.replace(/^http/, "ws") + this.path + (this.handshakeQuery?.() ?? "")
       );
     } catch {
@@ -207,7 +226,8 @@ export class WebSocketClient {
 
     // 三个处理器都以闭包里的 socket 核对身份：`refreshIdentity` 之后旧连接还在关闭中，
     // 此时页面可能已建了新连接，旧连接迟到的事件一律不能碰当前连接的状态。
-    const socket = this.socket;
+    const current: ActiveSocket = { socket, telemetry, received: 0 };
+    this.active = current;
     socket.onopen = () => {
       if (this.socket !== socket) return;
       telemetry.opened();
@@ -226,6 +246,7 @@ export class WebSocketClient {
         // 仅拒绝坏 JSON；消费者异常由独立边界上报，不伪装成坏帧。
         return;
       }
+      current.received++;
       telemetry.received();
       if (message.type === "ack" || message.type === "error") {
         this.settlePending(message, Date.now());
@@ -239,22 +260,41 @@ export class WebSocketClient {
       }
     };
 
-    socket.onclose = (event) => {
-      this.rejectPendingOf(socket);
-      if (this.socket !== socket) return;
-      this.socket = null;
-      this.preluding = false;
-      this.clearStableTimer();
-      telemetry.closed(event?.code);
-      this.statusHandlers.forEach((handler) => handler(false));
-      // 偏差样本不立即丢：重连间隙里读秒继续用旧偏差，重连的第一个确认帧再取代它。
-      expireClockSample();
-      this.scheduleReconnect();
-    };
+    socket.onclose = (event) => this.connectionLost(current, event?.code);
 
     socket.onerror = () => {
       // 浏览器随后会触发 close，由统一路径处理重连与请求拒绝。
     };
+  }
+
+  private connectionLost(current: ActiveSocket, cause?: number | "unresponsive") {
+    this.rejectPendingOf(current.socket);
+    if (this.active !== current) return;
+    this.active = null;
+    this.preluding = false;
+    this.clearStableTimer();
+    current.telemetry.closed(cause);
+    // 重连间隙继续用旧偏差，下一次确认再取代它。离开页面的状态回调可以取消重连。
+    expireClockSample();
+    this.scheduleReconnect();
+    this.statusHandlers.forEach((handler) => handler(false));
+  }
+
+  private recoverIfSilent(current: ActiveSocket, received: number, timeoutMs: number) {
+    // 单条命令慢不能判定断网。只在前台等满常规期限，且同一条连接期间完全没有回包时重连。
+    if (
+      timeoutMs < DEFAULT_REQUEST_TIMEOUT_MS ||
+      current !== this.active ||
+      current.socket.readyState !== WebSocket.OPEN ||
+      current.received !== received ||
+      (typeof document !== "undefined" && document.visibilityState === "hidden")
+    )
+      return;
+    // 出题、进房等长任务有自己的完成条件，不能由并发请求的定时器截断。
+    for (const pending of this.pendingRequests.values())
+      if (pending.socket === current.socket && pending.timer === undefined) return;
+    retireSocket(current.socket);
+    this.connectionLost(current, "unresponsive");
   }
 
   /** 按帧号配对请求并落定；确认帧顺带带回服务端时刻，用来估算本机时钟偏差。 */
@@ -290,15 +330,9 @@ export class WebSocketClient {
     this.reconnectAttempts = 0;
     this.clearStableTimer();
     const socket = this.socket;
-    this.socket = null;
+    this.active = null;
     this.preluding = false;
-    if (socket) {
-      socket.onopen = null;
-      socket.onmessage = null;
-      socket.onclose = null;
-      socket.onerror = null;
-      socket.close();
-    }
+    if (socket) retireSocket(socket);
     for (const pending of this.pendingRequests.values()) {
       if (pending.timer !== undefined) clearTimeout(pending.timer);
       pending.reject({ code: "DISCONNECTED", message: "连接已断开" });
@@ -445,18 +479,20 @@ export class WebSocketClient {
         const startedAt = performance.now();
         try {
           const result = await new Promise<T>((resolve, reject) => {
-            const socket = this.socket;
-            if (!socket || socket.readyState !== WebSocket.OPEN) {
+            const current = this.active;
+            if (!current || current.socket.readyState !== WebSocket.OPEN) {
               rejectProtocol(reject, { code: "NOT_CONNECTED", message: RECONNECTING_TEXT });
               return;
             }
 
+            const { socket, received } = current;
             const id = `req-${Date.now().toString(36)}-${++this.requestCounter}-${traceId.slice(0, 8)}`;
             const timer =
               timeoutMs > 0
                 ? setTimeout(() => {
                     this.pendingRequests.delete(id);
                     rejectProtocol(reject, { code: "TIMEOUT", message: "请求超时" });
+                    this.recoverIfSilent(current, received, timeoutMs);
                   }, timeoutMs)
                 : undefined;
 
@@ -477,29 +513,17 @@ export class WebSocketClient {
           const durationMs = performance.now() - startedAt;
           span.setStatus({ code: 1 });
           span.setAttribute("ws.duration_ms", durationMs);
-          countClientMetric("bakagame.websocket.commands", 1, {
-            path: this.path,
-            command: type,
-            status: "ok",
-          });
-          recordClientMetric("bakagame.websocket.command.duration", durationMs, {
-            path: this.path,
-            command: type,
-          });
+          const tags = { path: this.path, command: type, status: "ok" };
+          countClientMetric("bakagame.websocket.commands", 1, tags);
+          recordClientMetric("bakagame.websocket.command.duration", durationMs, tags);
           return result;
         } catch (error) {
           const durationMs = performance.now() - startedAt;
           span.setStatus({ code: 2 });
           span.setAttribute("ws.duration_ms", durationMs);
-          countClientMetric("bakagame.websocket.commands", 1, {
-            path: this.path,
-            command: type,
-            status: "error",
-          });
-          recordClientMetric("bakagame.websocket.command.duration", durationMs, {
-            path: this.path,
-            command: type,
-          });
+          const tags = { path: this.path, command: type, status: "error" };
+          countClientMetric("bakagame.websocket.commands", 1, tags);
+          recordClientMetric("bakagame.websocket.command.duration", durationMs, tags);
           captureClientLog("WebSocket 命令失败", "error", {
             path: this.path,
             command: type,

@@ -63,11 +63,10 @@ describe("连接身份核对", () => {
       phase: "connecting",
       status: "ok",
     });
-    expect(recordClientMetric).toHaveBeenCalledWith(
-      "bakagame.websocket.command.duration",
-      40,
-      command
-    );
+    expect(recordClientMetric).toHaveBeenCalledWith("bakagame.websocket.command.duration", 40, {
+      ...command,
+      status: "ok",
+    });
     await vi.advanceTimersByTimeAsync(30_000);
     socket.finishClose(1006, "private reason");
     expect(captureClientLog).toHaveBeenLastCalledWith("WebSocket 已断开", "warning", {

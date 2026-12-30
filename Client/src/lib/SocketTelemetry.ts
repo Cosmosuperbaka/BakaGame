@@ -29,9 +29,11 @@ export class SocketTelemetry {
     this.lastMessageAt = performance.now();
   }
 
-  closed(closeCode?: number): void {
+  closed(cause?: number | "unresponsive"): void {
     const now = performance.now();
     const phase = this.openedAt === undefined ? "connecting" : "open";
+    const tags: Record<string, string> = { ...this.tags, phase };
+    if (cause === "unresponsive") tags.trigger = cause;
     if (this.openedAt === undefined) {
       recordClientMetric("bakagame.websocket.connect.duration", now - this.startedAt, {
         ...this.tags,
@@ -40,14 +42,13 @@ export class SocketTelemetry {
     }
     // 浏览器看不到协议层的 Ping/Pong。这里量的是距上一条应用消息的时间。
     captureClientLog("WebSocket 已断开", "warning", {
-      ...this.tags,
-      phase,
-      ...(closeCode === undefined ? {} : { closeCode }),
+      ...tags,
+      ...(typeof cause === "number" ? { closeCode: cause } : {}),
       ...(this.openedAt === undefined
         ? { connectDurationMs: now - this.startedAt }
         : { openDurationMs: now - this.openedAt }),
       ...(this.lastMessageAt === undefined ? {} : { sinceLastMessageMs: now - this.lastMessageAt }),
     });
-    countClientMetric("bakagame.websocket.disconnects", 1, { ...this.tags, phase });
+    countClientMetric("bakagame.websocket.disconnects", 1, tags);
   }
 }
