@@ -3,7 +3,8 @@ import { ceeTournamentCardOf } from "../src/application/tournament/CEETournament
 import type { CEETournamentRecord } from "../src/domain/tournament/CEETournamentRecord";
 import { ceeTournamentSubstitutionStandings } from "../src/domain/tournament/CEETournamentSubstitutions";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "../src/shared/CEETournament";
-import { HOUR, TOURNAMENT_NOW } from "./support/CEETournamentRecords";
+import { HOUR, nodeContest, TOURNAMENT_NOW } from "./support/CEETournamentRecords";
+import { seedsOf, stageOf } from "./support/CEETournamentSimulator";
 import {
   CEETournamentArena,
   MISS,
@@ -284,6 +285,44 @@ for (const bestOf of [1, 3] as const) {
     expect(viewer.match!.seats[0]!.original?.label).toBe(original.label);
   });
 }
+
+test("两条独立赛程先后结束，另一条收尾超时后往届大厅也按整届最终归属列队员", async () => {
+  const endAt = TOURNAMENT_NOW + HOUR;
+  const cup = await openCup(setup(), {
+    teams: 4,
+    info: { endAt },
+    rules: (rules) => ({ ...single(rules), settings: { ...rules.settings, timeLimit: 0 } }),
+    stages: (ids) => [
+      stageOf("a", "single", [seedsOf(ids.slice(0, 2))], { bestOf: 1, finalBestOf: 1 }),
+      stageOf("b", "single", [seedsOf(ids.slice(2))], { bestOf: 1, finalBestOf: 1 }),
+    ],
+  });
+  const { owner, id: tournamentId } = cup;
+  const first = await openMatch(cup, { contest: nodeContest("a-u1-0"), draft: { endAt } });
+  const originalId = cup.memberId("选手1之1");
+  await owner.send(command, { tournamentId, matchId: first, originalId, replacement: reserve() });
+  const sub = arena.client("reserve-小蓝");
+  await sub.enter(cup, first);
+  await win(cup, sub, cup.teams[1]![0]!, 101);
+  await openMatch(cup, { contest: nodeContest("b-u1-0"), draft: { endAt } });
+  await owner.start();
+  await arena.advance(HOUR);
+  await arena.housekeep();
+  const champion = async (watch: ArenaClient) => {
+    const page = await watch.send("cee.tournament.archive", { official: false, before: null });
+    expect(page.tournaments[0]).not.toHaveProperty("afterDrain");
+    return page.tournaments.find((entry) => entry.id === tournamentId)?.tracks[0]?.finishers[0]
+      ?.members;
+  };
+  expect(owner.match!.phase).toBe("draining");
+  expect(await champion(owner)).toEqual(["选手1之1"]);
+  await arena.advance(LIMITS.drainMs);
+  await arena.housekeep();
+  expect(owner.tournament!.substitutions![0]!.tookOver).toBe(true);
+  expect(await champion(owner)).toEqual(["小蓝"]);
+  await arena.restart();
+  expect(await champion(arena.client(ORGANIZER))).toEqual(["小蓝"]);
+});
 
 test("跨场再指派同一人沿用身份，改派后两个替补各打一半不合并", async () => {
   const cup = await openCup(setup(), { teams: 4, rules: single });

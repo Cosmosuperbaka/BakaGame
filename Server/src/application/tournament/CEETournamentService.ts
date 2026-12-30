@@ -93,7 +93,7 @@ import { CEETournamentAdmin } from "./CEETournamentAdmin";
 import { CEETournamentEngine, type CEETournamentEngineOptions } from "./CEETournamentEngine";
 import { createId, createInviteCode, createTournamentId } from "./CEETournamentIds";
 import type { CEETournamentTimer } from "./CEETournamentJournal";
-import { ceeTournamentListEntry } from "./CEETournamentListing";
+import { ceeTournamentListEntry, readCEETournamentCard } from "./CEETournamentListing";
 import { isCEETournamentRefereePicking } from "./CEETournamentMatches";
 import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
 import { ceeTournamentVisitorOf, type CEETournamentWatch } from "./CEETournamentPresence";
@@ -330,10 +330,15 @@ export class CEETournamentService {
       const { accountId } = ceeTournamentVisitorOf(watch);
       const query = { official, before, accountId, limit: ARCHIVE_PAGE + 1 };
       const rows = await this.engine.ctx.store.archive(query);
+      const now = this.now();
       const page = rows
         .slice(0, ARCHIVE_PAGE)
         .map(({ card, duties }) =>
-          ceeTournamentListEntry(card, duties, { applying: false, live: 0, playing: null })
+          ceeTournamentListEntry(readCEETournamentCard(card, now), duties, {
+            applying: false,
+            live: 0,
+            playing: null,
+          })
         );
       const last = rows.length > ARCHIVE_PAGE ? page.at(-1) : undefined;
       return { tournaments: page, next: last ? { endAt: last.endAt, id: last.id } : null };

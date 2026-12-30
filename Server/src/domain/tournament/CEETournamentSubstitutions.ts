@@ -6,7 +6,7 @@ import type {
 import { AppError } from "../Errors";
 import { ceeTournamentLineupOf, requireCEETournamentMatch } from "./CEETournamentArrangement";
 import {
-  canStillPlayCEETournamentMatch,
+  ceeTournamentPlayUntil,
   ceeTournamentPhaseOf,
   ceeTournamentSubstituteIds,
   type CEETournamentMatchRecord,
@@ -100,7 +100,7 @@ export function ceeTournamentSubstitutionStandings(
   let pending = false;
   for (const match of record.matches) {
     if (match.draft.contest.mode !== "node") continue;
-    if (canStillPlayCEETournamentMatch(match, now)) pending = true;
+    if (now < ceeTournamentPlayUntil(match)) pending = true;
     const games = completedGamesOf(match);
     for (const seat of match.frozen?.seats ?? []) {
       const id = seat.original?.id ?? seat.memberId;

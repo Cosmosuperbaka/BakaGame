@@ -13,7 +13,7 @@ import {
 } from "../../domain/tournament/CEETournamentRoster";
 import type { CEETournamentEngine } from "./CEETournamentEngine";
 import { createId } from "./CEETournamentIds";
-import { ceeTournamentCardOf } from "./CEETournamentListing";
+import { ceeTournamentCardOf, readCEETournamentCard } from "./CEETournamentListing";
 import type { CEETournamentRuntime } from "./CEETournamentRuntime";
 import type { CEETournamentFolder, CEETournamentSearch } from "./CEETournamentStore";
 
@@ -47,7 +47,9 @@ export class CEETournamentAdmin {
   /** 库里的摘要可能还差着没写完的改动，内存里有的以内存为准。 */
   private latest(folder: CEETournamentFolder): CEETournamentFolder {
     const runtime = this.engine.ctx.runtimes.get(folder.card.id);
-    return runtime ? this.folderOf(runtime.record) : folder;
+    return runtime
+      ? this.folderOf(runtime.record)
+      : { ...folder, card: readCEETournamentCard(folder.card, this.engine.ctx.now()) };
   }
   async search(search: CEETournamentSearch) {
     const { items, total } = await this.engine.ctx.store.search(search);

@@ -12,9 +12,11 @@ import {
 import {
   ceeTournamentEntrantName,
   ceeTournamentPhaseOf,
+  ceeTournamentPlayUntil,
   ceeTournamentScheduleOf,
   ceeTournamentRoster,
   ceeTournamentStageOf,
+  ceeTournamentSubstituteIds,
   isCEETournamentPlayer,
   type CEETournamentRecord,
 } from "../../domain/tournament/CEETournamentRecord";
@@ -43,6 +45,8 @@ export interface CEETournamentCard extends Pick<
   | "tracks"
 > {
   readonly visibility: CEETournamentRecord["info"]["visibility"];
+  /** 只在存盘摘要里使用。其他赛程到期未打完时，已有名次的队员可能要等到收尾截止才接替。 */
+  readonly afterDrain?: { at: number; tracks: CEETournamentTrackFinishers[] };
 }
 /** 赛事存盘的一行：整份记录，外加不用解开它就能翻页与筛选的两份摘要。 */
 export interface CEETournamentRow {
@@ -142,9 +146,28 @@ export function ceeTournamentCardOf(record: CEETournamentRecord, now: number): C
     tracks: phase === "finished" ? tracksOf(record, now) : [],
   };
 }
+/** 若此后没有新赛果，收尾超时只会改变时间，不一定再有记录写入。连同截止后的名单一起保存。
+ * 继续打完小局或延期时，新的记录会整体替换这份摘要。 */
+function storedCardOf(record: CEETournamentRecord, now: number): CEETournamentCard {
+  const card = ceeTournamentCardOf(record, now);
+  if (!card.tracks.length || !ceeTournamentSubstituteIds(record).size) return card;
+  let at = 0;
+  for (const match of record.matches)
+    if (match.draft.contest.mode === "node") at = Math.max(at, ceeTournamentPlayUntil(match));
+  return at > now ? { ...card, afterDrain: { at, tracks: tracksOf(record, at) } } : card;
+}
+
+/** 旧摘要没有收尾名单。无论是否已到期，额外的快照都不发给前端。 */
+export function readCEETournamentCard(
+  { afterDrain, ...card }: CEETournamentCard,
+  now: number
+): CEETournamentCard {
+  return afterDrain && now >= afterDrain.at ? { ...card, tracks: afterDrain.tracks } : card;
+}
+
 export const ceeTournamentRowOf = (record: CEETournamentRecord, now: number): CEETournamentRow => ({
   record,
-  card: ceeTournamentCardOf(record, now),
+  card: storedCardOf(record, now),
   people: Object.fromEntries(
     [record.ownerAccountId, ...record.members.flatMap((member) => member.accountId ?? [])].flatMap(
       (accountId) => {
