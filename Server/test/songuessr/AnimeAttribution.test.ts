@@ -238,7 +238,8 @@ describe("猜番按歌曲出处核对作品", () => {
     };
     const alt = { ...cut, id: "wrong", title: "reBirth ft. Takeshi Saito", durationMs: 278000 };
     expect(ranked([cut, alt], entry)).toEqual(["cut"]);
-    expect(ranked([{ ...cut, album: cut.album.replace("\n", "\\n") }], entry)).toEqual(["cut"]);
+    const escapedAlbum = cut.album.replaceAll("\n", "\\n");
+    expect(ranked([{ ...cut, album: escapedAlbum }], entry)).toEqual(["cut"]);
     expect(ranked([cut, alt], other)).toEqual(["wrong"]);
     for (const variant of [
       { title: "Echos Remix" },
