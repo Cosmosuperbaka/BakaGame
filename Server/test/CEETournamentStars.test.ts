@@ -157,6 +157,21 @@ describe("公布", () => {
     expect(settleCEETournamentStars(booth.record, STATS, over)[0]!.total).toBeNull();
   });
 
+  test("名次未定时预览的 MVP 不排除主办方颁的 EVP，名次决出后才以 MVP 为先", () => {
+    const booth = cup();
+    const over = booth.record.info.endAt;
+    booth.change((record) =>
+      changeCEETournamentStars(record, record.revision, {
+        ...DATA,
+        EVP: host("team2-1", "team4-2"),
+      })
+    );
+    expect(settle(booth, over - 1)).toEqual([]);
+    expect(settle(booth, over)).toEqual(["EVP team2-1", "EVP team4-2"]);
+    booth.playStage("b");
+    expect(settle(booth, over)).toEqual(["MVP team2-1", "EVP team4-2"]);
+  });
+
   test("往届记录的奖项写在记录里，不另外评", () => {
     expect(settleCEETournamentStars(chronicleRecord(), STATS, NOW)).toEqual([]);
   });

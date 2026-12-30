@@ -54,10 +54,17 @@ export function settleCEETournamentStars(
 ): CEETournamentStar[] {
   if (record.chronicle || ceeTournamentPhaseOf(record, now) !== "finished") return [];
   const { finished, boards } = ceeTournamentScheduleOf(record);
+  const { MVP, EVP } = ceeTournamentStarRulesOf(record);
+  // 先撤下还不能评的奖，再按人去重，免得预览的 MVP 占掉主办方颁的 EVP。
+  const rules: CEETournamentStarRules = {
+    MVP: !finished && MVP.by === "data" ? { by: "none" } : MVP,
+    EVP: !finished && EVP.by === "data" ? { by: "none" } : EVP,
+  };
   const totals = new Map(
     totalCEETournamentStats(matches).map(({ memberId, ...total }) => [memberId, total])
   );
-  return pickCEETournamentStars(ceeTournamentStarRulesOf(record), matches, boards)
-    .filter(({ by }) => finished || by === "host")
-    .map((star) => ({ ...star, total: totals.get(star.memberId) ?? null }));
+  return pickCEETournamentStars(rules, matches, boards).map((star) => ({
+    ...star,
+    total: totals.get(star.memberId) ?? null,
+  }));
 }
