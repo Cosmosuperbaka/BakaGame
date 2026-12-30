@@ -231,4 +231,21 @@ describe("直接参赛的种子", () => {
     for (const { label } of found) await press(label);
     expect(seedsOf(await save("个人混战赛"))).toEqual(found.map(({ id }) => id));
   });
+
+  it("按名加入一人后剩十二人，清空搜索才收起输入框并显示其余选手", async () => {
+    const view = await open("signup", "个人混战赛", (cup) => ({
+      ...emptied("个人混战赛", 8)(cup),
+      players: cup.players.slice(0, 13),
+    }));
+    const [first, second] = view.players;
+    const search = screen.getByRole("textbox", { name: "按名字找选手" });
+    await userEvent.type(search, first!.label);
+    await press(first!.label);
+    expect(search).toBeInTheDocument();
+    expect(search).toHaveValue(first!.label);
+    await userEvent.clear(search);
+    expect(screen.queryByRole("textbox", { name: "按名字找选手" })).toBeNull();
+    await press(second!.label);
+    expect(seedsOf(await save("个人混战赛"))).toEqual([first!.id, second!.id]);
+  });
 });

@@ -37,7 +37,7 @@ function Waiting({
       <p className="text-xs text-muted-foreground tabular-nums">
         还没排进来的{TOURNAMENT_UNIT_TEXT[unit]}（{ids.length}）
       </p>
-      {ids.length > SEARCHABLE ? (
+      {ids.length > SEARCHABLE || query !== "" ? (
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
