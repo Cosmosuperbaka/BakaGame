@@ -105,11 +105,12 @@ const createRpcRouter = (
           });
         }
         const procedure = path.join(".");
-        logger.error(`RPC 内部异常 [${procedure}]`, {
+        const unavailable = isDatabaseUnavailable(error);
+        logger.error(`RPC ${unavailable ? "数据库暂不可用" : "内部异常"} [${procedure}]`, {
           procedure,
           ...(error instanceof Error ? { error } : describeError(error)),
         });
-        if (isDatabaseUnavailable(error)) {
+        if (unavailable) {
           throw new ORPCError("SERVICE_UNAVAILABLE", {
             status: 503,
             message: "服务暂时不可用，请稍后重试",

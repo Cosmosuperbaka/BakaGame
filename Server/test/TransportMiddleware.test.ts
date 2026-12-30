@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { Elysia } from "elysia";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 
 import type { SonGuessrService } from "../src/application/SonGuessrService";
 import { WhoIsFakerService } from "../src/application/WhoIsFakerService";
@@ -30,16 +31,23 @@ const env: AppEnv = {
 
 const ALLOWED_ORIGIN = "http://localhost:5173";
 
-test("数据库断链返回临时不可用，保留追踪号且不透出底层信息", async () => {
+test.each([
+  new Error("private query", {
+    cause: Object.assign(new Error("private driver"), { code: "PROTOCOL_CONNECTION_LOST" }),
+  }),
+  new DrizzleQueryError(
+    "select ?",
+    ["private value"],
+    Object.assign(new Error("connect timeout"), { code: "ETIMEDOUT" })
+  ),
+])("数据库断链或建连超时返回临时不可用，保留追踪号且不透出底层信息 %#", async (failure) => {
   const logger = new EventLogger(() => undefined);
   const operation = spyOn(logger, "logOperation");
   const app = new Elysia();
   const service = app
     .use(globalMiddleware({ env, logger, getRoutes: () => app.routes }))
     .get("/fixture", () => {
-      throw new Error("private query", {
-        cause: Object.assign(new Error("private driver"), { code: "PROTOCOL_CONNECTION_LOST" }),
-      });
+      throw failure;
     });
   const response = await service.handle(new Request("http://localhost/fixture"));
   expect(response.status).toBe(503);

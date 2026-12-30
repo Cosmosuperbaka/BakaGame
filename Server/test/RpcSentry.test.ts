@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import * as Sentry from "@sentry/bun";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import type { AppEnv } from "../src/config/Env";
 import { StatementTimeoutError } from "../src/infrastructure/db/StatementGuard";
 import * as Release from "../src/infrastructure/Release";
@@ -44,6 +45,18 @@ test("RPC 只上报一次原始异常，额外字段脱敏，业务拒绝不当�
     expect(JSON.stringify(unavailable)).not.toContain("private query");
     expect(capture).toHaveBeenCalledTimes(2);
     expect(capture.mock.calls[1]?.[0]).toBe(wrapped);
+    const timeout = new DrizzleQueryError(
+      "select ?",
+      ["secret-profile"],
+      Object.assign(new Error("connect timeout"), { code: "ETIMEDOUT" })
+    );
+    profile.mockRejectedValueOnce(timeout);
+    const timedOut = await rpc("account/publicProfile", input);
+    expect(timedOut.status).toBe(503);
+    expect(timedOut.body.code).toBe("SERVICE_UNAVAILABLE");
+    expect(JSON.stringify(timedOut)).not.toContain("secret-profile");
+    expect(capture).toHaveBeenCalledTimes(3);
+    expect(capture.mock.calls[2]?.[0]).toBe(timeout);
   } finally {
     _resetServerSentryForTest();
     profile.mockRestore();

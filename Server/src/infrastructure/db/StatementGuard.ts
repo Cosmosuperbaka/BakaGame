@@ -1,3 +1,5 @@
+import { DrizzleQueryError } from "drizzle-orm/errors";
+
 // ==================== 数据库语句守卫：截止时间与只读重试 ====================
 // drizzle 的 mysql2 会话只用到客户端的 query / execute / getConnection 三个成员：普通语句走
 // query / execute，事务与流式迭代器经 getConnection 借一条连接（`"getConnection" in client` 决定按
@@ -24,11 +26,14 @@ export const STATEMENT_TIMEOUT_MS = 10_000;
 /** 截止时间到点的错误码；与 mysql2 的连接级错误同属「这条连接已不可再用」。 */
 export const STATEMENT_TIMEOUT_CODE = "DB_STATEMENT_TIMEOUT";
 
-/** Drizzle 会包装驱动异常。只认数据库特有的断链与截止时间，不靠通用网络文案推断来源。 */
+/** 通用网络错误码只有出现在数据库查询的异常链内才代表数据库不可用。 */
 export function isDatabaseUnavailable(error: unknown): boolean {
+  let inQuery = false;
   for (let depth = 0; depth < 6 && error instanceof Error; depth++) {
+    if (error instanceof DrizzleQueryError) inQuery = true;
     const code = (error as { code?: string }).code;
     if (code === STATEMENT_TIMEOUT_CODE || code === "PROTOCOL_CONNECTION_LOST") return true;
+    if (inQuery && code && CONNECTION_FAILURE_CODES.has(code)) return true;
     error = error.cause;
   }
   return false;

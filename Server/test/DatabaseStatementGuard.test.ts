@@ -2,6 +2,7 @@ import { once } from "node:events";
 import type { AddressInfo, Server as NetServer } from "node:net";
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { drizzle } from "drizzle-orm/mysql2";
 import { createServer, type Connection } from "mysql2";
 import { createPool } from "mysql2/promise";
@@ -216,6 +217,35 @@ describe("语句守卫：非事务语句", () => {
     expect(isDatabaseUnavailable(Object.assign(new Error("network"), { code: "ETIMEDOUT" }))).toBe(
       false
     );
+  });
+
+  it("仅有数据库来源的网络故障映射临时不可用，约束冲突和其它网络超时不误判", () => {
+    const queryError = (cause: Error) => new DrizzleQueryError("select ?", ["value"], cause);
+    for (const code of [
+      "ETIMEDOUT",
+      "ECONNRESET",
+      "ECONNREFUSED",
+      "EPIPE",
+      "PROTOCOL_SEQUENCE_TIMEOUT",
+    ]) {
+      const transport = Object.assign(new Error("timeout"), { code });
+      expect(isDatabaseUnavailable(new Error("network", { cause: transport }))).toBe(false);
+      expect(isDatabaseUnavailable(new Error("context", { cause: queryError(transport) }))).toBe(
+        true
+      );
+    }
+    expect(
+      isDatabaseUnavailable(
+        queryError(Object.assign(new Error("constraint"), { code: "ER_DUP_ENTRY" }))
+      )
+    ).toBe(false);
+    expect(
+      isDatabaseUnavailable(
+        queryError(
+          Object.assign(new Error("auth"), { code: "ER_ACCESS_DENIED_ERROR", fatal: true })
+        )
+      )
+    ).toBe(false);
   });
 
   it("只读语句只重试一次：两次都断链就把第二次的失败交给调用方", async () => {
