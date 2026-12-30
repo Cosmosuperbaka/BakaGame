@@ -1,6 +1,7 @@
 // ==================== 赛事应用服务 ====================
 // 规则在 domain/CEETournament*，内存、时钟与推送在 CEETournamentEngine；这里只管连接、身份与命令。
 import { randomInt } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { ConnectionRecord } from "../../shared/Index";
 import type { ClientEnvelope } from "../../shared/Protocol";
 import {
@@ -417,13 +418,23 @@ export class CEETournamentService {
     },
     "cee.tournament.member": async (watch, { tournamentId, qqNumber, ...change }) => {
       const runtime = await this.managed(watch, tournamentId);
+      const before = runtime.record.members;
       const accounts = qqNumber === null ? null : await this.accounts.findByQqNumbers([qqNumber]);
       const rebind =
         qqNumber === null ? null : { qqNumber, accountId: accounts!.get(qqNumber) ?? null };
       return this.commitManaged(
         watch,
         runtime,
-        keepingSelf(watch, (record) => changeCEETournamentMember(record, change, rebind))
+        keepingSelf(watch, (record) => {
+          // 改绑会整行保存。查号期间只看这个人的内容，改队伍时没变的人也会重建。
+          if (rebind && record.members !== before) {
+            const current = record.members.find((row) => row.id === change.memberId);
+            const previous = before.find((row) => row.id === change.memberId);
+            if (current && !isDeepStrictEqual(current, previous))
+              throw new AppError("TOURNAMENT_CHANGED", "这名成员刚在别处改过，请核对后重新保存");
+          }
+          return changeCEETournamentMember(record, change, rebind);
+        })
       );
     },
     "cee.tournament.memberRemove": (watch, { tournamentId, memberId }) =>

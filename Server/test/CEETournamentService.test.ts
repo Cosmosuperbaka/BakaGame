@@ -18,7 +18,12 @@ import {
   SITE_ADMIN,
   type ArenaClient,
 } from "./support/CEETournamentArena";
-import { HOUR, tournamentInfo, tournamentRecord } from "./support/CEETournamentRecords";
+import {
+  HOUR,
+  tournamentInfo,
+  tournamentRecord,
+  withPlayers,
+} from "./support/CEETournamentRecords";
 import { seedsOf, stageOf } from "./support/CEETournamentSimulator";
 
 let arena: CEETournamentArena;
@@ -784,6 +789,96 @@ describe("赛事服务：权限", () => {
       expect(memberOf(owner, manager)!.staff).toEqual(["referee"]);
       expect(memberOf(owner, "新人")).toBeUndefined();
     });
+
+  /** 站点管理员正在给选手 a 改绑账号，查询返回前主办方还可以改名单。 */
+  async function pendingRebind() {
+    const querying = Promise.withResolvers<void>();
+    const lookup = Promise.withResolvers<ReadonlyMap<string, string>>();
+    arena = new CEETournamentArena({
+      accounts: {
+        identify: async (name) => ({
+          name,
+          builder: false,
+          admin: name === SITE_ADMIN,
+          qqNumber: null,
+        }),
+        findByQqNumbers: () => {
+          querying.resolve();
+          return lookup.promise;
+        },
+      },
+    });
+    const record = withPlayers(tournamentRecord(), ["a", "b"]);
+    arena.plant(record);
+    const owner = arena.client(record.ownerAccountId);
+    const target = { tournamentId: record.id };
+    await owner.send("cee.tournament.open", target);
+    const member = {
+      ...target,
+      memberId: "a",
+      label: "a",
+      staff: [],
+      player: "approved" as const,
+      teamId: null,
+      qqNumber: null,
+    };
+    const pending = arena.client(SITE_ADMIN).code("cee.tournament.member", {
+      ...member,
+      qqNumber: "10003",
+    });
+    await querying.promise;
+    const finish = () => {
+      lookup.resolve(new Map([["10003", "新账号"]]));
+      return pending;
+    };
+    return { owner, target, member, finish };
+  }
+
+  for (const [field, patch] of Object.entries({
+    职务: { staff: asStaff("referee").staff },
+    姓名: { label: "新名字" },
+    审批: { player: "rejected" as const },
+  }))
+    test(`查改绑账号期间同一成员的${field}已变，旧请求不能覆盖或换人`, async () => {
+      const { owner, target, member, finish } = await pendingRebind();
+      await owner.send("cee.tournament.member", { ...member, ...patch });
+      const saved = owner.tournament!.members.find(({ id }) => id === member.memberId)!;
+      expect(saved).toMatchObject(patch);
+      const code = await finish();
+      const after = owner.tournament!.members.find(({ id }) => id === member.memberId);
+      expect({ code, after }).toEqual({ code: "TOURNAMENT_CHANGED", after: saved });
+      const newcomer = arena.client("新账号");
+      await newcomer.send("cee.tournament.open", target);
+      expect(newcomer.self!.member).toBeNull();
+    });
+
+  test("查改绑账号期间该成员已移除，仍提示名单里没有这个人", async () => {
+    const { owner, target, member, finish } = await pendingRebind();
+    await owner.send("cee.tournament.memberRemove", { ...target, memberId: member.memberId });
+    expect(await finish()).toBe("MEMBER_NOT_FOUND");
+    expect(memberOf(owner, member.label)).toBeUndefined();
+  });
+
+  test("查改绑账号期间只改了另一名成员，改绑照常生效，两边都保留", async () => {
+    const { owner, target, member, finish } = await pendingRebind();
+    await owner.send("cee.tournament.member", { ...member, memberId: "b", label: "乙" });
+    expect(await finish()).toBeNull();
+    expect(memberOf(owner, "乙")!.id).toBe("b");
+    const newcomer = arena.client("新账号");
+    await newcomer.send("cee.tournament.open", target);
+    expect(newcomer.self!.member).toMatchObject({ id: member.memberId, label: member.label });
+  });
+
+  test("查改绑账号期间新增队伍，名单重新生成但该成员没变，仍能改绑", async () => {
+    const { owner, target, finish } = await pendingRebind();
+    await owner.send("cee.tournament.teams", {
+      ...target,
+      revision: owner.tournament!.revision,
+      teams: [{ id: null, name: "蓝队" }],
+    });
+    expect(await finish()).toBeNull();
+    expect(owner.tournament!.teams).toMatchObject([{ name: "蓝队" }]);
+  });
 
   test("管理员撤不掉自己的身份，也不能把自己移出名单；换别的管理员来就行", async () => {
     const { owner, target, admin, site } = await staffed();
