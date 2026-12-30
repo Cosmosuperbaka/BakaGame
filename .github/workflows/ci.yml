@@ -596,6 +596,7 @@ jobs:
     needs: [changes]
     outputs:
       release_apk: ${{ steps.release_apk.outcome == 'success' }}
+      version_manifest: ${{ steps.client_assets.outputs.manifest }}
     timeout-minutes: 30
     if: ${{ needs.changes.outputs.android == 'true' && needs.changes.outputs.checks_only != 'true' }}
     # step 级 if 读不到 secrets 上下文（GitHub 只给 env/github/needs/vars/inputs…），
@@ -647,12 +648,17 @@ jobs:
       # 这份产物会被打进 APK 与热更新资源包，是真正上线的那份，所以由它把 source map 传给 Sentry；
       # 凭据缺任一项时构建照常、只是不产出也不上传 map（见 Client/scripts/vite-plugins/SentrySourcemaps.ts）。
       - name: Build client assets
+        id: client_assets
         env:
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
-        run: pnpm --filter client build
+        run: |
+          set -euo pipefail
+          pnpm --filter client build
+          manifest=$(jq -ce '{version,commit}' Client/dist/version.json)
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
 
       # Capacitor 7 的 capacitor-android 模块自己声明 source/target 21，
       # 用 JDK 17 跑 Gradle 会直接报 "invalid source release: 21"。
@@ -800,6 +806,8 @@ jobs:
     name: Publish Client Installers
     runs-on: ubuntu-latest
     needs: [desktop, android]
+    outputs:
+      web_result: ${{ steps.web_bundle.outputs.result }}
     timeout-minutes: 15
     # 发布按平台**分别**判定。桌面壳不内嵌前端产物（路径过滤只含 Desktop/**），而安卓壳内嵌
     # Client 构建产物：一次纯前端改动里 desktop 是 skipped、android 却已构建并签名了新 APK。
@@ -966,6 +974,7 @@ jobs:
           path: inbound/web
 
       - name: Publish hot-update web bundle
+        id: web_bundle
         if: env.HAS_R2 == 'true' && needs.android.result == 'success'
         run: |
           set -euo pipefail
@@ -975,7 +984,49 @@ jobs:
             echo "::error::热更新包产物不完整（缺清单或 zip）"
             exit 1
           }
-          node scripts/PublishInstaller.mjs publish-web "$manifest" "$bundle"
+          outcome=$(node scripts/PublishInstaller.mjs publish-web "$manifest" "$bundle")
+          case "$outcome" in
+            published|complete|stale) echo "result=$outcome" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::热更新发布结果无效"; exit 1 ;;
+          esac
+
+  # 站点也会独立上线。即使壳发布未跑，也可以由站点清单确认本次修订。
+  record-client-deploy:
+    name: Record Client Deployment
+    needs: [android, client-publish]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.publish_macos)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout deployment recorder
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Client/package.json
+            /Client/scripts/RecordDeployment.ts
+            /Client/src/lib/ReleaseName.ts
+            /Client/src/data/pages/Shared.ts
+            /Server/package.json
+            /Server/src/shared/ClientUserAgent.ts
+            /Server/src/shared/SitePages.ts
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Record confirmed client deployment
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          CLIENT_BUILD_MANIFEST: ${{ needs.android.outputs.version_manifest }}
+          WEB_PUBLISH_RESULT: ${{ needs.client-publish.outputs.web_result }}
+        run: node Client/scripts/RecordDeployment.ts
 
   # macOS 桌面壳发布，分三步：先判定这个版本要不要发，再在 macOS 上打通用包，最后传对象存储。
   # 触发与 Windows 一致（main 上壳目录有改动时），另有 workflow_dispatch 的 publish_macos 入口补发当前版本。

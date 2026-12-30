@@ -8,8 +8,7 @@
  * 符号化靠插件注入的 debug ID，不依赖 release 名对齐；release 名仍按运行时同一口径
  * （`V<版本>（<7 位提交>）`）创建，问题页才能按版本归并。
  *
- * 会上线的构建另给这个 release 记一次生产部署，并尽力关联提交，报错才能跳到对应的版本与改动。
- * 这两步失败只记日志、不影响构建与 map 上传。
+ * 构建期只关联提交。生产部署另由发布作业回读线上清单后登记。
  */
 import fs from "node:fs";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
@@ -37,15 +36,14 @@ export const sentryReleaseName = (changelogPath: string, revision: string): stri
 };
 
 /**
- * 这次构建的产物会不会上线：托管平台只构建主分支；持续集成里只有主分支的构建会被打进安装包与
- * 热更新包发布。别的分支带着凭据构建时照常上传 map，但不能记成一次生产部署。
+ * 托管平台只构建主分支。持续集成在其它分支带着凭据构建时照常上传 map，不关联主线提交。
  */
-export const isProductionBuild = (env: SentrySourcemapEnv): boolean =>
+export const shouldLinkCommits = (env: SentrySourcemapEnv): boolean =>
   !env.GITHUB_REF || env.GITHUB_REF === "refs/heads/main";
 
 /**
  * 托管平台通常只检出 HEAD，用完整提交号让 Sentry 通过 GitHub 集成关联变更。
- * 保留插件默认的失败隔离标志，关联不可用时仍能完成 release 和生产部署记录。
+ * 关联不可用时仍能完成 release 和 map 上传。
  */
 export const sentryReleaseOptions = (
   release: string | undefined,
@@ -53,9 +51,8 @@ export const sentryReleaseOptions = (
   revision: string
 ) => {
   if (!release) return { create: false };
-  const production = isProductionBuild(env);
   const setCommits =
-    production && /^[0-9a-f]{40}$/i.test(revision)
+    shouldLinkCommits(env) && /^[0-9a-f]{40}$/i.test(revision)
       ? {
           repo: new URL(REPOSITORY_URL).pathname.slice(1),
           commit: revision,
@@ -66,7 +63,6 @@ export const sentryReleaseOptions = (
     name: release,
     inject: false,
     setCommits,
-    ...(production ? { deploy: { env: "production" } } : {}),
   };
 };
 

@@ -1,7 +1,7 @@
 import path from "path";
 import { describe, expect, it } from "vitest";
 import {
-  isProductionBuild,
+  shouldLinkCommits,
   sentryReleaseName,
   sentryReleaseOptions,
   sentrySourcemapsPlugin,
@@ -28,16 +28,15 @@ describe("Sentry source map 上传开关", () => {
     expect(sentryReleaseName(CHANGELOG, "")).toBeUndefined();
   });
 
-  it("会上线的构建记一次生产部署：托管平台与主分支算，别的分支不算", () => {
-    expect(isProductionBuild({})).toBe(true);
-    expect(isProductionBuild({ GITHUB_REF: "refs/heads/main" })).toBe(true);
-    expect(isProductionBuild({ GITHUB_REF: "refs/heads/feature" })).toBe(false);
-    expect(isProductionBuild({ GITHUB_REF: "refs/pull/1/merge" })).toBe(false);
+  it("托管平台与主分支关联提交，任何构建都不能预先登记生产部署", () => {
+    expect(shouldLinkCommits({})).toBe(true);
+    expect(shouldLinkCommits({ GITHUB_REF: "refs/heads/main" })).toBe(true);
+    expect(shouldLinkCommits({ GITHUB_REF: "refs/heads/feature" })).toBe(false);
+    expect(shouldLinkCommits({ GITHUB_REF: "refs/pull/1/merge" })).toBe(false);
 
     expect(sentryReleaseOptions("V1.0.0（0123456）", {}, HEAD)).toEqual({
       name: "V1.0.0（0123456）",
       inject: false,
-      deploy: { env: "production" },
       setCommits: { repo: "Cosmosuperbaka/BakaGame", commit: HEAD, shouldNotThrowOnFailure: true },
     });
     expect(
@@ -53,8 +52,10 @@ describe("Sentry source map 上传开关", () => {
     const release = "V1.0.0（0123456）";
     expect(sentryReleaseOptions(release, { GITHUB_REF: "refs/heads/main" }, HEAD)).toMatchObject({
       setCommits: { commit: HEAD, shouldNotThrowOnFailure: true },
-      deploy: { env: "production" },
     });
+    expect(
+      sentryReleaseOptions(release, { GITHUB_REF: "refs/heads/main" }, HEAD)
+    ).not.toHaveProperty("deploy");
     expect(sentryReleaseOptions(release, { GITHUB_REF: "refs/pull/1/merge" }, HEAD)).toMatchObject({
       setCommits: false,
     });

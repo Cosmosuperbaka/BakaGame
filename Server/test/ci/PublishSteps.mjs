@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readRepoFile, stepsOf } from "./support/Workflow.mjs";
+import { conditionOf, evaluate, job, readRepoFile, stepsOf } from "./support/Workflow.mjs";
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -324,6 +324,45 @@ test("热更新由同一发布脚本按提交历史判定，工作流不再直�
   assert.equal(checkout.with["fetch-depth"], 0);
   assert.match(run, /PublishInstaller\.mjs publish-web "\$manifest" "\$bundle"/);
   assert.doesNotMatch(run, /\bs3 cp\b/);
+});
+
+test("客户端部署登记只在主线发布后运行，使用同批构建清单与发布回执", () => {
+  const id = "record-client-deploy";
+  const record = job(id);
+  assert.deepEqual(record.needs, ["android", "client-publish"]);
+  assert.equal(record["continue-on-error"], true);
+  for (const [event, ref, onlyMac, cancelled, allowed] of [
+    ["push", "refs/heads/main", false, false, true],
+    ["workflow_dispatch", "refs/heads/main", false, false, true],
+    ["workflow_dispatch", "refs/heads/main", true, false, false],
+    ["push", "refs/heads/main", false, true, false],
+    ["push", "refs/heads/other", false, false, false],
+    ["pull_request", "refs/heads/main", false, false, false],
+  ])
+    assert.equal(
+      evaluate(conditionOf(record).replace("cancelled()", String(cancelled)), {
+        "github.ref": ref,
+        "github.event_name": event,
+        "inputs.publish_macos": onlyMac,
+      }),
+      allowed
+    );
+  const assets = stepOf("android", "Build client assets");
+  const publish = stepOf("client-publish", "Publish hot-update web bundle");
+  const step = stepOf(id, "Record confirmed client deployment");
+  assert.match(assets.run, /Client\/dist\/version\.json/);
+  assert.match(publish.run, /published\|complete\|stale/);
+  assert.equal(
+    job("android").outputs.version_manifest,
+    "${{ steps." + assets.id + ".outputs.manifest }}"
+  );
+  assert.equal(
+    job("client-publish").outputs.web_result,
+    "${{ steps." + publish.id + ".outputs.result }}"
+  );
+  assert.equal(step.env.CLIENT_BUILD_MANIFEST, "${{ needs.android.outputs.version_manifest }}");
+  assert.equal(step.env.WEB_PUBLISH_RESULT, "${{ needs.client-publish.outputs.web_result }}");
+  assert.equal(step.run, "node Client/scripts/RecordDeployment.ts");
 });
 
 test("macOS 构建计划与发布共用完整批次判据", () => {
