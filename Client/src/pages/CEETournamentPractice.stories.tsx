@@ -178,6 +178,7 @@ export const 练习房双身份与聊天: Story = {
     const base = matchScene("referee");
     return practiceMatchScene("referee", {
       manage: true,
+      switchRole: true,
       patch: {
         duties: ["referee", "director"],
         chat: {
@@ -210,7 +211,9 @@ export const 练习房双身份与聊天: Story = {
   }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("switch", { name: "仅当导播" })).toBeInTheDocument();
+    const roleToggle = await canvas.findByRole("switch", { name: "仅当导播" });
+    await expect(roleToggle).toBeEnabled();
+    await expect(roleToggle).not.toBeChecked();
     const chatToggle = await canvas.findByRole("button", { name: /^对局聊天/ });
     await expect(chatToggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(chatToggle);
