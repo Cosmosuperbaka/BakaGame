@@ -43,7 +43,7 @@
     "fast-json-patch": "^3.1.2",
     "lru-cache": "^11.5.3",
     "meilisearch": "0.63.0",
-    "mysql2": "3.24.6",
+    "mysql2": "3.27.0",
     "nodemailer": "10.6.1",
     "p-queue": "^10.0.0",
     "qqmusic-api-enhanced": "^1.0.11",
@@ -68,7 +68,8 @@
   "//overrides": "生产容器里的 npm 只读这份覆写（npm 口径），由根 pnpm-workspace.yaml 的 overrides 逐条翻译而来；改覆写时两边一起改，不一致时 Server/test/ci 与 ExportNpmLock 都会报错并给出应有内容。",
   "overrides": {
     "follow-redirects": ">=1.16.2",
-    "node-forge": ">=1.4.3",
+    "node-forge": ">=1.5.0 <2",
+    "ws": ">=8.23.1 <9",
     "body-parser@<1.20.9": ">=1.20.9 <2",
     "body-parser@>=2.0.0 <2.4.0": ">=2.4.0 <3",
     "undici@>=8.0.0 <8.12.2": ">=8.12.2 <9",
