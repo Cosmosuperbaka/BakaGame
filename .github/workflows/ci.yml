@@ -247,7 +247,7 @@ jobs:
       - name: Run server coverage and export the npm-compatible runtime lock
         run: |
           set -euo pipefail
-          node Server/scripts/ExportNpmLock.mjs --out Server/build/server-npm-lock.json & lock=$!
+          node Server/scripts/ExportNpmLock.mjs --out Server/build/server-npm-lock.json --verify-install & lock=$!
           status=0
           pnpm --filter server test:coverage || status=$?
           wait "$lock" || status=$?
@@ -1460,7 +1460,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.4
 
       - name: Verify Bun matches the workspace pin
         run: |

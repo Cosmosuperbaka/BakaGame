@@ -18,10 +18,9 @@
  *
  * 本脚本**不**假装能替 pnpm-lock 做传递依赖的翻译：产物里传递依赖由 npm 解析，
  * 与 pnpm 的 `.pnpm/` 布局不可能逐字节相同。它保证的是「直接依赖不再浮动」+「有一枚可复现的锁」。
- * 不自写转换器是有意的：pnpm 的锁没有 integrity 字段可用，硬拼出来的 npm 锁会在 `npm ci` 时
- * 因缺 resolved/integrity 而失败，或更糟——静默装成别的东西。
+ * 运行器是例外：容器也依赖它启动，所以把工作区精确版本纳入生产锁，额外对照两枚锁的包摘要。
  *
- * 用法：node Server/scripts/ExportNpmLock.mjs [--out <path>] [--quiet]
+ * 用法：node Server/scripts/ExportNpmLock.mjs [--out <path>] [--verify-install] [--quiet]
  * 退出码：0 成功；1 输入不合口径（未知 specifier 形态、解析不到已安装版本、产物校验不过）。
  */
 
@@ -29,6 +28,7 @@ import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -42,6 +42,8 @@ import { isDeepStrictEqual } from "node:util";
 
 import semver from "semver";
 import { parse as parseYaml } from "yaml";
+
+import { stage } from "./StageNpmLock.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const serverRoot = resolve(here, "..");
@@ -153,6 +155,7 @@ const manifestOf = (serverManifest, rootManifest) => {
   const dependencies = {};
   for (const [name, specifier] of Object.entries(serverManifest.dependencies ?? {}))
     dependencies[name] = pin(name, specifier);
+  dependencies.bun = pin("bun", serverManifest.devDependencies.bun);
   const overrides = serverManifest.overrides ?? {};
   return {
     name: "bakagame-server-runtime",
@@ -166,6 +169,24 @@ const manifestOf = (serverManifest, rootManifest) => {
   };
 };
 
+/** 只允许 CI 工作区锁定的运行器和原生平台包，不调用包装包的安装脚本。 */
+export function checkBunPackages(lock, workspaceLock, version) {
+  const owner = lock.packages["node_modules/bun"];
+  const platforms = Object.keys(owner?.optionalDependencies ?? {});
+  if (!platforms.includes("@oven/bun-linux-x64")) fail("Bun 锁缺少 Linux 平台包");
+  for (const name of ["bun", ...platforms]) {
+    const entry = lock.packages[`node_modules/${name}`];
+    const expected = workspaceLock.packages?.[`${name}@${version}`]?.resolution?.integrity;
+    if (
+      !expected ||
+      entry?.version !== version ||
+      entry.integrity !== expected ||
+      (name !== "bun" && owner.optionalDependencies[name] !== version)
+    )
+      fail(`运行器包 ${name} 与工作区锁不一致`);
+  }
+}
+
 /**
  * npm 的调用方式。
  * Windows 上 `npm` 是 `npm.cmd` 垫片，不经 shell 就 spawn 不到它；
@@ -174,9 +195,10 @@ const manifestOf = (serverManifest, rootManifest) => {
  * 退回 shell 时只拼常量旗标、不拼任何路径（工作目录走 cwd），所以没有注入面，
  * 也不会踩 Node 的「args + shell」弃用警告。
  */
-const NPM_ARGS = ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"];
+const NPM_FLAGS = ["--ignore-scripts", "--no-audit", "--no-fund"];
 
-const npmRun = (work, quiet) => {
+const npmRun = (work, quiet, install = false) => {
+  const args = install ? ["ci", ...NPM_FLAGS] : ["install", "--package-lock-only", ...NPM_FLAGS];
   const options = {
     cwd: work,
     stdio: quiet ? "ignore" : "inherit",
@@ -185,10 +207,37 @@ const npmRun = (work, quiet) => {
   };
   const cli = process.env.npm_execpath;
   if (cli && basename(cli) === "npm-cli.js" && existsSync(cli))
-    return execFileSync(process.execPath, [cli, ...NPM_ARGS], options);
+    return execFileSync(process.execPath, [cli, ...args], options);
   if (process.platform === "win32")
-    return execFileSync(`npm ${NPM_ARGS.join(" ")}`, [], { ...options, shell: true });
-  return execFileSync("npm", NPM_ARGS, options);
+    return execFileSync(`npm ${args.join(" ")}`, [], { ...options, shell: true });
+  return execFileSync("npm", args, options);
+};
+
+/** 用同一把锁和部署脚本实装一次，避免把缺原生包或启动不了的锁交给发布。 */
+const verifyInstall = (work, quiet, version, lockText) => {
+  const { pins } = stage(lockText, undefined, version);
+  npmRun(work, quiet, true);
+  if (readFileSync(join(work, "package-lock.json"), "utf8") !== lockText)
+    fail("npm ci 改写了运行时锁");
+  const modules = join(work, "node_modules");
+  const options = {
+    cwd: work,
+    stdio: ["pipe", quiet ? "ignore" : "inherit", "inherit"],
+    timeout: 30_000,
+  };
+  execFileSync(process.execPath, ["--input-type=module", "-", version], {
+    ...options,
+    input: readFileSync(join(here, "LinkLockedBun.mjs")),
+  });
+  const entry = join(modules, ".bin", "bun");
+  // Windows 创建进程要求 .exe，仍然执行刚才生成的同一个文件。
+  const executable = process.platform === "win32" ? `${entry}.exe` : entry;
+  if (executable !== entry) linkSync(entry, executable);
+  execFileSync(executable, ["--no-env-file", "-"], {
+    ...options,
+    env: { NPM_MODULES: modules, NPM_BUN_VERSION: version, NPM_PINS: pins },
+    input: readFileSync(join(here, "NpmPinVerify.ts")),
+  });
 };
 
 const main = () => {
@@ -205,8 +254,8 @@ const main = () => {
   const drift = overridesDrift(serverManifest, workspace.overrides);
   if (drift) fail(drift);
   const manifest = manifestOf(serverManifest, rootManifest);
-  const declared = Object.keys(serverManifest.dependencies ?? {});
-  if (declared.length === 0) fail("Server/package.json 里没有 dependencies，产物没有意义");
+  const declared = Object.keys(manifest.dependencies);
+  if (declared.length === 1) fail("Server/package.json 里没有 dependencies，产物没有意义");
 
   const work = mkdtempSync(join(tmpdir(), "bakagame-npm-lock-"));
   try {
@@ -214,10 +263,16 @@ const main = () => {
     // 安装行为必须与生产一致：Server/.npmrc 里那条 legacy-peer-deps 就是为了让容器装得动。
     copyFileSync(join(serverRoot, ".npmrc"), join(work, ".npmrc"));
     npmRun(work, quiet);
-    const lock = JSON.parse(readFileSync(join(work, "package-lock.json"), "utf8"));
+    const lockText = readFileSync(join(work, "package-lock.json"), "utf8");
+    const lock = JSON.parse(lockText);
     if (lock.lockfileVersion !== 3)
       fail(`产物 lockfileVersion=${lock.lockfileVersion}，npm ci 需要 3`);
     const roots = lock.packages?.[""]?.dependencies ?? {};
+    checkBunPackages(
+      lock,
+      parseYaml(readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8")),
+      manifest.dependencies.bun
+    );
     const mismatched = declared.filter((name) => roots[name] !== manifest.dependencies[name]);
     if (mismatched.length > 0)
       fail(
@@ -227,8 +282,10 @@ const main = () => {
       if (name === "" || typeof entry !== "object") continue;
       if (!entry.resolved) fail(`产物里 ${name} 缺 resolved，npm ci 会拒绝这样的锁`);
     }
+    if (argv.includes("--verify-install"))
+      verifyInstall(work, quiet, manifest.dependencies.bun, lockText);
     mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, `${JSON.stringify(lock, null, 2)}\n`, "utf8");
+    writeFileSync(out, lockText, "utf8");
     console.log(
       `ExportNpmLock: 直接依赖 ${declared.length} 枚已钉死，锁含 ${Object.keys(lock.packages ?? {}).length - 1} 个包 → ${out}`
     );

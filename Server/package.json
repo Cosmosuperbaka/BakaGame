@@ -54,8 +54,8 @@
   "devDependencies": {
     "@elysiajs/openapi": "1.4.17",
     "@types/nodemailer": "8.0.2",
-    "bun": "1.4.2",
-    "bun-types": "^1.4.2",
+    "bun": "1.4.4",
+    "bun-types": "1.4.4",
     "drizzle-kit": "0.31.11",
     "eslint-plugin-check-file": "3.3.2",
     "eslint-plugin-sonarjs": "4.2.3",

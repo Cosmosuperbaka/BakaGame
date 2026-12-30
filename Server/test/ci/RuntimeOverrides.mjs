@@ -2,8 +2,53 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "yaml";
 
-import { overridesDrift, overridesOf, pin } from "../../scripts/ExportNpmLock.mjs";
+import {
+  checkBunPackages,
+  manifestOf,
+  overridesDrift,
+  overridesOf,
+  pin,
+} from "../../scripts/ExportNpmLock.mjs";
 import { readRepoFile } from "./support/Workflow.mjs";
+
+test("生产锁包含工作区实际运行的 Bun，不连带引入开发工具", () => {
+  const server = JSON.parse(readRepoFile("Server", "package.json"));
+  const runtime = manifestOf(server, JSON.parse(readRepoFile("package.json")));
+  assert.equal(runtime.dependencies.bun, server.devDependencies.bun);
+  assert.deepEqual(
+    Object.keys(runtime.dependencies).sort(),
+    [...Object.keys(server.dependencies), "bun"].sort()
+  );
+});
+
+test("包装包和原生运行器都要与工作区的版本和摘要一致", () => {
+  const cpu = "@oven/bun-linux-x64";
+  const version = "1.2.3";
+  const workspace = {
+    packages: {
+      [`bun@${version}`]: { resolution: { integrity: "wrapper" } },
+      [`${cpu}@${version}`]: { resolution: { integrity: "runtime" } },
+    },
+  };
+  const wrapper = { version, integrity: "wrapper", optionalDependencies: { [cpu]: version } };
+  const native = { version, integrity: "runtime" };
+  const check = (owner, platform) =>
+    checkBunPackages(
+      { packages: { "node_modules/bun": owner, [`node_modules/${cpu}`]: platform } },
+      workspace,
+      version
+    );
+  check(wrapper, native);
+  assert.throws(() => check({ ...wrapper, optionalDependencies: {} }, native), /平台包/);
+  assert.throws(() => check({ ...wrapper, integrity: "changed" }, native), /不一致/);
+  assert.throws(
+    () => check({ ...wrapper, optionalDependencies: { [cpu]: "*" } }, native),
+    /不一致/
+  );
+  assert.throws(() => check(wrapper, { ...native, integrity: "changed" }), /不一致/);
+  assert.throws(() => check(wrapper, { ...native, version: "1.2.2" }), /不一致/);
+  assert.throws(() => check(wrapper, undefined), /不一致/);
+});
 
 test("运行时锁按完整声明范围核对实装版本，包括零主版本、下界、预发布与别名", () => {
   for (const [range, resolved] of [

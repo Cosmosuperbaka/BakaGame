@@ -52,7 +52,7 @@ const marker = (dir: string): string | null =>
 
 const TARGET_BUN = "1.2.3";
 const OTHER_BUN = "1.2.2";
-/** 获验修订的 Server/package.json：运行器单独核验，不进入运行时 npm 锁。 */
+/** 获验修订的 Server/package.json：是否已有运行器随锁分发由场景决定。 */
 const TARGET_MANIFEST = `${JSON.stringify({
   name: "server",
   devDependencies: { bun: TARGET_BUN },
@@ -62,6 +62,27 @@ const TARGET_MANIFEST = `${JSON.stringify({
 
 const OLD_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}},"node_modules/transitive":{"version":"1.0.0"}}}\n`;
 const NEW_LOCK = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"elysia":"1.4.30"}},"node_modules/transitive":{"version":"1.0.1"}}}\n`;
+const cpu = process.arch === "arm64" ? "aarch64" : process.arch;
+const platform = process.platform === "win32" ? "windows" : process.platform;
+const platformPackage = `@oven/bun-${platform}-${cpu}`;
+const platforms =
+  platform === "linux" ? [platformPackage, `${platformPackage}-musl`] : [platformPackage];
+const lockedRuntime = JSON.stringify({
+  lockfileVersion: 3,
+  packages: {
+    "": { dependencies: { elysia: "1.4.30", bun: TARGET_BUN } },
+    "node_modules/bun": {
+      version: TARGET_BUN,
+      optionalDependencies: Object.fromEntries(platforms.map((name) => [name, TARGET_BUN])),
+    },
+    ...Object.fromEntries(
+      platforms.map((name) => [
+        `node_modules/${name}`,
+        { version: TARGET_BUN, integrity: "fixture" },
+      ])
+    ),
+  },
+});
 
 interface Scenario {
   /** 发布开始时容器是否在运行。 */
@@ -87,6 +108,7 @@ interface Scenario {
   previousTree?: "new" | "old";
   /** 各棵树真正执行的版本，独立于依赖摘要。 */
   currentBun?: string;
+  lockedBun?: "ok" | "missing";
   previousBun?: string;
   preparedBunDrift?: boolean;
   restartBunDrift?: boolean;
@@ -113,6 +135,7 @@ case "$1" in
     case "$2" in
       *:Server/src/infrastructure/db/CEETournamentFormat.version) cat "$FLOW_STATE/format-\${2%%:*}" ;;
       *:Server/package.json) cat "$FLOW_STATE/target-package.json" ;;
+      *:Server/scripts/LinkLockedBun.mjs) cat "$FLOW_STATE/LinkLockedBun.mjs" ;;
       *:Server/.npmrc) echo "legacy-peer-deps=true" ;;
       *) echo "假 git 不认识的 show：$2" >&2; exit 95 ;;
     esac
@@ -223,6 +246,9 @@ case "$1" in
             [ "$(<"$FLOW_STATE/install")" = ok ] || exit 1
             mkdir -p "$(map "$workdir")/node_modules/.bin"
             echo new > "$(map "$workdir")/node_modules/.flow-version"
+            if [ -d "$FLOW_STATE/npm-packages" ]; then
+              cp -R "$FLOW_STATE/npm-packages/." "$(map "$workdir")/node_modules/"
+            fi
             ;;
           *) echo "假 docker 不认识的 npm 子命令：$2" >&2; exit 96 ;;
         esac
@@ -389,6 +415,22 @@ const seedDeployment = (scenario: Scenario) => {
   writeFileSync(`${state}/install`, `${scenario.prepare?.install ?? "ok"}\n`);
   writeFileSync(`${state}/smoke`, `${scenario.prepare?.smoke ?? "ok"}\n`);
   writeFileSync(`${state}/target-package.json`, TARGET_MANIFEST);
+  if (scenario.lockedBun) {
+    writeFileSync(
+      `${state}/LinkLockedBun.mjs`,
+      readFileSync(path.join(import.meta.dir, "LinkLockedBun.mjs"))
+    );
+    const nm = `${state}/npm-packages`;
+    mkdirSync(`${nm}/bun`, { recursive: true });
+    writeFileSync(`${nm}/bun/.flow-bun`, TARGET_BUN);
+    if (scenario.lockedBun === "ok")
+      for (const name of platforms) {
+        const dir = `${nm}/${name}`;
+        mkdirSync(`${dir}/bin`, { recursive: true });
+        writeFileSync(`${dir}/package.json`, JSON.stringify({ version: TARGET_BUN }));
+        writeFileSync(`${dir}/bin/${platform === "windows" ? "bun.exe" : "bun"}`, "new runtime");
+      }
+  }
   const modules = seedRuntimeTrees(repo, scenario);
   for (const [name, body] of Object.entries(STUBS)) {
     writeFileSync(`${bin}/${name}`, body);
@@ -397,8 +439,10 @@ const seedDeployment = (scenario: Scenario) => {
   return { root, repo, state, bin, modules };
 };
 
-const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
+const runDeploy = async (scenario: Scenario, dependencies = "elysia@1.4.30") => {
   const { root, repo, state, bin, modules } = seedDeployment(scenario);
+  const targetLock = scenario.lockedBun ? lockedRuntime : NEW_LOCK;
+  const pins = scenario.lockedBun ? `${dependencies},bun@${TARGET_BUN}` : dependencies;
   const baseEnv = {
     ...isolatedEnvironment(process.env, 1, root, "deploy-flow"),
     NPM_BUN_VERSION: TARGET_BUN,
@@ -417,10 +461,10 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     FLOW_REPO: repo,
   };
   // 锁的 sha 永远是获验那份的；「corrupt」上传的是别的内容，部署脚本要认出来。
-  const lockSha = scenario.lock ? createHash("sha256").update(NEW_LOCK).digest("hex") : "";
+  const lockSha = scenario.lock ? createHash("sha256").update(targetLock).digest("hex") : "";
   let uploadOutput = "";
   if (scenario.lock) {
-    const body = scenario.lock.uploaded === "verified" ? NEW_LOCK : `${NEW_LOCK} `;
+    const body = scenario.lock.uploaded === "verified" ? targetLock : `${targetLock} `;
     writeFileSync(
       `${root}/upload.sh`,
       (await stepScript("Upload the npm runtime lock")).replaceAll("/BakaGame", repo)
@@ -496,6 +540,7 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
     output: `${uploadOutput}${prepareOutput}${run.stdout}${run.stderr}`,
     installedDigest: read(`${modules}/.deploy-lock-sha256`),
     installedBun: read(`${modules}/bun/.flow-bun`),
+    runtimeEntry: read(`${modules}/.bin/bun`),
     prepareOutput,
     prepareCodes,
     calls: read(`${state}/calls`).split("\n").filter(Boolean),
@@ -740,15 +785,69 @@ describe.concurrent("部署脚本在沙箱里真正执行", () => {
   }, 120_000);
 });
 
-describe.concurrent("锁外 Bun 与获验修订一起验收", () => {
+describe.concurrent("Bun 与获验修订一起验收", () => {
   const base = {
     head: OLD_REV,
     lock: { uploaded: "verified", hadPrevious: true },
     prepare: { install: "ok" },
   } as const;
 
+  test("新运行器验收失败时，连同锁、代码和依赖一起恢复原先版本", async () => {
+    const run = await runDeploy({
+      ...base,
+      running: true,
+      probes: ["fail", "ok"],
+      pins: "bad",
+      currentBun: OTHER_BUN,
+      lockedBun: "ok",
+    });
+    expect(run.prepareCodes, run.prepareOutput).toEqual([0]);
+    expect(run.code).toBe(1);
+    expect(run.output).toContain("已自动回到上一修订并恢复服务");
+    expect(run.head).toBe(OLD_REV);
+    expect(run.installedBun).toBe(OTHER_BUN);
+    expect(run.runtimeEntry).toBe("fixture bun");
+    expect(run.lock).toBe(OLD_LOCK);
+    expect(run.tree).toEqual({ current: "old", previous: null, next: "new" });
+  }, 120_000);
+
   for (const running of [true, false]) {
     const state = running ? "运行" : "停机";
+    test(`${state}中由获验锁升级 Bun，保留上一棵树`, async () => {
+      const run = await runDeploy({
+        ...base,
+        running,
+        probes: ["ok"],
+        pins: "bad",
+        currentBun: OTHER_BUN,
+        lockedBun: "ok",
+      });
+      expect(run.prepareCodes, run.prepareOutput).toEqual([0]);
+      expect(run.code, run.output).toBe(0);
+      expect(run.installedBun).toBe(TARGET_BUN);
+      expect(run.runtimeEntry).toBe("new runtime");
+      expect(run.tree.previous).toBe("old");
+      expect(run.lock).toBe(lockedRuntime);
+      expect(
+        run.calls.some((call) => call.includes("npm ci") && call.includes("--ignore-scripts"))
+      ).toBe(true);
+    }, 120_000);
+
+    test(`${state}中获验锁的平台包缺失时不借旧 Bun、不启动或预告`, async () => {
+      const run = await runDeploy({
+        ...base,
+        running,
+        probes: [],
+        pins: "bad",
+        lockedBun: "missing",
+      });
+      expect(run.prepareCodes).toEqual([1]);
+      expect(run.code).toBe(1);
+      expect(run.runtimeEntry).toBe("fixture bun");
+      expect(run.head).toBe(OLD_REV);
+      expect(run.calls.some((call) => /notify|docker (start|restart)/.test(call))).toBe(false);
+    }, 120_000);
+
     test(`${state}中即使锁相同，Bun 不符也不得安装、预告或启动，并保留回退树`, async () => {
       const run = await runDeploy({
         ...base,
@@ -1201,8 +1300,10 @@ describe.concurrent("直接依赖有变化：部署前一步按获验锁备好�
       pins: "bad",
       lock: { uploaded: "corrupt", hadPrevious: true },
       prepare: { install: "ok" },
+      previousTree: "old",
     });
     expect(run.prepareCodes).toEqual([1]);
+    expect(run.tree.previous).toBe("old");
     expect(run.calls.some((line) => line.startsWith("docker exec npm ci"))).toBe(false);
     expect(run.code).toBe(1);
     expect(count(run.calls, "docker restart")).toBe(0);

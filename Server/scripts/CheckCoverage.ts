@@ -37,8 +37,10 @@ type CoverageMetric = keyof typeof thresholds;
 //
 // 2026-11-15 同口径重校：实测 functions 94.59% (5963/6304)、lines 96.33% (49363/51245)。
 // 这次留约 0.5pp 余量：本机与持续集成的操作系统不同，按平台分支的代码两边命中的行数略有出入。
+// 2026-12-30 按 1.4.4 重校：functions 95.71% (8295/8667)、lines 96.24% (66972/69586)。
+// 沿用跨平台余量，收紧函数门槛，保留原有行门槛。
 const thresholds = {
-  functions: 94,
+  functions: 95.2,
   lines: 95.8,
 };
 

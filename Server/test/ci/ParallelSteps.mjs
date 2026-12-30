@@ -14,7 +14,7 @@ const groups = [
     "server",
     "Run server coverage and export the npm-compatible runtime lock",
     [
-      "node Server/scripts/ExportNpmLock.mjs --out Server/build/server-npm-lock.json",
+      "node Server/scripts/ExportNpmLock.mjs --out Server/build/server-npm-lock.json --verify-install",
       "pnpm --filter server test:coverage",
     ],
   ],

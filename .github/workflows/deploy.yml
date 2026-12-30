@@ -203,7 +203,7 @@ jobs:
       # 生产容器重启不装依赖。直接依赖有变化的获验部署，要先按本轮获验锁把新依赖装好，部署脚本才能在
       # 重启之前换上它；否则重启前核对不过、本轮中止。这一步就做「装好」：在容器里以运行用户身份
       # 往挂载树里的临时目录 `.deps-next-<锁 sha 前 12 位>` 执行 npm ci（只装锁里那一棵），
-      # 补上锁外的 Bun，再用工作流修订的核验器与导入冒烟核对，全过才写就绪标记。
+      # 从锁定的平台包准备 Bun，再用工作流修订的核验器与导入冒烟核对，全过才写就绪标记。
       # 它**不碰**线上正在用的 node_modules、不预告、不重启；换上与失败时换回都在部署脚本里，
       # 和代码一起只重启一次。容器里已经是这套版本时直接跳过；上一次为同一枚锁备好的树、或上一次
       # 换下来的旧树（回滚到旧修订时）对得上就直接复用，不重新下载。
@@ -243,7 +243,7 @@ jobs:
             BUDGET_PREP_FETCH_S=20     # 取获验修订（只取对象，不动工作区）
             BUDGET_PREP_CHECK_S=15     # 核对现有依赖、清理旧临时树与旧备份
             BUDGET_PREP_INSTALL_S=180  # 容器内 npm ci（容器里的 timeout 计时，超时就杀掉 npm，不留后台进程）
-            BUDGET_PREP_COPY_S=10      # 补 bun、写清单与标记
+            BUDGET_PREP_COPY_S=10      # 准备运行入口、写清单与标记
             BUDGET_PREP_VERIFY_S=15    # 新树的版本核对
             BUDGET_PREP_SMOKE_S=30     # 新树的导入冒烟（容器里的 timeout 计时）
 
@@ -307,6 +307,8 @@ jobs:
             const failed = [];
             const resolveIn = (name) => Bun.resolveSync(name, root);
             for (const name of names) {
+              // bun: 内置模块的解析不是对磁盘运行器的核验。当前脚本已由新树的真实入口运行。
+              if (name === "bun") continue;
               let file;
               try {
                 file = resolveIn(name);
@@ -401,15 +403,13 @@ jobs:
             fi
 
             # ---------- 3. 按获验锁装一棵新树 ----------
-            # 锁外运行器只能从本地复制。版本不符先停，保留原树及回退树，禁止自动下载。
-            if ! CURRENT_BUN=$(runtime_exec "$RUNTIME_IMAGE" Server/node_modules "$BUDGET_PREP_CHECK_S" --version) ||
-                [ "$CURRENT_BUN" != "$NPM_BUN_VERSION" ]; then
-              echo "❌ 本地没有可用于本轮部署的 Bun $NPM_BUN_VERSION，不安装依赖"
+            LOCKED_BUN=false
+            if [[ ",$NPM_PINS," == *",bun@$NPM_BUN_VERSION,"* ]]; then
+              LOCKED_BUN=true
+            elif ! CURRENT_BUN=$(runtime_exec "$RUNTIME_IMAGE" Server/node_modules "$BUDGET_PREP_CHECK_S" --version) ||
+                 [ "$CURRENT_BUN" != "$NPM_BUN_VERSION" ]; then
+              echo "❌ 历史锁不带运行器，本地没有可用于本轮部署的 Bun $NPM_BUN_VERSION"
               exit 1
-            fi
-            if [ -d "Server/$PREV_NAME" ]; then
-              say "清理上一次换下来的旧依赖树（与本轮获验版本不一致）"
-              sudo rm -rf -- "Server/$PREV_NAME"
             fi
             UPLOAD="$STASH/.npm-lock-$NPM_LOCK_SHA.b64"
             if [ ! -s "$UPLOAD" ]; then
@@ -426,7 +426,15 @@ jobs:
             # 清单的 overrides 与 .npmrc 取**获验修订**的：挂载树此时还在上一修订。
             git show "$DEPLOY_REV:Server/package.json" > "$WORK/target-package.json"
             git show "$DEPLOY_REV:Server/.npmrc" > "$WORK/.npmrc" 2>/dev/null || : > "$WORK/.npmrc"
+            if [ "$LOCKED_BUN" = true ]; then
+              git show "$DEPLOY_REV:Server/scripts/LinkLockedBun.mjs" > "$WORK/LinkLockedBun.mjs"
+            fi
 
+            # 输入都已到齐才为安装腾出空间，不需要同时容纳三棵依赖树。
+            if [ -d "Server/$PREV_NAME" ]; then
+              say "清理上一次换下来的旧依赖树（与本轮获验版本不一致）"
+              sudo rm -rf -- "Server/$PREV_NAME"
+            fi
             sudo rm -rf -- "$NEXT"
             prep_exec -u "$RUN_AS" mkdir -p "$NEXT_IN" "$CACHE_IN"
             for f in package-lock.json target-package.json .npmrc; do
@@ -459,26 +467,32 @@ jobs:
               exit 1
             fi
 
-            # 锁里没有 bun（它是开发期依赖），容器却靠 node_modules/.bin/bun 起进程：从现有树原样补过来。
-            say "从现有依赖树补上 bun"
-            NM="$NEXT/node_modules"
-            if [ ! -e "$NM/bun/package.json" ]; then
-              [ -d Server/node_modules/bun ] || { echo "❌ 现有依赖树里没有 bun，没法补"; exit 1; }
-              sudo cp -a Server/node_modules/bun "$NM/bun"
-            fi
-            if [ -d Server/node_modules/@oven ]; then
-              sudo mkdir -p "$NM/@oven"
-              for d in Server/node_modules/@oven/*; do
-                [ -e "$d" ] || continue
-                [ -e "$NM/@oven/$(basename "$d")" ] || sudo cp -a "$d" "$NM/@oven/"
+            if [ "$LOCKED_BUN" = true ]; then
+              say "从本轮获验锁中的平台包准备运行入口"
+              prep_exec -i -u "$RUN_AS" -w "$NEXT_IN" timeout "${BUDGET_PREP_COPY_S}s" \
+                node --input-type=module - "$NPM_BUN_VERSION" < "$WORK/LinkLockedBun.mjs"
+            else
+              # 历史批次的锁不带运行器，只能复用已验过的本地同版本。
+              say "从现有依赖树补上 bun"
+              NM="$NEXT/node_modules"
+              if [ ! -e "$NM/bun/package.json" ]; then
+                [ -d Server/node_modules/bun ] || { echo "❌ 现有依赖树里没有 bun，没法补"; exit 1; }
+                sudo cp -a Server/node_modules/bun "$NM/bun"
+              fi
+              if [ -d Server/node_modules/@oven ]; then
+                sudo mkdir -p "$NM/@oven"
+                for d in Server/node_modules/@oven/*; do
+                  [ -e "$d" ] || continue
+                  [ -e "$NM/@oven/$(basename "$d")" ] || sudo cp -a "$d" "$NM/@oven/"
+                done
+              fi
+              sudo mkdir -p "$NM/.bin"
+              for b in bun bunx; do
+                if [ -L "Server/node_modules/.bin/$b" ] || [ -e "Server/node_modules/.bin/$b" ]; then
+                  sudo cp -P -f "Server/node_modules/.bin/$b" "$NM/.bin/$b"
+                fi
               done
             fi
-            sudo mkdir -p "$NM/.bin"
-            for b in bun bunx; do
-              if [ -L "Server/node_modules/.bin/$b" ] || [ -e "Server/node_modules/.bin/$b" ]; then
-                sudo cp -P -f "Server/node_modules/.bin/$b" "$NM/.bin/$b"
-              fi
-            done
 
             if ! verify_next; then
               echo "❌ 新依赖树核对不过，不写就绪标记；部署会在重启前核对处中止"

@@ -11,7 +11,7 @@
  * 下发体积有上限（见 `DEFAULT_MAX_B64_CHARS`）：锁本体经 SSH 调用搬运，单条环境变量有硬边界。
  * 超限时中止获验部署。
  *
- * Bun 是锁外的运行器，精确版本只读获验修订的服务端清单，不改变锁本体或摘要。
+ * Bun 精确版本取自获验修订的服务端清单。新锁包含运行器，旧锁仍需验收树上已有的版本。
  * 用法：node Server/scripts/StageNpmLock.mjs <lock.json> <outDir> <target-package.json> [--max-b64-chars N]
  * 输出：stdout 一行 JSON 摘要，含 lockSha256、pins 和 bunVersion。
  * 退出码：0 成功；1 输入不合口径或超限。
@@ -60,7 +60,7 @@ export const extractPins = (lock) => {
   return { pins, aliases };
 };
 
-export const stage = (lockText, maxB64Chars = DEFAULT_MAX_B64_CHARS) => {
+export const stage = (lockText, maxB64Chars = DEFAULT_MAX_B64_CHARS, bunVersion) => {
   const lock = JSON.parse(lockText);
   if (lock.lockfileVersion !== 3)
     throw new Error(`lockfileVersion=${String(lock.lockfileVersion)}，npm ci 需要 3`);
@@ -69,6 +69,9 @@ export const stage = (lockText, maxB64Chars = DEFAULT_MAX_B64_CHARS) => {
     if (!entry.resolved) throw new Error(`产物里 ${name} 缺 resolved，npm ci 会拒绝这样的锁`);
   }
   const { pins, aliases } = extractPins(lock);
+  const lockedBun = lock.packages[""].dependencies.bun;
+  if (bunVersion !== undefined && lockedBun !== undefined && lockedBun !== bunVersion)
+    throw new Error("获验锁与服务端清单的 Bun 版本不一致");
   if (pins.length === 0) throw new Error("锁里没有任何可核对的直接依赖版本");
   const bytes = Buffer.from(lockText, "utf8");
   const lockSha256 = createHash("sha256").update(bytes).digest("hex");
@@ -102,7 +105,7 @@ const main = () => {
     process.exit(1);
   }
   const bunVersion = extractBunVersion(JSON.parse(readFileSync(manifestPath, "utf8")));
-  const result = stage(readFileSync(lockPath, "utf8"), max);
+  const result = stage(readFileSync(lockPath, "utf8"), max, bunVersion);
   mkdirSync(resolve(outDir), { recursive: true });
   writeFileSync(resolve(outDir, "npm-lock.sha256"), `${result.lockSha256}\n`, "utf8");
   writeFileSync(resolve(outDir, "npm-pins.txt"), result.pins, "utf8");
