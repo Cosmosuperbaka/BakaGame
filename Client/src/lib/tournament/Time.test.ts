@@ -73,6 +73,17 @@ describe("赛事时间", () => {
     expect(formatPlanned("原定", EVENING - 21 * HOUR, EVENING, SHANGHAI)).toBe("原定昨天 23:00");
   });
 
+  it("夏令时切换时按当地日历认昨天、今天和明天", () => {
+    const at = (local: string, now: string) =>
+      formatMatchTime(Date.parse(local), Date.parse(now), NEW_YORK);
+    const spring = "2026-03-07T23:30:00-05:00";
+    expect(at("2026-03-08T23:00:00-04:00", spring)).toBe("明天 23:00");
+    expect(at("2026-03-09T02:00:00-04:00", spring)).toBe("3月9日 02:00");
+    const fall = "2026-11-01T23:30:00-05:00";
+    expect(at("2026-11-01T12:00:00-05:00", fall)).toBe("今天 12:00");
+    expect(at("2026-10-31T23:45:00-04:00", fall)).toBe("昨天 23:45");
+  });
+
   it("还有多久只写最大的两档", () => {
     expect(formatTournamentWait(30_000)).toBe("1 分钟");
     expect(formatTournamentWait(125 * 60_000)).toBe("2 小时 5 分");

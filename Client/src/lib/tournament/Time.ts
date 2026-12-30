@@ -52,7 +52,9 @@ export function tournamentDays(startAt: number, endAt: number, timeZone?: string
   return `${from} – ${year}${month}${end.day}日`;
 }
 
-const DAY_MS = 86_400_000;
+/** 只比较当地日历的年月日，夏令时切换前后相邻两天不一定相隔 24 小时。 */
+const calendarDay = ({ year, month, day }: Parts) =>
+  Date.UTC(Number(year), Number(month) - 1, Number(day)) / 86_400_000;
 const NEAR_DAYS = [
   { offset: -1, label: "昨天" },
   { offset: 0, label: "今天" },
@@ -61,10 +63,8 @@ const NEAR_DAYS = [
 /** 对局卡片上的开赛时刻：昨天、今天、明天直接这样写，其余写日期。 */
 export function formatMatchTime(at: number, now = Date.now(), timeZone?: string): string {
   const parts = partsOf(at, timeZone);
-  const day = dayOf(parts);
-  const near = NEAR_DAYS.find(
-    ({ offset }) => dayOf(partsOf(now + offset * DAY_MS, timeZone)) === day
-  );
+  const distance = calendarDay(parts) - calendarDay(partsOf(now, timeZone));
+  const near = NEAR_DAYS.find(({ offset }) => offset === distance);
   return near
     ? `${near.label} ${parts.hour}:${parts.minute}`
     : formatTournamentTime(at, now, timeZone);
