@@ -44,9 +44,8 @@ export const parseClientMessage = <T>(raw: unknown, schemas: Record<string, TSch
     throw new AppError("INVALID_MESSAGE", "消息载荷 payload 必须为对象");
   }
 
-  const errors = [...Value.Errors(schema, parsed)];
-  if (errors.length > 0) {
-    const first = errors[0];
+  const first = Value.Errors(schema, parsed).First();
+  if (first) {
     const path = first.path ? ` (${first.path})` : "";
     throw new AppError("INVALID_MESSAGE", `消息校验失败${path}: ${first.message}`);
   }

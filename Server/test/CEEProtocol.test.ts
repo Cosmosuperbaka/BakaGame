@@ -1,9 +1,48 @@
 import { describe, expect, test } from "bun:test";
+import { Value } from "@sinclair/typebox/value";
 import { parseCEEMessage } from "../src/transport/CEEProtocol";
-import { createDefaultCEESettings, parseCEESettings } from "../src/shared/CEE";
+import { CEEMessageSchemas, createDefaultCEESettings, parseCEESettings } from "../src/shared/CEE";
 import { CEE_TOURNAMENT_LIMITS } from "../src/shared/CEETournament";
 
 describe("CEE 协议边界", () => {
+  test("批量名单校验沿用首条错误，遇错后不再遍历剩余条目", () => {
+    const type = "cee.tournament.rosterAdd";
+    const message = (entries: unknown[]) => ({
+      id: "roster",
+      type,
+      payload: { tournamentId: "cup", entries },
+    });
+    const valid = {
+      qqNumber: "10001",
+      label: "甲",
+      grant: { player: true, teamId: null, staff: [] },
+    };
+    const incomplete = { label: "缺资料" };
+    const batch = message([incomplete, incomplete]);
+    const errors = [...Value.Errors(CEEMessageSchemas[type], batch)];
+    expect(errors.length).toBeGreaterThan(1);
+    const first = errors[0];
+    const expected = expect.objectContaining({
+      code: "INVALID_MESSAGE",
+      message: `消息校验失败 (${first.path}): ${first.message}`,
+    });
+    expect(() => parseCEEMessage(JSON.stringify(batch))).toThrow(expected);
+
+    let reads = 0;
+    Object.defineProperty(batch.payload.entries, 1, {
+      get() {
+        reads += 1;
+        return incomplete;
+      },
+    });
+    expect(() => parseCEEMessage(batch)).toThrow(expected);
+    expect(reads).toBe(0);
+    expect(parseCEEMessage(message([valid])).type).toBe(type);
+    expect(() => parseCEEMessage(message([valid, incomplete]))).toThrow(
+      "/payload/entries/1/qqNumber"
+    );
+  });
+
   test("练习房只接受一种来源，席位命令不能代传账号、身份或答案", () => {
     const parse = (command: string, payload: unknown) =>
       parseCEEMessage({ id: "practice", type: `cee.tournament.${command}`, payload }).payload;

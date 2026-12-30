@@ -10,12 +10,9 @@ export interface GameSocketHandlers<TMessage extends GameMessage> {
 }
 
 /**
- * 三个游戏共用的消息处理：解析 → 幂等执行 → ACK/错误封包。
- *
- * 只在「解析器、服务、日志前缀」上不同（Agents/Spec.md「平台与多游戏平等架构 · 传输对称」要求
- * 网关对称消费各游戏解析器），其余部分单点实现，避免三份拷贝在后续改动中各自漂移。
+ * 三个游戏共用幂等执行和回执。消息在统一入口由 endpoint.parse 校验，
+ * 在旧路径由 Elysia 校验 body，此处只接收已校验的消息。
  */
-/** 成功帧已通过 Elysia body 校验，业务层不重复枚举 Value.Errors。 */
 export const handleGameMessage = async <TMessage extends GameMessage>(
   ws: GameSocketLike,
   parsed: TMessage,
