@@ -35,7 +35,12 @@ const show = (route = tournamentPath(target.tournamentId, "bracket")) =>
   );
 const address = () => document.querySelector("output")!.textContent;
 const at = (number: number) => tournamentReplayPath(target.tournamentId, target.matchId, number);
-const theater = () => screen.findByRole("dialog", { name: "对局回放" });
+const theater = async () => {
+  // 照链接打开时先显示遮罩，等播放器真正挂上后再操作。
+  const dialog = await screen.findByRole("dialog", { name: "对局回放" });
+  await within(dialog).findByRole("combobox", { name: "选择题" });
+  return dialog;
+};
 
 beforeEach(() => {
   stubMatchMedia(true);

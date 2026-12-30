@@ -119,8 +119,9 @@ describe("几个页签", () => {
       },
     });
     await toTab(/^我的/);
-    expect(screen.getByText("正在办的")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /去年的比赛/ })).toBeInTheDocument();
+    const mine = within(await screen.findByRole("tabpanel", { name: /^我的/ }));
+    expect(mine.getByRole("link", { name: /正在办的/ })).toBeInTheDocument();
+    expect(mine.getByRole("link", { name: /去年的比赛/ })).toBeInTheDocument();
   });
 
   it("「我的」在地址里、但已经没有自己的赛事了，回到进行中", () => {
