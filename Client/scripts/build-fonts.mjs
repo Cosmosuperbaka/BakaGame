@@ -362,10 +362,7 @@ export async function checkFonts() {
   return cached;
 }
 
-const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (invokedDirectly) {
+if (import.meta.main) {
   const run = process.argv.includes("--check")
     ? checkFonts
     : () => ensureFonts({ force: process.argv.includes("--force") });

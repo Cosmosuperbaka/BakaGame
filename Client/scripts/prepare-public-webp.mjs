@@ -197,6 +197,6 @@ export async function preparePublicWebp() {
   return { publicDir: outputDir, assetMap };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   await preparePublicWebp();
 }

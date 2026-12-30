@@ -203,7 +203,7 @@ export async function measureFirstScreen(options = {}) {
 const format = (label, s, unit = "ms") =>
   `${label.padEnd(18)} 中位数 ${round(s.median)}${unit} · IQR ${round(s.q1)}–${round(s.q3)}${unit}`;
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const arg = (name, fallback) => {
     const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
     return hit ? hit.slice(name.length + 3) : fallback;
