@@ -4,6 +4,7 @@ import { OPEN_SITE_FEATURES, SITE_FEATURE_KEYS, parseSiteFeatures } from "@bakag
 import { createExternalStore } from "@/lib/ExternalStore";
 import { fetchJson } from "@/lib/HttpJson";
 import { createPromiseCache } from "@/lib/PromiseCache";
+import { configureNetworkRoutes } from "@/lib/NetworkRoutes";
 
 export type { SiteFeatures };
 
@@ -26,7 +27,14 @@ const snapshot = createExternalStore<SiteFeatures>(OPEN);
 const request = async (): Promise<SiteFeatures | null> => {
   try {
     // 只有明确的 false 才关：少字段、类型不对都当开放，避免把「服务端没说清」读成「关掉」。
-    return parseSiteFeatures(await fetchJson("/api/site/config", { label: "站点配置接口" }));
+    const config = await fetchJson("/api/site/config", {
+      label: "站点配置接口",
+      init: { cache: "no-store", redirect: "error", credentials: "omit" },
+    });
+    configureNetworkRoutes(
+      config && typeof config === "object" && "routes" in config ? config.routes : undefined
+    );
+    return parseSiteFeatures(config);
   } catch {
     return null;
   }
@@ -58,6 +66,7 @@ export const useSiteFeatures = (): SiteFeatures => {
 
 /** 仅供测试：清掉内存里的值，让每个用例从「全开」重新开始。 */
 export const resetSiteFeaturesForTest = (): void => {
+  configureNetworkRoutes(undefined);
   snapshot.write(OPEN);
   inflight.clear();
 };

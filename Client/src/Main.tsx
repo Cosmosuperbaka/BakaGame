@@ -9,6 +9,8 @@ import { createAppRouter } from "./AppRouter";
 import { installChunkLoadRecovery, loadChunk } from "./lib/ChunkRecovery";
 import { initClientSentry } from "./lib/Sentry";
 import { siteWsClient } from "./lib/SiteWs";
+import { loadSiteFeatures } from "./lib/SiteConfig";
+import { beginRouteDiscovery } from "./lib/NetworkRoutes";
 import { setupGlobalImageProtection } from "./lib/ImageProtection";
 import { recoverFromDomInvariant } from "./lib/DomRecovery";
 import { stripStaticSeo } from "./lib/StaticSeo";
@@ -24,6 +26,7 @@ void loadChunk(() => import("./fonts.css"));
 initClientSentry();
 // 首次路由要等页面分块，提前握手和领取标签页身份。订阅仍等根布局的接管宿主挂载。
 siteWsClient.connect();
+beginRouteDiscovery(loadSiteFeatures());
 // 页面分块下载失败时先自愈重载一次（只有构建产物会派发该事件）。
 installChunkLoadRecovery();
 // CSS 动效变量由 lib/motion/ 的令牌生成，须在首次渲染前写入 :root。

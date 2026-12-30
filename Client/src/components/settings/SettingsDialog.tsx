@@ -36,6 +36,7 @@ import {
 import { THEMES, type ThemeId } from "@/themes/Registry";
 import type { OriginPoint } from "@/lib/motion/Origin";
 import { useAccountStore } from "@/stores/UseAccountStore";
+import { NetworkSection } from "./NetworkSection";
 
 const SCHEME_OPTIONS: SegmentedOption<ThemePreference>[] = [
   { value: "light", label: "浅色" },
@@ -277,6 +278,8 @@ export function SettingsDialog({
             />
             <SoundVolumeField disabled={!soundEnabled} />
           </SettingsSection>
+
+          <NetworkSection />
 
           {/* 敏感标记落在节上：再套一层包装会让它成为「第一节」，丢掉分隔线与上间距。 */}
           <CloudSyncSection />

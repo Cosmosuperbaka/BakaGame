@@ -1,4 +1,4 @@
-import type { AckPacket, ErrorPacket, ServerMessage } from "@bakagame/shared";
+import type { AckPacket, ErrorPacket, NetworkRoute, ServerMessage } from "@bakagame/shared";
 import {
   CONNECT_WAIT_TIMEOUT_MS,
   DEFAULT_REQUEST_TIMEOUT_MS,
@@ -10,6 +10,13 @@ import {
 } from "@/config/Constants";
 import { RECONNECTING_TEXT, UNCONFIRMED_ACTION_TEXT } from "@/lib/ConnectionCopy";
 import { resolveServerBase } from "@/lib/ServerEndpoint";
+import {
+  fallbackToPrimary,
+  gameEndpoint,
+  gameRouteClosed,
+  gameRouteOpened,
+  pendingRouteDiscovery,
+} from "@/lib/NetworkRoutes";
 import { rejectProtocol } from "@/lib/ProtocolFailure";
 import type { PreludeExchange } from "@/lib/TabSession";
 import { SocketTelemetry, type SocketRole } from "@/lib/SocketTelemetry";
@@ -71,6 +78,9 @@ interface ActiveSocket {
   socket: WebSocket;
   telemetry: SocketTelemetry;
   received: number;
+  route?: NetworkRoute;
+  alternate: boolean;
+  openingTimer?: ReturnType<typeof setTimeout>;
 }
 
 /** 主动放弃一个连接时不能再依赖浏览器的 close 事件，它可能很晚才来。 */
@@ -114,9 +124,9 @@ const commandTraceId = (span: ClientSpan): string => {
 
 /**
  * 连接打开后、对外宣告可用之前要走完的前置帧（领取或挂上标签页身份）。
- * 前置帧自身失败不拦业务，见 `lib/TabSession.ts`。
+ * 同源允许旧服务端降级。跨域必须确认绑定成功，见 `lib/TabSession.ts`。
  */
-export type ConnectionPrelude = (exchange: PreludeExchange) => Promise<void>;
+export type ConnectionPrelude = (exchange: PreludeExchange, alternate?: boolean) => Promise<void>;
 
 /** 前置帧的请求超时：要覆盖服务端探测现持有者的等待。 */
 const PRELUDE_REQUEST_TIMEOUT_MS = 5_000;
@@ -149,6 +159,7 @@ const clients = new Set<WebSocketClient>();
 
 export class WebSocketClient {
   private active: ActiveSocket | null = null;
+  private discovering?: Promise<unknown>;
   private get socket() {
     return this.active?.socket;
   }
@@ -210,31 +221,52 @@ export class WebSocketClient {
       return;
     }
 
+    const game =
+      this.socketRole && this.socketRole !== "site" && this.prelude && this.path === "/api/ws";
+    const pending = game && pendingRouteDiscovery();
+    if (pending) {
+      if (this.discovering === pending) return;
+      this.discovering = pending;
+      void pending.then(() => {
+        if (this.discovering !== pending) return;
+        this.discovering = undefined;
+        this.connect();
+      });
+      return;
+    }
     this.lastAttemptAt = Date.now();
-    const telemetry = new SocketTelemetry(this.path, this.socketRole);
+    const base = resolveServerBase() || `${location.protocol}//${location.host}`;
+    const { origin, route, alternate } = game
+      ? gameEndpoint(base)
+      : { origin: base, route: undefined, alternate: false };
+    const telemetry = new SocketTelemetry(this.path, this.socketRole, route);
     let socket: WebSocket;
     try {
-      // 生产走同源相对路径（由边缘中间件反代），本地开发由 VITE_SERVER_URL 指定端口。
-      // WebSocket 相对地址无法直接构造，必须显式补全协议与主机。
-      const base = resolveServerBase();
-      const absoluteBase = base || `${location.protocol}//${location.host}`;
       socket = new WebSocket(
-        absoluteBase.replace(/^http/, "ws") + this.path + (this.handshakeQuery?.() ?? "")
+        origin.replace(/^http/, "ws") + this.path + (this.handshakeQuery?.() ?? "")
       );
     } catch {
       telemetry.closed();
+      if (alternate) fallbackToPrimary();
       this.scheduleReconnect();
       return;
     }
 
     // 三个处理器都以闭包里的 socket 核对身份：`refreshIdentity` 之后旧连接还在关闭中，
     // 此时页面可能已建了新连接，旧连接迟到的事件一律不能碰当前连接的状态。
-    const current: ActiveSocket = { socket, telemetry, received: 0 };
+    const current: ActiveSocket = { socket, telemetry, received: 0, route, alternate };
+    if (this.active?.route) gameRouteClosed(this.active);
+    clearTimeout(this.active?.openingTimer);
+    this.preluding = !!this.prelude;
     this.active = current;
+    if (alternate) {
+      // 给主站回退留出时间，业务命令要到前置帧确认后才可发送。
+      current.openingTimer = setTimeout(() => this.abandonRoute(current), 6_000);
+    }
     socket.onopen = () => {
       if (this.socket !== socket) return;
       telemetry.opened();
-      if (this.prelude) void this.runPrelude(this.prelude, socket);
+      if (this.prelude) void this.runPrelude(this.prelude, current);
       else this.announceOpen();
     };
 
@@ -271,8 +303,12 @@ export class WebSocketClient {
   }
 
   private connectionLost(current: ActiveSocket, cause?: number | "unresponsive") {
+    clearTimeout(current.openingTimer);
     this.rejectPendingOf(current.socket);
     if (this.active !== current) return;
+    if (current.route) gameRouteClosed(current);
+    if (current.alternate && (current.openingTimer !== undefined || cause === "unresponsive"))
+      fallbackToPrimary();
     this.active = null;
     this.preluding = false;
     this.clearStableTimer();
@@ -281,6 +317,12 @@ export class WebSocketClient {
     expireClockSample();
     this.scheduleReconnect();
     this.statusHandlers.forEach((handler) => handler(false));
+  }
+
+  private abandonRoute(current: ActiveSocket) {
+    if (this.active !== current) return;
+    retireSocket(current.socket);
+    this.connectionLost(current, "unresponsive");
   }
 
   private shouldReconnect(current: ActiveSocket, received: number, timeoutMs: number): boolean {
@@ -332,6 +374,9 @@ export class WebSocketClient {
 
   /** 主动离开游戏页面：终止连接与待处理请求，不再自动重连。 */
   disconnect(): void {
+    this.discovering = undefined;
+    if (this.active?.route) gameRouteClosed(this.active);
+    clearTimeout(this.active?.openingTimer);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     this.reconnectAttempts = 0;
@@ -358,6 +403,11 @@ export class WebSocketClient {
   }
 
   private announceOpen(): void {
+    if (this.active?.route) {
+      clearTimeout(this.active.openingTimer);
+      this.active.openingTimer = undefined;
+      gameRouteOpened(this.active, this.active.route);
+    }
     this.clearStableTimer();
     this.stableTimer = setTimeout(() => {
       this.stableTimer = null;
@@ -370,12 +420,15 @@ export class WebSocketClient {
   }
 
   /** 走完前置帧再宣告可用；期间连接已换就交给新连接，这次不再宣告。 */
-  private async runPrelude(prelude: ConnectionPrelude, socket: WebSocket): Promise<void> {
+  private async runPrelude(prelude: ConnectionPrelude, current: ActiveSocket): Promise<void> {
+    const { socket, alternate } = current;
     this.preluding = true;
     try {
-      await prelude((type, payload) => this.exchange(socket, type, payload));
+      await prelude((type, payload) => this.exchange(socket, type, payload), alternate);
     } catch {
-      // 身份是增强能力：前置帧失败按无身份继续，不把玩家挡在游戏外。
+      // 跨域没有主站登录 Cookie，绑定失败必须回到主站，不能以游客身份代发。
+      if (alternate) return this.abandonRoute(current);
+      // 旧服务端不支持标签页令牌时，同源连接仍保有原握手身份。
     }
     if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) return;
     this.preluding = false;
@@ -389,6 +442,10 @@ export class WebSocketClient {
     payload: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
+      if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) {
+        rejectProtocol(reject, { code: "DISCONNECTED", message: RECONNECTING_TEXT });
+        return;
+      }
       const id = `pre-${Date.now().toString(36)}-${++this.requestCounter}`;
       const timer = setTimeout(() => {
         this.pendingRequests.delete(id);
@@ -453,12 +510,13 @@ export class WebSocketClient {
     const timeoutMs = options?.timeout ?? DEFAULT_REQUEST_TIMEOUT_MS;
     if (!this.isReady()) {
       if (
+        this.discovering ||
         this.socket?.readyState === WebSocket.CONNECTING ||
         this.socket?.readyState === WebSocket.OPEN
       ) {
         // 建连等待与请求超时语义不同：无超时请求只能在已建连的连接上等待。
         const waitingAt = performance.now();
-        const phase = this.preluding ? "prelude" : "connecting";
+        const phase = this.discovering ? "routing" : this.preluding ? "prelude" : "connecting";
         let ready = false;
         try {
           await this.waitForConnection(timeoutMs > 0 ? timeoutMs : DEFAULT_REQUEST_TIMEOUT_MS);
@@ -468,6 +526,7 @@ export class WebSocketClient {
           recordClientMetric("bakagame.websocket.command.wait", performance.now() - waitingAt, {
             path: this.path,
             command: type,
+            ...(this.active?.route ? { route: this.active.route } : {}),
             phase,
             status: ready ? "ok" : "error",
           });
@@ -483,11 +542,14 @@ export class WebSocketClient {
       async (span) => {
         const traceId = commandTraceId(span);
         span.setAttribute("traceId", traceId);
+        const route = this.active?.route;
+        const commandTags = { path: this.path, command: type, ...(route ? { route } : {}) };
+        if (route) span.setAttribute("ws.route", route);
         const startedAt = performance.now();
         try {
           const result = await new Promise<T>((resolve, reject) => {
             const current = this.active;
-            if (!current || current.socket.readyState !== WebSocket.OPEN) {
+            if (!current || !this.isReady()) {
               rejectProtocol(reject, { code: "NOT_CONNECTED", message: RECONNECTING_TEXT });
               return;
             }
@@ -528,7 +590,7 @@ export class WebSocketClient {
           const durationMs = performance.now() - startedAt;
           span.setStatus({ code: 1 });
           span.setAttribute("ws.duration_ms", durationMs);
-          const tags = { path: this.path, command: type, status: "ok" };
+          const tags = { ...commandTags, status: "ok" };
           countClientMetric("bakagame.websocket.commands", 1, tags);
           recordClientMetric("bakagame.websocket.command.duration", durationMs, tags);
           return result;
@@ -536,12 +598,11 @@ export class WebSocketClient {
           const durationMs = performance.now() - startedAt;
           span.setStatus({ code: 2 });
           span.setAttribute("ws.duration_ms", durationMs);
-          const tags = { path: this.path, command: type, status: "error" };
+          const tags = { ...commandTags, status: "error" };
           countClientMetric("bakagame.websocket.commands", 1, tags);
           recordClientMetric("bakagame.websocket.command.duration", durationMs, tags);
           captureClientLog("WebSocket 命令失败", "error", {
-            path: this.path,
-            command: type,
+            ...commandTags,
             traceId,
             ...(isProtocolError(error) ? { code: error.code, message: error.message } : {}),
             error: isProtocolError(error)

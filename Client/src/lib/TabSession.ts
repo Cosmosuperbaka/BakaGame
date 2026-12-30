@@ -3,6 +3,7 @@ import {
   SITE_SESSION_ALIVE_COMMAND,
   SITE_SESSION_ATTACH_COMMAND,
   SITE_SESSION_CLAIM_COMMAND,
+  SITE_SESSION_ROUTE_COMMAND,
 } from "@bakagame/shared/values";
 import { sessionStore } from "@/lib/SafeStorage";
 import { clearSeatCredentials } from "@/lib/Storage";
@@ -35,6 +36,7 @@ export type PreludeExchange = (
 
 /** 内存里留一份：存储被禁用时，本页存活期间身份依然稳定。 */
 let tabToken: string | null = null;
+let holderExchange: PreludeExchange | undefined;
 let settled = false;
 let waiters: Array<() => void> = [];
 let serverRestartedAt: number | null = null;
@@ -98,8 +100,11 @@ const applyClaim = (ack: Record<string, unknown>): void => {
  * 连接中途断开不算答复：站点连接会自己重连再领一次，游戏连接接着等，超时再放行。
  */
 export const claimTabSession = async (exchange: PreludeExchange): Promise<void> => {
+  holderExchange = undefined;
   try {
-    applyClaim(await exchange(SITE_SESSION_CLAIM_COMMAND, tabToken ? { token: tabToken } : {}));
+    const claim = await exchange(SITE_SESSION_CLAIM_COMMAND, tabToken ? { token: tabToken } : {});
+    applyClaim(claim);
+    if (typeof claim.token === "string") holderExchange = exchange;
   } catch (error) {
     if (protocolErrorCode(error) !== "DISCONNECTED") settle();
     throw error;
@@ -126,9 +131,30 @@ const waitForTabToken = (timeoutMs: number): Promise<string | null> => {
  * 必须等站点连接的结果：刚复制出来的标签页手里那份可能正要被换掉，抢先挂上去就坐到了别人的座位上。
  * 走首帧而不是握手查询串，同时也不和 CEE 的一次性票据混在一起：票据换连接时这里会重新走一遍。
  */
-export const attachTabSession = async (exchange: PreludeExchange): Promise<void> => {
+export const attachTabSession = async (
+  exchange: PreludeExchange,
+  alternate = false
+): Promise<void> => {
   const token = await waitForTabToken(TAB_READY_TIMEOUT_MS);
-  if (token) noteServerEpoch((await exchange(SITE_SESSION_ATTACH_COMMAND, { token })).serverEpoch);
+  if (!alternate) {
+    if (token)
+      noteServerEpoch((await exchange(SITE_SESSION_ATTACH_COMMAND, { token })).serverEpoch);
+    return;
+  }
+  // 跨域连接没有登录 Cookie。只有仍然在线的主站连接能为这次建连担保。
+  const issuer = holderExchange;
+  if (!token || !issuer) throw new Error("站点连接尚未就绪");
+  const { routeGrant } = await issuer(SITE_SESSION_ROUTE_COMMAND, {});
+  if (
+    issuer !== holderExchange ||
+    token !== tabToken ||
+    typeof routeGrant !== "string" ||
+    !routeGrant
+  )
+    throw new Error("游戏线路凭据不可用");
+  const ack = await exchange(SITE_SESSION_ATTACH_COMMAND, { token, routeGrant });
+  if (ack.attached !== true) throw new Error("游戏线路未绑定");
+  noteServerEpoch(ack.serverEpoch);
 };
 
 /** 应答服务端探测：另一条连接带着同一份身份来领取时，靠这一帧证明本页还开着。 */

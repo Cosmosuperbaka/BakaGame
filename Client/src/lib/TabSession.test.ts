@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deferred } from "@/test/Deferred";
 
 const TOKEN_KEY = "bakagame:tab_token";
 const OPEN_KEY = "bakagame:tab_open";
@@ -30,6 +31,59 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe("跨线路身份", () => {
+  it("每次连接向持有标签页的站点申请新凭据，凭据只在绑定帧传送", async () => {
+    const { claimTabSession, attachTabSession } = await loadPage();
+    const site = vi
+      .fn<Exchange>()
+      .mockResolvedValueOnce({ token: TOKEN })
+      .mockResolvedValueOnce({ routeGrant: "once" })
+      .mockResolvedValueOnce({ routeGrant: "twice" });
+    const game = vi.fn(ackWith({ attached: true }));
+    await claimTabSession(site);
+    await attachTabSession(game, true);
+    await attachTabSession(game, true);
+    expect(site).toHaveBeenNthCalledWith(2, "site.session.route", {});
+    expect(site).toHaveBeenNthCalledWith(3, "site.session.route", {});
+    expect(game).toHaveBeenNthCalledWith(1, "site.session.attach", {
+      token: TOKEN,
+      routeGrant: "once",
+    });
+    expect(game).toHaveBeenNthCalledWith(2, "site.session.attach", {
+      token: TOKEN,
+      routeGrant: "twice",
+    });
+    expect(Object.values(sessionStorage)).not.toContain("once");
+  });
+
+  it("凭据缺失、绑定失败都不能降级成游客", async () => {
+    const { claimTabSession, attachTabSession } = await loadPage();
+    const game = vi.fn(ackWith({ attached: false }));
+    await claimTabSession(ackWith({ token: TOKEN }));
+    await expect(attachTabSession(game, true)).rejects.toThrow("凭据不可用");
+    expect(game).not.toHaveBeenCalled();
+    await claimTabSession(ackWith({ token: TOKEN, routeGrant: "once" }));
+    await expect(attachTabSession(game, true)).rejects.toThrow("未绑定");
+  });
+
+  it("领取期间主站连接已经更换就不接受旧连接的凭据", async () => {
+    const { claimTabSession, attachTabSession } = await loadPage();
+    const old = deferred<Record<string, unknown>>();
+    const site = vi
+      .fn<Exchange>()
+      .mockResolvedValueOnce({ token: TOKEN })
+      .mockReturnValueOnce(old.promise);
+    await claimTabSession(site);
+    const game = vi.fn(ackWith({ attached: true }));
+    const attaching = attachTabSession(game, true);
+    await Promise.resolve();
+    await claimTabSession(ackWith({ token: TOKEN }));
+    old.resolve({ routeGrant: "expired" });
+    await expect(attaching).rejects.toThrow();
+    expect(game).not.toHaveBeenCalled();
+  });
 });
 
 describe("标签页身份的领取", () => {

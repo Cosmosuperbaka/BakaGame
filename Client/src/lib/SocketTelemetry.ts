@@ -1,17 +1,17 @@
-import type { GameId } from "@bakagame/shared";
+import type { GameId, NetworkRoute } from "@bakagame/shared";
 import { captureClientLog, countClientMetric, recordClientMetric } from "@/lib/Sentry";
 
 export type SocketRole = GameId | "site";
 
 /** 每次物理建连独占一份时间基线。只接收固定路径和用途，不接触完整地址或消息正文。 */
 export class SocketTelemetry {
-  private readonly tags: { path: string; socketRole: SocketRole | "unknown" };
+  private readonly tags: { path: string; socketRole: SocketRole | "unknown"; route?: NetworkRoute };
   private readonly startedAt = performance.now();
   private openedAt?: number;
   private lastMessageAt?: number;
 
-  constructor(path: string, role?: SocketRole) {
-    this.tags = { path, socketRole: role ?? "unknown" };
+  constructor(path: string, role?: SocketRole, route?: NetworkRoute) {
+    this.tags = { path, socketRole: role ?? "unknown", ...(route ? { route } : {}) };
   }
 
   opened(): void {

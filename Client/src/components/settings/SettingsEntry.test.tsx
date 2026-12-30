@@ -25,6 +25,11 @@ import {
 } from "@/lib/Theme";
 import { DEFAULT_THEME_ID, THEMES } from "@/themes/Registry";
 import { SettingsEntry } from "./SettingsEntry";
+import {
+  configureNetworkRoutes,
+  getNetworkRoutes,
+  setNetworkPreference,
+} from "@/lib/NetworkRoutes";
 
 const resetPreferences = () => {
   document.documentElement.classList.remove("dark");
@@ -46,7 +51,35 @@ const openSettings = async (agentsBlocked?: boolean) => {
 };
 
 describe("SettingsEntry", () => {
-  it("齿轮入口打开统一设置面板，四组偏好都在同一处", async () => {
+  it("手动线路可选择且保存在设备上，测速表区分图片、建连和游戏往返", async () => {
+    configureNetworkRoutes({
+      default: "https://local.example.com",
+      international: "https://world.example.com",
+      preferred: "default",
+    });
+    const { user, dialog } = await openSettings();
+    try {
+      const group = within(dialog).getByRole("radiogroup", { name: "选择游戏线路" });
+      expect(within(group).getByRole("radio", { name: "自动选择" })).toBeChecked();
+      await user.click(within(group).getByRole("radio", { name: "国际线路" }));
+      expect(getNetworkRoutes().preference).toBe("international");
+      expect(dialog).toHaveTextContent("下次连接使用国际线路");
+      expect(within(dialog).getByRole("button", { name: "开始测速" })).toBeEnabled();
+      const table = within(dialog).getByRole("table", { name: "两条线路测速结果" });
+      expect(
+        within(table)
+          .getAllByRole("columnheader")
+          .map((el) => el.textContent)
+      ).toEqual(["线路", "图片加载", "建连", "游戏往返"]);
+    } finally {
+      act(() => {
+        setNetworkPreference("auto");
+        configureNetworkRoutes(undefined);
+      });
+    }
+  });
+
+  it("齿轮入口打开统一设置面板，常用偏好都在同一处", async () => {
     const { user, dialog } = await openSettings();
     expect(dialog).toHaveTextContent("设置");
     expect(within(dialog).getByRole("switch", { name: "交给 Agent 操作" })).toBeInTheDocument();

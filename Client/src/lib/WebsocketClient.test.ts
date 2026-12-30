@@ -28,6 +28,7 @@ import {
   type ConnectionPrelude,
 } from "./WebsocketClient";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "@/config/Constants";
+import { configureNetworkRoutes, getNetworkRoutes, setNetworkPreference } from "./NetworkRoutes";
 import { getClockOffsetMs, resetClockSample } from "@/stores/UseServerClock";
 
 interface MockSocketInstance {
@@ -84,6 +85,74 @@ const openRequest = async (sendThrows?: Error) => {
 
   return { client, socket, pending, requestId };
 };
+
+describe("WebSocket 游戏线路", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    configureNetworkRoutes({
+      default: "https://local.example.com",
+      international: "https://world.example.com",
+      preferred: "default",
+    });
+    setNetworkPreference("international");
+  });
+  afterEach(() => {
+    configureNetworkRoutes(undefined);
+    setNetworkPreference("auto");
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("仅游戏连国际线路，绑定完成才可写入，换偏好不打断正在玩的连接", async () => {
+    const Socket = createMockSocketClass();
+    vi.stubGlobal("WebSocket", Socket);
+    const prelude = vi.fn<ConnectionPrelude>().mockResolvedValue(undefined);
+    const site = new WebSocketClient("/api/ws", { socketRole: "site", prelude });
+    const game = new WebSocketClient("/api/ws", { socketRole: "cee", prelude });
+    site.connect();
+    game.connect();
+    const [primary, alternate] = Socket.instances;
+    expect(primary.url).not.toContain("world.example.com");
+    expect(alternate.url).toBe("wss://world.example.com/api/ws");
+    const pending = game.send("cee.game.guess");
+    expect(alternate.sent).toHaveLength(0);
+    alternate.onopen?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(prelude).toHaveBeenCalledWith(expect.any(Function), true);
+    expect(getNetworkRoutes().active).toBe("international");
+    setNetworkPreference("default");
+    expect(Socket.instances).toHaveLength(2);
+    expect(alternate.sent).toHaveLength(1);
+    const { id } = JSON.parse(alternate.sent[0]) as { id: string };
+    alternate.onmessage?.({ data: JSON.stringify({ type: "ack", id, payload: { ok: true } }) });
+    await expect(pending).resolves.toEqual({ ok: true });
+    expect(mocks.spanAttribute).toHaveBeenCalledWith("ws.route", "international");
+    game.disconnect();
+    site.disconnect();
+    expect(getNetworkRoutes().active).toBeUndefined();
+  });
+
+  it.each(["denied", "timeout"])(
+    "跨线路身份未确认就关闭，下一条连接回主站且不曾向旧连接发送业务命令 %s",
+    async (reason) => {
+      const Socket = createMockSocketClass();
+      vi.stubGlobal("WebSocket", Socket);
+      const prelude: ConnectionPrelude = (_, alternate) => {
+        if (!alternate) return Promise.resolve();
+        return reason === "denied" ? Promise.reject(new Error("denied")) : new Promise(() => {});
+      };
+      const game = new WebSocketClient("/api/ws", { socketRole: "cee", prelude });
+      game.connect();
+      const first = Socket.instances[0];
+      first.onopen?.();
+      await vi.advanceTimersByTimeAsync(7500);
+      expect(first.sent).toEqual([]);
+      expect(getNetworkRoutes().fallback).toBe(true);
+      expect(Socket.instances[1].url).not.toContain("world.example.com");
+      game.disconnect();
+    }
+  );
+});
 
 describe("WebSocketClient", () => {
   it("在非安全上下文（crypto.randomUUID 不存在）时平滑降级生成合法 UUID", () => {

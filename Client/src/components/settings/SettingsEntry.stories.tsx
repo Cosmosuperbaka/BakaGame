@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { initSnowfall } from "@/lib/Snowfall";
+import { configureNetworkRoutes, getNetworkRoutes } from "@/lib/NetworkRoutes";
 import { setSoundEnabled } from "@/lib/SoundEffects";
 import { dropFocus, findDialog } from "@/stories/PlayHelpers";
 import { STORY_PROFILE, presetAccount } from "@/stories/fixtures/Account";
@@ -30,11 +31,20 @@ function OpenSettings({ agentsBlocked }: { agentsBlocked?: boolean }) {
   return <SettingsDialog open={open} onOpenChange={setOpen} agentsBlocked={agentsBlocked} />;
 }
 
-/** 统一设置面板：MCP、外观、提示音与云同步在同一处。 */
+/** 已下发两条游戏线路，展示可用的选择器与测速入口。 */
 export const DialogOpen: Story = {
   name: "设置面板",
   render: () => <OpenSettings />,
   tags: ["overlay"],
+  beforeEach: () => {
+    const previous = getNetworkRoutes().routes;
+    configureNetworkRoutes({
+      default: "https://local.example.com",
+      international: "https://world.example.com",
+      preferred: "default",
+    });
+    return () => configureNetworkRoutes(previous);
+  },
 };
 
 /** 已登录：云同步节不再有「当前未登录」的补充说明。 */
