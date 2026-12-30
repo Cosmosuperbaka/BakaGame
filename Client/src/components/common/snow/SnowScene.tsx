@@ -53,13 +53,13 @@ const snowingFor = () => {
   return (performance.now() - snowingSince) / 1000;
 };
 
-/** 颜色写在 Snow.css 里、跟着明暗变，画布经计算样式取回当前的一套。 */
-const readPalette = (canvas: HTMLCanvasElement): SnowPalette => {
-  const style = getComputedStyle(canvas);
+/** 与样式表共用根元素的明暗档，积雪颜色直接取根上的自定义属性。 */
+const readPalette = (): SnowPalette => {
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
   const read = (name: string) => style.getPropertyValue(name).trim();
   return {
-    flakeCore: read("--flake-core"),
-    flakeRim: read("--flake-rim"),
+    dark: root.classList.contains("dark"),
     core: read("--snow-core"),
     foot: read("--snow-foot"),
     edge: read("--snow-edge"),
@@ -90,7 +90,7 @@ function FallingSnow({ density }: { density: SnowDensity }) {
         window.innerHeight,
         Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1)
       );
-    const tint = () => next.setPalette(readPalette(back.canvas));
+    const tint = () => next.setPalette(readPalette());
     fit();
     tint();
     const appearance = new MutationObserver(tint);

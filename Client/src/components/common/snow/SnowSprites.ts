@@ -1,9 +1,8 @@
 import type { SnowmanColors } from "./Snowman";
 
-/** 画雪用到的颜色，取自 Snow.css 的变量：前两种给空中的雪花，其余给积雪滚成的雪球与雪人。 */
+/** 雪球和雪人沿用积雪的样式，雪花贴图只取明暗档。 */
 export interface SnowPalette extends SnowmanColors {
-  flakeCore: string;
-  flakeRim: string;
+  dark: boolean;
   core: string;
   foot: string;
   edge: string;
@@ -31,8 +30,15 @@ function createSheet(size: number, paint: (ctx: CanvasRenderingContext2D) => voi
   return sheet;
 }
 
+// 渐变不能接收空串，旧画布也未必支持新色彩空间。贴图随脚本携带 sRGB 色标，独立于样式加载。
+const FLAKE_TINTS = {
+  light: { core: "#d6e7f7", rim: "#8db2d5" },
+  dark: { core: "#e4e8ed", rim: "#afc0d1" },
+};
+
 /** 一片雪的贴图：芯子亮、边上带冷色；`crisp` 越大边缘越实。 */
-export function paintFlake({ flakeCore, flakeRim }: SnowPalette, crisp: number): HTMLCanvasElement {
+export function paintFlake({ dark }: SnowPalette, crisp: number): HTMLCanvasElement {
+  const { core, rim } = dark ? FLAKE_TINTS.dark : FLAKE_TINTS.light;
   return createSheet(FLAKE_SIZE, (ctx) => {
     const center = FLAKE_SIZE / 2;
     const tint = ctx.createRadialGradient(
@@ -43,9 +49,9 @@ export function paintFlake({ flakeCore, flakeRim }: SnowPalette, crisp: number):
       center,
       center * 0.96
     );
-    tint.addColorStop(0, flakeCore);
-    tint.addColorStop(0.3, flakeCore);
-    tint.addColorStop(1, flakeRim);
+    tint.addColorStop(0, core);
+    tint.addColorStop(0.3, core);
+    tint.addColorStop(1, rim);
     ctx.fillStyle = tint;
     ctx.fillRect(0, 0, FLAKE_SIZE, FLAKE_SIZE);
     // 只留下圆形的一团：颜色与透明度分开画，任意颜色写法都不必换算出带透明度的版本

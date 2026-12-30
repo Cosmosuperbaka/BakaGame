@@ -82,6 +82,35 @@ async function removeAllTestBots(page: Page) {
   await expect(bots).toHaveCount(0);
 }
 
+test("节日落雪缺少配色样式时，首页切换明暗仍能绘制雪花", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 25, 12));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  // 模拟脚本已到而配色缺失，保留布局，使用浏览器自己的 CanvasGradient 解析色标。
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      for (const key of ["--flake-core", "--flake-rim"])
+        document.documentElement.style.setProperty(key, "initial", "important");
+    });
+  });
+  await page.goto("/");
+  const snow = page.locator('canvas[aria-hidden="true"]');
+  await expect(snow).toHaveCount(2);
+  const hasSnow = () =>
+    snow.evaluateAll((layers) =>
+      layers.some((layer) => {
+        const canvas = layer as HTMLCanvasElement;
+        const ctx = canvas.getContext("2d");
+        if (!ctx || !canvas.width || !canvas.height) return false;
+        const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        return data.some((byte, i) => i % 4 === 3 && byte > 0);
+      })
+    );
+  await expect.poll(hasSnow).toBe(true);
+  await page.evaluate(() => document.documentElement.classList.toggle("dark"));
+  await expect.poll(hasSnow).toBe(true);
+  await expect(page.getByRole("heading", { name: "Baka Game" })).toBeVisible();
+});
+
 test("landing page exposes three playable games and keeps placeholders disabled", async ({
   page,
 }) => {

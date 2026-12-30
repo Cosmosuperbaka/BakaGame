@@ -32,8 +32,7 @@ beforeEach(() => {
     return seed / 2147483647;
   });
   engine.setPalette({
-    flakeCore: "white",
-    flakeRim: "blue",
+    dark: false,
     core: "white",
     foot: "blue",
     edge: "gray",

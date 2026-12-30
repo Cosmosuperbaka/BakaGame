@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubMatchMedia } from "@/test/MatchMedia";
@@ -51,24 +50,19 @@ afterEach(() => {
 });
 
 describe("落雪", () => {
-  it("切换明暗时雪花和雪球渐变只使用旧画布能解析的色标", async () => {
+  it("样式尚未加载或旧样式仍在时，明暗两套雪花和雪球渐变都能交给旧画布", async () => {
     stubMatchMedia(false);
     const root = document.documentElement;
     const wasDark = root.classList.contains("dark");
-    const style = document.createElement("style");
-    style.textContent = readFileSync("src/components/common/snow/Snow.css", "utf8");
-    document.head.append(style);
-    // jsdom 不为画布继承根上的自定义属性，直接读取同一份根样式。
-    const computed = window.getComputedStyle;
-    vi.spyOn(window, "getComputedStyle").mockImplementation((node) =>
-      computed(node instanceof HTMLCanvasElement ? root : node)
-    );
+    let stale = false;
+    vi.spyOn(window, "getComputedStyle").mockImplementation(() => {
+      const style = document.createElement("span").style;
+      if (stale) style.setProperty("--flake-core", "oklch(80% 0.04 210)");
+      return style;
+    });
     const checkStops = () => {
       const colors = addColorStop.mock.calls.map(([, color]) => color);
-      const current = computed(root);
-      for (const name of ["--flake-core", "--flake-rim"]) {
-        expect(colors).toContain(current.getPropertyValue(name).trim());
-      }
+      expect(new Set(colors.filter((color) => /^#[\da-f]{6}$/i.test(color))).size).toBe(2);
       for (const color of colors) {
         expect(color).toMatch(
           /^(?:#(?:[\da-f]{3}|[\da-f]{6})|rgba?\(\d+, *\d+, *\d+(?:, *[\d.]+)?\))$/i
@@ -81,6 +75,7 @@ describe("落雪", () => {
       const { unmount } = render(<SnowField density="home" />);
       const light = checkStops();
       addColorStop.mockClear();
+      stale = true;
       await act(async () => {
         root.classList.add("dark");
       });
@@ -88,7 +83,6 @@ describe("落雪", () => {
       unmount();
     } finally {
       root.classList.toggle("dark", wasDark);
-      style.remove();
     }
   });
 
