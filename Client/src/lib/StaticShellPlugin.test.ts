@@ -149,6 +149,15 @@ describe("结构化数据", () => {
 // 平台把未登记的地址兜底到首页外壳时，房间邀请的预览是首页卡片、运行时页在初始 HTML 里是 index，
 // 乱码地址是 200 加首页内容（软 404）。每类地址各有一份只带标题、描述与分享字段的外壳。
 describe("运行时页与 404 的静态外壳", () => {
+  it.each(["cee/tournament", "cee/ranked", "songuessr/solo", "status", "admin"])(
+    "固定入口 /%s 可由静态主机直接返回同一份运行时外壳",
+    (route) => {
+      const shell = readDist("runtime.html");
+      expect(readDist(`${route}.html`)).toBe(shell);
+      expect(readDist(`${route}/index.html`)).toBe(shell);
+    }
+  );
+
   it.each(RUNTIME_PAGES.map((page) => [page.file, page] as const))(
     "%s 只写标题、描述、分享字段与 noindex",
     (file, page) => {

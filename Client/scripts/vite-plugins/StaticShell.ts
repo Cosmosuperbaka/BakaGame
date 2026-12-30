@@ -31,6 +31,7 @@
  */
 import path from "path";
 import fs from "fs";
+import { fixedRuntimePaths } from "../../esa/shell-key.mjs";
 import { secureShellTemplates } from "./ShellContentPolicy.ts";
 import {
   PAGE_META,
@@ -112,6 +113,12 @@ function assertShareDescription(): void {
  */
 const FALLBACK_TITLE = `<title>${SITE_NAME}</title>`;
 
+/** 目录索引与省略扩展名的短地址都能直接打开同一个页面。 */
+function shellOutputs(route: string): string[] {
+  const segment = route.replace(/^\//, "").replace(/\/$/, "");
+  return segment === "" ? ["index.html"] : [`${segment}/index.html`, `${segment}.html`];
+}
+
 /** 单页静态外壳：在 index.html 原文上补齐 head 元信息与正文，并给出双形态落盘路径。 */
 function buildShellPage(
   original: string,
@@ -150,13 +157,11 @@ function buildShellPage(
       `<div id="root"><main>${body}</main></div>\n    <script>${SHELL_CLEAR_CODE}</script>`
     );
 
-  const segment = meta.path.replace(/^\//, "").replace(/\/$/, "");
   return {
     path: meta.path,
     title: meta.title,
     html,
-    // 双形态落盘：目录索引型主机与 clean URL 型主机各覆盖一种，别名 canonical 指向正式路径。
-    outputs: segment === "" ? ["index.html"] : [`${segment}/index.html`, `${segment}.html`],
+    outputs: shellOutputs(meta.path),
   };
 }
 
@@ -188,6 +193,14 @@ function writeRuntimeShells(distDir: string, original: string): void {
     }
     if (written.includes('rel="canonical"') || !written.includes('<div id="root"></div>')) {
       throw new Error(`静态外壳：${page.file} 不得带 canonical 或正文`);
+    }
+    if (page.file !== "runtime.html") continue;
+    for (const route of fixedRuntimePaths) {
+      for (const output of shellOutputs(route)) {
+        const file = path.join(distDir, output);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, written);
+      }
     }
   }
 }

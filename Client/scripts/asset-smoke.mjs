@@ -4,6 +4,7 @@ import { preview as createPreview } from "vite";
 import process from "node:process";
 import sharp from "sharp";
 import { create as decodeFont } from "fontkit";
+import { fixedRuntimePaths } from "../esa/shell-key.mjs";
 import { FAMILIES, FONT_LICENSES, fontFileName } from "./font-subset-plan.mjs";
 
 const clientDir = process.cwd();
@@ -115,7 +116,7 @@ try {
     "/songuessr",
     "/cee",
     "/abouts",
-    "/status",
+    ...fixedRuntimePaths,
     "/unknown-route",
   ];
   for (const route of spaRoutes) {
@@ -124,6 +125,12 @@ try {
     const html = await response.text();
     if (!html.includes('<div id="root">') || !html.includes("bakagame-build")) {
       throw new Error(`${route} 不是可启动的 SPA 入口`);
+    }
+    if (
+      fixedRuntimePaths.includes(route) &&
+      !html.includes('name="robots" content="noindex,follow"')
+    ) {
+      throw new Error(`${route} 错用了可收录的外壳`);
     }
   }
 
