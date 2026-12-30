@@ -2,14 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readRepoFile, stepsOf } from "./support/Workflow.mjs";
 
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   needsPublish,
   pruneInstallers,
-  pruneWebBundles,
   publishInstaller,
+  publishWebBundle,
   tidy,
 } from "../../../scripts/PublishInstaller.mjs";
 
@@ -173,32 +174,91 @@ for (const [platform, suffixes] of Object.entries(versionedOf)) {
   });
 }
 
-test("热更新包只留当前与最近的上一版，别名和清单不动", () => {
-  const entries = [
-    ["BakaGame-web-aaaaaaa.zip", "2026-01-03T00:00:00Z"],
-    ["BakaGame-web-bbbbbbb.zip", "2026-01-01T00:00:00Z"],
-    ["BakaGame-web-ccccccc.zip", "2026-01-02T00:00:00Z"],
-    ["BakaGame-web-ddddddd.zip", "2026-01-04T00:00:00Z"],
-    ["BakaGame-web-latest.zip", "2026-01-01T00:00:00Z"],
-    ["BakaGame-web-latest.json", "2026-01-01T00:00:00Z"],
-    ["BakaGame-0.1.0-release.apk", "2026-01-01T00:00:00Z"],
-  ];
-  const store = storeOf(entries);
-  assert.deepEqual(pruneWebBundles(store, "BakaGame-web-ddddddd.zip"), [
-    "BakaGame-web-ccccccc.zip",
-    "BakaGame-web-bbbbbbb.zip",
-  ]);
-  assert.equal(store.objects.size, entries.length - 2);
-  // 重跑较早的一轮时，当前包未必是桶里最新的那个，仍以传入的为准
-  const rerun = storeOf(entries);
-  pruneWebBundles(rerun, "BakaGame-web-bbbbbbb.zip");
-  assert.ok(rerun.has("BakaGame-web-bbbbbbb.zip"));
-  assert.ok(rerun.has("BakaGame-web-ddddddd.zip"));
+const latest = "BakaGame-web-latest.json";
+const alias = "BakaGame-web-latest.zip";
+const webName = (build) => `BakaGame-web-${build}.zip`;
+
+function webFixture(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), "web-publish-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // 这条合成历史从 aaaaaaa 到 fffffff，字母顺序仅用作可注入的祖先判据。
+  const precedes = (from, to) => from < to.slice(0, 7);
+  return (store, build, content = build, changes = {}) => {
+    const manifest = path.join(dir, latest);
+    const bundle = path.join(dir, webName(build));
+    const data = {
+      build,
+      file: webName(build),
+      sizeBytes: Buffer.byteLength(content),
+      sha256: createHash("sha256").update(content).digest("hex"),
+      minShellVersion: "1.2.3",
+      ...changes,
+    };
+    writeFileSync(manifest, JSON.stringify(data));
+    writeFileSync(bundle, content);
+    return publishWebBundle(store, manifest, bundle, build.padEnd(40, "0"), precedes);
+  };
+}
+
+test("同一修订重打或更旧的批次重跑，都不能重写热更新对象", (t) => {
+  const publish = webFixture(t);
+  const store = memoryStore();
+  assert.equal(publish(store, "bbbbbbb"), "published");
+  assert.ok(store.writes.indexOf(webName("bbbbbbb")) < store.writes.indexOf(alias));
+  assert.equal(store.writes.at(-1), latest);
+  const before = store.writes.length;
+  assert.equal(publish(store, "bbbbbbb", "重打"), "complete");
+  assert.equal(publish(store, "aaaaaaa"), "stale");
+  assert.equal(store.writes.length, before);
+  assert.equal(store.text(alias), "bbbbbbb");
+  assert.equal(store.text(webName("bbbbbbb")), "bbbbbbb");
 });
 
-test("桶里找不到当前热更新包时一个都不删", () => {
-  const store = storeOf([["BakaGame-web-aaaaaaa.zip", "2026-01-03T00:00:00Z"]]);
-  assert.throws(() => pruneWebBundles(store, "BakaGame-web-ddddddd.zip"), /没有当前包/);
+test("切换热更新别名或清单中断，保留原包和原清单，拦住更旧的重试", (t) => {
+  const publish = webFixture(t);
+  for (const failed of [alias, latest]) {
+    const store = memoryStore(failed);
+    assert.throws(() => publish(store, "ccccccc", "首批"), /中断写入/);
+    const before = store.writes.length;
+    assert.equal(publish(store, "bbbbbbb"), "stale");
+    assert.equal(store.writes.length, before);
+    assert.equal(publish(store, "ccccccc", "新字节", { minShellVersion: "2.0.0" }), "published");
+    assert.equal(store.writes.filter((key) => key === webName("ccccccc")).length, 1);
+    assert.equal(store.text(alias), "首批");
+    assert.equal(JSON.parse(store.text(latest)).minShellVersion, "1.2.3");
+  }
+});
+
+test("热更新清理保留原清单所指的上一版，不被孤包挤掉，也不动未来版本", (t) => {
+  const publish = webFixture(t);
+  const store = memoryStore();
+  publish(store, "aaaaaaa");
+  store.objects.delete("releases/web/publishing.json"); // 旧发布流程只有线上清单。
+  const orphan = webName("bbbbbbb");
+  const future = webName("eeeeeee");
+  store.objects.set(orphan, Buffer.from("孤包"));
+  store.objects.set(future, Buffer.from("未来批次"));
+  publish(store, "ccccccc");
+  assert.equal(store.has(orphan), false);
+  assert.ok(store.writes.indexOf(orphan) > store.writes.lastIndexOf(latest));
+  assert.ok(store.has(webName("aaaaaaa")));
+  assert.ok(store.has(webName("ccccccc")));
+  assert.ok(store.has(future));
+  assert.equal(JSON.parse(store.text(latest)).build, "ccccccc");
+  publish(store, "ddddddd");
+  assert.equal(store.has(webName("aaaaaaa")), false);
+  assert.ok(store.has(webName("ccccccc")));
+});
+
+test("清单错配、包损坏或同名旧包字节不同都在切换之前失败", (t) => {
+  const publish = webFixture(t);
+  const store = memoryStore();
+  assert.throws(() => publish(store, "aaaaaaa", "错包", { sizeBytes: 1 }), /不匹配/);
+  assert.throws(() => publish(store, "aaaaaaa", "错包", { file: alias }), /清单无效/);
+  store.objects.set(webName("aaaaaaa"), Buffer.from("旧包"));
+  assert.throws(() => publish(store, "aaaaaaa", "新包"), /不匹配/);
+  store.objects.set(latest, Buffer.from("{}"));
+  assert.throws(() => publish(store, "bbbbbbb"), /清单无效/);
   assert.deepEqual(store.writes, []);
 });
 
@@ -213,11 +273,15 @@ test("清理失败只告警，不让已经完成的发布失败", () => {
   assert.deepEqual(lines, ["::warning::清理旧文件失败：没有列举权限"]);
 });
 
-test("热更新清单切到新包之后才清理旧包", () => {
+test("热更新由同一发布脚本按提交历史判定，工作流不再直接覆盖清单", () => {
   const run = runOf("client-publish", "Publish hot-update web bundle");
-  const manifest = run.lastIndexOf('BakaGame-web-latest.json" \\');
-  assert.ok(manifest > 0);
-  assert.ok(run.indexOf('PublishInstaller.mjs prune-web "$bundle_name"') > manifest);
+  const checkout = stepOf(
+    "client-publish",
+    "Checkout installer publisher and public download addresses"
+  );
+  assert.equal(checkout.with["fetch-depth"], 0);
+  assert.match(run, /PublishInstaller\.mjs publish-web "\$manifest" "\$bundle"/);
+  assert.doesNotMatch(run, /\bs3 cp\b/);
 });
 
 test("macOS 构建计划与发布共用完整批次判据", () => {

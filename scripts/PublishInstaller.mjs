@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,7 +21,9 @@ const immutable = "public, max-age=31536000, immutable";
 const revalidate = "public, max-age=0, must-revalidate";
 const plain = "text/plain; charset=utf-8";
 const updater = "universal.app.tar.gz";
-const webBundle = /^BakaGame-web-(?!latest\.)[\w.-]+\.zip$/;
+const webBundle = /^BakaGame-web-([a-f0-9]{7})\.zip$/;
+const webLatest = "BakaGame-web-latest.json";
+const webPending = "releases/web/publishing.json";
 
 function release(platform, version) {
   if (!Object.hasOwn(formats, platform) || !/^\d+(?:\.\d+){1,3}$/.test(version)) {
@@ -120,17 +130,80 @@ export function pruneInstallers(store, platform, version) {
   return removeAll(store, stale);
 }
 
-/**
- * 删掉旧的热更新包，除当前包外再留最近的一个：
- * 手机可能刚按旧清单开始下载，立刻删掉上一版会让它中途拿到 404。
- */
-export function pruneWebBundles(store, current) {
-  const bundles = store.list("BakaGame-web-").filter(({ key }) => webBundle.test(key));
-  if (!bundles.some(({ key }) => key === current)) throw new Error(`桶里没有当前包 ${current}`);
-  const stale = bundles
-    .filter(({ key }) => key !== current)
-    .sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified))
-    .slice(1);
+function webManifest(text) {
+  const item = JSON.parse(text);
+  if (
+    typeof item?.build !== "string" ||
+    typeof item.file !== "string" ||
+    webBundle.exec(item.file)?.[1] !== item.build ||
+    typeof item.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(item.sha256) ||
+    !Number.isSafeInteger(item.sizeBytes) ||
+    item.sizeBytes <= 0
+  )
+    throw new Error("热更新清单无效");
+  return item;
+}
+
+function isAncestor(build, revision) {
+  const result = spawnSync("git", ["merge-base", "--is-ancestor", build, revision]);
+  if (result.status === 0 || result.status === 1) return result.status === 0;
+  throw new Error(`无法确认热更新修订 ${build} 的先后关系`);
+}
+
+/** 主分支发布串行执行。清单切换前先记下这批的元数据，中断后按原包恢复别名。 */
+export function publishWebBundle(store, manifestPath, bundlePath, revision, precedes = isAncestor) {
+  const incoming = webManifest(readFileSync(manifestPath, "utf8"));
+  if (
+    !/^[a-f0-9]{40}$/.test(revision) ||
+    !revision.startsWith(incoming.build) ||
+    path.basename(bundlePath) !== incoming.file
+  )
+    throw new Error("热更新产物与发布修订不符");
+  const read = (key) => (store.has(key) ? webManifest(store.text(key)) : null);
+  const current = read(webLatest);
+  const pending = read(webPending);
+  if (current?.build === incoming.build) return "complete";
+  for (const item of [current, pending]) {
+    if (item && item.build !== incoming.build && !precedes(item.build, revision)) return "stale";
+  }
+
+  const dir = mkdtempSync(path.join(tmpdir(), "web-release-"));
+  try {
+    const exists = store.has(incoming.file);
+    const original = exists && pending?.build === incoming.build;
+    const manifest = original ? pending : incoming;
+    const source = exists ? path.join(dir, "bundle.zip") : bundlePath;
+    if (exists) store.download(manifest.file, source);
+    const bytes = readFileSync(source);
+    if (
+      bytes.length !== manifest.sizeBytes ||
+      createHash("sha256").update(bytes).digest("hex") !== manifest.sha256
+    )
+      throw new Error("热更新包与清单不匹配，保留已上传的版本化对象");
+
+    const file = path.join(dir, "manifest.json");
+    writeFileSync(file, JSON.stringify(manifest) + "\n");
+    const json = "application/json; charset=utf-8";
+    store.put(file, webPending, json, "private, no-store");
+    if (!exists) store.put(source, manifest.file, "application/zip", immutable);
+    store.put(source, "BakaGame-web-latest.zip", "application/zip", revalidate);
+    store.put(file, webLatest, json, revalidate);
+    tidy(() => pruneWebBundles(store, manifest.file, current?.file, revision, precedes));
+    return "published";
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** 只删当前修订的祖先包，保留切换前真实清单引用的文件，上传时间可能属于孤包。 */
+function pruneWebBundles(store, current, previous, revision, precedes) {
+  if (webManifest(store.text(webLatest)).file !== current || !store.has(current))
+    throw new Error("热更新清单与当前包不符，跳过清理");
+  const stale = store.list("BakaGame-web-").filter(({ key }) => {
+    const build = webBundle.exec(key)?.[1];
+    return build && key !== current && key !== previous && precedes(build, revision);
+  });
   return removeAll(store, stale);
 }
 
@@ -194,6 +267,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     const result = publishInstaller(store, target, version, installer, updateFile);
     if (result !== "complete") tidy(() => pruneInstallers(store, target, version));
     console.log(result);
-  } else if (command === "prune-web") tidy(() => pruneWebBundles(store, target));
+  } else if (command === "publish-web")
+    console.log(publishWebBundle(store, target, version, process.env.GITHUB_SHA));
   else throw new Error("未知发布命令");
 }
