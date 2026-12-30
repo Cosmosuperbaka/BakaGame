@@ -98,6 +98,7 @@ describe("MatchChat 范围描述与消息元信息", () => {
       roleBadge: null,
       entrantName: team.name,
     });
+    expect(chatMessageMeta({ ...playerMsg, mine: false }, match)).toMatchObject({ isSelf: false });
 
     const refMsg: CEETournamentChatMessage = {
       ...playerMsg,
@@ -111,6 +112,9 @@ describe("MatchChat 范围描述与消息元信息", () => {
       isSelf: true,
       roleBadge: "裁判",
       entrantName: null,
+    });
+    expect(chatMessageMeta({ ...refMsg, mine: true }, matchScene("referee"))).toMatchObject({
+      isSelf: true,
     });
 
     const dirMsg: CEETournamentChatMessage = {

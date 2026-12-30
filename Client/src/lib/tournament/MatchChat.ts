@@ -110,15 +110,22 @@ export function chatScopeDescriptor(
   };
 }
 
+/** 同一席位可先后坐过不同账号。只有旧消息缺少本人标记时，才按成员编号回退。 */
+export function isOwnChatMessage(
+  message: Pick<CEETournamentChatMessage, "mine" | "memberId">,
+  seatId: string | null,
+  selfMemberId: string | null
+) {
+  return message.mine ?? (message.memberId === seatId || message.memberId === selfMemberId);
+}
+
 /** 派生单条消息的发送者归属、工作人员身份徽标与队聊队名。 */
 export function chatMessageMeta(
   message: CEETournamentChatMessage,
   match: Pick<CEETournamentMatchView, "seatId" | "entrants">,
   selfMemberId: string | null = null
 ): TournamentChatMessageMeta {
-  const isSelf =
-    (match.seatId !== null && message.memberId === match.seatId) ||
-    (selfMemberId !== null && message.memberId === selfMemberId);
+  const isSelf = isOwnChatMessage(message, match.seatId, selfMemberId);
   const roleBadge = message.role === "player" ? null : CHAT_ROLE_LABEL[message.role];
   const entrantName =
     message.entrantId !== null

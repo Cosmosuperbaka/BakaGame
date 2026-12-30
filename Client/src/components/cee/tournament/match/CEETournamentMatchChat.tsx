@@ -15,6 +15,7 @@ import type {
   ChatMessage,
   CEETournamentChatMessage,
   CEETournamentMatchView,
+  CEETournamentPayload,
 } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS, protocolErrorCode } from "@bakagame/shared/values";
 import { MessageShell, SendThrow } from "@/components/common/chat/ChatThrow";
@@ -39,6 +40,7 @@ import {
   editChatDraft,
   EMPTY_CHAT_DRAFT,
   formatChatTime,
+  isOwnChatMessage,
   type TournamentChatChannel,
   type TournamentChatDraft,
   type TournamentChatGuard,
@@ -174,10 +176,16 @@ function MatchChatMessageItem({
   );
 }
 
-function toCommonMessages(messages: readonly CEETournamentChatMessage[]): ChatMessage[] {
+// 通用发射动画只比较发送者标识。按账号回显投影，防止换座前的消息被当作本次回执。
+const SELF = "self";
+function toCommonMessages(
+  messages: readonly CEETournamentChatMessage[],
+  seatId: string | null,
+  selfMemberId: string | null
+): ChatMessage[] {
   return messages.map((message) => ({
     id: message.id,
-    playerId: message.memberId,
+    playerId: isOwnChatMessage(message, seatId, selfMemberId) ? SELF : "other",
     playerName: message.label,
     text: message.text,
     createdAt: message.createdAt,
@@ -185,11 +193,9 @@ function toCommonMessages(messages: readonly CEETournamentChatMessage[]): ChatMe
   }));
 }
 
-export type TournamentChatSendHandler = (payload: {
-  matchId: string;
-  channel: TournamentChatChannel;
-  text: string;
-}) => Promise<void>;
+export type TournamentChatSendHandler = (
+  payload: CEETournamentPayload<"cee.tournament.chat">
+) => Promise<void>;
 
 function MatchChatBody({
   match,
@@ -204,15 +210,19 @@ function MatchChatBody({
   setDraft: Dispatch<SetStateAction<TournamentChatDraft>>;
   onSend?: TournamentChatSendHandler;
 }) {
-  const { messages, channel } = match.chat;
+  const { messages, channel, seatSessionId } = match.chat;
   const scope = chatScopeDescriptor(match);
   const inputRef = useRef<HTMLInputElement>(null);
   const sendIconRef = useRef<HTMLSpanElement>(null);
 
-  const commonMessages = useMemo(() => toCommonMessages(messages), [messages]);
+  const commonMessages = useMemo(
+    () => toCommonMessages(messages, match.seatId, selfMemberId),
+    [messages, match.seatId, selfMemberId]
+  );
   const lastMessage = messages.at(-1);
-  const myPlayerId = match.seatId ?? selfMemberId ?? undefined;
-  const isLastMine = Boolean(lastMessage && myPlayerId && lastMessage.memberId === myPlayerId);
+  const isLastMine = Boolean(
+    lastMessage && isOwnChatMessage(lastMessage, match.seatId, selfMemberId)
+  );
   const { viewportRef, contentRef, unseen, scrollToBottom } = useStickToBottom(
     lastMessage?.id,
     isLastMine
@@ -230,7 +240,7 @@ function MatchChatBody({
 
   const { thrown, capsuleRef, handoff, handoffId, finishRecall, handleSend } = useChatSend({
     messages: commonMessages,
-    myPlayerId,
+    myPlayerId: SELF,
     text: draft.text,
     setText: setDraftText,
     restoreDraft: (text) => {
@@ -243,7 +253,12 @@ function MatchChatBody({
     sendIconRef,
     onSendMessage: async (text) => {
       if (!targetChannel) return;
-      const payload = { matchId: match.id, channel: targetChannel, text };
+      const payload = {
+        matchId: match.id,
+        channel: targetChannel,
+        text,
+        ...(seatSessionId && { seatSessionId }),
+      };
       if (onSend) await onSend(payload);
       else await send("cee.tournament.chat", payload);
     },
@@ -391,8 +406,9 @@ function MatchChatShell({
   const scope = chatScopeDescriptor(match);
   const { messages, channel } = match.chat;
   const lastMessage = messages.at(-1);
-  const myPlayerId = match.seatId ?? selfMemberId ?? undefined;
-  const isLastMine = Boolean(lastMessage && myPlayerId && lastMessage.memberId === myPlayerId);
+  const isLastMine = Boolean(
+    lastMessage && isOwnChatMessage(lastMessage, match.seatId, selfMemberId)
+  );
 
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
   const [draft, setDraft] = useState<TournamentChatDraft>(EMPTY_CHAT_DRAFT);
@@ -406,7 +422,7 @@ function MatchChatShell({
   if (lastMessage?.id !== unreadState.seenLastId) {
     setUnreadState({
       seenLastId: lastMessage?.id,
-      count: open || isLastMine ? 0 : unreadState.count + 1,
+      count: open || !lastMessage ? 0 : unreadState.count + (isLastMine ? 0 : 1),
     });
   } else if (open && unreadState.count !== 0) {
     setUnreadState({ seenLastId: unreadState.seenLastId, count: 0 });
@@ -496,7 +512,14 @@ export function CEETournamentMatchChat({
   selfMemberId?: string | null;
   onSend?: TournamentChatSendHandler;
 }) {
-  return (
-    <MatchChatShell key={match.id} match={match} selfMemberId={selfMemberId} onSend={onSend} />
-  );
+  // 滚动发布时旧服务没有聊天视图。不能据身份推断频道，也不能让聊天影响对局主体。
+  if (!match.chat) return null;
+  // 换座和重开切断草稿与在途回执。单纯换频道保留草稿，交给频道守卫二次确认。
+  const session = JSON.stringify([
+    match.tournamentId,
+    match.id,
+    match.seatId,
+    match.chat.seatSessionId,
+  ]);
+  return <MatchChatShell key={session} match={match} selfMemberId={selfMemberId} onSend={onSend} />;
 }

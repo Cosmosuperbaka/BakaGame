@@ -7,7 +7,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import type { TournamentChatChannel } from "@/lib/tournament/MatchChat";
 import { matchScene, practiceMatchScene } from "@/stories/fixtures/CEETournament";
 import { dropFocus } from "@/stories/PlayHelpers";
-import { CEETournamentMatchChat } from "./CEETournamentMatchChat";
+import { CEETournamentMatchChat, type TournamentChatSendHandler } from "./CEETournamentMatchChat";
 
 type ChatMode = "formal" | "practice";
 type ChatRole = "player" | "referee" | "director" | "spectator";
@@ -137,6 +137,7 @@ function buildMatch({
     duties: ROLE_DUTIES[role],
     chat: {
       channel: resolveChannel(role, phase),
+      ...(mode === "practice" && role === "player" && { seatSessionId: "story-seat-session" }),
       messages: filterVisibleMessages(messages, role, ownSeat.entrantId),
     },
   };
@@ -171,13 +172,15 @@ function InteractiveMatchChat({
     setMessages((prev) => [...prev, { ...patch, id, createdAt: Date.now() }]);
   };
 
-  const handleSend = async (payload: {
-    matchId: string;
-    channel: TournamentChatChannel;
-    text: string;
-  }) => {
+  const handleSend: TournamentChatSendHandler = async (payload) => {
+    if (
+      payload.seatSessionId !== match.chat.seatSessionId ||
+      payload.channel !== match.chat.channel
+    )
+      throw new Error("聊天范围已经改变，请确认后重发");
     const ownSeat = match.seats[0]!;
     appendMessage({
+      mine: true,
       channel: payload.channel,
       memberId: role === "player" ? ownSeat.id : SELF_MEMBER_ID,
       label: role === "player" ? "我（选手）" : role === "referee" ? "我（裁判）" : "我（导播）",

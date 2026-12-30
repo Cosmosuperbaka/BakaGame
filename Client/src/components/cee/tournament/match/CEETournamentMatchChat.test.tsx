@@ -29,7 +29,81 @@ const withChat = (
   chat: { channel, messages },
 });
 
+const practiceSeat = (seatSessionId: string, channel: "all" | "team" = "team") =>
+  practiceMatchScene("player", {
+    manage: false,
+    patch: { chat: { channel, messages: [], seatSessionId } },
+  });
+
 describe("CEETournamentMatchChat", () => {
+  it("旧端没有下发聊天时不挂载面板，拿到新快照后正常显示", () => {
+    const legacy = matchScene("player");
+    Reflect.deleteProperty(legacy, "chat");
+    const { rerender } = render(<CEETournamentMatchChat match={legacy} />);
+    expect(screen.queryByRole("region", { name: "对局聊天" })).toBeNull();
+    rerender(<CEETournamentMatchChat match={withChat(legacy, "team")} />);
+    expect(screen.getByRole("textbox", { name: "对局聊天消息" })).toBeEnabled();
+  });
+
+  it.each(["all", "team"] as const)("练习房选手按本次入座编号发送 %s 消息", (channel) => {
+    const match = practiceSeat("session-a", channel);
+    render(<CEETournamentMatchChat match={match} />);
+    const input = screen.getByRole("textbox", { name: "对局聊天消息" });
+    fireEvent.change(input, { target: { value: "我来了" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(send).toHaveBeenCalledWith("cee.tournament.chat", {
+      matchId: match.id,
+      channel,
+      seatSessionId: "session-a",
+      text: "我来了",
+    });
+  });
+
+  it("同场同席重开或换座时隔离旧草稿与迟到的拒绝，换频道仍保留本次草稿", async () => {
+    const pending = deferred();
+    send.mockReturnValueOnce(pending.promise);
+    const { rerender } = render(<CEETournamentMatchChat match={practiceSeat("seat-a")} />);
+    const input = () => screen.getByRole("textbox", { name: "对局聊天消息" });
+    fireEvent.change(input(), { target: { value: "原队战术" } });
+    fireEvent.keyDown(input(), { key: "Enter" });
+    fireEvent.change(input(), { target: { value: "另一个旧草稿" } });
+    rerender(<CEETournamentMatchChat match={practiceSeat("seat-b")} />);
+    expect(input()).toHaveValue("");
+    await act(async () => pending.reject({ code: "INVALID_PHASE", message: "已经重开" }));
+    expect(input()).toHaveValue("");
+    fireEvent.change(input(), { target: { value: "新队草稿" } });
+    rerender(<CEETournamentMatchChat match={practiceSeat("seat-b", "all")} />);
+    expect(input()).toHaveValue("新队草稿");
+    expect(screen.getByRole("button", { name: "发送对局聊天" })).toBeDisabled();
+    const next = { ...practiceSeat("seat-c"), seatId: "other-seat" };
+    rerender(<CEETournamentMatchChat match={next} />);
+    expect(input()).toHaveValue("");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("折叠时以账号回显判断未读，前一位同席玩家的发言不算本人", () => {
+    const match = practiceSeat("seat-b", "all");
+    const { rerender } = render(<CEETournamentMatchChat match={match} />);
+    fireEvent.click(screen.getByRole("button", { name: /^对局聊天/ }));
+    const message: CEETournamentChatMessage = {
+      id: "first",
+      createdAt: 1,
+      channel: "all",
+      memberId: match.seatId!,
+      mine: false,
+      label: "上一位选手",
+      role: "player",
+      entrantId: null,
+      text: "我来了",
+    };
+    const update = (messages: CEETournamentChatMessage[]) =>
+      rerender(<CEETournamentMatchChat match={{ ...match, chat: { ...match.chat, messages } }} />);
+    update([message]);
+    expect(screen.getByLabelText("1 条未读消息")).toBeInTheDocument();
+    update([message, { ...message, id: "second", memberId: "old-seat", mine: true }]);
+    expect(screen.getByLabelText("1 条未读消息")).toBeInTheDocument();
+  });
+
   it("答题中选手发送携带 channel=team 并明确提示队内范围", async () => {
     const match = withChat(matchScene("player"), "team");
     render(<CEETournamentMatchChat match={match} />);
