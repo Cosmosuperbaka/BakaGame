@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deferred } from "@/test/Deferred";
 
 const state = vi.hoisted(() => ({
   send: vi.fn<(type: string, payload: Record<string, unknown>) => Promise<unknown>>(async () => ({
@@ -7,6 +8,7 @@ const state = vi.hoisted(() => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
   exchange: vi.fn(async () => ({ ok: true })),
+  ready: false,
   messages: [] as Array<(message: never) => void>,
   statuses: [] as Array<(connected: boolean) => void>,
 }));
@@ -19,6 +21,8 @@ vi.mock("@/lib/WebsocketClient", () => ({
     },
     onStatus: (handler: (connected: boolean) => void) => {
       state.statuses.push(handler);
+      // 真连接已完成身份前置帧时，新监听会同步收到一次 true。
+      if (state.ready) handler(true);
       return () => {
         state.statuses = state.statuses.filter((entry) => entry !== handler);
       };
@@ -63,10 +67,12 @@ const emit = (event: string, payload: unknown) => {
 const BASE_STATUSES = state.statuses.length;
 
 beforeEach(() => {
+  state.ready = false;
   state.send.mockClear();
   state.connect.mockClear();
   state.disconnect.mockClear();
   state.statuses.length = BASE_STATUSES;
+  for (const handler of state.statuses) handler(false);
 });
 
 afterEach(() => {
@@ -74,6 +80,21 @@ afterEach(() => {
 });
 
 describe("站点通道", () => {
+  it("站点先于路由就绪时等宿主挂载再订阅，重复挂载不重发，换连接后重订阅", () => {
+    state.ready = true;
+    for (const handler of state.statuses) handler(true);
+    expect(state.send).not.toHaveBeenCalled();
+    const stopFirst = connectSiteSocket();
+    expect(state.send).toHaveBeenCalledWith("site.subscribe", {});
+    stopFirst();
+    const stopSecond = connectSiteSocket();
+    expect(state.send).toHaveBeenCalledTimes(1);
+    for (const handler of state.statuses) handler(false);
+    for (const handler of state.statuses) handler(true);
+    expect(state.send).toHaveBeenCalledTimes(2);
+    stopSecond();
+  });
+
   it("首页即连：connectSiteSocket 建连后立刻补发订阅", () => {
     const stop = connectSiteSocket();
     expect(state.connect).toHaveBeenCalledTimes(1);
@@ -150,6 +171,21 @@ describe("标签页接管的连接状态", () => {
       type === "site.subscribe" ? { subscribed: true, controlled } : { ok: true }
     );
   const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it("旧连接的迟到订阅回执不能解锁新连接已恢复的接管", async () => {
+    const old = deferred<{ controlled: boolean }>();
+    subscribeAck(true);
+    state.send.mockReturnValueOnce(old.promise);
+    const stop = connectSiteSocket();
+    status(true);
+    status(false);
+    status(true);
+    emit("site.page.lease", { controlled: true, agentName: "BakaAgent", resumed: true });
+    old.resolve({ controlled: false });
+    await flush();
+    expect(getPageControl().status).toBe("controlled");
+    stop();
+  });
 
   beforeEach(() => {
     vi.useFakeTimers();

@@ -13,7 +13,7 @@ export function RootLayout() {
   usePageTransitionDirection();
   useShellParentBack();
   useAccountBootstrap();
-  // 站点通道在根布局建连：首页就有 ws（不必先进某个游戏），Agent 活动与页面接管才有落点。
+  // 入口已开始握手。接管宿主就绪后再订阅，首屏下载期间已连上的站点通道也会立即通知。
   useEffect(() => connectSiteSocket(), []);
   return (
     <>

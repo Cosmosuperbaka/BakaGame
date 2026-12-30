@@ -154,6 +154,8 @@ siteWsClient.onMessage(applySiteMessage);
  * 它表达的是**这条共享连接**是否打开，与游戏通道、房间是否允许 MCP 无关。
  */
 const linkConnected = createExternalStore(false);
+// 根布局可能在握手完成后才挂载，重复挂载只认本次连接的同一份订阅。
+let subscription: symbol | undefined;
 
 /**
  * 配对码随连接作废，马上清掉；已接管的租约按身份记账，断线后继续锁定等它认回来，
@@ -175,7 +177,10 @@ const holdLeaseWhileOffline = (): void => {
 
 siteWsClient.onStatus((connected) => {
   linkConnected.write(connected);
-  if (!connected) holdLeaseWhileOffline();
+  if (!connected) {
+    subscription = undefined;
+    holdLeaseWhileOffline();
+  }
   linkConnected.emit();
 });
 
@@ -189,16 +194,20 @@ export const useSiteLinkConnected = linkConnected.use;
  */
 export function connectSiteSocket(): () => void {
   const unsubscribe = siteWsClient.onStatus((connected) => {
-    if (!connected) return;
+    if (!connected || subscription) return;
+    const current = Symbol();
+    subscription = current;
     void siteWsClient
       .send<{ controlled?: unknown }>(SITE_SUBSCRIBE_COMMAND, {})
       .then((ack) => {
-        if (ack.controlled === true) return;
+        if (subscription !== current || ack.controlled === true) return;
         // 服务端已经没有这份租约：不必等到超时，当场解锁。
         releaseOnReconnect = false;
         if (getPageControl().status === "controlled") endPageControl(() => "连接中断，接管已结束");
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (subscription === current) subscription = undefined;
+      });
   });
   siteWsClient.connect();
   return unsubscribe;
