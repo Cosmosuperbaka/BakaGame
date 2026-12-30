@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerMessage } from "@bakagame/shared";
+import { SHELL_BACK_EVENT } from "@/hooks/UseShellBack";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import { getSongSoloRoomId, saveUsername } from "@/lib/Storage";
 import { initSonGuessrWs, useSonGuessrStore } from "@/stores/UseSonGuessrStore";
@@ -163,6 +164,40 @@ describe("猜歌房间页的入房去向（真实页面与 Store，隔离 WS）"
     fireEvent.click(screen.getByRole("button", { name: "离开房间" }));
     expect(navigate).toHaveBeenCalledExactlyOnceWith("/", { replace: true });
     expect(getSongSoloRoomId()).toBeNull();
+    view.unmount();
+    await waitFor(() => expect(types()).toEqual(["song.room.create", "song.room.leave"]));
+  });
+  it("单人模式系统返回：取消留在房内，确认后忘掉单人房号并替换回游戏大厅，卸载后退房", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const view = mount(true);
+    await waitFor(() => expect(screen.queryByText("正在加入房间...")).toBeNull());
+    const soloRoomId = send.mock.calls[0][1].roomId as string;
+    expect(getSongSoloRoomId()).toBe(soloRoomId);
+
+    const pressBack = () => {
+      const event = new CustomEvent(SHELL_BACK_EVENT, { cancelable: true });
+      act(() => {
+        window.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    expect(pressBack().defaultPrevented).toBe(true);
+    const cancelDialog = await screen.findByRole("dialog", { name: "离开房间？" });
+    expect(within(cancelDialog).getByText("离开后回到大厅。")).toBeInTheDocument();
+    fireEvent.click(within(cancelDialog).getByRole("button", { name: "留在房间" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(navigate).not.toHaveBeenCalled();
+    expect(getSongSoloRoomId()).toBe(soloRoomId);
+    expect(types()).toEqual(["song.room.create"]);
+
+    expect(pressBack().defaultPrevented).toBe(true);
+    const confirmDialog = await screen.findByRole("dialog", { name: "离开房间？" });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "离开" }));
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/songuessr", { replace: true });
+    expect(getSongSoloRoomId()).toBeNull();
+    expect(types()).toEqual(["song.room.create"]);
+
     view.unmount();
     await waitFor(() => expect(types()).toEqual(["song.room.create", "song.room.leave"]));
   });

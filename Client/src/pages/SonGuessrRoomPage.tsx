@@ -76,6 +76,7 @@ export default function SonGuessrRoomPage({ solo = false }: { solo?: boolean }) 
     runCommand,
     isPending,
     leave,
+    leaveTo,
     sendCommand,
   } = useSongRoom({ solo });
 
@@ -212,6 +213,7 @@ export default function SonGuessrRoomPage({ solo = false }: { solo?: boolean }) 
           </>
         }
         onLeave={() => void leave()}
+        onBackLeave={solo ? () => void leaveTo("/songuessr") : undefined}
         title={solo ? "单人模式" : snapshot.name}
         roomId={solo ? undefined : snapshot.roomId}
         center={

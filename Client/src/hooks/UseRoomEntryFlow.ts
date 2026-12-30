@@ -121,9 +121,9 @@ export function useRoomEntryFlow({
   const entryRef = useRef<AbortController | null>(null);
   const leavingRef = useRef(false);
 
-  const exit = (replace = policy.replaceOnExit) => {
-    if (replace) void navigate(exitPath, { replace: true });
-    else void navigate(exitPath);
+  const exit = (replace = policy.replaceOnExit, target = exitPath) => {
+    if (replace) void navigate(target, { replace: true });
+    else void navigate(target);
   };
 
   // 挂载与卸载时清理残留的关闭标记
@@ -323,13 +323,15 @@ export function useRoomEntryFlow({
     if (!exiting) return;
     return () => void adapter.leave();
   }, [adapter, exiting]);
-  const leave = () => {
+  const leaveAt = (target: string) => {
     entryRef.current?.abort();
     leavingRef.current = true;
     adapter.forgetRoom?.();
     setExiting(true);
-    exit();
+    exit(policy.replaceOnExit, target);
   };
+  const leave = () => leaveAt(exitPath);
+  const leaveTo = (target: string) => leaveAt(target);
 
   return {
     joining,
@@ -343,5 +345,6 @@ export function useRoomEntryFlow({
     passwordError,
     confirmPassword,
     leave,
+    leaveTo,
   };
 }

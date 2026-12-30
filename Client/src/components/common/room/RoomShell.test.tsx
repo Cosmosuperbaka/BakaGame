@@ -248,6 +248,38 @@ describe("RoomShell 系统返回键", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(onLeave).not.toHaveBeenCalled();
   });
+
+  it("指定 onBackLeave 时，顶栏离开走 onLeave，取消不调用，系统返回确认走 onBackLeave", async () => {
+    stubMatchMedia(true);
+    const onLeave = vi.fn();
+    const onBackLeave = vi.fn();
+    render(
+      <RoomShell
+        onLeave={onLeave}
+        onBackLeave={onBackLeave}
+        title="测试房间"
+        game={<p>游戏区</p>}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "离开房间" }));
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    expect(onBackLeave).not.toHaveBeenCalled();
+
+    pressBack();
+    const cancelDialog = await screen.findByRole("dialog", { name: "离开房间？" });
+    fireEvent.click(within(cancelDialog).getByRole("button", { name: "留在房间" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    expect(onBackLeave).not.toHaveBeenCalled();
+
+    pressBack();
+    const confirmDialog = await screen.findByRole("dialog", { name: "离开房间？" });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "离开" }));
+    expect(onBackLeave).toHaveBeenCalledTimes(1);
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
 });
 
 describe("RoomShell 虚拟分界线拖拽与收起", () => {

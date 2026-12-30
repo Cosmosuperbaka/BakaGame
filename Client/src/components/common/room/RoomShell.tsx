@@ -188,6 +188,7 @@ const readContainerWidthRem = (element: HTMLElement): number => {
 export function RoomShell({
   before,
   onLeave,
+  onBackLeave,
   replay = false,
   title,
   roomId,
@@ -207,6 +208,8 @@ export function RoomShell({
   /** 页面级不可见节点（Seo、audio 等），渲染在最外层容器里 */
   before?: ReactNode;
   onLeave: () => void;
+  /** 确认系统返回离房时调用；省略时回落到 `onLeave`。 */
+  onBackLeave?: () => void;
   /** 舞台上放的是回放而不是真的房间：离开就是退出回放，系统返回键照常往上一页走、不再问一句。 */
   replay?: boolean;
   title: string;
@@ -597,7 +600,7 @@ export function RoomShell({
           confirmLabel="离开"
           onConfirm={() => {
             setBackLeaveOpen(false);
-            onLeave();
+            (onBackLeave ?? onLeave)();
           }}
         />
       </RoomSidebarContext.Provider>
