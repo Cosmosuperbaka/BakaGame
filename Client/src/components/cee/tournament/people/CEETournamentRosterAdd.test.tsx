@@ -8,6 +8,7 @@ import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
 import { watched } from "@/stories/StorePresets";
 import { chooseOption } from "@/test/ChooseOption";
+import { deferred } from "@/test/Deferred";
 
 async function adding() {
   const view = await manage("signup", "people");
@@ -25,6 +26,26 @@ async function importing(lines: (view: CEETournamentView) => string[]) {
 const added = () => sent("cee.tournament.rosterAdd")[0].entries;
 
 describe("一个一个加", () => {
+  it("应答前锁住录入内容和模式，成功后才清空并聚焦下一个人", async () => {
+    const { dialog } = await adding();
+    const qq = dialog.getByRole("textbox", { name: "QQ 号" });
+    const label = dialog.getByRole("textbox", { name: "参赛名" });
+    const reply = deferred<object>();
+    send.mockReturnValueOnce(reply.promise);
+    await userEvent.type(qq, "700001");
+    await userEvent.type(label, "一号{Enter}");
+    expect(qq).toBeDisabled();
+    expect(label).toBeDisabled();
+    expect(dialog.getByRole("radio", { name: "批量粘贴" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "裁判" })).toBeDisabled();
+    expect(dialog.getByRole("combobox", { name: "队伍" })).toBeDisabled();
+    await act(async () => reply.resolve({}));
+    expect(qq).toBeEnabled();
+    expect(qq).toHaveFocus();
+    expect(label).toHaveValue("");
+    expect(dialog.getByRole("list", { name: "刚加进名单的" })).toHaveTextContent("一号");
+  });
+
   it("填好按回车就加进去，接着填下一个；身份与队伍沿用上一个的", async () => {
     const { view, dialog } = await adding();
     const [team] = view.teams;
@@ -65,6 +86,45 @@ describe("一个一个加", () => {
 });
 
 describe("一次加好几个人", () => {
+  it("批量加入时不能切到逐个填，失败后按原文和原身份重试", async () => {
+    const text = "700001 一号\n700002 二号";
+    const { dialog, submit } = await importing(() => [text]);
+    await userEvent.click(dialog.getByRole("button", { name: "裁判" }));
+    const reply = deferred<object>();
+    send.mockReturnValueOnce(reply.promise);
+    await userEvent.click(submit());
+    const list = dialog.getByRole("textbox", { name: "名单" });
+    const mode = dialog.getByRole("radio", { name: "逐个填" });
+    expect(list).toBeDisabled();
+    expect(mode).toBeDisabled();
+    await act(async () => reply.reject(new Error("暂时没加成")));
+    expect(dialog.getByText("暂时没加成")).toBeInTheDocument();
+    expect(list).toHaveValue(text);
+    expect(list).toBeEnabled();
+    expect(mode).toBeEnabled();
+    await userEvent.click(submit());
+    expect(sent("cee.tournament.rosterAdd")).toHaveLength(2);
+    const [first, retry] = sent("cee.tournament.rosterAdd");
+    expect(retry).toEqual(first);
+    expect(retry.entries[0].grant.staff).toEqual(["referee"]);
+  });
+
+  it("退出再打开后旧批次才成功，不关掉新窗口", async () => {
+    const { submit } = await importing(() => ["700001 一号"]);
+    const reply = deferred<object>();
+    send.mockReturnValueOnce(reply.promise);
+    await userEvent.click(submit());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "加人" }));
+    const next = await screen.findByRole("textbox", { name: "QQ 号" });
+    await userEvent.type(next, "700002");
+    await act(async () => reply.resolve({}));
+    expect(next).toBeInTheDocument();
+    expect(next).toHaveValue("700002");
+    expect(screen.getByRole("dialog", { name: "加人" })).toHaveAttribute("data-state", "open");
+  });
+
   it("写了队伍的各归各队，没写的归到整批选的那一支", async () => {
     const { view, dialog, submit } = await importing(({ teams }) => [
       `700001 一号 ${teams[0]!.name}`,

@@ -1,5 +1,5 @@
-import { useId, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { motion, useIsPresent } from "framer-motion";
 import { Check, CircleAlert } from "lucide-react";
 import type { CEETournamentGrant, CEETournamentRosterEntry } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
@@ -226,12 +226,33 @@ function AddForm({ onClose }: { onClose: () => void }) {
   const [grant, setGrant] = useState<CEETournamentGrant>({ staff: [], player: true, teamId: null });
   const fields = useRef<HTMLDivElement>(null);
   const form = useCEETournamentForm();
+  // 退场动画还会保留表单。上一次打开时提交的名单不能再关掉新窗口。
+  const present = useIsPresent();
+  const session = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    if (!present) return;
+    session.current = Symbol("roster");
+    return () => {
+      session.current = null;
+    };
+  }, [present, view.id]);
+  // 输入框要等成功后解锁了才能重新聚焦。
+  useLayoutEffect(() => {
+    if (added.length) fields.current?.querySelector("input")?.focus();
+  }, [added]);
+  const editGrant = (next: CEETournamentGrant) => {
+    if (!form.busy) setGrant(next);
+  };
   const single = mode === "single";
   const lines = parseRoster(text, view.teams);
   const identity = grant.player || grant.staff.length ? null : "先选是什么身份";
   const problem = (single ? personProblem(person) : batchProblem(lines)) ?? identity;
-  const add = (entries: CEETournamentRosterEntry[]) =>
-    form.submit("cee.tournament.rosterAdd", { tournamentId: view.id, entries });
+  const add = async (entries: CEETournamentRosterEntry[]) => {
+    const owner = session.current;
+    if (!owner) return false;
+    const done = await form.submit("cee.tournament.rosterAdd", { tournamentId: view.id, entries });
+    return done && session.current === owner;
+  };
   const submit = async () => {
     if (!single) {
       if (!(await add(rosterEntries(lines, grant)))) return;
@@ -243,7 +264,6 @@ function AddForm({ onClose }: { onClose: () => void }) {
     if (!(await add(rosterEntries([entry], grant)))) return;
     setAdded((names) => [entry.label, ...names]);
     setPerson(NOBODY);
-    fields.current?.querySelector("input")?.focus();
   };
   return (
     <CEETournamentStepFrame
@@ -256,26 +276,34 @@ function AddForm({ onClose }: { onClose: () => void }) {
       onBack={null}
       onSubmit={submit}
     >
-      <SegmentedControl
-        aria-label="怎么加"
-        value={mode}
-        options={MODES}
-        onValueChange={(next) => {
-          form.reset();
-          setMode(next);
-        }}
-      />
-      {single ? (
-        <>
-          <div ref={fields}>
-            <PersonFields person={person} onChange={setPerson} />
-          </div>
-          <CEETournamentGrantFields grant={grant} onChange={setGrant} />
-          <Added names={added} />
-        </>
-      ) : (
-        <BatchFields text={text} onText={setText} lines={lines} grant={grant} onGrant={setGrant} />
-      )}
+      <fieldset disabled={form.busy} className="grid min-w-0 grid-cols-1 gap-4">
+        <SegmentedControl
+          aria-label="怎么加"
+          value={mode}
+          options={MODES}
+          onValueChange={(next) => {
+            form.reset();
+            setMode(next);
+          }}
+        />
+        {single ? (
+          <>
+            <div ref={fields}>
+              <PersonFields person={person} onChange={setPerson} />
+            </div>
+            <CEETournamentGrantFields grant={grant} onChange={editGrant} />
+            <Added names={added} />
+          </>
+        ) : (
+          <BatchFields
+            text={text}
+            onText={setText}
+            lines={lines}
+            grant={grant}
+            onGrant={editGrant}
+          />
+        )}
+      </fieldset>
     </CEETournamentStepFrame>
   );
 }
