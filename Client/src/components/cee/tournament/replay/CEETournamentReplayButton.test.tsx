@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { useCEEStore } from "@/stores/UseCEEStore";
+import { deferred } from "@/test/Deferred";
 import { stubMatchMedia } from "@/test/MatchMedia";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import { siteOrigin } from "@/lib/SiteOrigin";
@@ -26,13 +27,13 @@ function Address() {
   const { pathname, search } = useLocation();
   return <output>{pathname + search}</output>;
 }
-const show = (route = tournamentPath(target.tournamentId, "bracket")) =>
-  render(
-    <MemoryRouter initialEntries={[route]}>
-      <CEETournamentReplayButton {...target} />
-      <Address />
-    </MemoryRouter>
-  );
+const page = (route: string, source = target) => (
+  <MemoryRouter initialEntries={[route]}>
+    <CEETournamentReplayButton {...source} />
+    <Address />
+  </MemoryRouter>
+);
+const show = (route = tournamentPath(target.tournamentId, "bracket")) => render(page(route));
 const address = () => document.querySelector("output")!.textContent;
 const at = (number: number) => tournamentReplayPath(target.tournamentId, target.matchId, number);
 const theater = async () => {
@@ -133,6 +134,87 @@ it("照链接打开却取不到：撤掉盖着的那层，说明原因，按钮�
   expect(button()).toBeEnabled();
   // 题号还在地址上，刷新就能再试。
   expect(address()).toBe(at(2));
+});
+
+async function leaveWhileLoading() {
+  // 只挂起取题接口，确保它返回时不再等播放器模块。
+  await import("./CEETournamentReplayTheater");
+  const reply = deferred<typeof log>();
+  send.mockReturnValueOnce(reply.promise);
+  show(at(2));
+  const cover = screen.getByRole("dialog", { name: "对局回放" });
+  expect(within(cover).getByRole("status")).toBeInTheDocument();
+  fireEvent.keyDown(cover, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
+  expect(address()).toBe(own);
+  return reply;
+}
+
+it.each(["成功", "失败"])("直链加载时退出，旧请求%s后不再打开放映或报错", async (outcome) => {
+  const reply = await leaveWhileLoading();
+  await act(async () => {
+    if (outcome === "成功") reply.resolve(log);
+    else reply.reject(new Error("过期的失败"));
+  });
+  expect(showToast).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(address()).toBe(own);
+  expect(button()).toBeEnabled();
+});
+
+it("退出后立即重开，前一次应答不能结束新的加载", async () => {
+  const old = await leaveWhileLoading();
+  const current = deferred<typeof log>();
+  send.mockReturnValueOnce(current.promise);
+  expect(button()).toBeEnabled();
+  fireEvent.click(button());
+  await act(async () => old.resolve(log));
+  expect(button()).toBeDisabled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => current.resolve(log));
+  const dialog = await theater();
+  expect(within(dialog).getByRole("combobox", { name: "选择题" })).toHaveTextContent("第 1 题");
+});
+
+it("还在取上一场回放时切到别的赛事，同编号的对局也要重新取", async () => {
+  const route = tournamentPath(target.tournamentId, "bracket");
+  const { rerender } = show(route);
+  const old = deferred<typeof log>();
+  send.mockReturnValueOnce(old.promise);
+  fireEvent.click(button());
+  const next = { ...target, tournamentId: "other" };
+  rerender(page(route, next));
+  expect(button()).toBeEnabled();
+  await act(async () => old.resolve(log));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  send.mockResolvedValueOnce({ ...log, match: { ...log.match, tournamentId: next.tournamentId } });
+  fireEvent.click(button());
+  await theater();
+  expect(send).toHaveBeenCalledWith("cee.tournament.matchLog", next);
+});
+
+it("已取到的本场可以直接重看，换对局要重新取回放", async () => {
+  const route = tournamentPath(target.tournamentId, "bracket");
+  const { rerender } = show(route);
+  const close = async () => {
+    fireEvent.click(within(await theater()).getByRole("button", { name: "退出回放" }));
+    await waitFor(() => expect(button()).toHaveFocus(), { timeout: 4000 });
+  };
+  const requests = () =>
+    send.mock.calls.flatMap(([type, payload]) =>
+      type === "cee.tournament.matchLog" ? [payload] : []
+    );
+  fireEvent.click(button());
+  await close();
+  fireEvent.click(button());
+  await close();
+  expect(requests()).toEqual([target]);
+  const next = { ...target, matchId: "another" };
+  rerender(page(route, next));
+  send.mockResolvedValueOnce({ ...log, match: { ...log.match, id: next.matchId } });
+  fireEvent.click(button());
+  await theater();
+  expect(requests()).toEqual([target, next]);
 });
 
 it("题号超出去的停在最后一题，写得不对的不打开", async () => {

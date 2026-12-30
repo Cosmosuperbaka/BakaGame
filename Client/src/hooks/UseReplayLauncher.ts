@@ -25,7 +25,13 @@ export function useReplayLauncher<Opened>(
   const trigger = useRef<HTMLButtonElement>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
-  const close = () => setOpen(false);
+  const close = () => {
+    // 从直链进入时，加载遮罩也能退出。迟到的结果不能再打开放映或报错。
+    request.current?.abort();
+    request.current = null;
+    setLoading(false);
+    setOpen(false);
+  };
   useShellBack(close, open);
 
   const launch = async () => {
@@ -46,6 +52,7 @@ export function useReplayLauncher<Opened>(
       if (controller.signal.aborted) return;
       onError(errorText(cause));
     }
+    request.current = null;
     setLoading(false);
   };
   return { trigger, loading, opened, open, launch, close };

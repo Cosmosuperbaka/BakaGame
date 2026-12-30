@@ -42,15 +42,18 @@ function startAt({ questions }: CEETournamentMatchLog, wanted: number): ReplaySt
   return { chapter: chapter < 0 ? questions.length - 1 : chapter, playing: false };
 }
 
-/** 看一场打完的锦标赛对局。先取有哪些题，每一题的经过放到时再取。 */
-export function CEETournamentReplayButton({
-  tournamentId,
-  matchId,
-  ...button
-}: { tournamentId: string; matchId: string } & Pick<
+type ReplayProps = { tournamentId: string; matchId: string } & Pick<
   ComponentProps<typeof Button>,
   "variant" | "size" | "className"
->) {
+>;
+
+/** 题号、请求和已取到的放映只属于这一场，原位换场也从头开始。 */
+export function CEETournamentReplayButton(props: ReplayProps) {
+  return <ReplayButton key={tournamentMatchPath(props.tournamentId, props.matchId)} {...props} />;
+}
+
+/** 看一场打完的锦标赛对局。先取有哪些题，每一题的经过放到时再取。 */
+function ReplayButton({ tournamentId, matchId, ...button }: ReplayProps) {
   const { wanted, visit } = useReplayAddress(tournamentId, matchId);
   // 照地址打开的停在那一题；退出后再按按钮，从头放。
   const [linked, setLinked] = useState(wanted);
