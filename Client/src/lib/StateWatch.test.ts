@@ -77,12 +77,31 @@ describe("打开后随改动推送的状态", () => {
 
     doc.patch(9, 7);
     expect(doc.opens).toHaveLength(2);
+    const lostAt = doc.state.lostAt;
+    expect(lostAt).toBeGreaterThan(0);
+    expect(doc.state.live).toBe(false);
     // 重新打开期间旧内容留着，迟到的差量不会接在旧基线上。
     doc.patch(9, 2);
     expect(doc.opens).toHaveLength(2);
-    expect(doc.state.view).toEqual({ id: "a", score: 1 });
+    expect(doc.state).toMatchObject({ view: { id: "a", score: 1 }, live: false, lostAt });
     doc.full({ id: "a", score: 5 }, 8);
-    expect(doc.state.view).toEqual({ id: "a", score: 5 });
+    expect(doc.state).toMatchObject({ view: { id: "a", score: 5 }, live: true, lostAt: null });
+  });
+
+  it("已经收到全量但打开回包还在路上时发生断档，也立即只读并补要全量", async () => {
+    const doc = setup();
+    doc.watch.watch("a");
+    doc.full({ id: "a", score: 1 }, 1);
+    doc.patch(3, 2);
+    expect(doc.state).toMatchObject({ live: false, view: { score: 1 } });
+    expect(doc.opens).toHaveLength(2);
+    doc.opens[0]!.resolve();
+    await settle();
+    expect(doc.state.error).toBeNull();
+    doc.full({ id: "a", score: 4 }, 4);
+    doc.opens[1]!.resolve();
+    await settle();
+    expect(doc.state).toMatchObject({ view: { score: 4 }, live: true, lostAt: null });
   });
 
   it("换看另一份时撤下旧的，前一份晚到的推送不会顶上来", async () => {
@@ -116,6 +135,7 @@ describe("打开后随改动推送的状态", () => {
     doc.watch.watch("a");
     doc.full({ id: "a", score: 2 }, 1);
     doc.online(false);
+    doc.full({ id: "a", score: 3 }, 2);
     doc.opens[0]!.reject(new Error("closed"));
     await settle();
     const lostAt = doc.state.lostAt;
@@ -275,6 +295,7 @@ describe("打开后随改动推送的状态", () => {
     doc.watch.reset();
     expect(doc.state).toEqual({ view: null, live: false, lostAt: null, error: null, gone: false });
     doc.patch(3, 1);
+    doc.full({ id: "a", score: 4 }, 3);
     expect(doc.state.view).toBeNull();
     stop();
     doc.watch.watch("a");

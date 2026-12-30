@@ -21,6 +21,10 @@ export interface StateWatchOptions<T, Target> {
   event: string;
   /** 发出打开命令。服务端先推一份全量、再回包。 */
   open: (target: Target) => Promise<unknown>;
+  /** 只在当前订阅拿到全量且打开成功后通知，供依赖它的订阅使用。 */
+  onOpened?: () => void;
+  /** 同一次订阅的其他推送，跟主状态一起换目标、断线与失效。 */
+  onRelatedMessage?: (message: ServerMessage, target: Target) => void;
   close: () => Promise<unknown>;
   /** 推来的状态是不是要看的那一份：连着换看两份时，前一份晚到的帧要丢掉。 */
   matches: (view: T, target: Target) => boolean;
@@ -52,7 +56,7 @@ export function createStateWatch<T extends object, Target>(
 ): StateWatch<Target> {
   let current: symbol | null = null;
   let retryCurrent = () => {};
-  let dropBaseline = () => {};
+  let resetCurrent = () => {};
   /** 最近交出去的状态：同一份重新打开时留着先看，换看另一份就撤下。 */
   let shown: T | null = null;
   let lostAt: number | null = null;
@@ -78,16 +82,23 @@ export function createStateWatch<T extends object, Target>(
     let revision: number | undefined;
     /** 在途的打开请求；为空时才认差量对不上、状态被收回。 */
     let opening: symbol | null = null;
-    dropBaseline = () => {
+    const dropBaseline = () => {
       raw = null;
       revision = undefined;
+    };
+    resetCurrent = () => {
+      connected = false;
+      opening = null;
+      dropBaseline();
     };
 
     const open = async () => {
       const attempt = Symbol("open");
       opening = attempt;
+      // 差量断档或主动重开时，先把正在更新的旧画面转成只读。
+      if (raw) lose({ error: null, gone: false });
+      else options.publish({ error: null, gone: false });
       dropBaseline();
-      options.publish({ error: null, gone: false });
       let failure: ProtocolError | null = null;
       try {
         await options.open(target);
@@ -97,16 +108,18 @@ export function createStateWatch<T extends object, Target>(
       }
       if (!active() || opening !== attempt) return;
       opening = null;
-      if (!failure) return;
+      if (!failure) return options.onOpened?.();
       if (options.missing(failure)) show(null, { error: failure, gone: true });
       else lose({ error: failure });
     };
 
     const stopMessages = options.onMessage((message) => {
-      if (!active() || message.type !== "event" || message.event !== options.event) return;
+      if (!active() || !connected || message.type !== "event") return;
+      if (message.event !== options.event) return options.onRelatedMessage?.(message, target);
       const result = consumeStateSync<T>(raw, revision, message.payload);
       if (result.needsFullSync) {
-        if (connected && !opening) void open();
+        // 全量比打开回包先到。全量之后再断档，不能继续等已经发完数据的旧请求。
+        if (!opening || raw) void open();
         return;
       }
       const next = result.state ?? null;
@@ -129,7 +142,10 @@ export function createStateWatch<T extends object, Target>(
       opening = null;
       if (!active()) return;
       if (next) void open();
-      else lose();
+      else {
+        dropBaseline();
+        lose();
+      }
     });
     // 没连上时注册不会回调：上次留下的从离开起就没再更新，和看着时断线一样说明。
     if (!connected) lose();
@@ -155,7 +171,7 @@ export function createStateWatch<T extends object, Target>(
     watch,
     retry: () => retryCurrent(),
     reset: () => {
-      dropBaseline();
+      resetCurrent();
       show(null);
     },
   };

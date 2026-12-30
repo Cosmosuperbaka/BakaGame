@@ -101,17 +101,19 @@ const lobbyWatch = createStateWatch<CEETournamentLobbyView, typeof LOBBY>({
 
 // ---------- 赛事页 ----------
 
-/** 页面此刻要看的那一页。 */
-let wantedPanel: CEETournamentPanel | null = null;
-/** 在途的打开请求有几个：要看的那一页等它们都回来再一次要齐。 */
-let opening = 0;
+/** 用订阅本身区分前后两次打开同一页，旧页面的清理不能关掉新的一次。 */
+let wantedPanel: { panel: CEETournamentPanel } | null = null;
+let panelReady = false;
+let panelRequest: symbol | null = null;
 async function requestPanel(): Promise<void> {
-  const panel = wantedPanel;
+  if (!panelReady) return;
+  const panel = wantedPanel?.panel ?? null;
+  const request = (panelRequest = Symbol("panel"));
   try {
     await ws.send("cee.tournament.panel", { panel });
-    if (panel === wantedPanel) useCEETournamentStore.setState({ panelError: null });
+    if (request === panelRequest) useCEETournamentStore.setState({ panelError: null });
   } catch (error) {
-    if (!panel || panel !== wantedPanel) return;
+    if (!panel || request !== panelRequest) return;
     const panelError = isProtocolError(error)
       ? error
       : { code: "UNKNOWN", message: "打开失败，请稍后重试" };
@@ -121,24 +123,26 @@ async function requestPanel(): Promise<void> {
 
 const tournamentWatch = createStateWatch<CEETournamentView, string>({
   event: "cee.tournament.state",
-  open: async (tournamentId) => {
-    dropFollowed();
-    opening += 1;
-    try {
-      await ws.send("cee.tournament.open", { tournamentId });
-    } finally {
-      opening -= 1;
-    }
-    // 每次打开，服务端都会收回上一次要的那一页。
-    if (wantedPanel && !opening) void requestPanel();
+  open: (tournamentId) => ws.send("cee.tournament.open", { tournamentId }),
+  onOpened: () => {
+    // 每次打开都会收回旧面板。只等当前赛事成功，不等上一个赛事的回包。
+    panelReady = true;
+    if (wantedPanel) void requestPanel();
   },
+  onRelatedMessage: follow,
   close: () => ws.send("cee.tournament.close", {}),
   matches: (view, tournamentId) => view.id === tournamentId,
   missing,
-  publish: (patch) =>
+  publish: (patch) => {
+    if (patch.live === false) {
+      panelReady = false;
+      panelRequest = null;
+      baselines.clear();
+    }
     useCEETournamentStore.setState(({ tournament }) => ({
       tournament: { ...tournament, ...patch },
-    })),
+    }));
+  },
   onMessage: ws.onMessage,
   onStatus: ws.onStatus,
 });
@@ -150,14 +154,17 @@ const FOLLOWED_EVENTS: Record<string, keyof Followed> = {
   "cee.tournament.wallet": "wallet",
 };
 /** 各份差量的基线。 */
-const baselines = new Map<keyof Followed, { raw: object | null; revision: number | undefined }>();
-const dropFollowed = () => baselines.clear();
-function follow(message: ServerMessage): void {
+type FollowedView = NonNullable<Followed[keyof Followed]>;
+const baselines = new Map<
+  keyof Followed,
+  { raw: FollowedView | null; revision: number | undefined }
+>();
+function follow(message: ServerMessage, tournamentId: string): void {
   if (message.type !== "event") return;
   const key = FOLLOWED_EVENTS[message.event];
   if (!key) return;
   const baseline = baselines.get(key);
-  const { state, revision, needsFullSync } = consumeStateSync<object>(
+  const { state, revision, needsFullSync } = consumeStateSync<FollowedView>(
     baseline?.raw ?? null,
     baseline?.revision,
     message.payload
@@ -168,6 +175,8 @@ function follow(message: ServerMessage): void {
     else if (wantedPanel) void requestPanel();
     return;
   }
+  // 身份先于赛事主状态到达，按订阅目标核对，旧赛事的全量也不能接管差量基线。
+  if (state && state.tournamentId !== tournamentId) return;
   baselines.set(key, { raw: state ?? null, revision });
   // 「数据」与「立刻捡钱」收起时服务端推来空的：手上的留着，填到一半的都还在，回来也不必从骨架开始。
   if (!state && key !== "self") return;
@@ -198,7 +207,8 @@ const matchWatch = createStateWatch<CEETournamentMatchView, CEETournamentMatchTa
   event: "cee.tournament.match",
   open: (target) => ws.send("cee.tournament.matchOpen", target),
   close: () => ws.send("cee.tournament.matchClose", {}),
-  matches: (view, target) => view.id === target.matchId,
+  matches: (view, target) =>
+    view.id === target.matchId && view.tournamentId === target.tournamentId,
   missing,
   publish: (patch) =>
     useCEETournamentStore.setState(({ match }) => ({ match: { ...match, ...patch } })),
@@ -216,21 +226,17 @@ export const useCEETournamentStore = create<CEETournamentStore>((set, get) => ({
   watchLobby: () => lobbyWatch.watch(LOBBY),
   watchTournament: (tournamentId) => {
     if (get().tournament.view?.id !== tournamentId) set(NOT_FOLLOWED);
-    const stopFollowing = ws.onMessage(follow);
-    const stop = tournamentWatch.watch(tournamentId);
-    return () => {
-      stopFollowing();
-      stop();
-    };
+    return tournamentWatch.watch(tournamentId);
   },
   watchPanel: (panel) => {
-    wantedPanel = panel;
+    const subscription = { panel };
+    wantedPanel = subscription;
     set({ panelError: null });
-    if (get().tournament.live && !opening) void requestPanel();
+    void requestPanel();
     return () => {
-      if (wantedPanel !== panel) return;
+      if (wantedPanel !== subscription) return;
       wantedPanel = null;
-      if (get().tournament.live) void requestPanel();
+      void requestPanel();
     };
   },
   watchMatch: matchWatch.watch,
@@ -270,6 +276,5 @@ useAccountStore.subscribe((state, previous) => {
   lobbyWatch.reset();
   tournamentWatch.reset();
   matchWatch.reset();
-  dropFollowed();
   useCEETournamentStore.setState({ ...NOT_FOLLOWED, archive: NO_ARCHIVE, panelError: null });
 });

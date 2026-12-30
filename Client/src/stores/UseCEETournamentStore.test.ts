@@ -1,5 +1,7 @@
+import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerMessage } from "@bakagame/shared";
+import { useCEETournamentPickSweep } from "@/hooks/UseCEETournamentPickDraft";
 import {
   lobbyScene,
   matchScene,
@@ -11,6 +13,11 @@ import { STORY_PROFILE } from "@/stories/fixtures/Account";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import { deferred } from "@/test/Deferred";
 import { useAccountStore } from "./UseAccountStore";
+import {
+  ceeTournamentOwnDraft,
+  ceeTournamentPickKey,
+  useCEETournamentDraftStore,
+} from "./UseCEETournamentDraftStore";
 import { useCEETournamentStore } from "./UseCEETournamentStore";
 
 const socket = vi.hoisted(() => ({
@@ -67,6 +74,7 @@ beforeEach(() => {
   useAccountStore.setState({ status: "signedIn", profile: STORY_PROFILE });
   useAccountStore.setState({ status: "guest", profile: null });
   useCEETournamentStore.setState(useCEETournamentStore.getInitialState(), true);
+  useCEETournamentDraftStore.setState({ drafts: {} });
   store().watchPanel("stats")();
 });
 
@@ -96,6 +104,9 @@ describe("赛事与对局的订阅", () => {
     push("cee.tournament.state", { ...view, id: "另一个赛事" });
     push("cee.tournament.match", match);
     expect(store().tournament.view).toBeNull();
+    expect(store().match.view).toBeNull();
+    store().watchMatch({ tournamentId: "另一个赛事", matchId: match.id });
+    push("cee.tournament.match", match);
     expect(store().match.view).toBeNull();
   });
 
@@ -133,6 +144,124 @@ describe("赛事与对局的订阅", () => {
 });
 
 describe("数据与立刻捡钱", () => {
+  it("切到新赛事时，迟到的旧身份和面板不会混进来或清掉新赛事的竞猜草稿", async () => {
+    const next = "OTHERCUP";
+    const key = ceeTournamentPickKey(next, "new");
+    const draft = ceeTournamentOwnDraft({ advance: ["a"] }, true);
+    useCEETournamentDraftStore.getState().put(key, draft);
+    const stop = openTournament();
+    await settle();
+    const closePanel = store().watchPanel("predictions");
+    closePanel();
+    stop();
+    store().watchTournament(next);
+    store().watchPanel("predictions");
+    push("cee.tournament.self", self);
+    push("cee.tournament.stats", stats);
+    push("cee.tournament.predictions", predictions);
+    push("cee.tournament.wallet", wallet);
+    const previousSelf = store().self;
+    push("cee.tournament.predictions", null, 2);
+    push("cee.tournament.wallet", null, 2);
+    // 服务端先发本人的身份，再发赛事主状态。
+    push("cee.tournament.self", { ...self, tournamentId: next });
+    push("cee.tournament.state", { ...view, id: next });
+    await settle();
+    const sweep = () => {
+      const data = store().predictions;
+      if (data) renderHook(() => useCEETournamentPickSweep(next, data.predictions));
+    };
+    sweep();
+    expect(useCEETournamentDraftStore.getState().drafts[key]).toBe(draft);
+    expect(previousSelf).toBeNull();
+    expect(store()).toMatchObject({
+      self: { tournamentId: next },
+      stats: null,
+      predictions: null,
+      wallet: null,
+    });
+    const current = {
+      ...predictions,
+      tournamentId: next,
+      predictions: [{ id: "new", status: "open" }],
+    };
+    push("cee.tournament.predictions", current);
+    push("cee.tournament.wallet", { ...wallet, tournamentId: next, balance: 7 });
+    push("cee.tournament.wallet", wallet, 3);
+    receive("cee.tournament.wallet", {
+      mode: "patch",
+      baseRevision: 1,
+      revision: 2,
+      operations: [{ op: "replace", path: "/balance", value: 8 }],
+    });
+    expect(store().wallet).toMatchObject({ tournamentId: next, balance: 8 });
+    sweep();
+    expect(useCEETournamentDraftStore.getState().drafts[key]).toBe(draft);
+  });
+
+  it.each(["成功", "超时"])(
+    "旧赛事最后才%s，不耽误新赛事打开面板，也不会重复申请",
+    async (result) => {
+      const first = deferred<object>();
+      socket.send.mockReturnValueOnce(first.promise);
+      store().watchTournament("OTHERCUP")();
+      openTournament();
+      store().watchPanel("predictions");
+      await settle();
+      const expected = [
+        "tournament.open",
+        "tournament.close",
+        "tournament.open",
+        "tournament.panel",
+      ];
+      const beforeOldReply = sent();
+      if (result === "成功") first.resolve({});
+      else first.reject(new Error("timeout"));
+      await settle();
+      expect(beforeOldReply).toEqual(expected);
+      expect(sent()).toEqual(expected);
+      expect(store().tournament.live).toBe(true);
+      expect(store().panelError).toBeNull();
+    }
+  );
+
+  it("换到另一届的同名面板，旧面板回包和清理都不能影响它", async () => {
+    const stop = openTournament();
+    await settle();
+    const first = deferred<object>();
+    socket.send.mockReturnValueOnce(first.promise);
+    const oldPanel = store().watchPanel("stats");
+    stop();
+    store().watchTournament("OTHERCUP");
+    store().watchPanel("stats");
+    push("cee.tournament.state", { ...view, id: "OTHERCUP" });
+    await settle();
+    first.reject(new Error("timeout"));
+    await settle();
+    expect(store().panelError).toBeNull();
+    oldPanel();
+    expect(socket.send).toHaveBeenLastCalledWith("cee.tournament.panel", { panel: "stats" });
+  });
+
+  it("断线后丢弃旧帧，重开没有全量时不申请面板，重试恢复后再申请", async () => {
+    openTournament();
+    await settle();
+    store().watchPanel("stats");
+    push("cee.tournament.stats", stats);
+    socket.send.mockClear();
+    socket.statuses.forEach((handler) => handler(false));
+    push("cee.tournament.stats", { ...stats, matches: [] }, 2);
+    expect(store().stats).toEqual(stats);
+    socket.statuses.forEach((handler) => handler(true));
+    await settle();
+    expect(store().tournament.error?.code).toBe("STATE_MISSING");
+    expect(sent()).toEqual(["tournament.open"]);
+    store().retryTournament();
+    push("cee.tournament.state", view);
+    await settle();
+    expect(sent()).toEqual(["tournament.open", "tournament.open", "tournament.panel"]);
+  });
+
   it("点开才要，离开就不要了", async () => {
     openTournament();
     await settle();
@@ -154,6 +283,7 @@ describe("数据与立刻捡钱", () => {
     await settle();
     expect(sent()).toEqual(["tournament.open", "tournament.panel"]);
     reconnect();
+    push("cee.tournament.state", view);
     await settle();
     expect(sent().slice(2)).toEqual(["tournament.open", "tournament.panel"]);
     push("cee.tournament.stats", stats);
@@ -194,6 +324,7 @@ describe("数据与立刻捡钱", () => {
     pushOrphan("cee.tournament.self");
     store().watchPanel("stats");
     expect(sent()).toEqual(["tournament.open"]);
+    push("cee.tournament.state", view);
     opened.resolve({});
     await settle();
     expect(sent()).toEqual(["tournament.open", "tournament.panel"]);
@@ -317,6 +448,10 @@ describe("换账号", () => {
     void store().loadArchive("all");
 
     useAccountStore.setState({ status: "signedIn", profile: STORY_PROFILE });
+    push("cee.tournament.wallet", wallet);
+    push("cee.tournament.self", self);
+    push("cee.tournament.state", view);
+    push("cee.tournament.lobby", lobby);
     expect(store()).toMatchObject({ self: null, wallet: null });
     expect(store().tournament.view).toBeNull();
     expect(store().lobby.view).toBeNull();
