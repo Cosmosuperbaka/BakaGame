@@ -27,6 +27,8 @@ permissions:
 # --frozen-lockfile 直接硬失败），因此无需在作业里自证。
 env:
   NODE_VERSION: "22"
+  # 合并请求检出的是合并结果；推送要覆盖本批所有提交。
+  SHELL_VERSION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
   # 打包 CLI 的精确版本在这里单点声明（Windows 与 macOS 两个打包作业共用），升级时同改这里与
   # Cargo.lock（两者主次版本必须匹配）。
   TAURI_CLI_VERSION: "2.12.3"
@@ -202,8 +204,8 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          # 壳版本号门禁要与上一个提交比较；默认的单提交浅克隆会让它只能跳过。
-          fetch-depth: 2
+          # 壳版本号门禁必须能读到本次推送或合并请求的基线。
+          fetch-depth: 0
 
       # Server 测试全部使用隔离夹具（见 test/ 的 *Fixtures），不读 Server/data，
       # 因此不再下载数据集 —— 它只服务 E2E（下方 e2e 作业）与生产首启的基线补发。
@@ -492,6 +494,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -500,6 +503,11 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+
+      - name: Check desktop release version
+        env:
+          SHELL_VERSION_PLATFORM: desktop
+        run: node --test Server/test/ci/ShellVersionBump.mjs
 
       - name: Cache cargo build
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -608,6 +616,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -617,6 +626,11 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
+
+      - name: Check Android release version
+        env:
+          SHELL_VERSION_PLATFORM: android
+        run: node --test Server/test/ci/ShellVersionBump.mjs
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
@@ -831,6 +845,12 @@ jobs:
         if: env.HAS_R2 == 'true'
         run: aws configure set default.s3.addressing_style path
 
+      - name: Setup Node.js 22
+        if: env.HAS_R2 == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
       # CDN 预热要的公开地址只有一处来源：服务端配置里的下载地址默认值（即发布约定），
       # 发布脚本和下载地址声明由同一修订稀疏检出。
       - name: Checkout installer publisher and public download addresses
@@ -988,6 +1008,17 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Check desktop release version
+        env:
+          SHELL_VERSION_PLATFORM: desktop
+        run: node --test Server/test/ci/ShellVersionBump.mjs
 
       - name: Decide whether this version needs publishing
         id: plan
@@ -1166,6 +1197,12 @@ jobs:
       AWS_EC2_METADATA_DISABLED: "true"
       PLANNED_VERSION: ${{ needs.macos-release-plan.outputs.version }}
     steps:
+      - name: Setup Node.js 22
+        if: env.HAS_R2 == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
       # 与 client-publish 同一来源：CDN 预热的公开地址取服务端配置里的下载地址默认值
       - name: Checkout installer publisher and public download addresses
         if: env.HAS_R2 == 'true'

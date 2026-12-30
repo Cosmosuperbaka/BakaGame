@@ -152,6 +152,47 @@ test("Node：各作业只用单点声明的主版本，且落在 engines 允许�
   );
 });
 
+test("整批升版门禁覆盖 Server CI 与三端各自的发布前流程", () => {
+  assert.equal(
+    parsedWorkflow.env.SHELL_VERSION_BASE,
+    "${{ github.event.pull_request.base.sha || github.event.before }}"
+  );
+  for (const [job, platform] of [
+    ["server", null],
+    ["desktop", "desktop"],
+    ["android", "android"],
+    ["macos-release-plan", "desktop"],
+  ]) {
+    const steps = parsedWorkflow.jobs[job].steps;
+    const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    assert.equal(checkout.with["fetch-depth"], 0, job);
+    if (!platform) continue;
+    const gate = steps.find(
+      (step) => step.run === "node --test Server/test/ci/ShellVersionBump.mjs"
+    );
+    assert.ok(gate, job);
+    assert.equal(gate.env.SHELL_VERSION_PLATFORM, platform, job);
+    assert.equal(gate.if, undefined, job);
+    assert.equal(gate["continue-on-error"], undefined, job);
+    assert.ok(steps.indexOf(checkout) < steps.indexOf(gate), job);
+  }
+  for (const job of [
+    "desktop",
+    "android",
+    "macos-release-plan",
+    "client-publish",
+    "macos-publish",
+  ]) {
+    const steps = parsedWorkflow.jobs[job].steps;
+    const setup = steps.findIndex((step) => step.uses?.startsWith("actions/setup-node@"));
+    const script = steps.findIndex((step) =>
+      /ShellVersionBump\.mjs|PublishInstaller\.mjs/.test(step.run ?? "")
+    );
+    assert.ok(setup >= 0 && setup < script, job);
+    assert.equal(steps[setup].with["node-version"], "${{ env.NODE_VERSION }}", job);
+  }
+});
+
 test("pnpm：版本只有根 packageManager 一个出处，作业不再单独钉一枚", () => {
   const usage = [...workflow.matchAll(/uses:\s*pnpm\/action-setup@/g)];
   assert.ok(usage.length > 0, "ci.yml 里没有 pnpm/action-setup，解析空转");
