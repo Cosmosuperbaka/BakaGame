@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readRepoFile, stepsOf } from "./support/Workflow.mjs";
 
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -212,6 +213,47 @@ test("同一修订重打或更旧的批次重跑，都不能重写热更新对�
   assert.equal(store.writes.length, before);
   assert.equal(store.text(alias), "bbbbbbb");
   assert.equal(store.text(webName("bbbbbbb")), "bbbbbbb");
+});
+
+test("同一修订重跑会回读已发布的版本化包，缺包或损坏不报完成", (t) => {
+  const publish = webFixture(t);
+  const store = memoryStore();
+  publish(store, "aaaaaaa");
+  const before = store.writes.length;
+  store.objects.set(webName("aaaaaaa"), Buffer.from("bbbbbbb"));
+  assert.throws(() => publish(store, "aaaaaaa"), /不匹配/);
+  store.objects.delete(webName("aaaaaaa"));
+  assert.throws(() => publish(store, "aaaaaaa"), /缺失/);
+  assert.equal(store.writes.length, before);
+});
+
+test("清单写入后回读不符或版本化包丢失，不报成功也不清旧包", (t) => {
+  const publish = webFixture(t);
+  for (const missing of [true, false]) {
+    const store = memoryStore();
+    publish(store, "aaaaaaa");
+    const put = store.put;
+    store.put = (src, key) => {
+      put(src, key);
+      if (key !== latest) return;
+      if (missing) store.objects.delete(webName("ccccccc"));
+      else {
+        const manifest = JSON.parse(store.text(key));
+        store.objects.set(key, Buffer.from(JSON.stringify({ ...manifest, sizeBytes: 1 })));
+      }
+    };
+    store.objects.set(webName("bbbbbbb"), Buffer.from("孤包"));
+    assert.throws(() => publish(store, "ccccccc"), /回读不符/);
+    assert.ok(store.has(webName("bbbbbbb")));
+    assert.ok(store.has(webName("aaaaaaa")));
+  }
+});
+
+test("发布脚本直接运行拒绝未知命令，不能静默跳过入口", () => {
+  const script = path.resolve(import.meta.dirname, "../../../scripts/PublishInstaller.mjs");
+  const run = spawnSync(process.execPath, [script, "unknown"], { encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /未知发布命令/);
 });
 
 test("切换热更新别名或清单中断，保留原包和原清单，拦住更旧的重试", (t) => {

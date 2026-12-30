@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const formats = {
   windows: ["x64.exe", "application/octet-stream"],
@@ -163,7 +163,6 @@ export function publishWebBundle(store, manifestPath, bundlePath, revision, prec
   const read = (key) => (store.has(key) ? webManifest(store.text(key)) : null);
   const current = read(webLatest);
   const pending = read(webPending);
-  if (current?.build === incoming.build) return "complete";
   for (const item of [current, pending]) {
     if (item && item.build !== incoming.build && !precedes(item.build, revision)) return "stale";
   }
@@ -171,8 +170,10 @@ export function publishWebBundle(store, manifestPath, bundlePath, revision, prec
   const dir = mkdtempSync(path.join(tmpdir(), "web-release-"));
   try {
     const exists = store.has(incoming.file);
-    const original = exists && pending?.build === incoming.build;
-    const manifest = original ? pending : incoming;
+    const complete = current?.build === incoming.build;
+    if (complete && !exists) throw new Error("当前热更新清单所指的包缺失");
+    const original = exists && pending?.build === incoming.build ? pending : incoming;
+    const manifest = complete ? current : original;
     const source = exists ? path.join(dir, "bundle.zip") : bundlePath;
     if (exists) store.download(manifest.file, source);
     const bytes = readFileSync(source);
@@ -181,6 +182,7 @@ export function publishWebBundle(store, manifestPath, bundlePath, revision, prec
       createHash("sha256").update(bytes).digest("hex") !== manifest.sha256
     )
       throw new Error("热更新包与清单不匹配，保留已上传的版本化对象");
+    if (complete) return "complete";
 
     const file = path.join(dir, "manifest.json");
     writeFileSync(file, JSON.stringify(manifest) + "\n");
@@ -189,6 +191,9 @@ export function publishWebBundle(store, manifestPath, bundlePath, revision, prec
     if (!exists) store.put(source, manifest.file, "application/zip", immutable);
     store.put(source, "BakaGame-web-latest.zip", "application/zip", revalidate);
     store.put(file, webLatest, json, revalidate);
+    // 发布结果会交给部署观测。切换未生效时必须失败，不能当作清理旧文件的告警吞掉。
+    if (!isDeepStrictEqual(read(webLatest), manifest) || !store.has(manifest.file))
+      throw new Error("热更新清单或版本化包回读不符");
     tidy(() => pruneWebBundles(store, manifest.file, current?.file, revision, precedes));
     return "published";
   } finally {
@@ -259,7 +264,7 @@ function objectStore() {
   };
 }
 
-if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+if (import.meta.main) {
   const [command, target, version, installer, updateFile] = process.argv.slice(2);
   const store = objectStore();
   if (command === "plan") console.log(needsPublish(store, target, version));
