@@ -1,9 +1,10 @@
 import { admin, alice, openDetail, renderPanel } from "@/test/AdminKit";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { ORPCError } from "@orpc/client";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AdminTournament, AdminTournamentDetail } from "@bakagame/shared";
 import { TooltipProvider } from "@/components/ui/Tooltip";
+import { deferred } from "@/test/Deferred";
 import { TournamentsPanel } from "./TournamentsPanel";
 
 const owner = { id: "u-9", name: "主办方", qqNumber: "20001", image: null };
@@ -89,6 +90,23 @@ describe("列表", () => {
 });
 
 describe("修改", () => {
+  it("等待保存时不再接收改名和换人，失败后保留原稿并恢复编辑", async () => {
+    const pending = deferred<AdminTournamentDetail>();
+    admin.tournaments.update.mockReturnValueOnce(pending.promise);
+    const { events, dialog } = await editor();
+    const title = dialog.getByLabelText("标题");
+    await events.type(title, "决赛");
+    await events.click(dialog.getByRole("button", { name: "保存" }));
+    expect(title).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "换人" })).toBeDisabled();
+    expect(dialog.getByRole("switch", { name: "官方赛事" })).toBeDisabled();
+    await events.type(title, "不会交上去的字");
+    await act(async () => pending.reject(new Error("timeout")));
+    expect(title).toBeEnabled();
+    expect(title).toHaveValue("冬日杯决赛");
+    expect(dialog.getByRole("button", { name: "换人" })).toBeEnabled();
+  });
+
   it("没动过不能存；改了官方标记，带着读到的版本整份交上去", async () => {
     admin.tournaments.update.mockResolvedValue({ ...detail, revision: 4, official: true });
     const { events, dialog } = await editor();
@@ -186,13 +204,17 @@ it("删除要再问一遍，删完关上", async () => {
 });
 
 it("新建的缺省是官方、自己主办，建好接着停在它的详情上", async () => {
-  admin.tournaments.create.mockResolvedValue({ ...detail, title: "春季赛" });
+  const pending = deferred<AdminTournamentDetail>();
+  admin.tournaments.create.mockReturnValueOnce(pending.promise);
   const events = open();
   await events.click(await screen.findByRole("button", { name: "新建赛事" }));
   const dialog = within(await screen.findByRole("dialog", { name: "新建赛事" }));
   expect(dialog.getByRole("button", { name: "新建" })).toBeDisabled();
   await events.type(dialog.getByLabelText("标题"), "春季赛");
   await events.click(dialog.getByRole("button", { name: "新建" }));
+  expect(dialog.getByLabelText("标题")).toBeDisabled();
+  expect(dialog.getByRole("button", { name: "换人" })).toBeDisabled();
+  await act(async () => pending.resolve({ ...detail, title: "春季赛" }));
   const [sent] = admin.tournaments.create.mock.lastCall!;
   expect(sent).toMatchObject({
     official: true,

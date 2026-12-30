@@ -6,7 +6,7 @@ import { CEETournamentInfoFields } from "@/components/cee/tournament/manage/CEET
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { PlayerAvatar } from "@/components/common/PlayerAvatar";
 import { SettingSwitchRow } from "@/components/common/room/settings/ChoiceFields";
-import { SettingReveal } from "@/components/common/room/settings/Layout";
+import { SettingReveal, SettingsFields } from "@/components/common/room/settings/Layout";
 import { SearchCombobox } from "@/components/common/SearchCombobox";
 import { SearchOptionContent } from "@/components/common/search/SearchPanel";
 import { Button } from "@/components/ui/Button";
@@ -150,41 +150,49 @@ function OwnerFields({
 function TournamentFields({
   draft,
   chronicle = null,
-  onChange,
+  busy,
+  onChange: update,
 }: {
   draft: Draft;
+  busy: boolean;
   /** 往届赛事的记录：没有报名可言，时间也未必准到日子。 */
   chronicle?: AdminTournament["chronicle"];
   onChange: (draft: Draft) => void;
 }) {
+  // 保存成功后会关闭或切到详情，浮层里的选择也不能再改动刚交出去的草稿。
+  const onChange = (next: Draft) => {
+    if (!busy) update(next);
+  };
   const info = {
     info: draft.info,
     onChange: (next: CEETournamentInfo) => onChange({ ...draft, info: next }),
   };
   return (
-    <>
-      <CEETournamentInfoFields section="basic" {...info} />
-      <SettingSwitchRow
-        label="官方赛事"
-        description="标题旁带官方标记，大厅里另有一个页签专门放。"
-        checked={draft.official}
-        onCheckedChange={(official) => onChange({ ...draft, official })}
-      />
-      <OwnerFields owner={draft.owner} onChange={(owner) => onChange({ ...draft, owner })} />
-      <CEETournamentInfoFields section="time" {...info} />
-      {chronicle ? (
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {CHRONICLE_TIME_HINT[chronicle.precision]}
-        </p>
-      ) : (
+    <fieldset disabled={busy} className="min-w-0">
+      <SettingsFields>
+        <CEETournamentInfoFields section="basic" {...info} />
+        <SettingSwitchRow
+          label="官方赛事"
+          description="标题旁带官方标记，大厅里另有一个页签专门放。"
+          checked={draft.official}
+          onCheckedChange={(official) => onChange({ ...draft, official })}
+        />
+        <OwnerFields owner={draft.owner} onChange={(owner) => onChange({ ...draft, owner })} />
+        <CEETournamentInfoFields section="time" {...info} />
+        {chronicle ? (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {CHRONICLE_TIME_HINT[chronicle.precision]}
+          </p>
+        ) : (
+          <div className="border-t pt-4">
+            <CEETournamentInfoFields headed section="registration" {...info} />
+          </div>
+        )}
         <div className="border-t pt-4">
-          <CEETournamentInfoFields headed section="registration" {...info} />
+          <CEETournamentInfoFields headed section="visibility" {...info} />
         </div>
-      )}
-      <div className="border-t pt-4">
-        <CEETournamentInfoFields headed section="visibility" {...info} />
-      </div>
-    </>
+      </SettingsFields>
+    </fieldset>
   );
 }
 
@@ -388,13 +396,20 @@ function EditDialog({ tournament, onClose }: { tournament: AdminTournament; onCl
               className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
             >
               <span className="min-w-0 flex-1">赛事页那边刚改过，换成最新的才能接着改。</span>
-              <Button type="button" variant="outline" size="sm" onClick={latest}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={action.busy !== null}
+                onClick={latest}
+              >
                 换成最新的
               </Button>
             </div>
           ) : null}
           <TournamentFields
             draft={edit.draft}
+            busy={action.busy !== null}
             chronicle={tournament.chronicle}
             onChange={(draft) => setEdit({ base: edit.base, draft })}
           />
@@ -445,7 +460,7 @@ function CreateDialog({
       onClose={onClose}
       onSubmit={() => void create()}
     >
-      <TournamentFields draft={draft} onChange={setDraft} />
+      <TournamentFields draft={draft} busy={action.busy !== null} onChange={setDraft} />
     </AdminFormDialog>
   );
 }
