@@ -44,7 +44,10 @@ export function CEETournamentPurseBoard({
 }) {
   const [all, setAll] = useState(false);
   const shown = all ? board : board.slice(0, SHOWN);
-  const own = board.findIndex(({ name, rank }) => name === wallet?.name && rank === wallet.rank);
+  // 同名并列无法区分。榜尾截断时，同一名次还可能有人没列出来。
+  const cut = board.length < gamblers && board.at(-1)?.rank === wallet?.rank;
+  const matches = board.filter(({ name, rank }) => name === wallet?.name && rank === wallet.rank);
+  const own = !cut && matches.length === 1 ? board.indexOf(matches[0]!) : -1;
   // 线画在第一个比它少的人上面；一个都没有时，等整张榜都列出来了再画在最后。
   const fallen = shown.findIndex(({ worth }) => worth < killLine);
   return (

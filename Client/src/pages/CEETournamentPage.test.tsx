@@ -15,7 +15,7 @@ import type {
   CEETournamentStatsView,
   CEETournamentWalletView,
 } from "@bakagame/shared";
-import { unpackCEETournamentLines } from "@bakagame/shared/values";
+import { CEE_TOURNAMENT_LIMITS, unpackCEETournamentLines } from "@bakagame/shared/values";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import {
@@ -284,6 +284,38 @@ describe("立刻捡钱", () => {
     expect(current()).toHaveLength(1);
     expect(current()[0]).toHaveTextContent(name!);
     expect(within(current()[0]!).getByRole("img")).toHaveAccessibleName(`第 ${rank} 名`);
+  });
+
+  it("同名并列或并列者未全部下发时不猜哪行是本人，钱包仍显示真实名次", () => {
+    const { scene } = open("finished", "finished", "predictions");
+    const predictions = scene.predictions!;
+    const wallet = { ...scene.wallet!, name: "同名", rank: 1 };
+    const tied = {
+      ...predictions.board[0]!,
+      name: wallet.name,
+      rank: 1,
+      worth: wallet.balance + wallet.staked,
+    };
+    const board = Array.from({ length: CEE_TOURNAMENT_LIMITS.purseBoard }, (_, index) =>
+      index ? { ...tied, name: `并列${index}` } : tied
+    );
+    const push = (rows: typeof board, gamblers = rows.length) =>
+      act(() =>
+        useCEETournamentStore.setState({
+          predictions: { ...predictions, board: rows, gamblers },
+          wallet,
+        })
+      );
+    const current = () => screen.queryByRole("listitem", { current: true });
+    push([tied, { ...tied }]);
+    expect(current()).toBeNull();
+    push(board, board.length + 1);
+    expect(current()).toBeNull();
+    expect(
+      within(screen.getByRole("region", { name: "我的钱包" })).getByText("第 1 名")
+    ).toBeInTheDocument();
+    push(board);
+    expect(current()).toHaveTextContent("同名");
   });
 
   it("斩杀线画在第一个比它少的人上面，没人比它少就在最后；钱包写明离它多远", () => {
