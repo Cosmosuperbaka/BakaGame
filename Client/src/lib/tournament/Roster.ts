@@ -210,6 +210,19 @@ export const wishedTeam = (
   teams: readonly CEETournamentTeam[]
 ): CEETournamentTeam | null => (teamWish ? (teamNamed(teams, teamWish) ?? null) : null);
 
+/** 审核和编辑都会写回整行，只比较这名成员的资料，不受其他人的推送影响。 */
+export const sameRosterMember = (before: CEETournamentMemberView, now: CEETournamentMemberView) =>
+  before.id === now.id &&
+  before.label === now.label &&
+  before.creator === now.creator &&
+  before.player === now.player &&
+  before.teamId === now.teamId &&
+  before.teamWish === now.teamWish &&
+  before.awaiting === now.awaiting &&
+  before.seated === now.seated &&
+  before.staff.length === now.staff.length &&
+  before.staff.every((role) => now.staff.includes(role));
+
 /** 把名单上的一个人改成什么样；没写的照旧。待审核的一经改动就算通过，不再是选手的不留在队里。 */
 export function memberChange(
   { id, label, staff, player, teamId }: CEETournamentMemberView,

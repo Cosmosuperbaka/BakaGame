@@ -1,10 +1,13 @@
 import { manage, send, sent } from "@/test/TournamentManageKit";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { CEETournamentMemberView, CEETournamentView } from "@bakagame/shared";
 import { useCEEStore } from "@/stores/UseCEEStore";
+import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
+import { watched } from "@/stories/StorePresets";
 import { chooseOption } from "@/test/ChooseOption";
+import { deferred } from "@/test/Deferred";
 
 type Pick = (member: CEETournamentMemberView) => boolean;
 const waiting: Pick = ({ awaiting }) => awaiting !== null;
@@ -189,6 +192,93 @@ describe("名单", () => {
 describe("待审核的报名", () => {
   const pending = (view: CEETournamentView) =>
     view.members.filter(({ player }) => player === "pending");
+
+  it("单份审核没回应前，不能再把这一批全部通过", async () => {
+    await manage("signup", "people");
+    const reply = deferred<object>();
+    send.mockReturnValueOnce(reply.promise);
+    const list = within(screen.getByRole("region", { name: "待审核的报名" }));
+    await userEvent.click(list.getAllByRole("button", { name: "不通过" })[1]!);
+    const all = list.getByRole("button", { name: "全部通过" });
+    expect(all).toBeDisabled();
+    await act(async () => reply.resolve({}));
+    expect(all).toBeEnabled();
+  });
+
+  async function startBatch() {
+    const view = await manage("signup", "people");
+    const reply = deferred<object>();
+    send.mockReturnValueOnce(reply.promise);
+    await userEvent.click(screen.getByRole("button", { name: "全部通过" }));
+    const [first, second] = pending(view);
+    expect(sent("cee.tournament.member")).toEqual([
+      expect.objectContaining({ memberId: first!.id }),
+    ]);
+    return {
+      view,
+      first: first!,
+      second: second!,
+      finish: () => act(async () => reply.resolve({})),
+    };
+  }
+
+  it.each<[string, Partial<CEETournamentMemberView>]>([
+    ["已被退回", { player: "rejected" }],
+    ["刚加了裁判身份", { staff: ["referee"] }],
+  ])("全部通过期间，下一人%s就停下，不覆盖新名单", async (_reason, patch) => {
+    const { view, second, finish } = await startBatch();
+    const showToast = vi.fn();
+    useCEEStore.setState({ showToast });
+    act(() =>
+      useCEETournamentStore.setState({
+        tournament: watched({
+          ...view,
+          members: view.members.map((row) => (row.id === second.id ? { ...row, ...patch } : row)),
+        }),
+      })
+    );
+    await finish();
+    expect(sent("cee.tournament.member")).toHaveLength(1);
+    expect(showToast).toHaveBeenCalledWith("报名有变化，请重新核对", "info");
+  });
+
+  it("本人第一份已通过的推送不打断余下审核，新到的报名留到下次", async () => {
+    const { view, first, second, finish } = await startBatch();
+    act(() =>
+      useCEETournamentStore.setState({
+        tournament: watched({
+          ...view,
+          revision: view.revision + 1,
+          members: [
+            ...view.members.map((row) =>
+              row.id === first.id ? { ...row, player: "approved" as const } : { ...row }
+            ),
+            { ...second, id: "later", label: "后来报名的人" },
+          ],
+        }),
+      })
+    );
+    await finish();
+    expect(sent("cee.tournament.member").map(({ memberId }) => memberId)).toEqual(
+      pending(view).map(({ id }) => id)
+    );
+  });
+
+  it("离开名单后，上一份的回应不再触发下一份审核", async () => {
+    const { finish } = await startBatch();
+    await userEvent.click(screen.getByRole("radio", { name: /^队伍/ }));
+    expect(screen.queryByRole("region", { name: "待审核的报名" })).toBeNull();
+    await finish();
+    expect(sent("cee.tournament.member")).toHaveLength(1);
+  });
+
+  it("等待回应时管理员身份被撤回，不再继续审核", async () => {
+    const { finish } = await startBatch();
+    const self = useCEETournamentStore.getState().self!;
+    act(() => useCEETournamentStore.setState({ self: { ...self, manage: false } }));
+    await finish();
+    expect(sent("cee.tournament.member")).toHaveLength(1);
+  });
 
   it("不通过只退这一份", async () => {
     const view = await manage("signup", "people");
