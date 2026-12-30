@@ -18,7 +18,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
 import { fadeSwap } from "@/lib/motion/NamedMoves";
 import { betIds, shelfOf } from "@/lib/tournament/Betting";
-import type { BetPrediction } from "@/lib/tournament/Predictions";
+import { isMultipleChoice, type BetPrediction } from "@/lib/tournament/Predictions";
 import { CEETournamentEmpty, CEETournamentSection } from "../CEETournamentShell";
 import type { CEETournamentTip } from "../CEETournamentTips";
 import { CEETournamentBetResults } from "./CEETournamentBetResults";
@@ -75,6 +75,16 @@ const GUIDE_TEXT: Record<Shown, string> = {
   mine: "押过的还能加注，不能改押别的。",
   done: "打完自动结算；主办方出的题，等主办方公布。",
 };
+
+function openGuideText(predictions: readonly BetPrediction[]): string {
+  const open = predictions.filter(({ status }) => status === "open");
+  const hasMultiple = open.some(({ spec }) => isMultipleChoice(spec));
+  if (!hasMultiple) return GUIDE_TEXT.open;
+  const hasSingleOrBoolean = open.some(({ spec }) => !isMultipleChoice(spec));
+  return hasSingleOrBoolean
+    ? "单选与判断点一项押积分，多选先勾选整组再下注，押中按截止时的倍率拿回。"
+    : "先勾选要押的组合再下注，全对且不多选按截止时的倍率拿回。";
+}
 const EMPTY_TEXT: Record<Shown, string> = {
   open: "现在没有能参加的，等主办方开新的。",
   mine: "你还没参加过，挑一项试试。",
@@ -173,7 +183,9 @@ export function CEETournamentBetPage({
                 onValueChange={show}
               />
               {taught ? (
-                <CEETournamentHowTo tips={TIPS}>{GUIDE_TEXT[shown]}</CEETournamentHowTo>
+                <CEETournamentHowTo tips={TIPS}>
+                  {shown === "open" ? openGuideText(shelves.open) : GUIDE_TEXT[shown]}
+                </CEETournamentHowTo>
               ) : null}
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div

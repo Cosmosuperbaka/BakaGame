@@ -1,11 +1,13 @@
 import { send, sent } from "@/test/TournamentManageKit";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { isBetPrediction, type BetPrediction } from "@/lib/tournament/Predictions";
 import { CEETournamentStoryScope } from "@/stories/CEETournamentStoryScope";
 import { panelScene, tournamentScene, type PanelMoment } from "@/stories/fixtures/CEETournament";
+import { CEETournamentBetPage } from "./CEETournamentBetPage";
 import { CEETournamentBetResults } from "./CEETournamentBetResults";
 import { CEETournamentMarket } from "./CEETournamentMarket";
 import { CEETournamentMarkets } from "./CEETournamentMarkets";
@@ -284,4 +286,36 @@ it("最终冠军卡片突出显示冠军与队伍选项；结算与钱包正确�
   expect(screen.getByText("退回")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "我的记录" }));
   expect(onShowMine).toHaveBeenCalledOnce();
+});
+
+it("Bakabet 开放预测引导文案按是否含多选动态区分，避免误导", async () => {
+  const { predictions, wallet } = betsIn("betting");
+  const singleOpen = predictions.find(
+    ({ status, spec }) => status === "open" && spec.kind !== "custom"
+  )!;
+  const multiOpen = makeMultiple({ id: "open-multi", status: "open" });
+  const data = { board: [], gamblers: 3, killLine: 1000 };
+  const viewOf = (list: BetPrediction[]) => (
+    <MemoryRouter>
+      <CEETournamentStoryScope scene={tournamentScene("playoffs")}>
+        <CEETournamentBetPage data={data} predictions={list} late={new Set()} wallet={wallet} />
+      </CEETournamentStoryScope>
+    </MemoryRouter>
+  );
+
+  const { rerender } = render(viewOf([singleOpen]));
+  expect(screen.getByText("点一个选项押积分，押中按截止时的倍率拿回。")).toBeInTheDocument();
+
+  rerender(viewOf([multiOpen]));
+  expect(
+    await screen.findByText("先勾选要押的组合再下注，全对且不多选按截止时的倍率拿回。")
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/点一个选项押积分/)).toBeNull();
+
+  rerender(viewOf([singleOpen, multiOpen]));
+  expect(
+    await screen.findByText(
+      "单选与判断点一项押积分，多选先勾选整组再下注，押中按截止时的倍率拿回。"
+    )
+  ).toBeInTheDocument();
 });
