@@ -572,7 +572,10 @@ export interface OtlpExporterEnv {
  * 带着推测的 `deployment.environment` 外发会让生产与本地流量在后端同池、事后无法区分，
  * 因此拒绝启动。字段缺席（测试或嵌入用法传的精简环境）时不拦截。
  */
-export const createOtlpExporter = (env: OtlpExporterEnv): OtlpExporter | undefined => {
+export const createOtlpExporter = (
+  env: OtlpExporterEnv,
+  onDrop?: OtlpExporterConfig["onDrop"]
+): OtlpExporter | undefined => {
   if (!env.otelEndpoint) return undefined;
   if (env.deploymentMarkerExplicit === false) {
     throw new AppError(
@@ -587,5 +590,6 @@ export const createOtlpExporter = (env: OtlpExporterEnv): OtlpExporter | undefin
     serviceName: env.otelServiceName,
     serviceNamespace: env.otelServiceNamespace,
     deploymentEnvironment: env.otelDeploymentEnvironment,
+    onDrop,
   });
 };
