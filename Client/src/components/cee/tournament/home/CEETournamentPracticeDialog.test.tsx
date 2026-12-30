@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,6 +50,48 @@ async function openCustomMode(view = tournamentScene("playoffs", "referee").view
 }
 
 describe("CEETournamentPracticeDialog", () => {
+  it.each(["退场中", "重新打开", "离开页面"])("旧的开房回包不会在%s时关窗或跳转", async (when) => {
+    const { view } = tournamentScene("playoffs", "referee");
+    const pending = deferred<{ matchId: string }>();
+    send.mockReturnValueOnce(pending.promise);
+    const onClose = vi.fn();
+    const page = (open: boolean, mounted = true) => (
+      <MemoryRouter initialEntries={["/tournament"]}>
+        <Routes>
+          <Route
+            path="/tournament"
+            element={
+              mounted ? (
+                <CEETournamentPracticeDialog
+                  view={view}
+                  open={open}
+                  origin={null}
+                  onClose={onClose}
+                />
+              ) : (
+                <p>已离开赛事</p>
+              )
+            }
+          />
+          <Route path={tournamentMatchPath(view.id, ":matchId")} element={<p>已进入训练房</p>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(page(true));
+    await userEvent.click(screen.getByRole("button", { name: "创建训练房" }));
+    expect(send).toHaveBeenCalledTimes(1);
+    rerender(page(false, when !== "离开页面"));
+    if (when === "重新打开") rerender(page(true));
+    await act(async () => pending.resolve({ matchId: "OLD_ROOM" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText("已进入训练房")).toBeNull();
+    if (when === "重新打开") {
+      await userEvent.click(screen.getByRole("button", { name: "创建训练房" }));
+      expect(await screen.findByText("已进入训练房")).toBeInTheDocument();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("支持搜索筛选并复制选中的对局创建训练房", async () => {
     const { view } = tournamentScene("playoffs", "referee");
     render(

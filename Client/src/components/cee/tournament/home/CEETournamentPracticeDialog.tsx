@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useIsPresent } from "framer-motion";
 import { FlaskConical, Search } from "lucide-react";
 import type {
   CEETournamentMatchEntry,
@@ -310,7 +310,8 @@ function PracticeDialogBody({ view, onClose }: { view: CEETournamentView; onClos
   const [customSetup, setCustomSetup] = useState<CEETournamentPracticeSetup>(() =>
     defaultPracticeSetup(view)
   );
-  const practice = useCreatePractice(view.id, onClose);
+  const present = useIsPresent();
+  const practice = useCreatePractice(view.id, present, onClose);
 
   const normalized = query.trim().toLowerCase();
   const filtered = useMemo(
