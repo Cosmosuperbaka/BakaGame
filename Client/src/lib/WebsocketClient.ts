@@ -8,7 +8,7 @@ import {
   RECONNECT_MIN_INTERVAL_MS,
   RECONNECT_STABLE_MS,
 } from "@/config/Constants";
-import { RECONNECTING_TEXT } from "@/lib/ConnectionCopy";
+import { RECONNECTING_TEXT, UNCONFIRMED_ACTION_TEXT } from "@/lib/ConnectionCopy";
 import { resolveServerBase } from "@/lib/ServerEndpoint";
 import { rejectProtocol } from "@/lib/ProtocolFailure";
 import type { PreludeExchange } from "@/lib/TabSession";
@@ -48,6 +48,8 @@ export interface SendOptions {
   roomId?: string;
   sessionToken?: string;
   timeout?: number;
+  /** 可随失效连接一起中断的只读请求。此选项不进入消息信封。 */
+  backgroundRead?: true;
 }
 
 /** 传输层只校验信封，事件的领域 payload 仍由对应消费者负责。 */
@@ -84,6 +86,7 @@ interface PendingRequest {
   resolve: (payload: Record<string, unknown>) => void;
   reject: (error: ProtocolError) => void;
   timer?: ReturnType<typeof setTimeout>;
+  backgroundRead?: true;
   /** 请求发出所在的连接：连接关闭只拒绝它自己的请求，不连累后建的新连接。 */
   socket: WebSocket;
   /** 写进连接前一刻的本机时刻：确认帧带回的服务端时刻据此估算时钟偏差。 */
@@ -280,7 +283,7 @@ export class WebSocketClient {
     this.statusHandlers.forEach((handler) => handler(false));
   }
 
-  private recoverIfSilent(current: ActiveSocket, received: number, timeoutMs: number) {
+  private shouldReconnect(current: ActiveSocket, received: number, timeoutMs: number): boolean {
     // 单条命令慢不能判定断网。只在前台等满常规期限，且同一条连接期间完全没有回包时重连。
     if (
       timeoutMs < DEFAULT_REQUEST_TIMEOUT_MS ||
@@ -289,12 +292,16 @@ export class WebSocketClient {
       current.received !== received ||
       (typeof document !== "undefined" && document.visibilityState === "hidden")
     )
-      return;
-    // 出题、进房等长任务有自己的完成条件，不能由并发请求的定时器截断。
+      return false;
+    // 出题、进房等长任务不能由并发请求的定时器截断。只读取图等后台请求不阻止恢复。
     for (const pending of this.pendingRequests.values())
-      if (pending.socket === current.socket && pending.timer === undefined) return;
-    retireSocket(current.socket);
-    this.connectionLost(current, "unresponsive");
+      if (
+        pending.socket === current.socket &&
+        pending.timer === undefined &&
+        !pending.backgroundRead
+      )
+        return false;
+    return true;
   }
 
   /** 按帧号配对请求并落定；确认帧顺带带回服务端时刻，用来估算本机时钟偏差。 */
@@ -491,8 +498,15 @@ export class WebSocketClient {
               timeoutMs > 0
                 ? setTimeout(() => {
                     this.pendingRequests.delete(id);
-                    rejectProtocol(reject, { code: "TIMEOUT", message: "请求超时" });
-                    this.recoverIfSilent(current, received, timeoutMs);
+                    const reconnect = this.shouldReconnect(current, received, timeoutMs);
+                    rejectProtocol(reject, {
+                      code: "TIMEOUT",
+                      message: reconnect ? UNCONFIRMED_ACTION_TEXT : "请求超时",
+                    });
+                    if (reconnect) {
+                      retireSocket(socket);
+                      this.connectionLost(current, "unresponsive");
+                    }
                   }, timeoutMs)
                 : undefined;
 
@@ -500,6 +514,7 @@ export class WebSocketClient {
               resolve: resolve as (payload: Record<string, unknown>) => void,
               reject,
               timer,
+              backgroundRead: options?.backgroundRead,
               socket,
               sentAt: Date.now(),
             });

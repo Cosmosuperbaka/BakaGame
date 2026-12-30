@@ -14,6 +14,8 @@ vi.mock("@/lib/Sentry", () => ({
 }));
 
 import { WebSocketClient } from "./WebsocketClient";
+import { CEE_COMMAND_POLICY, type CEECommandMap } from "./CEEWs";
+import { createGameWs } from "./GameWs";
 import { captureClientLog, countClientMetric, recordClientMetric } from "./Sentry";
 import {
   DEFAULT_REQUEST_TIMEOUT_MS,
@@ -219,7 +221,10 @@ describe("长时间没有任何回包的连接", () => {
     const { client, socket } = opened();
     const states: boolean[] = [];
     client.onStatus((online) => states.push(online));
-    const guess = expect(client.send("cee.game.guess")).rejects.toMatchObject({ code: "TIMEOUT" });
+    const guess = expect(client.send("cee.game.guess")).rejects.toMatchObject({
+      code: "TIMEOUT",
+      message: "没收到确认，正在重连。请先核对结果再操作",
+    });
     const closing = socket.onclose;
     await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1);
     expect(socket.readyState).toBe(FakeSocket.OPEN);
@@ -283,6 +288,7 @@ describe("长时间没有任何回包的连接", () => {
         client.send("cee.character.search", {}, { timeout })
       ).rejects.toMatchObject({
         code: "TIMEOUT",
+        message: "请求超时",
       });
       await vi.advanceTimersByTimeAsync(timeout);
       await failed;
@@ -298,6 +304,24 @@ describe("长时间没有任何回包的连接", () => {
     socket.receive({ type: "ack", id, payload: { started: true } });
     await expect(task).resolves.toEqual({ started: true });
     expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it("点选时图片请求仍在等待，猜测无回包照常重连，后台标记不进信封", async () => {
+    const { client, socket } = opened();
+    const game = createGameWs<CEECommandMap>(client, CEE_COMMAND_POLICY);
+    const image = game.send("cee.character.image", { characterId: 1 }, { timeout: 0 });
+    const pendingImage = expect(image).rejects.toMatchObject({ code: "DISCONNECTED" });
+    expect(JSON.parse(socket.sent[0])).not.toHaveProperty("backgroundRead");
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS + 1);
+    expect(socket.readyState).toBe(FakeSocket.OPEN);
+    const guess = game.send("cee.game.guess", { characterId: 1 });
+    const timedOut = expect(guess).rejects.toMatchObject({ code: "TIMEOUT" });
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+    await timedOut;
+    expect(socket.readyState).toBe(FakeSocket.CLOSING);
+    await pendingImage;
+    await vi.advanceTimersByTimeAsync(RECONNECT_BASE_DELAY_MS);
+    expect(FakeSocket.instances).toHaveLength(2);
   });
 
   it("旧连接关闭期间的请求超时不影响已替换的连接", async () => {

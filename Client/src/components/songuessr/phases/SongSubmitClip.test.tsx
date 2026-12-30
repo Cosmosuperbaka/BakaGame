@@ -76,7 +76,7 @@ describe("手动出题的片段编辑", () => {
     expect(sendCommand).toHaveBeenCalledWith(
       "song.music.detail",
       { songId: "song-1", sources: ["song-1", "qq:alt"], requiresVip: true },
-      { timeout: 0 }
+      { timeout: 0, backgroundRead: true }
     );
     expect(await screen.findByRole("slider", { name: "片段起点" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "用这段出题" }));

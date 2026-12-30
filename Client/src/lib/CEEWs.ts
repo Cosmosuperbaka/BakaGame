@@ -95,9 +95,6 @@ export type CEECommandMap = {
   [K in CEECommand]: { payload: CEEPayload<K>; ack: CEEResponse<K> };
 };
 
-export const { connect, disconnect, waitForConnection, send, onMessage, onStatus } =
-  createGameWs<CEECommandMap>(ceeWsClient);
-
 /**
  * 出题、取图与导入要回源上游，入房要等原版会话建立：耗时都由服务端决定，
  * 客户端超时只会制造假失败（Spec §6）。
@@ -110,11 +107,14 @@ export const CEE_COMMAND_POLICY: CommandPolicy<CEECommandMap> = {
   "cee.game.next": { timeout: 0 },
   "cee.game.setAnswer": { timeout: 0 },
   "cee.game.imageHint": { timeout: 0 },
-  "cee.character.image": { timeout: 0 },
-  "cee.subject.image": { timeout: 0 },
+  "cee.character.image": { timeout: 0, backgroundRead: true },
+  "cee.subject.image": { timeout: 0, backgroundRead: true },
   "cee.directory.import": { timeout: 0 },
-  "cee.ranked.characterImage": { timeout: 0 },
+  "cee.ranked.characterImage": { timeout: 0, backgroundRead: true },
   "cee.tournament.ruling": { timeout: 0 },
   "cee.tournament.directoryImport": { timeout: 0 },
-  "cee.tournament.characterImage": { timeout: 0 },
+  "cee.tournament.characterImage": { timeout: 0, backgroundRead: true },
 };
+
+export const { connect, disconnect, waitForConnection, send, onMessage, onStatus } =
+  createGameWs<CEECommandMap>(ceeWsClient, CEE_COMMAND_POLICY);

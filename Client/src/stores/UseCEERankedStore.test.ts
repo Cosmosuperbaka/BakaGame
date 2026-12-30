@@ -940,8 +940,11 @@ describe("排位命令", () => {
       characterId: 9,
       size: "large",
     });
-    // 取图要回源上游，耗时由服务端决定：不能带上客户端超时。
-    expect(callsOf("cee.ranked.characterImage")[0]?.[2]).toEqual({ timeout: 0 });
+    // 取图不设客户端超时，也不能阻止已经无响应的游戏连接恢复。
+    expect(callsOf("cee.ranked.characterImage")[0]?.[2]).toEqual({
+      timeout: 0,
+      backgroundRead: true,
+    });
   });
 
   it("失败的查询不进复用窗口，下一次照常回源", async () => {

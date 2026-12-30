@@ -25,9 +25,9 @@ export type GameSendCommand<M extends CommandSpecMap> = <K extends keyof M & str
   options?: { timeout?: number }
 ) => Promise<M[K]["ack"]>;
 
-/** `timeout: 0` 不设请求超时；`pollSync` 在途期间按固定间隔请求全量（Spec §6）。 */
+/** `timeout: 0` 不设请求超时；`pollSync` 在途期间按固定间隔请求全量。后台只读请求不阻止连接恢复。 */
 export type CommandPolicy<M extends CommandSpecMap> = Partial<
-  Record<keyof M & string, { timeout?: 0; pollSync?: true }>
+  Record<keyof M & string, { timeout?: 0; pollSync?: true; backgroundRead?: true }>
 >;
 
 /** 三条游戏通道对外的 facade 形状一致：连接、等待、发送、消息与状态订阅。 */
@@ -40,13 +40,20 @@ export interface GameWs<M extends CommandSpecMap> {
   onStatus: WebSocketClient["onStatus"];
 }
 
-export function createGameWs<M extends CommandSpecMap>(client: WebSocketClient): GameWs<M> {
+export function createGameWs<M extends CommandSpecMap>(
+  client: WebSocketClient,
+  policy?: CommandPolicy<M>
+): GameWs<M> {
   return {
     connect: () => client.connect(),
     disconnect: () => client.disconnect(),
     waitForConnection: (timeoutMs) => client.waitForConnection(timeoutMs),
     send: <K extends keyof M & string>(type: K, payload: M[K]["payload"], options?: SendOptions) =>
-      client.send(type, payload as Record<string, unknown>, options) as Promise<M[K]["ack"]>,
+      client.send(
+        type,
+        payload as Record<string, unknown>,
+        policy?.[type]?.backgroundRead ? { ...options, backgroundRead: true } : options
+      ) as Promise<M[K]["ack"]>,
     onMessage: (handler) => client.onMessage(handler),
     onStatus: (handler) => client.onStatus(handler),
   };
