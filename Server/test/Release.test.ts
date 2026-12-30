@@ -215,9 +215,11 @@ test("stdin 纯元数据脚本可在容器形态运行，不加载 .env/应用�
 });
 
 const workflowPath = resolve(import.meta.dir, "../../.github/workflows/deploy.yml");
-const workflow = readFileSync(workflowPath, "utf8");
-const startMarker = "            # ---------- Release 元数据准备（";
+const workflow = readFileSync(workflowPath, "utf8").replaceAll("\r\n", "\n");
+const startMarker = "            # ---------- Release 元数据准备 ----------";
 const endMarker = "            # ---------- Release 元数据准备结束 ----------";
+const budget = /^ +BUDGET_RELEASE_S=(\d+)\b/m.exec(workflow)?.[1];
+if (!budget) throw new Error("部署脚本缺少 release 元数据预算");
 const releaseStage = workflow
   .slice(workflow.indexOf(startMarker), workflow.indexOf(endMarker))
   .split("\n")
@@ -229,7 +231,19 @@ const runAtomicStage = (f: ReturnType<typeof fixture>, revision: string, input: 
   mkdirSync(join(f.serverRoot, "src/infrastructure"), { recursive: true });
   writeFileSync(join(f.root, "Client/src/data/changelog.json"), input);
   writeFileSync(join(f.serverRoot, "src/infrastructure/Release.ts"), source);
-  const script = `set -euo pipefail\nCOMMIT="$FIXTURE_SHA"\nsay() { echo "$*"; }\nsudo() {\n  [ "$1" = timeout ] && [ "$2" = 3s ] && [ "$3" = docker ] && [ "$4" = exec ] && [ "$5" = -i ] && [ "$6" = BakaGame ] && [ "$7" = /app/node_modules/.bin/bun ] || return 1\n  shift 7\n  timeout 3s "$FIXTURE_BUN" "$@"\n}\n${releaseStage}\nprintf 'after-release\\n' > reached-restart\n`;
+  const script = `set -euo pipefail
+COMMIT="$FIXTURE_SHA"
+BUDGET_RELEASE_S=${budget}
+RELEASE_CMD=(exec -i fixture /app/node_modules/.bin/bun)
+say() { echo "$*"; }
+sudo() {
+  [ "$1" = timeout ] && [ "$2" = ${budget}s ] && [ "$3" = docker ] && [ "$4" = exec ] && [ "$5" = -i ] && [ "$6" = fixture ] && [ "$7" = /app/node_modules/.bin/bun ] || return 1
+  shift 7
+  timeout ${budget}s "$FIXTURE_BUN" "$@"
+}
+${releaseStage}
+printf 'after-release\\n' > reached-restart
+`;
   const bash = Bun.which("bash");
   if (!bash) throw new Error("Release shell fixture requires bash (Git Bash on Windows)");
   return Bun.spawnSync([bash, "--noprofile", "--norc", "-c", script], {
@@ -251,8 +265,9 @@ test("部署脚本绑定获验 SHA，原子元数据阶段位于维护/重启之
     workflow.indexOf('[ "$COMMIT" = "$DEPLOY_REV" ]')
   );
   expect(workflow.indexOf(endMarker)).toBeLessThan(workflow.indexOf("# ---------- 4. 停机预告"));
+  expect(workflow).toContain('RELEASE_CMD=(exec -i "$c" /app/node_modules/.bin/bun)');
   expect(releaseStage).toContain(
-    'sudo timeout 3s docker exec -i BakaGame /app/node_modules/.bin/bun --no-env-file - "$COMMIT"'
+    'sudo timeout "${BUDGET_RELEASE_S}s" docker "${RELEASE_CMD[@]}" --no-env-file - "$COMMIT"'
   );
   expect(releaseStage).toContain('mv -f "$RELEASE_TMP" Server/build/release.json');
   expect(releaseStage).not.toMatch(/(^|\n)(node|bun) /);

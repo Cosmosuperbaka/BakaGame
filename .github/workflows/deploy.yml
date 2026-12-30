@@ -538,7 +538,7 @@ jobs:
             BUDGET_RESERVE_S=10        # trap 收尾：清理暂存、回传退出码
             BUDGET_SYNC_S=25           # 步骤 1：git fetch + reset（增量常态远小于此，余量给灾备首拉）
             BUDGET_CHECK_S=20          # 步骤 3：逐库 sha256sum（估算，say 的行首秒数即校准来源）
-            BUDGET_RELEASE_S=3         # release 元数据：下方 `timeout 3s` 就是它
+            BUDGET_RELEASE_S=3         # release 元数据，含停机时隔离运行的开销
             BUDGET_DEPS_S=3            # 依赖换上：核对备好的新树一次 + 两次同盘改名（新树由上一步装好）
             BUDGET_NOTIFY_S=2          # 每片：维护预通知
             BUDGET_DRAIN_S=3           # 每片：下方 sleep 3（客户端排空）
@@ -956,16 +956,12 @@ jobs:
               say "运行时依赖已换成本轮获验锁那一棵（旧树留在 $DEPS_PREV）"
             }
 
-            # ---------- 停机容器恢复 ----------
-            # 上一次发布若在重启后验收失败，容器会停在已退出状态；而 release 元数据、停机预告与探针
-            # 都要在容器里执行。不先拉起来，之后的每一次发布（含回到旧修订）都会卡在下一步，只能人工上机。
-            # 此刻挂载树已对齐到本轮获验修订，拉起的就是本轮代码；没有在线玩家，不做停机预告。
-            # 拉起用掉的是该片的重启预算：这一片在滚动循环里不再预告、排空与重启，只做探针验收。
-            # 进程读到的是上一轮写下的 release 元数据，遥测里的发布标记到下一次重启才归位。
+            # 停机容器先对齐依赖，等本轮元数据原子就位后再启动业务。
             REVIVED=""
+            RELEASE_CMD=()
             for c in $CONTAINERS; do
               if [ "$(sudo docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" != "true" ]; then
-                say "[$c] 容器未在运行（上一次发布验收失败留下的），按本轮修订直接拉起"
+                say "[$c] 容器未在运行，先准备本轮依赖和元数据"
                 if [ -n "${NPM_LOCK_SHA:-}" ] && [ "$(cat Server/node_modules/.deploy-lock-sha256 2>/dev/null)" != "$NPM_LOCK_SHA" ]; then
                   if [ "$LOCK_PLACED" != true ] || [ -z "$DEPS_NEXT" ] ||
                       [ "$(cat "$DEPS_NEXT/node_modules/.deploy-lock-sha256" 2>/dev/null)" != "$NPM_LOCK_SHA" ]; then
@@ -975,17 +971,26 @@ jobs:
                   if [ -e "$DEPS_PREV" ]; then sudo rm -rf -- "$DEPS_PREV"; fi
                   swap_prepared_runtime
                 fi
-                sudo docker start "$c" >/dev/null
-                RESTART_STARTED=true
                 REVIVED="$REVIVED $c"
+                if [ "${#RELEASE_CMD[@]}" -eq 0 ]; then
+                  # 只借本地镜像执行获验脚本，挂载范围限于只读运行依赖，不带业务环境。
+                  RELEASE_IMAGE=$(sudo docker inspect -f '{{.Image}}' "$c")
+                  [[ "$RELEASE_IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "❌ 无法确认元数据生成所用的本地镜像"; exit 1; }
+                  RELEASE_CMD=(run --rm --pull never --read-only --network none --cap-drop ALL
+                    --security-opt no-new-privileges -i -u "$(stat -c '%u:%g' Server/node_modules)"
+                    --volume "$(pwd -P)/Server/node_modules:/app/node_modules:ro"
+                    --entrypoint /app/node_modules/.bin/bun "$RELEASE_IMAGE")
+                fi
+              else
+                RELEASE_CMD=(exec -i "$c" /app/node_modules/.bin/bun)
               fi
             done
 
-            # ---------- Release 元数据准备（预算 3 秒；bun 取自容器 node_modules，镜像内无 PATH bun） ----------
+            # ---------- Release 元数据准备 ----------
             say "生成获验修订的无秘密 release 元数据"
             mkdir -p Server/build
             RELEASE_TMP=$(mktemp Server/build/.release.XXXXXX)
-            if ! sudo timeout 3s docker exec -i BakaGame /app/node_modules/.bin/bun --no-env-file - "$COMMIT" "$(cat Client/src/data/changelog.json)" \
+            if ! sudo timeout "${BUDGET_RELEASE_S}s" docker "${RELEASE_CMD[@]}" --no-env-file - "$COMMIT" "$(cat Client/src/data/changelog.json)" \
               < Server/src/infrastructure/Release.ts > "$RELEASE_TMP"; then
               echo "❌ Release 元数据生成失败，本次发布中止且不重启容器"
               head -c 400 "$RELEASE_TMP" 2>/dev/null || true
@@ -1006,6 +1011,12 @@ jobs:
             RELEASE_TMP=""
             say "Release 元数据已原子写入"
             # ---------- Release 元数据准备结束 ----------
+
+            # 拉起占用该片的重启预算。没有在线玩家，只做后续探针验收。
+            for c in $REVIVED; do
+              sudo docker start "$c" >/dev/null
+              RESTART_STARTED=true
+            done
 
             # ---------- 4. 停机预告与客户端排空 (Graceful Drain) ----------
             # 单片部署（当前形态）：统一入口 `/api/ws` 一条连接装三款游戏 + 站点通道，

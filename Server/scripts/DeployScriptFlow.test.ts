@@ -63,6 +63,8 @@ interface Scenario {
   /** 发布开始时容器是否在运行。 */
   running: boolean;
   notify?: "fail";
+  release?: "fail" | "invalid";
+  invalidImage?: boolean;
   transitiveChange?: boolean;
   intent?: "fast" | "verified" | "rollback";
   stale?: boolean;
@@ -114,20 +116,29 @@ map() {
 case "$1" in
   ps) echo BakaGame ;;
   inspect)
+    if [ "$3" = '{{.Image}}' ] && [ -f "$FLOW_STATE/invalid-image" ]; then echo unknown; exit 0; fi
     if [ "$3" = '{{.Image}}' ]; then printf 'sha256:%064d\\n' 0; else cat "$FLOW_STATE/running"; fi
     ;;
   start)
     echo "docker start" >> "$FLOW_STATE/calls"
     echo "start with $(<"$FLOW_REPO/Server/node_modules/.flow-version")" >> "$FLOW_STATE/calls"
+    echo "start release $(<"$FLOW_REPO/Server/build/release.json")" >> "$FLOW_STATE/calls"
     echo true > "$FLOW_STATE/running"
     ;;
   run)
     shift
     opts=()
+    read_only=false
+    network=""
+    mount=""
     while [ "$1" != "--entrypoint" ]; do
       case "$1" in
         --rm) shift ;;
-        --pull|--cap-drop|--security-opt|--volume) shift 2 ;;
+        --read-only) read_only=true; shift ;;
+        --network) network="$2"; shift 2 ;;
+        --volume) mount="$2"; shift 2 ;;
+        --pull) [ "$2" = never ] || exit 92; shift 2 ;;
+        --cap-drop|--security-opt) shift 2 ;;
         -i) opts+=("$1"); shift ;;
         -u|-w|-e) opts+=("$1" "$2"); shift 2 ;;
         *) exit 92 ;;
@@ -135,6 +146,9 @@ case "$1" in
     done
     entry="$2"
     [[ "$3" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 91
+    if [ "$entry" = /app/node_modules/.bin/bun ]; then
+      [[ "$read_only" = true && "$network" = none && "$mount" = */Server/node_modules:/app/node_modules:ro ]] || exit 93
+    fi
     shift 3
     echo "docker isolated $entry" >> "$FLOW_STATE/calls"
     FLOW_ISOLATED=true exec "$0" exec "\${opts[@]}" BakaGame "$entry" "$@"
@@ -191,6 +205,8 @@ case "$1" in
         echo "docker exec $kind" >> "$FLOW_STATE/calls"
         case "$kind" in
           *release*)
+            [ ! -f "$FLOW_STATE/release-fails" ] || exit 1
+            if [ -f "$FLOW_STATE/release-invalid" ]; then echo '{}'; exit 0; fi
             commit=""
             while [ "$#" -gt 0 ]; do
               if [ "$1" = "-" ]; then commit="$2"; break; fi
@@ -324,6 +340,9 @@ const runDeploy = async (scenario: Scenario, pins = "elysia@1.4.30") => {
   if (scenario.stale) writeFileSync(`${state}/stale`, "1");
   writeFileSync(`${state}/head`, `${scenario.head}\n`);
   if (scenario.notify) writeFileSync(`${state}/notify-fails`, "1");
+  if (scenario.release === "fail") writeFileSync(`${state}/release-fails`, "1");
+  if (scenario.release === "invalid") writeFileSync(`${state}/release-invalid`, "1");
+  if (scenario.invalidImage) writeFileSync(`${state}/invalid-image`, "1");
   writeFileSync(`${state}/running`, `${String(scenario.running)}\n`);
   writeFileSync(`${state}/probes`, scenario.probes.map((result) => `${result}\n`).join(""));
   writeFileSync(`${state}/pins`, `${scenario.pins}\n`);
@@ -553,10 +572,26 @@ describe.concurrent("部署脚本在沙箱里真正执行", () => {
     expect(run.code).toBe(0);
     expect(run.head).toBe(NEW_REV);
     expect(count(run.calls, "docker start")).toBe(1);
+    expect(run.calls).toContain("docker isolated /app/node_modules/.bin/bun");
+    expect(run.calls).toContain(`start release {"revision":"${NEW_REV}"}`);
     expect(count(run.calls, "docker restart")).toBe(0);
     expect(count(run.calls, "docker exec // notify")).toBe(0);
     // 容器没在运行时无从在重启之前核对，只在验收之后核对一次。
     expect(count(run.calls, "docker exec // pins")).toBe(1);
+  }, 120_000);
+
+  test("停机容器的本地镜像不可确定时保持停止并还原修订", async () => {
+    const run = await runDeploy({
+      running: false,
+      head: OLD_REV,
+      probes: [],
+      pins: "ok",
+      invalidImage: true,
+    });
+    expect(run.code).toBe(1);
+    expect(count(run.calls, "docker start")).toBe(0);
+    expect(run.head).toBe(OLD_REV);
+    expect(run.release).toBe(`{"revision":"${OLD_REV}"}`);
   }, 120_000);
 
   test("同一修订重发后起不来：没有可回的修订，不做自动动作", async () => {
@@ -752,10 +787,33 @@ describe.concurrent("直接依赖有变化：部署前一步按获验锁备好�
     expect(run.code).toBe(0);
     expect(run.calls).toContain("docker isolated timeout");
     expect(run.calls).toContain("start with new");
+    expect(run.calls).toContain(`start release {"revision":"${NEW_REV}"}`);
     expect(count(run.calls, "docker start")).toBe(1);
     expect(count(run.calls, "docker restart")).toBe(0);
     expect(run.tree).toEqual({ current: "new", previous: "old", next: null });
   }, 120_000);
+
+  for (const release of ["fail", "invalid"] as const)
+    test(`停机容器元数据生成异常（${release}）时还原代码、锁和依赖，不启动业务`, async () => {
+      const run = await runDeploy({
+        running: false,
+        head: OLD_REV,
+        probes: [],
+        pins: "bad",
+        lock: LOCK,
+        prepare: { install: "ok" },
+        release,
+      });
+      expect(run.prepareCodes).toEqual([0]);
+      expect(run.code).toBe(1);
+      expect(run.calls).toContain("docker exec // release");
+      expect(count(run.calls, "docker start")).toBe(0);
+      expect(count(run.calls, "docker restart")).toBe(0);
+      expect(run.head).toBe(OLD_REV);
+      expect(run.release).toBe(`{"revision":"${OLD_REV}"}`);
+      expect(run.lock).toBe(OLD_LOCK);
+      expect(run.tree).toEqual({ current: "old", previous: null, next: "new" });
+    }, 120_000);
 
   test("停机时新依赖未通过导入核对，不拉起也不更换旧树", async () => {
     const run = await runDeploy({
