@@ -8,6 +8,7 @@ import { songAudioCandidates } from "@bakagame/shared/values";
 import { errorCode } from "@/lib/ErrorMessage";
 import type { GameSendCommand } from "@/lib/GameWs";
 import { onPreferencesApplied } from "@/lib/PreferenceBus";
+import { countClientMetric } from "@/lib/Sentry";
 import type { SonGuessrCommandMap } from "@/lib/SonGuessrWs";
 import {
   canDecodeFormat,
@@ -115,6 +116,13 @@ export function useSongAudioQuality({
       settled = true;
       window.clearTimeout(timer);
       setResolution(next);
+      // 命令成功也可能只是回执缺档。只统计本次取址的最终结果，不记录房间、曲目或票据。
+      countClientMetric("bakagame.song.audio_quality", 1, {
+        requested,
+        backup: usingBackup,
+        outcome: next.kind === "ready" ? "resolved" : next.reason,
+        actual: next.kind === "ready" ? next.actual : "none",
+      });
     };
     const timer = window.setTimeout(
       () => settle({ key: requestKey, kind: "fallback", reason: "failed" }),

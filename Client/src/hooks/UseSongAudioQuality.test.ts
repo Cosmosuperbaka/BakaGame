@@ -6,6 +6,7 @@ import type { SonGuessrCommandMap } from "@/lib/SonGuessrWs";
 import { canDecodeFormat, canDecodeQuality } from "@/lib/SongAudioQuality";
 import { SONG_AUDIO_QUALITY_KEY } from "@/lib/Storage";
 import { notifyPreferencesApplied } from "@/lib/PreferenceBus";
+import * as telemetry from "@/lib/Sentry";
 import { AUDIO_QUALITY_ACK_TIMEOUT_MS, useSongAudioQuality } from "./UseSongAudioQuality";
 
 // jsdom 的 canPlayType 一律回空串：解码能力由各用例自己定。
@@ -147,6 +148,41 @@ describe("useSongAudioQuality", () => {
       pending[2]!.resolve({ quality: "standard", audioUrl: "/next?q=standard" })
     );
     expect(result.current.audioUrl).toBe("/third");
+  });
+
+  it("按最终取址结果统计备用请求与平台拒绝，不计入换曲前迟到的回执或任何地址", async () => {
+    const count = vi.spyOn(telemetry, "countClientMetric").mockImplementation(() => {});
+    try {
+      const { sendCommand, pending } = deferredCommand();
+      const { result, rerender } = mount(sendCommand);
+      act(() => {
+        result.current.reportSourceError(TICKET);
+      });
+      await act(async () =>
+        pending[0]!.resolve({ quality: "standard", audioUrl: `${TICKET}?q=standard` })
+      );
+      act(() => result.current.setPreference("master"));
+      await act(async () =>
+        pending[1]!.reject(Object.assign(new Error("拒绝"), { code: "MUSIC_API_FAILED" }))
+      );
+      act(() => result.current.setPreference("lossless"));
+      rerender({ roundNumber: 2, ticketUrl: "/next" });
+      await act(async () => pending[2]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
+      expect(count.mock.calls).toEqual([
+        [
+          "bakagame.song.audio_quality",
+          1,
+          { requested: "standard", backup: true, outcome: "resolved", actual: "standard" },
+        ],
+        [
+          "bakagame.song.audio_quality",
+          1,
+          { requested: "master", backup: false, outcome: "platform", actual: "none" },
+        ],
+      ]);
+    } finally {
+      count.mockRestore();
+    }
   });
 
   it("回合开头按存档的档位去要地址：回执之前不加载，拿到后换成那一档", async () => {
