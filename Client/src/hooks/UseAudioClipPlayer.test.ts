@@ -244,10 +244,37 @@ describe("useAudioClipPlayer", () => {
       expect(log).toHaveBeenCalledWith("猜歌音频加载失败", "warning", {
         cause: "media",
         mediaCode: 4,
+        mediaDetail: "unknown",
+        mp3Supported: false,
+        hasCorsAttribute: false,
+        variant: false,
         mediaReadyState: HTMLMediaElement.HAVE_NOTHING,
         mediaNetworkState: HTMLMediaElement.NETWORK_LOADING,
         switchingQuality: false,
       });
+    });
+
+    it.each([
+      ["net::ERR_BLOCKED_BY_CLIENT", "blocked"],
+      ["net::ERR_NAME_NOT_RESOLVED", "dns"],
+      ["net::ERR_CERT_DATE_INVALID", "tls"],
+      ["net::ERR_CONNECTION_REFUSED", "connection"],
+      ["HTTP status code: 403", "http-denied"],
+      ["DEMUXER_ERROR_COULD_NOT_OPEN", "container"],
+      ["MEDIA_ELEMENT_ERROR: Format error", "format"],
+    ])("只上报可识别的媒体错误类别 %s", async (message, detail) => {
+      const log = vi.spyOn(telemetry, "captureClientLog").mockImplementation(() => {});
+      mountPlayer(vi.fn().mockResolvedValue({ ignored: true }));
+      Object.defineProperty(mockAudio, "error", {
+        value: { code: 4, message: `${message} ${TICKET_URL}` },
+      });
+      await fail();
+      expect(log).toHaveBeenCalledWith(
+        "猜歌音频加载失败",
+        "warning",
+        expect.objectContaining({ mediaDetail: detail })
+      );
+      expect(JSON.stringify(log.mock.calls)).not.toContain(TICKET_URL);
     });
 
     it("服务端刷新成功后，地址没变也要重新请求同一个地址", async () => {

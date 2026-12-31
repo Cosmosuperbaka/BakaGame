@@ -27,6 +27,24 @@ const playableAtClipStart = (audio: HTMLAudioElement) =>
     (audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
       audio.networkState === HTMLMediaElement.NETWORK_IDLE));
 
+/** 浏览器错误文本可能包含完整签名地址。只返回能辨认的固定类别，通用错误不推断网络原因。 */
+function mediaFailureDetail(error: MediaError | null): string {
+  const message = error?.message ?? "";
+  if (/ERR_BLOCKED_BY_|blocked by (?:client|policy)|content security policy/i.test(message))
+    return "blocked";
+  if (/ERR_NAME_NOT_RESOLVED|ERR_DNS_/i.test(message)) return "dns";
+  if (/ERR_CERT_|ERR_SSL_|ERR_TLS_/i.test(message)) return "tls";
+  if (/ERR_CONNECTION_|ERR_NETWORK_|ERR_INTERNET_DISCONNECTED|ERR_TIMED_OUT/i.test(message))
+    return "connection";
+  if (/HTTP (?:status(?: code)?[: ]+)?(?:401|403)\b/i.test(message)) return "http-denied";
+  if (/DEMUXER_ERROR|demuxer.*failed/i.test(message)) return "container";
+  if (/format error|unsupported (?:format|codec)|no supported sources/i.test(message))
+    return "format";
+  if (error?.code === 3) return "decode";
+  if (error?.code === 2) return "network";
+  return "unknown";
+}
+
 export interface AudioClipPlayerOptions {
   roomId: string;
   phase?: string;
@@ -322,6 +340,10 @@ export function useAudioClipPlayer({
         captureClientLog("猜歌音频加载失败", "warning", {
           cause: event ? "media" : readyState ? "stall" : "timeout",
           mediaCode: audio.error?.code ?? 0,
+          mediaDetail: mediaFailureDetail(audio.error),
+          mp3Supported: audio.canPlayType("audio/mpeg") !== "",
+          hasCorsAttribute: audio.hasAttribute("crossorigin"),
+          variant: /[?&]q=/.test(currentAudioUrl),
           mediaReadyState: audio.readyState,
           mediaNetworkState: audio.networkState,
           switchingQuality,
