@@ -306,6 +306,15 @@ describe("useAudioClipPlayer", () => {
       const before = load.mock.calls.length;
       await act(async () => result.current.retryAudio());
       expect(load).toHaveBeenCalledTimes(before + 1);
+      // 手动试的仍是旧地址：服务端这次才切到好线路，也得在这一次点击里真正加载它。
+      await fail();
+      expect(load).toHaveBeenCalledTimes(before + 2);
+      const commands = sendCommand.mock.calls.length;
+      await fail();
+      await fail();
+      expect(load).toHaveBeenCalledTimes(before + 2);
+      expect(sendCommand).toHaveBeenCalledTimes(commands);
+      expect(result.current.audioStatus).toBe("error");
     });
 
     it("上报失败的命令被拒时不重载", async () => {

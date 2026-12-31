@@ -50,7 +50,10 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
     (url) => isLoopbackUrl(url) && url.pathname.startsWith("/api/songuessr/audio/fixture/"),
     (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname === ticket(3) && !url.search) {
+      if (
+        (url.pathname === ticket(3) && !url.search) ||
+        (url.pathname === ticket(6) && sharedRefreshes < 3)
+      ) {
         return route.fulfill({
           status: 200,
           contentType: "audio/wav",
@@ -121,12 +124,13 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
           );
         if (command.type === "song.game.audioFailed") {
           sharedRefreshes += 1;
-          return ack({ ignored: true });
+          return ack({ refreshed: true });
         }
         if (command.type === "song.game.audioReady") return ack({});
         if (command.type !== "song.game.audioQuality") return server.send(message);
         const { quality, roundNumber } = command.payload;
         requests.push({ quality, roundNumber });
+        if (roundNumber === 6) return ack({ unavailable: true });
         if (roundNumber === 4 && quality === "master") {
           return socket.send(
             JSON.stringify({
@@ -288,4 +292,17 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
   startRound!(5);
   await expect(player).toHaveAttribute("src", /track-5\?q=master$/);
   await expect(selector).toHaveText("母带");
+
+  // 把自动重试全部耗尽，再让一次手动重试拿到更新过的同一张票据。
+  await choose("自动");
+  startRound!(6);
+  const retry = page.getByRole("button", { name: "加载失败，重试" });
+  await expect.poll(() => sharedRefreshes).toBe(2);
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect.poll(() => sharedRefreshes).toBe(3);
+  await expect
+    .poll(() => player.evaluate((el: HTMLAudioElement) => !el.paused && el.currentTime > 0))
+    .toBe(true);
+  await expect(retry).toHaveCount(0);
 });

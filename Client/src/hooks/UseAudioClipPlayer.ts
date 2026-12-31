@@ -128,6 +128,8 @@ export function useAudioClipPlayer({
   }, [volume]);
 
   const retryAudio = useCallback(() => {
+    // 一次点击先重试当前票据，如果还失败，给服务端这次换好的地址留一次实际装载机会。
+    autoReloads.current.count = MAX_AUTO_RELOADS - 1;
     setAudioRetryToken((t) => t + 1);
   }, []);
 
@@ -331,6 +333,7 @@ export function useAudioClipPlayer({
       setAudioStatus("error");
       if (
         audioFailureKey.current !== loadKey &&
+        autoReloads.current.count < MAX_AUTO_RELOADS &&
         isPlayingPhase &&
         currentPhaseRoundNumber !== undefined
       ) {
