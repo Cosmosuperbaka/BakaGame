@@ -1,6 +1,6 @@
 import { AppError } from "../../domain/Errors";
 import type { SongDetails } from "../../shared/Index";
-import type { MusicCookieInput } from "../../infrastructure/music/MusicProvider";
+import type { MusicProvider } from "../../infrastructure/music/MusicProvider";
 import type { SonGuessrRoomRecord, SonGuessrRoundRecord } from "./Records";
 import type { SonGuessrContext } from "./Context";
 import { hasAvailablePoolAccount, withSongAccount } from "./MusicPool";
@@ -95,7 +95,7 @@ export const refreshRoundAudio = async (
   ctx: SonGuessrContext,
   room: SonGuessrRoomRecord,
   round: SonGuessrRoundRecord,
-  refresh: (songId: string, cookie?: MusicCookieInput) => Promise<string>
+  refresh: NonNullable<MusicProvider["refreshSongAudio"]>
 ): Promise<string> => {
   const pending = audioRefreshes.get(round);
   if (pending) return pending;
@@ -113,21 +113,22 @@ const loadFreshAudio = async (
   ctx: SonGuessrContext,
   room: SonGuessrRoomRecord,
   round: SonGuessrRoundRecord,
-  refresh: (songId: string, cookie?: MusicCookieInput) => Promise<string>
+  refresh: NonNullable<MusicProvider["refreshSongAudio"]>
 ): Promise<string> => {
   const candidateIds = prioritizeCandidatesByRoomAccounts(ctx, room, [
     round.song.id,
     ...(round.alternateSongIds ?? []),
   ]).filter((id, index, list) => list.indexOf(id) === index);
   let lastError: unknown;
-  let unchanged: string | undefined;
+  const failedHost = URL.parse(round.song.audioUrl)?.host;
+  let sameHost: string | undefined;
   for (const candidateId of candidateIds) {
     try {
       const url = await withSongAccount(
         ctx,
         room,
         candidateId,
-        (cookie) => refresh(candidateId, cookie),
+        (cookie) => refresh(candidateId, cookie, failedHost),
         {
           requireVip:
             candidateId === round.song.id &&
@@ -135,14 +136,14 @@ const loadFreshAudio = async (
             round.song.requiresVip === true,
         }
       );
-      // 播放器刚报告这个地址不可用。原平台仍返回同一条直链时，先试已知的同曲音源。
-      if (url !== round.song.audioUrl) return url;
-      unchanged = url;
+      // 更新签名能解决过期，解决不了听众到该主机的网络故障。有其他线路时优先换线路。
+      if (URL.parse(url)?.host !== failedHost) return url;
+      if (!sameHost || sameHost === round.song.audioUrl) sameHost = url;
     } catch (error) {
       lastError = error;
     }
   }
-  if (unchanged) return unchanged;
+  if (sameHost) return sameHost;
   throw lastError instanceof Error
     ? lastError
     : new AppError("SONG_UNAVAILABLE", "无法刷新播放地址");

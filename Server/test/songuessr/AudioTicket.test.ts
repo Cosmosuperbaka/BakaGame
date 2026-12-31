@@ -360,6 +360,36 @@ describe("猜歌播放地址：站内票据地址", () => {
     expect(service.resolveAudioRedirect("1234", ticket)).not.toBe(before);
   });
 
+  test("只有签名变化仍优先切换同曲线路，传给上游的失败信息只有主机", async () => {
+    const source = SOURCES[1];
+    const calls: Array<[string, string | undefined]> = [];
+    const { service, guest } = await setup(
+      sourceProvider(source.songId, () => source.audioUrl, {
+        refreshSongAudio: async (id, _cookie, failedHost) => {
+          calls.push([id, failedHost]);
+          return id === source.songId
+            ? `${source.audioUrl}?fresh=1`
+            : "https://other.example.com/7.mp3";
+        },
+      }),
+      source.songId
+    );
+    service.rooms.get("1234")!.currentRound!.alternateSongIds = ["qq:other"];
+    const ticket = ticketOf(snapshotOf(guest).currentRound?.audioUrl);
+    await execute(service, guest, {
+      id: "single-listener",
+      type: "song.game.audioFailed",
+      roomId: "1234",
+      payload: { roundNumber: 1 },
+    });
+    const host = new URL(source.audioUrl).host;
+    expect(calls).toEqual([
+      [source.songId, host],
+      ["qq:other", host],
+    ]);
+    expect(service.resolveAudioRedirect("1234", ticket)).toBe("https://other.example.com/7.mp3");
+  });
+
   test("并发报错共用一次刷新，主源返回原地址时优先取同曲备用源", async () => {
     const source = SOURCES[1];
     const calls: string[] = [];

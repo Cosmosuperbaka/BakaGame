@@ -176,12 +176,16 @@ export class NeteaseMusicProvider implements MusicProvider {
     return this.loadAudioUrl(id, cookie);
   }
 
-  async refreshSongAudio(songId: string, cookie?: MusicCookieInput): Promise<string> {
+  async refreshSongAudio(
+    songId: string,
+    cookie?: MusicCookieInput,
+    failedHost?: string
+  ): Promise<string> {
     const id = songId.trim();
     if (!id) throw new AppError("INVALID_SONG", "歌曲 ID 不能为空");
     const key = this.gateway.cacheKey("audio", cookie, id);
     this.musicCache.invalidate(key);
-    return this.loadAudioUrl(id, cookie, true);
+    return this.loadAudioUrl(id, cookie, true, failedHost);
   }
 
   async getSongAudioVariant(
@@ -673,7 +677,8 @@ export class NeteaseMusicProvider implements MusicProvider {
   private async loadAudioUrl(
     songId: string,
     cookie?: MusicCookieInput,
-    force = false
+    force = false,
+    failedHost?: string
   ): Promise<string> {
     const key = this.gateway.cacheKey("audio", cookie, songId);
     const value = await this.musicCache.cached(
@@ -699,7 +704,7 @@ export class NeteaseMusicProvider implements MusicProvider {
         const isRestricted = !audioUrl || trialOnly || songData.code === 404;
 
         if (isRestricted) {
-          const unblockedUrl = await this.unblocker.unblockIfEnabled(songId, cookie);
+          const unblockedUrl = await this.unblocker.unblockIfEnabled(songId, cookie, failedHost);
           if (unblockedUrl) {
             audioUrl = unblockedUrl;
             // 解灰直链来自第三方聚合站，可能带令牌：日志只记主机。

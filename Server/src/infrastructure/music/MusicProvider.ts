@@ -74,8 +74,12 @@ export interface MusicProvider {
   ): Promise<SongDetails>;
   /** 只要播放地址：不取歌词与资料，冷缓存下比 `getSong` 快得多。 */
   getSongAudio?(songId: string, cookie?: MusicCookieInput): Promise<string>;
-  /** 绕过地址缓存重取一条，上一条放不出来时用。 */
-  refreshSongAudio?(songId: string, cookie?: MusicCookieInput): Promise<string>;
+  /** 强制更新地址。听众报错时传入服务端记录的失败主机，优先选择其他线路。 */
+  refreshSongAudio?(
+    songId: string,
+    cookie?: MusicCookieInput,
+    failedHost?: string
+  ): Promise<string>;
   /**
    * 只取本 ID 所属平台的一个档位，回报实际档位，不可用时抛 `SONG_UNAVAILABLE`。
    * 回合按实际档位共享地址、合并并发，在同一处决定是否还要试下一档。

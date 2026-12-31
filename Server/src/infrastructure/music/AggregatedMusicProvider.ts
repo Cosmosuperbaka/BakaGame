@@ -311,12 +311,16 @@ export class AggregatedMusicProvider implements MusicProvider {
     }
   }
 
-  async refreshSongAudio(songId: string, cookie?: MusicCookieInput): Promise<string> {
+  async refreshSongAudio(
+    songId: string,
+    cookie?: MusicCookieInput,
+    failedHost?: string
+  ): Promise<string> {
     const { platform, rawId } = parseSongUrn(songId);
     const provider = this.providerFor(platform);
     const platformCookie = resolvePlatformCookie(cookie, platform);
     return (
-      provider.refreshSongAudio?.(rawId, platformCookie) ??
+      provider.refreshSongAudio?.(rawId, platformCookie, failedHost) ??
       (await provider.getSong(rawId, platformCookie)).audioUrl
     );
   }

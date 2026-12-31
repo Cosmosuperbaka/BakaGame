@@ -99,6 +99,53 @@ describe("播放地址与解灰", () => {
     expect(urlCalls).toBe(2);
   });
 
+  test("听众加载失败后优先换主机，不能只把同一条线路的签名换掉", async () => {
+    const sources: string[] = [];
+    const provider = new NeteaseMusicProvider({
+      minRequestIntervalMs: 0,
+      enableGeneralUnblock: true,
+      loadApi: async () => ({
+        song_url: async () => ({ body: { data: [{ id: 7, url: null }] } }),
+        song_url_match: async ({ source }: { source: string }) => {
+          sources.push(source);
+          const host = source === "unm" ? "first.example.com" : "second.example.com";
+          return { body: { data: `https://${host}/7.mp3?revision=${sources.length}` } };
+        },
+      }),
+    });
+    expect(await provider.getSongAudio("7")).toBe("https://first.example.com/7.mp3?revision=1");
+    expect(await provider.refreshSongAudio("7", undefined, "first.example.com")).toBe(
+      "https://second.example.com/7.mp3?revision=3"
+    );
+    expect(sources).toEqual(["unm", "unm", "ddyr"]);
+  });
+
+  test("只有原主机可用时保留新签名，寻找其他线路不超过恢复预算", async () => {
+    let now = 0;
+    let calls = 0;
+    const provider = new NeteaseMusicProvider({
+      now: () => now,
+      minRequestIntervalMs: 0,
+      enableGeneralUnblock: true,
+      loadApi: async () => ({
+        song_url: async () => ({ body: { data: [{ id: 7, url: null }] } }),
+        song_url_match: async () => {
+          calls++;
+          now += 3_000;
+          return { body: { data: "https://first.example.com/7.mp3?revision=2" } };
+        },
+        song_url_v1: async () => {
+          calls++;
+          return { body: {} };
+        },
+      }),
+    });
+    expect(await provider.refreshSongAudio("7", undefined, "first.example.com")).toBe(
+      "https://first.example.com/7.mp3?revision=2"
+    );
+    expect(calls).toBe(1);
+  });
+
   test("播放地址取空时不缓存负结果，后台恢复后必须能重试成功", async () => {
     let urlCalls = 0;
     // 首次回源上游抖动返回空地址，第二次恢复返回真实地址。

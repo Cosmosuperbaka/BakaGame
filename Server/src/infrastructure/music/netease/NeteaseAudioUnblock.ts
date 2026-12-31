@@ -25,6 +25,8 @@ const UNBLOCK_SOURCE_ORDER = [
 const DEFAULT_UNBLOCK_SOURCE_TIMEOUT_MS = 4_000;
 /** 一次解灰尝试的总预算；用尽后不再换源，直接判定解灰失败。 */
 const DEFAULT_UNBLOCK_TOTAL_BUDGET_MS = 12_000;
+// 听众已在答题计时中，寻找替代线路不能耗尽一次换址回执的等待时间。
+const RECOVERY_BUDGET_MS = 2_500;
 
 /**
  * 给上游 Promise 加一个上界。
@@ -96,36 +98,51 @@ export class NeteaseAudioUnblocker {
   }
 
   /** 受限歌曲的解灰入口：按当时的开关值同步环境变量；开关关闭时不发起解灰，返回空串。 */
-  async unblockIfEnabled(songId: string, cookie?: MusicCookieInput): Promise<string> {
+  async unblockIfEnabled(
+    songId: string,
+    cookie?: MusicCookieInput,
+    failedHost?: string
+  ): Promise<string> {
     const enabled = this.generalUnblockEnabled();
     this.syncLibraryEnv(enabled);
     if (!enabled) return "";
-    return this.unblockSongAudio(songId, cookie);
+    return this.unblockSongAudio(songId, cookie, failedHost);
   }
 
-  private async unblockSongAudio(songId: string, cookie?: MusicCookieInput): Promise<string> {
+  private async unblockSongAudio(
+    songId: string,
+    cookie?: MusicCookieInput,
+    failedHost?: string
+  ): Promise<string> {
     const sourceTimeoutMs =
       this.options.unblockSourceTimeoutMs ?? DEFAULT_UNBLOCK_SOURCE_TIMEOUT_MS;
-    const deadline =
-      this.now() + (this.options.unblockTotalBudgetMs ?? DEFAULT_UNBLOCK_TOTAL_BUDGET_MS);
+    const budget = this.options.unblockTotalBudgetMs ?? DEFAULT_UNBLOCK_TOTAL_BUDGET_MS;
+    const deadline = this.now() + (failedHost ? Math.min(RECOVERY_BUDGET_MS, budget) : budget);
+    let sameHost = "";
 
     // 1. 按显式优先级逐个音源调用 song_url_match，跳过伪解灰结果。
     //    必须显式传 source：不传时包内按目录字母序尝试，bugpk 排在最前且会返回网易云灰链兜底，
     //    字符串非空被误判为成功，导致 unm 等真正可用的音源永远得不到机会。
     //    每个音源都必须带上界，否则一个被丢弃的请求就足以把整轮出题钉死（见 settleWithin）。
     for (const source of UNBLOCK_SOURCE_ORDER) {
-      if (this.now() >= deadline) break;
+      const remaining = deadline - this.now();
+      if (remaining <= 0) return sameHost;
       const matchResponse = await settleWithin(
         this.gateway.callOptional(["song_url_match"], { id: songId, source }, cookie),
-        sourceTimeoutMs,
+        Math.min(sourceTimeoutMs, remaining),
         undefined
       );
       if (!matchResponse) continue;
       const body = responseBody(matchResponse);
       const url = readString(body.data) ?? readString(body.proxyUrl);
       const normalized = normalizeAudioUrl(url);
-      if (normalized && !isNeteaseFallbackUrl(normalized)) return normalized;
+      if (!normalized || isNeteaseFallbackUrl(normalized)) continue;
+      if (!failedHost || URL.parse(normalized)?.host !== failedHost) return normalized;
+      // 新签名仍可能解决过期问题，保留第一条供没有替代线路时重试。
+      if (!sameHost) sameHost = normalized;
     }
+    const remaining = deadline - this.now();
+    if (sameHost || remaining <= 0) return sameHost;
 
     // 2. 尝试 song_url_v1 带 unblock 参数解灰
     const v1Response = await settleWithin(
@@ -134,7 +151,7 @@ export class NeteaseAudioUnblocker {
         { id: songId, level: "standard", unblock: "true" },
         cookie
       ),
-      sourceTimeoutMs,
+      Math.min(sourceTimeoutMs, remaining),
       undefined
     );
     if (v1Response) {
