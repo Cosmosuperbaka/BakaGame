@@ -699,6 +699,49 @@ describe("AggregatedMusicProvider", () => {
   });
 });
 
+describe("浏览器拿到地址却不能起播时的同录音检索", () => {
+  const hint = { title: "Test Song", artist: "Test Artist", durationMs: 200000 };
+  test("只向另一平台发送它自己的凭据，不重新请求原平台", async () => {
+    const netease = createMockProvider("netease");
+    const qq = createMockProvider("qq", {
+      search: mock(async () => [{ id: "qq:accepted", ...hint }]),
+    });
+    const agg = new AggregatedMusicProvider({ neteaseProvider: netease, qqProvider: qq });
+    await expect(
+      agg.findAlternateAudio("netease:100", hint, {
+        netease: "origin",
+        qq: "target",
+      })
+    ).resolves.toBe("http://example.com/qq/accepted.mp3");
+    expect(qq.search).toHaveBeenCalledWith("Test Song Test Artist", 5, "target");
+    expect(qq.getSong).toHaveBeenCalledWith("accepted", "target");
+    expect(netease.getSongMetadata).not.toHaveBeenCalled();
+    expect(netease.search).not.toHaveBeenCalled();
+  });
+
+  test("不允许匿名补充检索时不请求，候选实际为现场版时不可替换", async () => {
+    const netease = createMockProvider("netease");
+    const qq = createMockProvider("qq", {
+      search: mock(async () => [{ id: "qq:live", ...hint }]),
+      getSong: mock(async () => ({
+        ...(await netease.getSong("100")),
+        title: "Test Song (Live)",
+      })),
+    });
+    const agg = new AggregatedMusicProvider({
+      neteaseProvider: netease,
+      qqProvider: qq,
+      allowAnonymousQqSearch: false,
+    });
+    await expect(agg.findAlternateAudio("netease:100", hint)).resolves.toBeUndefined();
+    expect(qq.search).not.toHaveBeenCalled();
+    await expect(
+      agg.findAlternateAudio("netease:100", hint, { qq: "target" })
+    ).resolves.toBeUndefined();
+    expect(qq.getSong).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("AggregatedMusicProvider：跨平台兜底得到的歌曲标识", () => {
   test("QQ 歌曲失败转网易云兜底后，返回带前缀的标识且可继续刷新播放地址", async () => {
     // 真实的网易云 provider 返回裸数字标识；聚合层必须自己补平台前缀。

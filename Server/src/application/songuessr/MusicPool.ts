@@ -352,6 +352,17 @@ export const withSongAccount = async <T>(
   options: MusicAccountPickOptions = {}
 ): Promise<T> => {
   const platform: MusicAuthPlatform = songId?.startsWith("qq:") ? "qq" : "netease";
+  return withPlatformAccount(ctx, room, platform, run, options);
+};
+
+/** 尚无目标曲目编号的同录音查找，也必须只租目标平台的账号。 */
+export const withPlatformAccount = async <T>(
+  ctx: SonGuessrContext,
+  room: SonGuessrRoomRecord,
+  platform: MusicAuthPlatform,
+  run: (cookie: string | undefined) => Promise<T>,
+  options: MusicAccountPickOptions = {}
+): Promise<T> => {
   const lease = await acquireMusicAccount(ctx, room, platform, options);
   if (!lease) return run(undefined);
   try {

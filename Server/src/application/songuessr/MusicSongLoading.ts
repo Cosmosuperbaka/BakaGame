@@ -3,7 +3,8 @@ import type { SongDetails } from "../../shared/Index";
 import type { MusicProvider } from "../../infrastructure/music/MusicProvider";
 import type { SonGuessrRoomRecord, SonGuessrRoundRecord } from "./Records";
 import type { SonGuessrContext } from "./Context";
-import { hasAvailablePoolAccount, withSongAccount } from "./MusicPool";
+import { raceWithTimeout } from "../../infrastructure/RaceTimeout";
+import { hasAvailablePoolAccount, withPlatformAccount, withSongAccount } from "./MusicPool";
 
 /** 出题与刷新播放地址时的取曲：候选音源按房内账号排序，每个候选各自租号。 */
 
@@ -108,7 +109,35 @@ export const refreshRoundAudio = async (
   }
 };
 
-/** 当前源失败时按已知备用源逐个再试，全部失败才抛最后一个错误。 */
+// 一首歌只补查一次其他平台，避免点击重试、多人报错把检索放大。
+const changedAudioHost = new WeakSet<SonGuessrRoundRecord>();
+const searchedAlternate = new WeakSet<SonGuessrRoundRecord>();
+const ALTERNATE_WAIT_MS = 2_500;
+
+async function findAlternateRecording(
+  ctx: SonGuessrContext,
+  room: SonGuessrRoomRecord,
+  round: SonGuessrRoundRecord,
+  failedHost: string | undefined
+): Promise<string | undefined> {
+  const provider = ctx.options.musicProvider;
+  const find = provider.findAlternateAudio?.bind(provider);
+  if (!find || searchedAlternate.has(round) || room.currentRound !== round) return;
+  searchedAlternate.add(round);
+  const { id, title, artist, durationMs } = round.song;
+  const target = id.startsWith("qq:") ? "netease" : "qq";
+  const task = withPlatformAccount(ctx, room, target, (cookie) =>
+    find(id, { title, artist, durationMs }, cookie ? { [target]: cookie } : undefined)
+  );
+  // 上游慢或没有可信的同录音时，已刷新的原地址仍可用于处理签名过期。
+  const url = await raceWithTimeout(task, ALTERNATE_WAIT_MS, () => undefined).catch(
+    () => undefined
+  );
+  const parsed = url && URL.parse(url);
+  return parsed && parsed.protocol === "https:" && parsed.host !== failedHost ? url : undefined;
+}
+
+/** 已知线路优先。换节点仍报错或只换了签名时，用同录音检索补足歌单没有备用编号的情形。 */
 const loadFreshAudio = async (
   ctx: SonGuessrContext,
   room: SonGuessrRoomRecord,
@@ -122,6 +151,7 @@ const loadFreshAudio = async (
   let lastError: unknown;
   const failedHost = URL.parse(round.song.audioUrl)?.host;
   let sameHost: string | undefined;
+  let otherHost: string | undefined;
   for (const candidateId of candidateIds) {
     try {
       const url = await withSongAccount(
@@ -137,13 +167,23 @@ const loadFreshAudio = async (
         }
       );
       // 更新签名能解决过期，解决不了听众到该主机的网络故障。有其他线路时优先换线路。
-      if (URL.parse(url)?.host !== failedHost) return url;
+      if (URL.parse(url)?.host !== failedHost) {
+        // 已知多条同曲线路时，直接用不同的节点，不重复检索已有的备用平台。
+        if (candidateIds.length > 1) return url;
+        if (!changedAudioHost.has(round)) {
+          changedAudioHost.add(round);
+          return url;
+        }
+        otherHost ??= url;
+        continue;
+      }
       if (!sameHost || sameHost === round.song.audioUrl) sameHost = url;
     } catch (error) {
       lastError = error;
     }
   }
-  if (sameHost) return sameHost;
+  const fresh = otherHost ?? sameHost;
+  if (fresh) return (await findAlternateRecording(ctx, room, round, failedHost)) ?? fresh;
   throw lastError instanceof Error
     ? lastError
     : new AppError("SONG_UNAVAILABLE", "无法刷新播放地址");

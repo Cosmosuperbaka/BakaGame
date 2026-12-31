@@ -247,6 +247,8 @@ export class AggregatedMusicProvider implements MusicProvider {
     originCookie?: string;
     targetCookie?: string;
     hint?: SongFailoverHint;
+    /** 播放刷新单独租了目标平台的账号，须让租约看到限流和登录失败。 */
+    reportToLease?: boolean;
   }): Promise<SongDetails | null> {
     const { originalSongId, targetPlatform, originCookie, targetCookie, hint } = input;
     const targetProvider = this.providerFor(targetPlatform);
@@ -283,6 +285,7 @@ export class AggregatedMusicProvider implements MusicProvider {
       if (!canSubstituteRecording(source, details)) return null;
       return withSongUrns(targetPlatform, details, rawId);
     } catch (error) {
+      if (input.reportToLease) throw error;
       // 兜底失败不改变语义（调用方照旧抛原错误），但吞掉的错误要留痕：上游瞬态失败是信息级。
       this.logger?.info?.("音源 Failover 未能取得备用歌曲", {
         songId: originalSongId,
@@ -309,6 +312,25 @@ export class AggregatedMusicProvider implements MusicProvider {
     } catch (error) {
       return (await this.getSongElsewhere(songId, cookie, options.hint, error)).audioUrl;
     }
+  }
+
+  /** 播放器已实测原线路不可用。只在目标平台查同一录音，不再请求原平台。 */
+  async findAlternateAudio(
+    songId: string,
+    hint: SongFailoverHint,
+    cookie?: MusicCookieInput
+  ): Promise<string | undefined> {
+    if (!hint.title.trim() || !hint.artist.trim()) return;
+    const { platform } = parseSongUrn(songId);
+    const targetPlatform = platform === "qq" ? "netease" : "qq";
+    const song = await this.tryFailover({
+      originalSongId: songId,
+      targetPlatform,
+      targetCookie: resolvePlatformCookie(cookie, targetPlatform),
+      hint,
+      reportToLease: true,
+    });
+    return song?.audioUrl;
   }
 
   async refreshSongAudio(

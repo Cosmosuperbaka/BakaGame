@@ -390,6 +390,75 @@ describe("猜歌播放地址：站内票据地址", () => {
     expect(service.resolveAudioRedirect("1234", ticket)).toBe("https://other.example.com/7.mp3");
   });
 
+  test("歌单无备用编号且原线路只换签名时，按录音检索一次，题目和票据都不变", async () => {
+    const source = SOURCES[1];
+    const other = "https://stream.example.com/other.mp3";
+    const searches: unknown[] = [];
+    const { service, guest } = await setup(
+      sourceProvider(source.songId, () => source.audioUrl, {
+        refreshSongAudio: async () => `${source.audioUrl}?fresh=1`,
+        findAlternateAudio: async (id, hint) => {
+          searches.push({ id, hint });
+          return other;
+        },
+      }),
+      source.songId
+    );
+    const round = service.rooms.get("1234")!.currentRound!;
+    const ticket = ticketOf(snapshotOf(guest).currentRound?.audioUrl);
+    const fail = (id: string) =>
+      execute(service, guest, {
+        id,
+        type: "song.game.audioFailed",
+        roomId: "1234",
+        payload: { roundNumber: 1 },
+      });
+    await Promise.all([fail("left"), fail("right")]);
+    expect(searches).toEqual([
+      {
+        id: source.songId,
+        hint: { title: "答案歌", artist: "测试歌手", durationMs: 180_000 },
+      },
+    ]);
+    expect(service.resolveAudioRedirect("1234", ticket)).toBe(other);
+    expect(round.song.id).toBe(source.songId);
+    expect(JSON.stringify(snapshotOf(guest))).not.toContain(other);
+    await fail("third");
+    expect(searches).toHaveLength(1);
+    expect(service.resolveAudioRedirect("1234", ticket)).not.toBe(other);
+  });
+
+  test("原平台轮换节点仍报错才查另一平台，检索异常时保留已刷新的地址", async () => {
+    const source = SOURCES[1];
+    let refreshes = 0;
+    let searches = 0;
+    const { service, guest } = await setup(
+      sourceProvider(source.songId, () => source.audioUrl, {
+        refreshSongAudio: async () => `https://node-${++refreshes}.example.org/audio`,
+        findAlternateAudio: async () => {
+          searches++;
+          throw new Error("备用检索不可用");
+        },
+      }),
+      source.songId
+    );
+    const ticket = ticketOf(snapshotOf(guest).currentRound?.audioUrl);
+    const fail = (id: string) =>
+      execute(service, guest, {
+        id,
+        type: "song.game.audioFailed",
+        roomId: "1234",
+        payload: { roundNumber: 1 },
+      });
+    await fail("first");
+    expect(searches).toBe(0);
+    await fail("second");
+    expect(searches).toBe(1);
+    expect(service.resolveAudioRedirect("1234", ticket)).toBe("https://node-2.example.org/audio");
+    await fail("third");
+    expect(searches).toBe(1);
+  });
+
   test("并发报错共用一次刷新，主源返回原地址时优先取同曲备用源", async () => {
     const source = SOURCES[1];
     const calls: string[] = [];
