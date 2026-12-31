@@ -45,9 +45,18 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
   });
   const ticket = (round: number) => `/api/songuessr/audio/fixture/track-${round}`;
   const wav = silentWav();
+  let sharedRefreshes = 0;
   await page.route(
     (url) => isLoopbackUrl(url) && url.pathname.startsWith("/api/songuessr/audio/fixture/"),
     (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === ticket(3) && !url.search) {
+        return route.fulfill({
+          status: 200,
+          contentType: "audio/wav",
+          body: Buffer.from("invalid"),
+        });
+      }
       const range = route
         .request()
         .headers()
@@ -65,7 +74,7 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
       });
     }
   );
-  // 用真实服务创建房间。只替换开始播放后的两轮题目和取址回执，避免依赖真实账号。
+  // 用真实服务创建房间。只替换开始播放后的题目和取址回执，避免依赖真实账号。
   let startRound: ((roundNumber: number) => void) | undefined;
   await page.routeWebSocket(
     (url) => isLoopbackUrl(url) && url.pathname === "/api/ws",
@@ -110,6 +119,10 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
           socket.send(
             JSON.stringify({ type: "ack", id: command.id, requestType: command.type, payload })
           );
+        if (command.type === "song.game.audioFailed") {
+          sharedRefreshes += 1;
+          return ack({ ignored: true });
+        }
         if (command.type === "song.game.audioReady") return ack({});
         if (command.type !== "song.game.audioQuality") return server.send(message);
         const { quality, roundNumber } = command.payload;
@@ -227,4 +240,21 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
     { quality: "spatial", roundNumber: 2 },
     { quality: "lossless", roundNumber: 2 },
   ]);
+
+  // 同一个默认票据在这台浏览器上解码失败，备用文件可播。没有必要刷新全房的地址。
+  startRound!(3);
+  await expect(player).toHaveAttribute("src", /track-3\?q=standard$/);
+  await expect
+    .poll(() => player.evaluate((el: HTMLAudioElement) => !el.paused && el.currentTime > 0))
+    .toBe(true);
+  await expect(selector).toHaveText("自动");
+  await expect(selector).toHaveAccessibleDescription("本曲播放标准");
+  expect(requests.at(-1)).toEqual({ quality: "standard", roundNumber: 3 });
+  expect(sharedRefreshes).toBe(0);
+  startRound!(4);
+  await expect(player).toHaveAttribute("src", /track-4$/);
+  await expect
+    .poll(() => player.evaluate((el: HTMLAudioElement) => el.readyState))
+    .toBeGreaterThan(2);
+  expect(requests).toHaveLength(6);
 });

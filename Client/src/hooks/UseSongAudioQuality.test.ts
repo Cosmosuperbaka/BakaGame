@@ -66,6 +66,85 @@ describe("useSongAudioQuality", () => {
     expect(calls).not.toHaveBeenCalled();
   });
 
+  it("同房只有出错的听众改用标准档，下一曲仍从默认地址开始", async () => {
+    const affected = deferredCommand();
+    const other = deferredCommand();
+    const { result, rerender } = mount(affected.sendCommand);
+    const peer = mount(other.sendCommand);
+    expect(result.current.reportSourceError("/old")).toBe(false);
+    act(() => {
+      expect(result.current.reportSourceError(TICKET)).toBe(true);
+    });
+    expect(result.current.pending).toBe(true);
+    expect(result.current.audioUrl).toBeUndefined();
+    expect(affected.pending[0]!.payload).toEqual({ roundNumber: 1, quality: "standard" });
+    const standard = `${TICKET}?q=standard`;
+    await act(async () =>
+      affected.pending[0]!.resolve({ quality: "standard", audioUrl: standard })
+    );
+    expect(result.current.audioUrl).toBe(standard);
+    expect(result.current.preference).toBe("auto");
+    expect(window.localStorage.getItem(SONG_AUDIO_QUALITY_KEY)).toBeNull();
+    expect(peer.result.current.audioUrl).toBe(TICKET);
+    expect(other.calls).not.toHaveBeenCalled();
+    rerender({ roundNumber: 2, ticketUrl: "/next" });
+    expect(result.current.audioUrl).toBe("/next");
+    expect(affected.calls).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["缺档", "超时", "拒绝", "不能解码", "加载失败"])(
+    "备用文件%s时交还默认地址的换线流程，同一曲不来回重试",
+    async (failure) => {
+      vi.useFakeTimers();
+      const { sendCommand, pending, calls } = deferredCommand();
+      const { result } = mount(sendCommand);
+      act(() => {
+        expect(result.current.reportSourceError(TICKET)).toBe(true);
+      });
+      const standard = `${TICKET}?q=standard`;
+      if (failure === "不能解码") vi.mocked(canDecodeFormat).mockReturnValue(false);
+      await act(async () => {
+        if (failure === "超时") vi.advanceTimersByTime(AUDIO_QUALITY_ACK_TIMEOUT_MS);
+        else if (failure === "拒绝") pending[0]!.reject();
+        else if (failure === "缺档") pending[0]!.resolve({ unavailable: true });
+        else pending[0]!.resolve({ quality: "standard", audioUrl: standard });
+      });
+      if (failure === "加载失败") {
+        act(() => {
+          expect(result.current.reportSourceError(standard)).toBe(true);
+        });
+      }
+      expect(result.current.pending).toBe(false);
+      expect(result.current.audioUrl).toBe(TICKET);
+      expect(result.current.reportSourceError(TICKET)).toBe(false);
+      expect(calls).toHaveBeenCalledTimes(1);
+      expect(result.current.preference).toBe("auto");
+    }
+  );
+
+  it("默认文件出错后主动换档或换题，迟到的备用回执不能抢走播放", async () => {
+    const { sendCommand, pending } = deferredCommand();
+    const { result, rerender } = mount(sendCommand);
+    act(() => {
+      result.current.reportSourceError(TICKET);
+    });
+    act(() => result.current.setPreference("lossless"));
+    expect(pending[1]!.payload).toEqual({ roundNumber: 1, quality: "lossless" });
+    await act(async () => pending[1]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
+    await act(async () => pending[0]!.resolve({ quality: "standard", audioUrl: "/old" }));
+    expect(result.current.audioUrl).toBe(LOSSLESS);
+    act(() => result.current.setPreference("auto"));
+    rerender({ roundNumber: 2, ticketUrl: "/next" });
+    act(() => {
+      result.current.reportSourceError("/next");
+    });
+    rerender({ roundNumber: 3, ticketUrl: "/third" });
+    await act(async () =>
+      pending[2]!.resolve({ quality: "standard", audioUrl: "/next?q=standard" })
+    );
+    expect(result.current.audioUrl).toBe("/third");
+  });
+
   it("回合开头按存档的档位去要地址：回执之前不加载，拿到后换成那一档", async () => {
     window.localStorage.setItem(SONG_AUDIO_QUALITY_KEY, "lossless");
     const { sendCommand, calls, pending } = deferredCommand();

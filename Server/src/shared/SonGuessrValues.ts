@@ -243,7 +243,7 @@ export type SongAudioQuality = (typeof SONG_AUDIO_QUALITIES)[number];
 /** 玩家只选是否优先空间音频，具体制式由歌曲、账号权限和设备解码能力共同决定。 */
 export const SONG_AUDIO_QUALITY_REQUESTS = ["spatial", ...STEREO_QUALITIES] as const;
 export type SongAudioQualityRequest = (typeof SONG_AUDIO_QUALITY_REQUESTS)[number];
-/** 自动档直接用装题时的地址，不发取档命令。 */
+/** 自动档优先用装题时的地址，只有播放失败才为当前听众请求备用档。 */
 export type SongAudioQualityPreference = SongAudioQualityRequest | "auto";
 
 export const isSongAudioQualityPreference = (value: unknown): value is SongAudioQualityPreference =>

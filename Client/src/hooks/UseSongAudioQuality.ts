@@ -36,6 +36,9 @@ export type SongAudioQualityState =
       reason: "unavailable" | "unsupported" | "failed";
     };
 
+/** 备用只试一次小文件，拿不到就及时交还原有的刷新与重试流程。 */
+const BACKUP_ACK_TIMEOUT_MS = 2_500;
+
 const NO_EXCLUSIONS: readonly SongAudioQuality[] = [];
 
 type Resolution =
@@ -68,6 +71,7 @@ export function useSongAudioQuality({
 }: SongAudioQualityOptions) {
   const [preference, setPreferenceState] = useState(readSavedAudioQuality);
   const [resolution, setResolution] = useState<Resolution | null>(null);
+  const [backupRound, setBackupRound] = useState<string | null>(null);
   const [failed, setFailed] = useState<{
     roundKey: string;
     qualities: readonly SongAudioQuality[];
@@ -80,7 +84,9 @@ export function useSongAudioQuality({
 
   const roundKey =
     ticketUrl && roundNumber !== undefined ? `${roomId}:${roundNumber}:${ticketUrl}` : null;
-  const requested = preference === "auto" ? undefined : preference;
+  const usingBackup = roundKey !== null && backupRound === roundKey;
+  const preferred = preference === "auto" ? undefined : preference;
+  const requested = usingBackup ? "standard" : preferred;
   const rejected = failed && failed.roundKey === roundKey ? failed.qualities : NO_EXCLUSIONS;
   const requestKey =
     roundKey && requested ? `${roundKey}:${requested}:${rejected.join(",")}` : null;
@@ -97,7 +103,7 @@ export function useSongAudioQuality({
     };
     const timer = window.setTimeout(
       () => settle({ key: requestKey, kind: "fallback", reason: "failed" }),
-      AUDIO_QUALITY_ACK_TIMEOUT_MS
+      usingBackup ? BACKUP_ACK_TIMEOUT_MS : AUDIO_QUALITY_ACK_TIMEOUT_MS
     );
 
     // 浏览器只能在收到回执后识别部分编码。每次重选至少排除一个具体档位，所有请求共用一个时限。
@@ -145,7 +151,7 @@ export function useSongAudioQuality({
       settled = true;
       window.clearTimeout(timer);
     };
-  }, [requestKey, requested, roundNumber, sendCommand, rejected]);
+  }, [requestKey, requested, roundNumber, sendCommand, rejected, usingBackup]);
 
   let audioUrl: string | undefined = ticketUrl;
   let pending = false;
@@ -159,8 +165,8 @@ export function useSongAudioQuality({
     } else if (result.kind === "ready") {
       state = { kind: "ready", requested, actual: result.actual, format: result.format };
       audioUrl = result.url;
-    } else {
-      state = { kind: "fallback", requested, reason: result.reason };
+    } else if (preferred) {
+      state = { kind: "fallback", requested: preferred, reason: result.reason };
     }
   }
 
@@ -176,6 +182,7 @@ export function useSongAudioQuality({
           actual: audioUrl === ticketUrl ? undefined : actual,
         });
       }
+      setBackupRound(null);
       setResolution(null);
       setPreferenceState(value);
     },
@@ -197,7 +204,26 @@ export function useSongAudioQuality({
   // 新回执到达，播放器据此延续片段进度；重复的媒体错误也不应上报成默认票据失效。
   const reportSourceError = useCallback(
     (url: string): boolean => {
-      if (!roundKey || !requested || url === ticketUrl || url !== audioUrl) return false;
+      if (!roundKey || url !== audioUrl) return false;
+      if (url === ticketUrl) {
+        // 换档期间旧文件也坏了，等待已发出的请求，不能再用旧文件续播。
+        if (requested && !result) {
+          setHoldover(null);
+          return true;
+        }
+        // 默认文件对这一位听众不可用。先走个人票据，不动同房其他人的播放地址。
+        if (
+          usingBackup ||
+          requested === "standard" ||
+          rejected.includes("standard") ||
+          !canDecodeQuality("standard")
+        )
+          return false;
+        setHoldover(null);
+        setBackupRound(roundKey);
+        return true;
+      }
+      if (!requested) return false;
       const actual = result?.kind === "ready" ? result.actual : holdover?.actual;
       if (!actual) return false;
       if (rejected.includes(actual)) return true;
@@ -205,7 +231,7 @@ export function useSongAudioQuality({
       setFailed({ roundKey, qualities: [...rejected, actual] });
       return true;
     },
-    [roundKey, requested, ticketUrl, audioUrl, result, holdover, rejected]
+    [roundKey, requested, ticketUrl, audioUrl, result, holdover, rejected, usingBackup]
   );
 
   return { preference, setPreference, state, audioUrl, pending, reportSourceError };

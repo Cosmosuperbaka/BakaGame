@@ -4,6 +4,7 @@ import { AUDIO_STALL_MS, createClipEnvelope, survivesError } from "@/lib/ClipPla
 import type { SonGuessrCommandMap } from "@/lib/SonGuessrWs";
 import type { GameSendCommand } from "@/lib/GameWs";
 import { useSongVolume } from "@/hooks/UseSongVolume";
+import { captureClientLog } from "@/lib/Sentry";
 
 /**
  * 服务端刷新上游播放地址成功后，同一个播放地址最多自动重新请求几次。
@@ -301,7 +302,8 @@ export function useAudioClipPlayer({
       }
     };
     let failedWhilePlaying = false;
-    const failed = () => {
+    let loggedFailure = false;
+    const failed = (event?: Event) => {
       if (disposed) return;
       // 就绪之后的出错同样作数：拉后续数据失败或解码出错时元素已经停摆，不转失败态就一直停在
       // 「播放中」，既不上报刷新地址，也不给重试按钮。这一段已经缓冲齐、照常能播完的除外。
@@ -311,7 +313,19 @@ export function useAudioClipPlayer({
       if (readyState) failedWhilePlaying = playbackStateRef.current === "playing";
       stopFadeLoop();
       // 换档只针对本曲，解码或加载失败都交给调用方继续向下选。
-      if (onSourceErrorRef.current?.(currentAudioUrl)) return;
+      const switchingQuality = onSourceErrorRef.current?.(currentAudioUrl) ?? false;
+      if (!loggedFailure) {
+        loggedFailure = true;
+        // 只记浏览器的枚举值，不带票据、上游地址或可能含地址的错误原文。
+        captureClientLog("猜歌音频加载失败", "warning", {
+          cause: event ? "media" : readyState ? "stall" : "timeout",
+          mediaCode: audio.error?.code ?? 0,
+          mediaReadyState: audio.readyState,
+          mediaNetworkState: audio.networkState,
+          switchingQuality,
+        });
+      }
+      if (switchingQuality) return;
       audio.pause();
       setAudioPlaybackState("idle");
       setAudioStatus("error");

@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach, type MockInstance } fr
 import type { SonGuessrCommandMap } from "@/lib/SonGuessrWs";
 import type { GameSendCommand } from "@/lib/GameWs";
 import { notifyPreferencesApplied } from "@/lib/PreferenceBus";
+import * as telemetry from "@/lib/Sentry";
 import { SONG_VOLUME_KEY } from "@/lib/Storage";
 import { useSonGuessrStore } from "@/stores/UseSonGuessrStore";
 import { playingSnapshot, songPrivate } from "@/stories/fixtures/SonGuessr";
@@ -227,6 +228,26 @@ describe("useAudioClipPlayer", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("每次加载只记录一次故障类型和媒体状态，不记录票据或上游错误原文", async () => {
+      const log = vi.spyOn(telemetry, "captureClientLog").mockImplementation(() => {});
+      const sendCommand = vi.fn().mockResolvedValue({ ignored: true });
+      mountPlayer(sendCommand);
+      Object.defineProperty(mockAudio, "error", {
+        configurable: true,
+        value: { code: 4, message: TICKET_URL },
+      });
+      await fail();
+      await fail();
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith("猜歌音频加载失败", "warning", {
+        cause: "media",
+        mediaCode: 4,
+        mediaReadyState: HTMLMediaElement.HAVE_NOTHING,
+        mediaNetworkState: HTMLMediaElement.NETWORK_LOADING,
+        switchingQuality: false,
+      });
     });
 
     it("服务端刷新成功后，地址没变也要重新请求同一个地址", async () => {
