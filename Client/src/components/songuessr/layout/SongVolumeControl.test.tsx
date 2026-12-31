@@ -192,10 +192,32 @@ describe("音质选择", () => {
   });
 
   it.each([
-    { state: { kind: "ready", requested: "master", actual: "hires" }, playing: "Hi-Res" },
-    { state: { kind: "fallback", requested: "master", reason: "unavailable" }, playing: "自动" },
-    { state: { kind: "fallback", requested: "master", reason: "failed" }, playing: "自动" },
-  ] as const)("临时播放 $playing 时保留母带偏好和勾选", async ({ state, playing }) => {
+    {
+      state: { kind: "ready", requested: "master", actual: "hires" },
+      playing: "Hi-Res",
+      reason: "",
+    },
+    {
+      state: { kind: "fallback", requested: "master", reason: "unavailable" },
+      playing: "自动",
+      reason: "本曲暂无此音质，",
+    },
+    {
+      state: { kind: "fallback", requested: "master", reason: "failed" },
+      playing: "自动",
+      reason: "切换失败，",
+    },
+    {
+      state: { kind: "fallback", requested: "master", reason: "platform", actual: "lossless" },
+      playing: "无损",
+      reason: "平台请求失败，",
+    },
+    {
+      state: { kind: "fallback", requested: "master", reason: "unsupported" },
+      playing: "自动",
+      reason: "设备不支持，",
+    },
+  ] as const)("临时播放 $playing 时保留母带偏好和勾选", async ({ state, playing, reason }) => {
     const user = userEvent.setup();
     render(
       <SongVolumeControl
@@ -205,7 +227,9 @@ describe("音质选择", () => {
       />
     );
     const name = /^播放音质：母带$/;
-    expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(`本曲播放${playing}`);
+    expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(
+      `${reason}本曲播放${playing}`
+    );
     const menu = within(await openMenu(user, name));
     expect(menu.getByRole("radio", { name: playing })).toHaveAccessibleDescription(/本曲播放/);
     expect(menu.getByRole("radio", { name: "母带" })).toBeChecked();

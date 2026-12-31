@@ -127,6 +127,15 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
         if (command.type !== "song.game.audioQuality") return server.send(message);
         const { quality, roundNumber } = command.payload;
         requests.push({ quality, roundNumber });
+        if (roundNumber === 4 && quality === "master") {
+          return socket.send(
+            JSON.stringify({
+              type: "error",
+              id: command.id,
+              error: { code: "MUSIC_API_FAILED", message: "平台暂时无法提供该音质" },
+            })
+          );
+        }
         const actual =
           quality === "spatial"
             ? "surround"
@@ -257,4 +266,26 @@ test("猜歌开局保留音质偏好，缺档只影响本曲，局内换档续�
     .poll(() => player.evaluate((el: HTMLAudioElement) => el.readyState))
     .toBeGreaterThan(2);
   expect(requests).toHaveLength(6);
+
+  // 已在播放的文件不能因为新档被拒而重载、退回默认或丢失进度。
+  await choose("无损");
+  await expect(player).toHaveAttribute("src", /track-4\?q=lossless$/);
+  await expect
+    .poll(() => player.evaluate((el: HTMLAudioElement) => el.readyState))
+    .toBeGreaterThan(2);
+  await player.evaluate((el: HTMLAudioElement) => {
+    el.currentTime = 8;
+    el.addEventListener("loadstart", () => el.setAttribute("data-reloaded", "true"), {
+      once: true,
+    });
+  });
+  await expect.poll(position).toBeGreaterThanOrEqual(7.9);
+  await choose("母带");
+  await expect(selector).toHaveAccessibleDescription("平台请求失败，本曲播放无损");
+  await expect(player).toHaveAttribute("src", /track-4\?q=lossless$/);
+  await expect(player).not.toHaveAttribute("data-reloaded", "true");
+  await expect.poll(position).toBeGreaterThanOrEqual(7.9);
+  startRound!(5);
+  await expect(player).toHaveAttribute("src", /track-5\?q=master$/);
+  await expect(selector).toHaveText("母带");
 });

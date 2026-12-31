@@ -85,8 +85,16 @@ function QualityList({
 
 function playingQuality(state: SongAudioQualityState, preference: SongAudioQualityPreference) {
   if (state.kind === "ready") return qualityGroup(state.actual);
-  return state.kind === "fallback" ? "auto" : preference;
+  if (state.kind === "fallback") return state.actual ? qualityGroup(state.actual) : "auto";
+  return preference;
 }
+
+const fallbackLabels = {
+  unavailable: "本曲暂无此音质",
+  unsupported: "设备不支持",
+  platform: "平台请求失败",
+  failed: "切换失败",
+};
 
 /** 在同一个浮层内切换滑杆和完整列表，收起后下次始终从滑杆开始。 */
 export function SongAudioQualityMenu({
@@ -102,7 +110,8 @@ export function SongAudioQualityMenu({
   const label = qualityOption(quality).label;
   const pending = qualityState.kind === "resolving";
   const actual = playingQuality(qualityState, quality);
-  const status = actual !== quality ? `本曲播放${qualityOption(actual).label}` : undefined;
+  const reason = qualityState.kind === "fallback" ? `${fallbackLabels[qualityState.reason]}，` : "";
+  const status = actual !== quality ? `${reason}本曲播放${qualityOption(actual).label}` : undefined;
   const option = qualityOption(preview ?? quality);
   const select = (value: SongAudioQualityPreference) => {
     setPreview(undefined);

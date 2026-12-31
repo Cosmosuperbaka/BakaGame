@@ -22,11 +22,15 @@ type Ack = SonGuessrAudioQualityAck | undefined;
 
 /** 每次调用给一个可手动兑现的回执，模拟等服务端的那一段。 */
 const deferredCommand = () => {
-  const pending: Array<{ payload: unknown; resolve: (ack: Ack) => void; reject: () => void }> = [];
+  const pending: Array<{
+    payload: unknown;
+    resolve: (ack: Ack) => void;
+    reject: (error?: Error) => void;
+  }> = [];
   const sendCommand = vi.fn(
     (_type: string, payload: unknown) =>
       new Promise<Ack>((resolve, reject) =>
-        pending.push({ payload, resolve, reject: () => reject(new Error("断线")) })
+        pending.push({ payload, resolve, reject: (error) => reject(error ?? new Error("断线")) })
       )
   );
   return {
@@ -337,6 +341,77 @@ describe("useSongAudioQuality", () => {
     act(() => result.current.setPreference("auto"));
     expect(result.current.audioUrl).toBe(TICKET);
     expect(pending).toHaveLength(1);
+  });
+
+  it.each(["MUSIC_API_FAILED", "MUSIC_API_RATE_LIMITED"])(
+    "平台请求失败（%s）时不中断现有档位，下一曲重试偏好",
+    async (code) => {
+      const { sendCommand, pending, calls } = deferredCommand();
+      const { result, rerender } = mount(sendCommand);
+      act(() => result.current.setPreference("lossless"));
+      await act(async () => pending[0]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
+      act(() => result.current.setPreference("master"));
+      await act(async () => pending[1]!.reject(Object.assign(new Error("平台请求失败"), { code })));
+      expect(result.current.audioUrl).toBe(LOSSLESS);
+      expect(result.current.state).toEqual({
+        kind: "fallback",
+        requested: "master",
+        actual: "lossless",
+        reason: "platform",
+      });
+      expect(result.current.preference).toBe("master");
+      expect(window.localStorage.getItem(SONG_AUDIO_QUALITY_KEY)).toBe("master");
+      expect(calls).toHaveBeenCalledTimes(2);
+      rerender({ roundNumber: 2, ticketUrl: "/next" });
+      expect(result.current.audioUrl).toBeUndefined();
+      expect(pending[2]!.payload).toEqual({ roundNumber: 2, quality: "master" });
+    }
+  );
+
+  it("新档缺失时保留旧档，旧档后来也播放失败才用默认地址，不重复请求缺失档", async () => {
+    const { sendCommand, pending } = deferredCommand();
+    const { result } = mount(sendCommand);
+    act(() => result.current.setPreference("lossless"));
+    await act(async () => pending[0]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
+    act(() => result.current.setPreference("master"));
+    await act(async () => pending[1]!.resolve({ unavailable: true }));
+    expect(result.current.audioUrl).toBe(LOSSLESS);
+    act(() => {
+      expect(result.current.reportSourceError(LOSSLESS)).toBe(true);
+    });
+    expect(result.current.audioUrl).toBe(TICKET);
+    expect(result.current.state).toMatchObject({ kind: "fallback", reason: "unavailable" });
+    expect(pending).toHaveLength(2);
+  });
+
+  it("新文件解码失败且其他档位取不到，恢复之前可播的文件", async () => {
+    const { sendCommand, pending } = deferredCommand();
+    const { result } = mount(sendCommand);
+    act(() => result.current.setPreference("lossless"));
+    await act(async () => pending[0]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
+    act(() => result.current.setPreference("master"));
+    const master = `${TICKET}?q=master`;
+    await act(async () => pending[1]!.resolve({ quality: "master", audioUrl: master }));
+    act(() => {
+      expect(result.current.reportSourceError(master)).toBe(true);
+    });
+    await act(async () => pending[2]!.reject());
+    expect(result.current.audioUrl).toBe(LOSSLESS);
+    expect(result.current.state).toMatchObject({ kind: "fallback", actual: "lossless" });
+  });
+
+  it("正在换档时当前文件出错，即使新档也失败也不能切回坏文件", async () => {
+    const { sendCommand, pending } = deferredCommand();
+    const { result } = mount(sendCommand);
+    act(() => result.current.setPreference("lossless"));
+    await act(async () => pending[0]!.resolve({ quality: "lossless", audioUrl: LOSSLESS }));
+    act(() => result.current.setPreference("master"));
+    act(() => {
+      expect(result.current.reportSourceError(LOSSLESS)).toBe(true);
+    });
+    await act(async () => pending.at(-1)!.reject());
+    expect(result.current.audioUrl).toBe(TICKET);
+    expect(result.current.state).toMatchObject({ kind: "fallback", reason: "failed" });
   });
 
   it("切回自动后再选原档，不复用上一次失败的回执", async () => {

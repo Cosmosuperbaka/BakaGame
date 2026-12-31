@@ -5,6 +5,7 @@ import type {
   SongAudioQualityRequest,
 } from "@bakagame/shared";
 import { songAudioCandidates } from "@bakagame/shared/values";
+import { errorCode } from "@/lib/ErrorMessage";
 import type { GameSendCommand } from "@/lib/GameWs";
 import { onPreferencesApplied } from "@/lib/PreferenceBus";
 import type { SonGuessrCommandMap } from "@/lib/SonGuessrWs";
@@ -18,13 +19,14 @@ import {
 /** 等服务端回执的上限：超时就先用默认档开播，不让一档音质拖住整回合。 */
 export const AUDIO_QUALITY_ACK_TIMEOUT_MS = 6_000;
 
+type FallbackReason = "unavailable" | "unsupported" | "failed" | "platform";
+
 /**
  * 本回合音质的状态，给音量条上的选单读：
  * - `default`：用的是装题时取好的默认档（选了「自动」，或现在没有在放的歌）；
  * - `resolving`：正在向服务端要选中的那一档；
  * - `ready`：拿到了，`actual` 是实际档位（上游可能降档）；
- * - `fallback`：这一档本回合用不上，正在放默认档。`unavailable` 是这首歌在本房拿不到，
- *   `unsupported` 是这台设备解不了，`failed` 是请求失败、超时或那一档放不出来。
+ * - `fallback`：这一档暂时用不上，继续放原档或默认档。按回执区分缺档、设备不支持、平台和播放故障。
  */
 export type SongAudioQualityState =
   | { kind: "default" }
@@ -33,7 +35,8 @@ export type SongAudioQualityState =
   | {
       kind: "fallback";
       requested: SongAudioQualityRequest;
-      reason: "unavailable" | "unsupported" | "failed";
+      reason: FallbackReason;
+      actual?: SongAudioQuality;
     };
 
 /** 备用只试一次小文件，拿不到就及时交还原有的刷新与重试流程。 */
@@ -43,7 +46,22 @@ const NO_EXCLUSIONS: readonly SongAudioQuality[] = [];
 
 type Resolution =
   | { key: string; kind: "ready"; url: string; actual: SongAudioQuality; format?: string }
-  | { key: string; kind: "fallback"; reason: "unavailable" | "unsupported" | "failed" };
+  | { key: string; kind: "fallback"; reason: FallbackReason };
+
+interface HeldFile {
+  roundKey: string;
+  url: string;
+  actual?: SongAudioQuality;
+}
+
+function playablePreviousFile(
+  held: HeldFile | null,
+  roundKey: string | null,
+  rejected: readonly SongAudioQuality[]
+) {
+  if (held?.roundKey !== roundKey || !held.actual || rejected.includes(held.actual)) return;
+  return held;
+}
 
 export interface SongAudioQualityOptions {
   roomId: string;
@@ -76,11 +94,7 @@ export function useSongAudioQuality({
     roundKey: string;
     qualities: readonly SongAudioQuality[];
   } | null>(null);
-  const [holdover, setHoldover] = useState<{
-    roundKey: string;
-    url: string;
-    actual?: SongAudioQuality;
-  } | null>(null);
+  const [holdover, setHoldover] = useState<HeldFile | null>(null);
 
   const roundKey =
     ticketUrl && roundNumber !== undefined ? `${roomId}:${roundNumber}:${ticketUrl}` : null;
@@ -91,6 +105,7 @@ export function useSongAudioQuality({
   const requestKey =
     roundKey && requested ? `${roundKey}:${requested}:${rejected.join(",")}` : null;
   const result = resolution?.key === requestKey ? resolution : undefined;
+  const previous = playablePreviousFile(holdover, roundKey, rejected);
 
   useEffect(() => {
     if (!requestKey || !requested || roundNumber === undefined) return;
@@ -146,7 +161,11 @@ export function useSongAudioQuality({
         reason: rejected.length ? "failed" : "unsupported",
       });
     };
-    void resolve().catch(() => settle({ key: requestKey, kind: "fallback", reason: "failed" }));
+    void resolve().catch((error: unknown) => {
+      const code = errorCode(error);
+      const platform = code === "MUSIC_API_FAILED" || code === "MUSIC_API_RATE_LIMITED";
+      settle({ key: requestKey, kind: "fallback", reason: platform ? "platform" : "failed" });
+    });
     return () => {
       settled = true;
       window.clearTimeout(timer);
@@ -166,7 +185,14 @@ export function useSongAudioQuality({
       state = { kind: "ready", requested, actual: result.actual, format: result.format };
       audioUrl = result.url;
     } else if (preferred) {
-      state = { kind: "fallback", requested: preferred, reason: result.reason };
+      // 新档不可用时，保留正在播放且没有报错的文件。开局或坏档重选时才能退回默认地址。
+      audioUrl = previous?.url ?? ticketUrl;
+      state = {
+        kind: "fallback",
+        requested: preferred,
+        reason: result.reason,
+        actual: previous?.actual,
+      };
     }
   }
 
@@ -224,14 +250,20 @@ export function useSongAudioQuality({
         return true;
       }
       if (!requested) return false;
+      if (result?.kind === "fallback") {
+        // 留下来的旧档现在也坏了，回到默认文件，不再请求刚刚失败的新档。
+        setHoldover(null);
+        return true;
+      }
       const actual = result?.kind === "ready" ? result.actual : holdover?.actual;
       if (!actual) return false;
       if (rejected.includes(actual)) return true;
-      setHoldover({ roundKey, url, actual });
+      // 新档拿到地址之后也可能解码失败。还能用的上一档比故障文件更适合续播。
+      if (!previous || previous.url === url) setHoldover({ roundKey, url, actual });
       setFailed({ roundKey, qualities: [...rejected, actual] });
       return true;
     },
-    [roundKey, requested, ticketUrl, audioUrl, result, holdover, rejected, usingBackup]
+    [roundKey, requested, ticketUrl, audioUrl, result, holdover, rejected, usingBackup, previous]
   );
 
   return { preference, setPreference, state, audioUrl, pending, reportSourceError };
