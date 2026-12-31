@@ -17,6 +17,7 @@ import { tabSeatId } from "../TabSeat";
 import type { SonGuessrContext } from "./Context";
 import { clearMusicSession } from "./MusicAuth";
 import { rememberMusicOwnerIp, withSongAccount } from "./MusicPool";
+import { keepRecoveredAudio } from "./MusicSongLoading";
 import {
   DEFAULT_SETTINGS,
   cloneSettings,
@@ -202,7 +203,8 @@ async function resumeSeat(
   // 网易云播放地址可能带有效期。刷新页面后重新取一次当前回合地址，
   // 只替换 URL，不改动已经固定的答案、歌词片段和回合状态。
   const activeRound = room.phase === "playing" ? room.currentRound : undefined;
-  if (activeRound) {
+  if (activeRound && !keepRecoveredAudio(activeRound)) {
+    const originalSong = activeRound.song;
     try {
       const refreshedSong = await withSongAccount(
         ctx,
@@ -214,7 +216,13 @@ async function resumeSeat(
             activeRound.song.id.startsWith("qq:") && activeRound.song.requiresVip === true,
         }
       );
-      if (room.phase === "playing" && room.currentRound === activeRound) {
+      // 重连预刷期间另一位听众可能已触发换线，迟到的预刷不能覆盖新的可用文件。
+      if (
+        room.phase === "playing" &&
+        room.currentRound === activeRound &&
+        activeRound.song === originalSong &&
+        !keepRecoveredAudio(activeRound)
+      ) {
         // 换新对象而不是原地改：provider 可能返回自己缓存/复用的歌曲对象。
         activeRound.song = { ...activeRound.song, audioUrl: refreshedSong.audioUrl };
       }

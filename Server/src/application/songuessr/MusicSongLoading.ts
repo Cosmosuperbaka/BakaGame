@@ -91,6 +91,11 @@ export const loadSongWithSources = async (
 
 // 票据与上游播放地址归回合所有。同一批播放器同时报错时只回源一次，失败不缓存。
 const audioRefreshes = new WeakMap<SonGuessrRoundRecord, Promise<string>>();
+const recoveredRounds = new WeakSet<SonGuessrRoundRecord>();
+
+/** 换线优先于重连预刷。正在换线或已换过的回合，后续过期仍由播放器主动报错刷新。 */
+export const keepRecoveredAudio = (round: SonGuessrRoundRecord) =>
+  audioRefreshes.has(round) || recoveredRounds.has(round);
 
 export const refreshRoundAudio = async (
   ctx: SonGuessrContext,
@@ -103,7 +108,9 @@ export const refreshRoundAudio = async (
   const request = loadFreshAudio(ctx, room, round, refresh);
   audioRefreshes.set(round, request);
   try {
-    return await request;
+    const url = await request;
+    if (url !== round.song.audioUrl) recoveredRounds.add(round);
+    return url;
   } finally {
     audioRefreshes.delete(round);
   }

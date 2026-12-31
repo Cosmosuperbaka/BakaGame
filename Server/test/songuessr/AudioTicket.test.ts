@@ -336,6 +336,83 @@ describe("猜歌播放地址：站内票据地址", () => {
     expect(fresh).not.toBe(stale);
   });
 
+  test("播放失败已换线后刷新页面，不能把玩家切回出错的原文件", async () => {
+    const source = SOURCES[1];
+    const replacement = "https://working.example.com/track.mp3";
+    const { service, guest, guestState } = await setup(
+      sourceProvider(source.songId, () => source.audioUrl, {
+        refreshSongAudio: async () => replacement,
+      }),
+      source.songId
+    );
+    const ticket = ticketOf(snapshotOf(guest).currentRound?.audioUrl);
+    await execute(service, guest, {
+      id: "failed",
+      type: "song.game.audioFailed",
+      roomId: "1234",
+      payload: { roundNumber: 1 },
+    });
+    expect(service.resolveAudioRedirect("1234", ticket)).toBe(replacement);
+    await service.unregisterConnection(guest.record.id);
+    const resumed = connection(service, "audio-after-switch");
+    await execute(service, resumed, {
+      id: "reconnect",
+      type: "song.room.reconnect",
+      payload: { roomId: "1234", sessionToken: guestState.sessionToken },
+    });
+    expect(ticketOf(snapshotOf(resumed).currentRound?.audioUrl)).toBe(ticket);
+    expect(service.resolveAudioRedirect("1234", ticket)).toBe(replacement);
+  });
+
+  test("重连取址晚于同房玩家换线结束，旧请求也不能覆盖新线路", async () => {
+    const source = SOURCES[1];
+    const replacement = "https://working.example.com/track.mp3";
+    let pause = false;
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const { service, host, guest, hostState } = await setup(
+      sourceProvider(source.songId, () => source.audioUrl, {
+        getSong: async (id) => {
+          if (pause) {
+            markStarted();
+            await waiting;
+          }
+          return { ...makeSong(id, "答案歌", 2022), audioUrl: source.audioUrl };
+        },
+        refreshSongAudio: async () => replacement,
+      }),
+      source.songId
+    );
+    const ticket = ticketOf(snapshotOf(guest).currentRound?.audioUrl);
+    await service.unregisterConnection(host.record.id);
+    pause = true;
+    const resumed = connection(service, "host-after-switch");
+    const reconnect = execute(service, resumed, {
+      id: "reconnect",
+      type: "song.room.reconnect",
+      payload: { roomId: "1234", sessionToken: hostState.sessionToken },
+    });
+    await started;
+    try {
+      await execute(service, guest, {
+        id: "failed",
+        type: "song.game.audioFailed",
+        roomId: "1234",
+        payload: { roundNumber: 1 },
+      });
+    } finally {
+      release();
+    }
+    await reconnect;
+    expect(service.resolveAudioRedirect("1234", ticket)).toBe(replacement);
+  });
+
   test("播放失败后的刷新同样不换票据，重新请求拿到新的上游地址", async () => {
     const source = SOURCES[1];
     let loads = 0;
