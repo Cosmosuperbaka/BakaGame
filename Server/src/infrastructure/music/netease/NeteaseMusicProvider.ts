@@ -31,6 +31,7 @@ import {
   readWiki,
   urlHost,
   responseBody,
+  responseCode,
 } from "./NeteaseResponse";
 import type { NeteaseMusicProviderOptions } from "./NeteaseTypes";
 import type {
@@ -76,6 +77,31 @@ const NETEASE_LEVEL_QUALITIES = new Map(
     quality as SongAudioQuality,
   ])
 );
+
+/** 常规档按码率取，与装题走相同接口。最大码率只表达上限，不能据此断定拿到的是无损。 */
+const NETEASE_AUDIO_BITRATES: Partial<Record<SongAudioQuality, number>> = {
+  standard: 128_000,
+  higher: 192_000,
+  exhigh: 320_000,
+  lossless: 999_000,
+};
+
+function actualAudioQuality(
+  data: Record<string, unknown>,
+  format?: string
+): SongAudioQuality | undefined {
+  const level =
+    typeof data.level === "string" ? NETEASE_LEVEL_QUALITIES.get(data.level) : undefined;
+  if (level) return level;
+  // 码率接口可能只返回编码与实际码率。FLAC 的压缩比不固定，用码率猜不出高解析制式。
+  if (format === "flac") return "lossless";
+  const bitrate = readNumber(data.br);
+  if (!bitrate || bitrate < 0) return undefined;
+  if (bitrate >= 320_000) return "exhigh";
+  if (bitrate >= 192_000) return "higher";
+  return "standard";
+}
+
 export class NeteaseMusicProvider implements MusicProvider {
   private readonly musicCache: MusicCache;
   private readonly amllClient: AmllLyricClient;
@@ -640,8 +666,7 @@ export class NeteaseMusicProvider implements MusicProvider {
   }
 
   /**
-   * 按档取一次 `song_url_v1`。上游会把没有权限或曲目没有的档位降到能给的最高一档，
-   * 实际档位读响应的 `level`。试听片段与空地址都算「这一档拿不到」：不走解灰（第三方音源
+   * 每次只取一档，按回执里的实际文件认档。试听片段与空地址都算「这一档拿不到」：不走解灰（第三方音源
    * 没有档位可言），也不缓存空结果，下一回合重试仍可能拿到。
    */
   private async loadAudioVariant(
@@ -653,21 +678,28 @@ export class NeteaseMusicProvider implements MusicProvider {
       this.gateway.cacheKey(`audio-${quality}`, cookie, songId),
       AUDIO_URL_CACHE_TTL_MS,
       async (): Promise<SongAudioVariant | undefined> => {
-        // 按 level 选档只能用 v1。显式选接口包支持的 eapi，避免默认 xeapi 缺公钥时所有档都失败。
-        const response = await this.gateway.call(
-          ["song_url_v1"],
-          { id: songId, level: NETEASE_AUDIO_LEVELS[quality], crypto: "eapi" },
-          cookie
-        );
-        const songData = asRecord(asArray(responseBody(response).data)[0]);
+        const br = NETEASE_AUDIO_BITRATES[quality];
+        const response = br
+          ? await this.gateway.call(["song_url"], { id: songId, br }, cookie)
+          : await this.gateway.call(
+              ["song_url_v1"],
+              { id: songId, level: NETEASE_AUDIO_LEVELS[quality], crypto: "eapi" },
+              cookie
+            );
+        const body = responseBody(response);
+        const code = responseCode(body);
+        if (code !== undefined && code !== 200 && code !== 404) {
+          throw new AppError("MUSIC_API_FAILED", "音乐平台暂时无法提供该音质", {
+            upstreamCode: code,
+          });
+        }
+        const songData = asRecord(asArray(body.data)[0]);
         const url = normalizeAudioUrl(songData.url);
-        if (!url || songData.freeTrialInfo != null || songData.code === 404) return undefined;
-        const level = typeof songData.level === "string" ? songData.level : "";
-        return {
-          url,
-          quality: NETEASE_LEVEL_QUALITIES.get(level) ?? quality,
-          format: readAudioFormat(songData.type),
-        };
+        if (!url || songData.freeTrialInfo != null || code === 404 || songData.code === 404)
+          return undefined;
+        const format = readAudioFormat(songData.type);
+        const actual = actualAudioQuality(songData, format);
+        return actual ? { url, quality: actual, format } : undefined;
       },
       { priority: 4, cacheNegative: false }
     );

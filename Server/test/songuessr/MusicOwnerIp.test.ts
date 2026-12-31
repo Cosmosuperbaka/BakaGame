@@ -40,11 +40,11 @@ test("房客检索和局内换档使用号主访问地址，断线保留，重�
         trace("search", params);
         return { body: { result: { songs: [] } } };
       },
-      song_url_v1: async (params: Record<string, unknown>) => {
+      song_url: async (params: Record<string, unknown>) => {
         trace("quality", params);
         return {
           body: {
-            data: [{ url: "https://audio.example/song.flac", level: params.level, type: "flac" }],
+            data: [{ url: "https://audio.example/song.flac", br: params.br, type: "flac" }],
           },
         };
       },
