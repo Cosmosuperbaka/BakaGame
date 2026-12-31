@@ -151,6 +151,31 @@ describe("useAudioClipPlayer", () => {
     expect(sendCommand).toHaveBeenCalledTimes(2);
   });
 
+  it.each([false, true])("进入结算时同一票据仅在媒体已报错时重载（出错 %s）", (broken) => {
+    const load = vi.spyOn(mockAudio, "load").mockImplementation(() => {});
+    const sendCommand = vi.fn().mockResolvedValue({ ignored: true });
+    const { result, rerender } = renderHook(
+      ({ phase }) =>
+        useAudioClipPlayer({
+          roomId: "test-room",
+          phase,
+          currentPhaseRoundNumber: 1,
+          currentAudioUrl: phase ? "/api/songuessr/audio/1234/TICKET" : undefined,
+          currentClipStartTime: phase === "playing" ? 10_000 : 30_000,
+          currentClipEndTime: phase === "playing" ? 20_000 : 40_000,
+          isPlayingPhase: phase === "playing",
+          sendCommand,
+        }),
+      { initialProps: { phase: "" } }
+    );
+    result.current.audioRef.current = mockAudio;
+    rerender({ phase: "playing" });
+    expect(load).toHaveBeenCalledTimes(1);
+    if (broken) Object.defineProperty(mockAudio, "error", { value: { code: 4 } });
+    rerender({ phase: "roundResult" });
+    expect(load).toHaveBeenCalledTimes(broken ? 2 : 1);
+  });
+
   describe("站内票据地址：上游地址过期后重新请求同一个地址", () => {
     const TICKET_URL = "https://api.example.com/api/songuessr/audio/1234/TICKET";
 

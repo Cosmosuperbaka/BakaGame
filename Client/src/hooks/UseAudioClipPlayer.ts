@@ -460,7 +460,8 @@ export function useAudioClipPlayer({
       handledRetryTokenRef.current = audioRetryToken;
       loadedAudioUrlRef.current = null;
     }
-    if (loadedAudioUrlRef.current !== currentAudioUrl) {
+    // 猜题与结算可能沿用同一张票据。失败的元素不会再派发上次的 error，必须重新装载。
+    if (loadedAudioUrlRef.current !== currentAudioUrl || audio.error) {
       loadedAudioUrlRef.current = currentAudioUrl;
       audio.src = currentAudioUrl;
       audio.load();
