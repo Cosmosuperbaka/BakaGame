@@ -91,7 +91,8 @@ const canPlayMime = (mime: string | undefined): boolean => {
 
 /** 这台设备能不能解这一档。主流浏览器都能原生解 FLAC；杜比全景声要系统带解码器，多数电脑没有。 */
 export const canDecodeQuality = (quality: SongAudioQuality): boolean =>
-  canPlayMime(EXPECTED_MIME[quality]);
+  // 同一档因平台不同，较高档可能是 AAC 或 MP3，拿到回执后再按实际编码筛选。
+  canPlayMime(EXPECTED_MIME[quality]) || (quality === "higher" && canPlayMime(FORMAT_MIME.mp3));
 
 export const canDecodeFormat = (quality: SongAudioQuality, format: string | undefined): boolean =>
   quality === "dolby" ? canDecodeQuality("dolby") : canPlayMime(format && FORMAT_MIME[format]);
