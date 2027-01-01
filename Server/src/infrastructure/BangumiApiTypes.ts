@@ -8,6 +8,11 @@
 /** 接口形态的 infobox 是键值数组，dump 形态是 wikitext；多值项的元素形如 `{ v }`。 */
 export type ApiInfobox = string | Array<{ key?: string; value?: unknown }>;
 
+/** 匿名接口已定义的书籍、动画、音乐、游戏及三次元类别。 */
+export const BANGUMI_SUBJECT_TYPES = [1, 2, 3, 4, 6] as const;
+export const isBangumiSubjectType = (value: unknown): value is number =>
+  BANGUMI_SUBJECT_TYPES.some((type) => type === value);
+
 /** `/v0/subjects/{id}` 里本项目用得到的字段。 */
 export interface ApiSubject {
   id?: number;

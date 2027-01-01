@@ -11,6 +11,7 @@ import type { CEEDirectoryResult, CEEImageSize } from "../shared/CEE";
 import type { CEEDataOptions, CEEImageLookupMetric } from "./CEEData";
 
 const CharacterResponse = Type.Object({
+  id: Type.Optional(Type.Integer({ minimum: 1 })),
   name: Type.Optional(Type.String()),
   summary: Type.Optional(Type.String()),
   gender: Type.Optional(Type.Union([Type.String(), Type.Number(), Type.Null()])),
@@ -36,7 +37,7 @@ export interface CEECharacterSupplement {
   nameCn?: string;
   aliases?: string[];
   summary?: string;
-  gender?: "male" | "female";
+  gender?: "male" | "female" | "?";
   popularity?: number;
 }
 
@@ -52,6 +53,8 @@ const mergeCharacterSupplement = (
   if (raw.name?.trim()) next.name = raw.name.trim();
   if (raw.summary?.trim()) next.summary = raw.summary;
   if (raw.gender === "male" || raw.gender === "female") next.gender = raw.gender;
+  // 完整角色详情的 null 是原版明确的未知性别。字段省略或残缺响应不改旧值。
+  else if (raw.gender === null && raw.id && raw.name?.trim()) next.gender = "?";
   if (raw.stat?.collects !== undefined && raw.stat.comments !== undefined)
     next.popularity = Math.max(0, raw.stat.collects + raw.stat.comments);
   for (const entry of raw.infobox ?? []) {
@@ -88,7 +91,12 @@ export class CEEEnrichment {
   private readonly onImageLookup?: CEEDataOptions["onImageLookup"];
   private closed = false;
 
-  constructor(options: CEEDataOptions) {
+  private hasProfileVersions = false;
+
+  constructor(
+    options: CEEDataOptions,
+    private readonly dataset?: Database
+  ) {
     this.onImageLookup = options.onImageLookup;
     this.store = options.enrichment ?? new EnrichmentStore(options.enrichmentPath);
     this.ownsStore = !options.enrichment;
@@ -127,13 +135,34 @@ export class CEEEnrichment {
     }
   }
 
+  /** 各片图片缓存独立，资料核对时间跟数据集走。先打开的只读片也要能发现后建的表。 */
+  private profileVersion(id: number): number | undefined {
+    if (!this.dataset) return;
+    this.hasProfileVersions ||= Boolean(
+      this.dataset
+        .query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='cee_profile_versions'")
+        .get()
+    );
+    if (!this.hasProfileVersions) return;
+    return this.dataset
+      .query<{ checked_at: number }, [number]>(
+        "SELECT checked_at FROM cee_profile_versions WHERE character_id=?"
+      )
+      .get(id)?.checked_at;
+  }
+
+  currentProfile(id: number, fetchedAt: number): boolean {
+    return fetchedAt >= (this.profileVersion(id) ?? 0);
+  }
+
   readCharacter(id: number): CEECharacterSupplement {
     const row = this.db
-      .query<{ payload: string }, [number]>(
-        "SELECT payload FROM cee_character_enrichment WHERE id=? AND schema_version=1"
+      .query<{ payload: string; fetched_at: number }, [number]>(
+        "SELECT payload,fetched_at FROM cee_character_enrichment WHERE id=? AND schema_version=1"
       )
       .get(id);
-    return row ? (JSON.parse(row.payload) as CEECharacterSupplement) : {};
+    if (!row || !this.currentProfile(id, row.fetched_at)) return {};
+    return JSON.parse(row.payload) as CEECharacterSupplement;
   }
 
   /** 库里存的原始地址换成图床地址；没有图返回 `undefined`。 */
@@ -175,7 +204,7 @@ export class CEEEnrichment {
     return (
       this.db
         .query("SELECT 1 FROM cee_character_enrichment WHERE id=? AND schema_version=1")
-        .get(id) !== null
+        .get(id) !== null || this.profileVersion(id) !== undefined
     );
   }
 
@@ -272,22 +301,29 @@ export class CEEEnrichment {
   private async loadCharacter(id: number, size: CEEImageSize): Promise<string | undefined> {
     const raw = await this.fetchEntity("character", id);
     if (raw === undefined) return undefined;
-    if (!Value.Check(CharacterResponse, raw))
+    const picked = this.acceptCharacter(id, raw);
+    const chosen = size === "grid" ? (picked.grid ?? picked.image) : (picked.image ?? picked.grid);
+    if (!chosen) this.misses.set(`character:${id}`, this.now() + MISS_TTL_MS);
+    return this.imageUrl(chosen);
+  }
+
+  /** 定期核对与玩家请求共用同一份字段白名单、图像选择和合并逻辑。 */
+  acceptCharacter(id: number, raw: unknown, cacheProfile = true) {
+    if (!Value.Check(CharacterResponse, raw) || (raw.id !== undefined && raw.id !== id))
       throw new AppError("CEE_DATA_INVALID", "角色补充资料格式无效");
     const next = mergeCharacterSupplement(this.readCharacter(id), raw);
     const picked = pickBangumiImages(raw.images, "character");
-    const chosen = size === "grid" ? (picked.grid ?? picked.image) : (picked.image ?? picked.grid);
+    const fetchedAt = this.now();
     this.db.transaction(() => {
-      if (Object.keys(next).length)
+      if (cacheProfile && Object.keys(next).length)
         this.db
           .query(
             "INSERT INTO cee_character_enrichment VALUES (?,1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,schema_version=1,fetched_at=excluded.fetched_at"
           )
-          .run(id, JSON.stringify(next), this.now());
-      if (chosen) this.store.merge("character", id, picked, this.now());
+          .run(id, JSON.stringify(next), fetchedAt);
+      if (picked.image || picked.grid) this.store.merge("character", id, picked, fetchedAt);
     })();
-    if (!chosen) this.misses.set(`character:${id}`, this.now() + MISS_TTL_MS);
-    return this.imageUrl(chosen);
+    return { ...picked, profile: next, fetchedAt, stat: raw.stat };
   }
 
   async fetchDirectory(indexId: number): Promise<number[]> {

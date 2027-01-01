@@ -22,7 +22,7 @@ import { recordSubjectAccess } from "./cee/CEESubjectAccess";
  * 不需要额外的锁或队列（见 BangumiDataWorker 的注释）。
  */
 
-import { subjectColumnsFromApi, type ApiSubject } from "./BangumiApiTypes";
+import { isBangumiSubjectType, subjectColumnsFromApi, type ApiSubject } from "./BangumiApiTypes";
 import {
   fetchRelationDetails,
   fetchRelationLists,
@@ -32,7 +32,10 @@ import {
   type RelationLists,
 } from "./SubjectRelations";
 import type { EnrichmentStore } from "./EnrichmentStore";
+import type { CEECharacterSupplement } from "./CEEEnrichment";
 import { CharacterImageSync } from "./updater/CharacterImageSync";
+import { CharacterCatalogSync, type CharacterCatalogOptions } from "./updater/CharacterCatalogSync";
+import { importBangumiSubject } from "./SubjectDiscovery";
 import { IndexQueue } from "./updater/IndexQueue";
 import {
   DAY_MS,
@@ -64,6 +67,8 @@ const MANUAL_QUEUE_LIMIT = 512;
 const LONG_RETRY_MS = 30 * DAY_MS;
 /** 单次回源超时。 */
 const UPSTREAM_TIMEOUT_MS = 8_000;
+/** 角色的作品/配音清单可能很长，单独放宽后台核对，不延长玩家的等待。 */
+const CATALOG_TIMEOUT_MS = 18_000;
 /**
  * 首播在这个时长之内（以及尚未首播、日期未定）的作品，刷新时一并核对角色与主题曲。
  * 当季番往往先建条目，开播前后才陆续补角色与 OP/ED；只刷作品字段的话，入库那一刻缺的就永远缺着。
@@ -76,6 +81,15 @@ const RELATION_SYNC_WINDOW_MS = 180 * DAY_MS;
  */
 const OLD_ANIME_RELATION_SYNC_MS = 30 * DAY_MS;
 const ANIME_SUBJECT_TYPE = 2;
+
+const confirmedType = (id: number, subject: ApiSubject): number | null =>
+  subject.id === id &&
+  subject.name?.trim() &&
+  subject.nsfw === false &&
+  subject.locked === false &&
+  isBangumiSubjectType(subject.type)
+    ? subject.type
+    : null;
 
 /** 可跨线程传递的更新器参数（只含可结构化克隆的值）。 */
 export interface SubjectUpdaterInit {
@@ -91,6 +105,10 @@ export interface SubjectUpdaterOptions extends SubjectUpdaterInit {
   search?: BangumiSearchIndex;
   /** 回填表：配上就在每轮末尾成批补齐角色图片地址。 */
   enrichment?: EnrichmentStore;
+  catalog?: Pick<CharacterCatalogOptions, "checklistPath"> & {
+    readProfile: (id: number) => CEECharacterSupplement;
+    acceptProfile: (id: number, raw: unknown) => Promise<boolean>;
+  };
   tiers?: RefreshTier[];
   roundLimit?: number;
   roundDelayMs?: number;
@@ -128,6 +146,8 @@ export class SubjectUpdater {
   private readonly planner: RefreshPlanner;
   private readonly indexQueue: IndexQueue;
   private readonly images?: CharacterImageSync;
+  private readonly catalog?: CharacterCatalogSync;
+  private catalogController = new AbortController();
   private readonly roundLimit: number;
   private readonly roundDelayMs: number;
   private readonly upstream: BangumiUpstream;
@@ -171,10 +191,30 @@ export class SubjectUpdater {
       this.roundLimit
     );
     // 索引同步失败也进摘要：搜索服务故障时每轮都会失败，逐条告警会刷屏。
-    this.indexQueue = new IndexQueue(this.db, this.search, {
-      warn: (message) => this.report.problem("indexFailed", message),
-    });
+    this.indexQueue = new IndexQueue(
+      this.db,
+      this.search,
+      {
+        warn: (message) => this.report.problem("indexFailed", message),
+      },
+      options.catalog?.readProfile
+    );
     this.ensureSchema();
+    if (options.catalog) {
+      const { checklistPath, acceptProfile } = options.catalog;
+      this.catalog = new CharacterCatalogSync({
+        checklistPath,
+        acceptProfile: async (id, value) => {
+          if (await acceptProfile(id, value)) this.indexQueue.enqueueCharacter(id, this.now());
+        },
+        db: this.db,
+        getJson: this.getCatalogJson,
+        now: this.now,
+        report: this.report,
+        paused: () => this.paused || this.upstream.cooldownRemainingMs() > 0,
+        refreshSubject: (id) => this.checkCatalogSubject(id),
+      });
+    }
     this.images =
       options.enrichment &&
       new CharacterImageSync({
@@ -249,13 +289,17 @@ export class SubjectUpdater {
     this.running = true;
     this.startedAt = this.now();
     this.report.start();
+    if (this.catalogController.signal.aborted) this.catalogController = new AbortController();
+    this.catalog?.start();
     this.schedule(0);
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    this.catalogController.abort();
+    if (this.catalog) await this.catalog.stop();
     this.report.stop();
   }
 
@@ -327,7 +371,17 @@ export class SubjectUpdater {
     if (!subjectIds.length) return;
     const now = this.now();
     this.db.transaction(() => {
-      for (const subjectId of subjectIds) this.planner.markRefreshed(subjectId, now, 0);
+      for (const subjectId of subjectIds) {
+        this.planner.markRefreshed(subjectId, now, 0);
+        if (this.catalog) {
+          const rows = this.db
+            .query<{ character_id: number }, [number]>(
+              "SELECT character_id FROM character_subject_relations WHERE subject_id=?"
+            )
+            .all(subjectId);
+          for (const row of rows) this.requestCharacter(row.character_id);
+        }
+      }
     })();
   }
 
@@ -343,47 +397,87 @@ export class SubjectUpdater {
     this.manual.add(subjectId);
   }
 
+  requestCharacter(id: number, appearances: ReadonlyArray<{ id: number }> = []): void {
+    this.catalog?.requestCharacter(id);
+    // 已读到的作品也按玩家访问处理，避免冷门作品的票数只能等整月周期。
+    for (const item of appearances) this.requestRefresh(item.id);
+  }
+
+  /** 角色侧发现的老作品也走完整的入库和索引流程，已有作品强制核对角色清单。 */
+  private async checkCatalogSubject(id: number): Promise<boolean> {
+    if (this.db.query("SELECT 1 FROM subjects WHERE id=?").get(id))
+      return this.refresh(id, 0, true);
+    const characters = await importBangumiSubject(this.getCatalogJson, this.db, id);
+    if (!characters) return false;
+    const now = this.now();
+    this.db.transaction(() => {
+      this.markImported([id]);
+      this.indexQueue.enqueue(id, now);
+      for (const character of characters) {
+        this.indexQueue.enqueueCharacter(character, now);
+      }
+    })();
+    return true;
+  }
+
+  private readonly getJson: FetchJson = <T>(path: string) =>
+    this.fetchJson<T>(path, UPSTREAM_TIMEOUT_MS);
+  private readonly getCatalogJson: FetchJson = <T>(path: string) =>
+    this.fetchJson<T>(path, CATALOG_TIMEOUT_MS, this.catalogController.signal);
+
   /** 回源取 JSON：404 返回 null，其余失败抛出（与新条目发现同一口径）。 */
-  private readonly getJson: FetchJson = async <T>(path: string): Promise<T | null> => {
+  private async fetchJson<T>(
+    path: string,
+    timeoutMs: number,
+    signal?: AbortSignal
+  ): Promise<T | null> {
     const response = await this.upstream.fetch(`${this.base}${path}`, {
       headers: { Accept: "application/json" },
-      timeoutMs: UPSTREAM_TIMEOUT_MS,
+      timeoutMs,
+      signal,
       priority: "background",
     });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return (await response.json()) as T;
-  };
+  }
+
+  /** 不可用记录只影响公开范围，保留原始关系，恢复后可原地解禁。 */
+  private available(
+    subject: ApiSubject | null,
+    id: number,
+    tier: number,
+    now: number
+  ): subject is ApiSubject {
+    if (subject?.id !== undefined && subject.id !== id) throw new Error("作品编号不匹配");
+    if (subject && !subject.nsfw && !subject.locked) return true;
+    const reason = !subject ? "missing" : subject.nsfw ? "nsfw" : "locked";
+    if (reason !== "locked") this.report.count(reason === "missing" ? "gone" : "nsfw");
+    recordSubjectAccess(this.db, id, reason);
+    this.planner.markFailed(id, tier, 0, now + (reason === "locked" ? DAY_MS : LONG_RETRY_MS));
+    return false;
+  }
 
   /**
    * 刷新单个作品：拉详情（近期作品再拉角色与主题曲）→ 一个事务里覆盖落库 → 入索引待同步队列。
    * 抓取途中任何一次失败都整体放弃，作品字段与关联不会只更新一半。返回是否成功。
    */
-  async refresh(subjectId: number, tier = 0): Promise<boolean> {
+  async refresh(subjectId: number, tier = 0, forceRelations = false): Promise<boolean> {
     if (!Number.isInteger(subjectId) || subjectId <= 0) return false;
     const now = this.now();
     let ok = false;
     try {
-      const subject = await this.getJson<ApiSubject>(`/v0/subjects/${subjectId}`);
-      // 上游已无此条目（删除或合并）：不是瞬时故障，按长周期再问，不走小时级退避。
-      if (!subject) {
-        this.report.count("gone");
-        recordSubjectAccess(this.db, subjectId, "missing");
-        this.planner.markFailed(subjectId, tier, 0, now + LONG_RETRY_MS);
-        return false;
-      }
-      // nsfw 守卫：数据集构建期就剔除了 nsfw 条目，上游一旦把某条翻成 nsfw，
-      // 这里绝不把它写进来 —— 只记状态、长期不再尝试。
-      if (subject.id !== undefined && subject.id !== subjectId) throw new Error("作品编号不匹配");
-      if (subject.nsfw || subject.locked) {
-        if (subject.nsfw) this.report.count("nsfw");
-        recordSubjectAccess(this.db, subjectId, subject.nsfw ? "nsfw" : "locked");
-        this.planner.markFailed(subjectId, tier, 0, now + (subject.nsfw ? LONG_RETRY_MS : DAY_MS));
-        return false;
-      }
-      const syncType = this.relationSyncType(subjectId, subject, now);
+      const getJson = forceRelations ? this.getCatalogJson : this.getJson;
+      const subject = await getJson<ApiSubject>(`/v0/subjects/${subjectId}`);
+      if (!this.available(subject, subjectId, tier, now)) return false;
+      if (
+        forceRelations &&
+        (subject.id !== subjectId || !subject.name?.trim() || !isBangumiSubjectType(subject.type))
+      )
+        throw new Error("作品详情不完整");
+      const syncType = this.relationSyncType(subjectId, subject, now, forceRelations);
       const relations =
-        syncType === null ? undefined : await this.fetchRelations(subjectId, syncType);
+        syncType === null ? undefined : await this.fetchRelations(subjectId, syncType, getJson);
       this.db.transaction(() => {
         const exists = this.applySubject(subjectId, subject, now);
         if (exists && subject.name && subject.locked === false && subject.nsfw === false)
@@ -392,6 +486,8 @@ export class SubjectUpdater {
       })();
       ok = true;
     } catch (error) {
+      // 强制核对由独立的角色待办退避，不能把限流、取消或临时错误记作永久缺失。
+      if (forceRelations) throw error;
       // 上游限流是全局状态，不是这个条目的错：不记失败、不推退避，条目留在到期集合里下轮再来。
       if (isAppError(error) && error.code === "BANGUMI_RATE_LIMITED") {
         this.report.count("rateLimited");
@@ -415,9 +511,14 @@ export class SubjectUpdater {
   /**
    * 这次刷新要不要核对关联（只核对确实在库里的作品）：近期作品每次都核对，窗口见
    * `RELATION_SYNC_WINDOW_MS`；老动画距上次核对满 `OLD_ANIME_RELATION_SYNC_MS` 才核对；其余不核对。
-   * 要核对时返回库里的作品类型（类型是裁剪依据，以库为准，决定要不要补音乐），不核对返回 null。
+   * 完整公开详情明确更改类别时，按新类别重新核对关联。残缺响应沿用库里的裁剪依据。
    */
-  private relationSyncType(subjectId: number, subject: ApiSubject, now: number): number | null {
+  private relationSyncType(
+    subjectId: number,
+    subject: ApiSubject,
+    now: number,
+    force: boolean
+  ): number | null {
     const row = this.db
       .query<{ date: string; type: number }, [number]>(
         "SELECT date, type FROM subjects WHERE id = ?"
@@ -429,8 +530,8 @@ export class SubjectUpdater {
     const aired = date ? Date.parse(date) : Number.NaN;
     // 日期未定或认不出的形态按「近期」处理：多两个请求，好过漏掉一部新番。
     const recent = !Number.isFinite(aired) || aired >= now - RELATION_SYNC_WINDOW_MS;
-    const type = Number(row.type);
-    if (recent) return type;
+    const type = confirmedType(subjectId, subject) ?? Number(row.type);
+    if (recent || force || type !== row.type) return type;
     if (type !== ANIME_SUBJECT_TYPE) return null;
     // 没有核对记录（上线前入库的作品）按到期处理：首轮多出的请求同样受限速时隙约束。
     const last = this.db
@@ -443,15 +544,11 @@ export class SubjectUpdater {
 
   private async fetchRelations(
     subjectId: number,
-    type: number
+    type: number,
+    getJson: FetchJson
   ): Promise<{ lists: RelationLists; details: RelationDetails }> {
-    const lists = await fetchRelationLists(this.getJson, subjectId);
-    const details = await fetchRelationDetails(
-      this.getJson,
-      this.db,
-      { id: subjectId, type },
-      lists
-    );
+    const lists = await fetchRelationLists(getJson, subjectId);
+    const details = await fetchRelationDetails(getJson, this.db, { id: subjectId, type }, lists);
     return { lists, details };
   }
 
@@ -470,12 +567,14 @@ export class SubjectUpdater {
     this.report.count("characters", written.insertedCharacterIds.length);
     this.report.count("characterLinks", written.characterLinks);
     this.report.count("music", written.musicLinks);
-    for (const characterId of written.insertedCharacterIds)
+    for (const characterId of written.insertedCharacterIds) {
       this.indexQueue.enqueueCharacter(characterId, now);
+      this.requestCharacter(characterId);
+    }
   }
 
   /**
-   * 覆盖式更新：上游是权威，除了类型与 nsfw（数据集的裁剪依据）之外全量覆盖。
+   * 公开作品以详情为准。可选字段缺省时保留旧值，类别变更要求完整确认。
    * 返回库里是否有这一条（被裁剪或已删除的作品不在库里，也就不必写关联）。
    */
   private applySubject(subjectId: number, subject: ApiSubject, now: number): boolean {
@@ -492,11 +591,12 @@ export class SubjectUpdater {
       .query<
         never,
         [
-          string,
-          string,
-          string,
-          string,
-          string,
+          number | null,
+          string | null,
+          string | null,
+          string | null,
+          string | null,
+          string | null,
           string | null,
           string | null,
           string | null,
@@ -508,15 +608,16 @@ export class SubjectUpdater {
           number,
         ]
       >(
-        "UPDATE subjects SET name=?, name_cn=?, infobox=?, summary=?, date=?, tags=COALESCE(?,tags), raw_tags=COALESCE(?,raw_tags), meta_tags=COALESCE(?,meta_tags)," +
+        "UPDATE subjects SET type=COALESCE(?,type), name=COALESCE(?,name), name_cn=COALESCE(?,name_cn), infobox=COALESCE(?,infobox), summary=COALESCE(?,summary), date=COALESCE(?,date), tags=COALESCE(?,tags), raw_tags=COALESCE(?,raw_tags), meta_tags=COALESCE(?,meta_tags)," +
           " score=?, rating_count=?, heat=?, rank=?, image=? WHERE id=?"
       )
       .run(
-        columns.name,
-        columns.nameCn,
-        columns.infobox,
-        columns.summary,
-        columns.date,
+        confirmedType(subjectId, subject),
+        columns.name || null,
+        subject.name_cn === undefined ? null : columns.nameCn,
+        subject.infobox === undefined ? null : columns.infobox,
+        subject.summary === undefined ? null : columns.summary,
+        subject.date === undefined ? null : columns.date,
         Array.isArray(subject.tags) ? JSON.stringify(columns.tagNames) : null,
         Array.isArray(subject.tags) ? JSON.stringify(columns.rawTags) : null,
         Array.isArray(subject.meta_tags) ? JSON.stringify(columns.metaTags) : null,

@@ -41,8 +41,21 @@ export function ceeSubjects(db: Database): string {
 
 /** 原版先按关系列表挑类别，然后跳过打不开的详情，不能因此切到另一类别。 */
 export function unavailablePrincipalTypes(db: Database, characterId: number): number[] {
-  if (!hasAccessTable(db)) return [];
-  return db
+  const pending = db
+    .query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='cee_pending_appearances'")
+    .get()
+    ? db
+        .query<{ type: number }, [number]>(
+          `SELECT DISTINCT p.type FROM cee_pending_appearances p
+         WHERE p.character_id=? AND NOT EXISTS (
+           SELECT 1 FROM character_subject_relations r JOIN subjects s ON s.id=r.subject_id
+           WHERE r.character_id=p.character_id AND r.subject_id=p.subject_id)`
+        )
+        .all(characterId)
+        .map((row) => row.type)
+    : [];
+  if (!hasAccessTable(db)) return pending;
+  const unavailable = db
     .query<{ type: number }, [number]>(
       `SELECT DISTINCT s.type FROM character_subject_relations r
        JOIN cee_unavailable_subjects u ON u.subject_id=r.subject_id
@@ -51,4 +64,5 @@ export function unavailablePrincipalTypes(db: Database, characterId: number): nu
     )
     .all(characterId)
     .map((row) => row.type);
+  return [...new Set([...pending, ...unavailable])];
 }

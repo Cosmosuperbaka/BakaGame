@@ -44,6 +44,51 @@ afterEach(async () => {
 });
 
 describe("CEE 本地角色资料", () => {
+  test("主片核对同时更新全文检索，已打开的只读片不再使用过时补全", async () => {
+    const { repository, dbPath, directory } = create();
+    const enrichmentPath = directory + "/reader.sqlite";
+    const reader = new CEECharacterRepository({
+      dbPath,
+      readonly: true,
+      enrichmentPath,
+      now: () => now,
+    });
+    try {
+      using cache = new Database(enrichmentPath);
+      cache
+        .query("INSERT INTO cee_character_enrichment VALUES (1,1,?,?)")
+        .run(JSON.stringify({ name: "Outdated", gender: "male" }), now - 1);
+      expect((await reader.getRawCharacter(1)).gender).toBe("male");
+      const profile = { id: 1, name: "Revised", gender: null, stat: { collects: 31, comments: 5 } };
+      expect(await repository.acceptCharacterProfile(1, profile)).toBe(true);
+      expect(await repository.acceptCharacterProfile(1, profile)).toBe(false);
+      expect(await reader.getRawCharacter(1)).toMatchObject({
+        name: "Revised",
+        gender: "?",
+        popularity: 36,
+      });
+      expect(await reader.searchCharacters("Revised")).toHaveLength(1);
+      expect(await reader.searchCharacters("Outdated")).toHaveLength(0);
+      expect(await reader.searchCharacters("Makise")).toHaveLength(0);
+      cache.query("UPDATE cee_character_enrichment SET fetched_at=? WHERE id=1").run(now + 1);
+      expect((await reader.getRawCharacter(1)).gender).toBe("male");
+    } finally {
+      await reader.close();
+    }
+  });
+  test("完整 API 明确未知的性别优先于归档推测，字段省略或编号错位不覆盖资料", async () => {
+    const { repository } = create();
+    const before = await repository.getCharacter(1, settings());
+    await repository.acceptCharacterProfile(1, { id: 1, name: "Makise", gender: null });
+    expect((await repository.getCharacter(1, settings())).gender).toBe("?");
+    expect(before.gender).toBe("female");
+    await repository.acceptCharacterProfile(1, { id: 1, name: "Makise", gender: "male" });
+    await repository.acceptCharacterProfile(1, { id: 1, name: "Makise" });
+    await expect(
+      repository.acceptCharacterProfile(1, { id: 2, name: "别的角色", gender: null })
+    ).rejects.toThrow();
+    expect((await repository.getCharacter(1, settings())).gender).toBe("male");
+  });
   test("锁定后从公开查询、抽题与反馈移除，保留分类优先级，恢复后原连接也能读到", async () => {
     const { repository, dbPath } = create({ readonly: true });
     using db = new Database(dbPath);

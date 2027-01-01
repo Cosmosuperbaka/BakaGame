@@ -14,7 +14,9 @@ const COUNTERS = {
   nsfw: "上游标记 nsfw",
   relationSynced: "关联已核对",
   characters: "新增角色",
-  characterLinks: "新增角色关联",
+  characterLinks: "更新角色关联",
+  catalogChecked: "核对角色资料和作品",
+  catalogFailed: "角色资料核对失败",
   music: "新增曲目",
   characterImages: "角色图片地址",
   indexFailed: "索引同步失败",
@@ -24,7 +26,12 @@ const COUNTERS = {
 export type UpdaterCounter = keyof typeof COUNTERS;
 
 /** 出现任何一项就按告警级记：这些是需要人看的故障，其余只是进度。 */
-const PROBLEMS: ReadonlySet<UpdaterCounter> = new Set(["failed", "indexFailed", "imageFailed"]);
+const PROBLEMS: ReadonlySet<UpdaterCounter> = new Set([
+  "failed",
+  "indexFailed",
+  "imageFailed",
+  "catalogFailed",
+]);
 
 /**
  * 更新器的运行摘要：逐条结果只计数，按固定间隔合成一条日志。

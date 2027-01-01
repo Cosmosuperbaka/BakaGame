@@ -116,13 +116,14 @@ export class CEESearch {
     if (!query) return;
     const pattern = like(query);
     const updated = this.enrichment.db
-      .query<{ id: number }, [string, string, string, number]>(
-        `SELECT id FROM cee_character_enrichment WHERE schema_version=1 AND
+      .query<{ id: number; fetched_at: number }, [string, string, string, number]>(
+        `SELECT id,fetched_at FROM cee_character_enrichment WHERE schema_version=1 AND
       (json_extract(payload,'$.name') LIKE ? ESCAPE '\\' OR json_extract(payload,'$.nameCn') LIKE ? ESCAPE '\\' OR json_extract(payload,'$.aliases') LIKE ? ESCAPE '\\')
       ORDER BY id LIMIT ?`
       )
       .all(pattern, pattern, pattern, count);
-    for (const { id } of updated) {
+    for (const { id, fetched_at } of updated) {
+      if (!this.enrichment.currentProfile(id, fetched_at)) continue;
       if (rows.some((row) => row.id === id)) continue;
       const row = this.db
         .query("SELECT * FROM characters WHERE id=?")

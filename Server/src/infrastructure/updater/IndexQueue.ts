@@ -1,17 +1,23 @@
 import type { Database } from "bun:sqlite";
 import type { BangumiSearchIndex } from "../BangumiSearchIndex";
+import type { CEECharacterSupplement } from "../CEEEnrichment";
 import type { SubjectUpdaterLogger } from "./UpdaterLogger";
 
 /** 索引待同步的失败次数上限：超过就丢弃（下一轮刷新会重新入队）。 */
 const MAX_INDEX_ATTEMPTS = 5;
 
 /** 一类待同步文档：队列表、库里的源表与写索引的方式。 */
+type ReadProfile = (id: number) => CEECharacterSupplement;
 interface PendingKind {
   label: string;
   table: string;
   key: string;
   select: string;
-  write(search: BangumiSearchIndex, rows: Array<Record<string, unknown>>): Promise<void>;
+  write(
+    search: BangumiSearchIndex,
+    rows: Array<Record<string, unknown>>,
+    readProfile?: ReadProfile
+  ): Promise<void>;
 }
 
 const SUBJECTS: PendingKind = {
@@ -29,8 +35,10 @@ const CHARACTERS: PendingKind = {
   table: "bangumi_character_index_pending",
   key: "character_id",
   select: "SELECT id,name,name_cn,aliases,comments,collects FROM characters",
-  write: (search, rows) =>
-    search.updateCharacters(rows.map((row) => search.toCharacterDocument(row))),
+  write: (search, rows, readProfile) =>
+    search.updateCharacters(
+      rows.map((row) => search.toCharacterDocument(row, readProfile?.(Number(row.id))))
+    ),
 };
 
 /**
@@ -41,7 +49,8 @@ export class IndexQueue {
   constructor(
     private readonly db: Database,
     private readonly search: BangumiSearchIndex | undefined,
-    private readonly logger: SubjectUpdaterLogger | undefined
+    private readonly logger: SubjectUpdaterLogger | undefined,
+    private readonly readProfile?: ReadProfile
   ) {}
 
   /**
@@ -89,7 +98,7 @@ export class IndexQueue {
       .query(`${kind.select} WHERE id IN (${ids.map(() => "?").join(",")})`)
       .all(...ids) as Array<Record<string, unknown>>;
     try {
-      await kind.write(this.search, rows);
+      await kind.write(this.search, rows, this.readProfile);
       // 只清掉「读到时的那一版」：等索引任务期间条目可能被重新入队（`queued_at` 严格递增），
       // 按编号清会抹掉它，新内容就永远进不了索引。队列里已不在库中的条目随这批一并清掉。
       const clear = this.db.query<never, [number, number]>(

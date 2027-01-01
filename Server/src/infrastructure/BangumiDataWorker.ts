@@ -261,6 +261,13 @@ const createUpdater = (request: InitRequest): void => {
       request.updater && !request.dataset.readonly
         ? new SubjectUpdater({
             db: openDataset(request.dataset.dbPath),
+            catalog: cee
+              ? {
+                  checklistPath: `${request.dataset.dbPath}.recheck.json`,
+                  acceptProfile: (id, raw) => requireCee().acceptCharacterProfile(id, raw),
+                  readProfile: (id) => requireCee().readCharacterProfile(id),
+                }
+              : undefined,
             // 没配搜索就不建索引适配器：否则待同步队列会一直攒着却永远没人消费。
             search: searchIndex,
             enrichment,
@@ -456,7 +463,7 @@ const initRuntime = async (request: InitRequest): Promise<true> => {
 };
 
 const closeRuntime = async (): Promise<true> => {
-  updater?.stop();
+  await updater?.stop();
   updater = undefined;
   stopTagDiff?.();
   stopTagDiff = undefined;
@@ -521,10 +528,16 @@ const dispatchCeeRequest = async (
       return repository.getSubjectCharacters(request.subjectId, request.limit);
     case "cee.getSubjects":
       return repository.getSubjects(request.subjectIds);
-    case "cee.getRawCharacter":
-      return repository.getRawCharacter(request.characterId);
-    case "cee.getCharacter":
-      return repository.getCharacter(request.characterId, request.settings);
+    case "cee.getRawCharacter": {
+      const raw = await repository.getRawCharacter(request.characterId);
+      updater?.requestCharacter(raw.id, raw.appearances);
+      return raw;
+    }
+    case "cee.getCharacter": {
+      const view = await repository.getCharacter(request.characterId, request.settings);
+      updater?.requestCharacter(view.id, view.appearances);
+      return view;
+    }
     case "cee.getCharacters": {
       const views: CEECharacterView[] = [];
       for (const id of request.characterIds) {
@@ -535,11 +548,13 @@ const dispatchCeeRequest = async (
     }
     case "cee.chooseRandomCharacter": {
       let cursor = 0;
-      return repository.chooseRandomCharacter(request.settings, () => {
+      const view = await repository.chooseRandomCharacter(request.settings, () => {
         const roll = request.rolls[cursor++];
         if (roll === undefined) throw new AppError("CEE_DATA_INVALID", "随机采样参数不完整");
         return roll;
       });
+      updater?.requestCharacter(view.id, view.appearances);
+      return view;
     }
     case "cee.rankedPool": {
       const candidates = await repository.listRankedCandidates(request.settings);

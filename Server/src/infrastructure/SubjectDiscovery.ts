@@ -7,6 +7,8 @@ import {
 import { isAppError } from "../domain/Errors";
 import type { BangumiSearchIndex } from "./BangumiSearchIndex";
 import {
+  BANGUMI_SUBJECT_TYPES,
+  isBangumiSubjectType,
   subjectColumnsFromApi,
   type ApiCharacterSubject,
   type ApiSubject,
@@ -130,8 +132,6 @@ interface FetchContext {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
-/** 作品类型：书籍 / 动画 / 音乐 / 游戏 / 三次元。 */
-const ALL_TYPES = [1, 2, 3, 4, 6];
 /** 上游单页上限：`limit` 只认查询串，且超过 20 会被压回 20。 */
 const SEARCH_PAGE_SIZE = 20;
 /** 搜索最多翻到第 1000 条（再往后 `total` 照报，`data` 为空）。 */
@@ -438,7 +438,7 @@ interface SearchRange {
 /** 按作品类型分开取全候选；同一编号只留一次，保持搜索给出的先后。 */
 async function searchSince(context: FetchContext, since: string, limit: number): Promise<number[]> {
   const ids = new Set<number>();
-  for (const type of ALL_TYPES) {
+  for (const type of BANGUMI_SUBJECT_TYPES) {
     if (ids.size >= limit) break;
     await collectRange(context, { type, from: since }, ids, limit, 0);
   }
@@ -564,23 +564,39 @@ async function importSubject(
   checks: CheckLog,
   subjectId: number
 ): Promise<number[] | null> {
-  const getJson = jsonFetcher(context);
+  return importBangumiSubject(jsonFetcher(context), db, subjectId, checks);
+}
+
+/** 编号发现和核对旧角色时发现的缺失作品都需要匿名详情及完整关联，不能只凭角色侧的线索入库。 */
+export async function importBangumiSubject(
+  getJson: FetchJson,
+  db: Database,
+  subjectId: number,
+  checks?: Pick<CheckLog, "pruned" | "imported">
+): Promise<number[] | null> {
   const lists = await fetchRelationLists(getJson, subjectId);
   if (!mayHaveRelationMaterial(lists)) {
-    checks.pruned(subjectId);
+    checks?.pruned(subjectId);
     return null;
   }
   const subject = await getJson<ApiSubject>(`/v0/subjects/${subjectId}`);
-  const type = Number(subject?.type ?? 0);
+  if (subject?.id !== undefined && subject.id !== subjectId) throw new Error("作品编号不匹配");
   // 合规：匿名拿到的条目 nsfw 恒为 false，这里再挡一道，防止上游行为变化。
-  if (!subject || subject.nsfw || subject.locked || !hasRelationMaterial(lists, type)) {
-    checks.pruned(subjectId);
+  if (!subject || subject.nsfw || subject.locked) {
+    checks?.pruned(subjectId);
+    return null;
+  }
+  const type = subject.type;
+  if (!isBangumiSubjectType(type) || !subject.name?.trim()) throw new Error("作品详情不完整");
+  if (!hasRelationMaterial(lists, type)) {
+    checks?.pruned(subjectId);
     return null;
   }
   const details = await fetchRelationDetails(getJson, db, { id: subjectId, type }, lists);
   return db.transaction(() => {
+    if (db.query("SELECT 1 FROM subjects WHERE id=?").get(subjectId)) return [];
     const written = writeSubject(db, subjectId, subject, lists, details);
-    checks.imported(subjectId);
+    checks?.imported(subjectId);
     return written;
   })();
 }

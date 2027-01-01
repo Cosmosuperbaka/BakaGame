@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SubjectUpdater } from "../src/infrastructure/SubjectUpdater";
 import { ceeSubjects } from "../src/infrastructure/cee/CEESubjectAccess";
+import { importBangumiSubject } from "../src/infrastructure/SubjectDiscovery";
+import type { FetchJson } from "../src/infrastructure/SubjectRelations";
 import { EnrichmentStore } from "../src/infrastructure/EnrichmentStore";
 import { DEFAULT_REFRESH_TIERS } from "../src/infrastructure/updater/RefreshPlanner";
 import type {
@@ -590,7 +592,7 @@ test("备份期间暂停：pause 后本轮不再发请求，resume 后恢复", a
 });
 
 test("start/stop 控制循环，stats 给出排障快照", async () => {
-  await withTemp((directory) => {
+  await withTemp(async (directory) => {
     const db = dataset(directory, [{ id: 41, heat: 10 }]);
     // fetcher 必须给桩：start() 会立刻排一轮，真 fetch 会把测试变成联网测试。
     const { fetcher } = upstream(() => ({ body: { name: "x" } }));
@@ -603,7 +605,7 @@ test("start/stop 控制循环，stats 给出排障快照", async () => {
     });
     updater.start();
     expect(updater.stats().running).toBe(true);
-    updater.stop();
+    await updater.stop();
     expect(updater.stats().running).toBe(false);
     expect(updater.stats().rate).toBe(10);
     expect(updater.stats().pendingIndex).toBe(0);
@@ -630,12 +632,13 @@ test("按需队列：玩家看过的条目不受单轮上限挤掉，重复登�
     });
     updater.requestRefresh(52);
     updater.requestRefresh(52);
-    updater.requestRefresh(53);
+    updater.requestCharacter(7, [{ id: 52 }, { id: 53 }]);
     expect(await updater.runRound()).toBe(3);
     expect(detailUrls(calls)).toHaveLength(3);
 
     // 都已刷新 → 下一轮不再重复打扰上游。
     calls.length = 0;
+    updater.requestCharacter(7, [{ id: 53 }]);
     expect(await updater.runRound()).toBe(0);
     expect(calls).toHaveLength(0);
     db.close();
@@ -776,6 +779,92 @@ const seedAiring = (db: Database) => {
   db.query("INSERT INTO characters VALUES (701, 1, '主角', '', '?', '[]', '', 0, 0)").run();
   db.query("INSERT INTO character_subject_relations VALUES (701, 61, 1, 0)").run();
 };
+
+test("公开详情确认改类时按新类型补关联，随后缺字段不清空类型与日期", async () => {
+  await withTemp(async (directory) => {
+    using db = withRelationTables(dataset(directory, [{ id: 61, heat: 10 }]));
+    seedAiring(db);
+    db.run("UPDATE subjects SET type=4 WHERE id=61");
+    const data = airingPayloads();
+    data[`${API}/v0/subjects/61`] = {
+      id: 61,
+      type: 2,
+      date: "2009-07-29",
+      name: "动画",
+      nsfw: false,
+      locked: false,
+    };
+    const { fetcher, calls } = upstream((url) => ({ body: data[url] }));
+    const updater = new SubjectUpdater({
+      db,
+      base: API,
+      fetcher,
+      now: () => NOW_2026,
+      sleep: async () => {},
+    });
+    expect(await updater.refresh(61)).toBe(true);
+    expect(calls.map((c) => c.url)).toContain(`${API}/v0/subjects/801`);
+    data[`${API}/v0/subjects/61`] = { id: 61, type: 4 };
+    expect(await updater.refresh(61)).toBe(true);
+    expect(db.query("SELECT name,type,date FROM subjects").values()).toEqual([
+      ["动画", 2, "2009-07-29"],
+    ]);
+    await expect(updater.refresh(61, 0, true)).rejects.toThrow("作品详情不完整");
+  });
+});
+
+test("主动核对遇到限流不标记为缺失，不消耗单条失败次数", async () => {
+  await withTemp(async (directory) => {
+    using db = withRelationTables(dataset(directory, [{ id: 61, heat: 10 }]));
+    const { fetcher } = upstream(() => ({ status: 429 }));
+    const updater = new SubjectUpdater({
+      db,
+      base: API,
+      fetcher,
+      now: () => NOW_2026,
+      sleep: async () => {},
+    });
+    await expect(updater.refresh(61, 0, true)).rejects.toMatchObject({
+      code: "BANGUMI_RATE_LIMITED",
+    });
+    expect(db.query("SELECT count(*) FROM bangumi_refresh").values()).toEqual([[0]]);
+    expect(db.query("SELECT id FROM " + ceeSubjects(db)).values()).toEqual([[61]]);
+  });
+});
+
+test("角色反查找到的旧作品也要拿到未锁定的详情和完整关联，重复补录不会重写", async () => {
+  await withTemp(async (directory) => {
+    using db = withRelationTables(dataset(directory, []));
+    const data = airingPayloads();
+    const getJson: FetchJson = async <T>(path: string) => (data[API + path] ?? null) as T | null;
+    data[`${API}/v0/subjects/61`] = { id: 61, type: 2, name: "锁定", locked: true };
+    expect(await importBangumiSubject(getJson, db, 61)).toBeNull();
+    expect(db.query("SELECT id FROM subjects").get()).toBeNull();
+    data[`${API}/v0/subjects/61`] = {
+      id: 61,
+      type: 2,
+      name: "旧番短片",
+      date: "2009-07-29",
+      tags: [{ name: "短片", count: 20 }],
+    };
+    data[`${API}/v0/characters/701`] = { id: 701, type: 1, name: "主角" };
+    expect(await importBangumiSubject(getJson, db, 61)).toEqual([701, 702]);
+    expect(
+      db
+        .query(
+          "SELECT character_id,relation_type FROM character_subject_relations ORDER BY character_id"
+        )
+        .values()
+    ).toEqual([
+      [701, 1],
+      [702, 2],
+    ]);
+    expect(db.query("SELECT date,raw_tags FROM subjects").values()).toEqual([
+      ["2009-07-29", '{"短片":20}'],
+    ]);
+    expect(await importBangumiSubject(getJson, db, 61)).toEqual([]);
+  });
+});
 
 test("明确改级纠正已有身份，缺行、未知身份和锁定详情不可抹掉旧关系与词表", async () => {
   await withTemp(async (directory) => {
@@ -922,7 +1011,7 @@ test("近期作品刷新时补上上游新加的角色与主题曲，新角色�
     await updater.flushIndex();
     expect(characterDocs).toEqual([{ id: 702, name: "新配角" }]);
     updater.flushReport();
-    expect(lines.join("\n")).toContain("新增角色 1，新增角色关联 1，新增曲目 1");
+    expect(lines.join("\n")).toContain("新增角色 1，更新角色关联 1，新增曲目 1");
 
     // 再刷一次：角色与曲目都已在库，只拉作品与两张清单，不重复拉详情。
     calls.length = 0;

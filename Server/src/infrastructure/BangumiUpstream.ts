@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import {
   BANGUMI_UPSTREAM_COOLDOWN_MS,
   BANGUMI_UPSTREAM_MAX_COOLDOWN_MS,
@@ -61,7 +62,7 @@ const parseRetryAfterMs = (value: string | null): number | undefined => {
 export class BangumiUpstream {
   private readonly fetcher: Fetcher;
   private readonly now: () => number;
-  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   private readonly rate?: () => number | undefined;
   private readonly cooldownMs: number;
   /** 冷却截止时刻；0 表示不在冷却。 */
@@ -72,7 +73,8 @@ export class BangumiUpstream {
   constructor(options: BangumiUpstreamOptions = {}) {
     this.fetcher = options.fetcher ?? fetch;
     this.now = options.now ?? Date.now;
-    this.sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+    this.sleep =
+      options.sleep ?? ((ms, signal) => (signal ? wait(ms, undefined, { signal }) : Bun.sleep(ms)));
     this.rate = options.rate;
     this.cooldownMs = options.cooldownMs ?? BANGUMI_UPSTREAM_COOLDOWN_MS;
   }
@@ -97,7 +99,7 @@ export class BangumiUpstream {
         // 限流交给冷却；调用方自己取消（总预算用尽）时再试也没有意义。
         if (error instanceof AppError || request.signal?.aborted) throw error;
       }
-      await this.sleep(delay);
+      await this.sleep(delay, request.signal);
       request.signal?.throwIfAborted();
     }
     return this.attempt(url, request);
@@ -108,7 +110,7 @@ export class BangumiUpstream {
     request.signal?.throwIfAborted();
     await this.waitCooldown(request);
     request.signal?.throwIfAborted();
-    await this.waitSlot();
+    await this.waitSlot(request.signal);
     // 等时隙的间隙里别处可能刚收到了限流：再确认一次，别在冷却里发出去。
     await this.waitCooldown(request);
 
@@ -143,19 +145,19 @@ export class BangumiUpstream {
     while (this.cooldownRemainingMs() > 0) {
       if (request.priority === "interactive") throw this.rateLimitError();
       const observed = this.cooldownUntil;
-      await this.sleep(this.cooldownRemainingMs());
+      await this.sleep(this.cooldownRemainingMs(), request.signal);
       request.signal?.throwIfAborted();
       // 睡满了就视为冷却已过；睡眠期间若被别处延长了截止时刻，则继续等。
       if (this.cooldownUntil === observed) this.cooldownUntil = 0;
     }
   }
 
-  private async waitSlot(): Promise<void> {
+  private async waitSlot(signal?: AbortSignal): Promise<void> {
     const rate = this.rate?.();
     if (!rate || rate <= 0) return;
     const now = this.now();
     const slot = Math.max(this.nextSlotAt, now);
     this.nextSlotAt = slot + 1_000 / rate;
-    if (slot > now) await this.sleep(slot - now);
+    if (slot > now) await this.sleep(slot - now, signal);
   }
 }

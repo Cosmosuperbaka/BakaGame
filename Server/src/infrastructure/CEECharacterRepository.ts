@@ -20,6 +20,7 @@ import { CEEEnrichment } from "./CEEEnrichment";
 import { BangumiSearchIndex } from "./BangumiSearchIndex";
 import { CEESearch } from "./cee/CEECharacterSearch";
 import { CEEIndexSync } from "./cee/CEEIndexSync";
+import { writeCheckedProfile } from "./cee/CEEProfileStore";
 import { CEEQuestionPicker } from "./cee/CEEQuestionPicker";
 import { CEERawCharacterReader } from "./cee/CEERawCharacterReader";
 import { CEETagStore, type TagSnapshot } from "./cee/CEETagStore";
@@ -50,7 +51,7 @@ export class CEECharacterRepository implements CEEDataProvider {
   constructor(options: CEEDataOptions) {
     this.db = openDataset(options.dbPath, options.readonly);
     try {
-      this.enrichment = new CEEEnrichment(options);
+      this.enrichment = new CEEEnrichment(options, this.db);
     } catch (error) {
       this.db.close();
       throw error;
@@ -184,6 +185,17 @@ export class CEECharacterRepository implements CEEDataProvider {
       .loadProfileOnce(id)
       .then((loaded) => (loaded ? this.indexSync.syncChangedCharacter(id) : undefined))
       .catch((error: unknown) => this.onBackgroundError?.("角色资料补充失败", error));
+  }
+
+  readCharacterProfile(id: number) {
+    this.assertOpen();
+    return this.enrichment.readCharacter(id);
+  }
+
+  /** 后台核对写回主库，避免在各片图片缓存中再存一份完整角色库。 */
+  async acceptCharacterProfile(id: number, raw: unknown): Promise<boolean> {
+    this.assertOpen();
+    return writeCheckedProfile(this.db, id, this.enrichment.acceptCharacter(id, raw, false));
   }
 
   async listRankedCandidates(settings: CEESettings): Promise<CEERankedCandidate[]> {
