@@ -159,12 +159,9 @@ function clockOf(
 
 // ---------- 按身份裁剪 ----------
 
-/**
- * 怎么看这一题。judge：裁判与管理员，本题一结束就知道答案；director：随时看得到作答，答案等公开；
- * player：只看得到自己一方；viewer：按赛事对观众的约定。
- */
+/** 工作人员随时看作答，选手只看自己一方，观众按赛事约定。 */
 interface Viewpoint {
-  readonly sight: "judge" | "director" | "player" | "viewer";
+  readonly sight: "staff" | "player" | "viewer";
   /** 选手所在的一方。 */
   readonly entrantId: string | null;
   readonly clientIssue: CEETournamentMatchViewer["clientIssue"];
@@ -184,7 +181,7 @@ function viewpointOf(
       ? { sight: "viewer", entrantId: null, clientIssue: null, rules }
       : { sight: "player", entrantId, clientIssue: match.result ? null : clientIssue, rules };
   }
-  const sight = role.manage || role.referee ? "judge" : role.director ? "director" : "viewer";
+  const sight = role.manage || role.referee || role.director ? "staff" : "viewer";
   return { sight, entrantId: null, clientIssue: null, rules };
 }
 
@@ -201,16 +198,6 @@ function seesOutcome(
 function seesGuesses(play: CEETournamentPlay, { sight, clientIssue, rules }: Viewpoint): boolean {
   if (sight === "player") return clientIssue === null;
   return sight !== "viewer" || rules.flow.spectate === "live" || play.xray;
-}
-/** 答案：X 光开着时除了选手都能看到；本题结束后裁判总能看到，其余人看约定的公开方式。 */
-function knowsAnswer(
-  play: CEETournamentPlay,
-  question: CEETournamentQuestion,
-  { sight, rules }: Viewpoint
-): boolean {
-  if (play.xray && sight !== "player") return true;
-  if (question.phase === "guessing") return false;
-  return sight === "judge" || rules.flow.reveal === "settled" || play.xray;
 }
 
 export function ceeTournamentMatchView(
@@ -353,7 +340,8 @@ function questionView(
   question: CEETournamentQuestion
 ): CEETournamentQuestionView {
   const round = play.room.round!;
-  const known = knowsAnswer(play, question, viewpoint);
+  // 题中只有 X 光能提前公开答案，且始终不能给正在作答的选手。旧存档的 reveal 不再参与判定。
+  const known = question.phase !== "guessing" || (play.xray && viewpoint.sight !== "player");
   const hidden = question.phase === "guessing" && !seesGuesses(play, viewpoint);
   const visible = (guess: CEEGuess) =>
     viewpoint.sight !== "player" ||

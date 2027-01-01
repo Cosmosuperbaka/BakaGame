@@ -321,7 +321,7 @@ export class CEETournamentMatches {
     this.ctx.changed(runtime, matchId);
   }
 
-  /** 导播开关 X 光。赛果出来之后也能开：对局页上最后一题的答案要等他公布，回放不等。 */
+  /** 导播开关 X 光，换题后沿用。 */
   xray(runtime: CEETournamentRuntime, matchId: string, on: boolean, by: string[]): void {
     const { play } = ceeTournamentMatchState(runtime, matchId);
     if (!play) throw new AppError("INVALID_PHASE", "比赛还没有开始");

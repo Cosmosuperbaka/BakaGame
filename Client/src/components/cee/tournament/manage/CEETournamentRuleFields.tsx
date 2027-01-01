@@ -418,7 +418,7 @@ function FlowFields({ rules: { settings, flow }, onChange }: FieldProps) {
         description={
           flow.spectate === "live"
             ? "边打边看。选手另开没登录的页面，也看得到对手怎么猜。"
-            : "答题中只看得到各方猜了几次，防场外报点。"
+            : "本题结束后再公开作答，防止场外报点。"
         }
         value={flow.spectate}
         options={[
@@ -426,18 +426,6 @@ function FlowFields({ rules: { settings, flow }, onChange }: FieldProps) {
           { value: "live", label: "实时" },
         ]}
         onValueChange={(spectate) => patch({ spectate })}
-      />
-      <SettingSegmented
-        label="公布答案"
-        description={
-          flow.reveal === "settled" ? undefined : "导播打开 X 光才看得到；打完后回放里都能看。"
-        }
-        value={flow.reveal}
-        options={[
-          { value: "settled", label: "本题结束后" },
-          { value: "director", label: "导播开 X 光时" },
-        ]}
-        onValueChange={(reveal) => patch({ reveal })}
       />
     </SettingsFields>
   );

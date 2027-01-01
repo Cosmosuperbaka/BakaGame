@@ -175,11 +175,11 @@ export const CEE_TOURNAMENT_SCORING: CEETournamentScoring = {
   overtime: { mode: "race", target: 4 },
   bans: { every: null, onOvertime: true, betweenGames: false },
 };
-/** 作答缺省在本题结束后才给观众：允许实时看，等于允许选手另开一个没登录的页面偷看对手。 */
+/** 默认实时展示作答。主办方可以推迟到本题结束，答案统一在本题结束或开 X 光时公布。 */
 export const CEE_TOURNAMENT_FLOW: CEETournamentFlow = {
   pauseOnDisconnect: true,
   autoStart: false,
-  spectate: "settled",
+  spectate: "live",
   reveal: "settled",
 };
 

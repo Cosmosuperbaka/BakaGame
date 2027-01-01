@@ -14,8 +14,8 @@ import { tournamentScreenPath } from "@/lib/tournament/Labels";
 import { CEETournamentTips, type CEETournamentTip } from "../CEETournamentTips";
 
 /** X 光关着时先写观众此刻看不看得到答案，再写打开会怎样。 */
-function closedTips({ question, rules, entrants }: CEETournamentMatchView): CEETournamentTip[] {
-  const known = question && question.phase !== "guessing" && rules.flow.reveal === "settled";
+function closedTips({ question, entrants }: CEETournamentMatchView): CEETournamentTip[] {
+  const known = question && question.phase !== "guessing";
   const guesses = `答案和${entrants.length > 2 ? "各方" : "双方"}作答`;
   return [
     known

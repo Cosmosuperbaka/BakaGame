@@ -498,7 +498,7 @@ export interface CEETournamentQuestionView {
   guesses: CEETournamentGuess[];
   /** 赛事约定本题结束后才向观众公开作答，此刻先不给。 */
   hidden: boolean;
-  /** 看的人此刻能看到的答案：本题结束后按约定公开，或导播开着 X 光。 */
+  /** 本题结束后公开答案。答题期间开 X 光只向场外公开。 */
   answer: CEECharacterView | null;
 }
 

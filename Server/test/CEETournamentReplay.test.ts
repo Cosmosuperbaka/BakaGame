@@ -188,7 +188,7 @@ describe("赛事回放", () => {
     expect(await viewer.send("cee.tournament.characterImage", picture)).toHaveProperty("imageUrl");
   });
 
-  test("只给赛制放行的线索；答案约定由导播公开的，打完之后回放里照样看得到", async () => {
+  test("回放只给赛制放行的线索，兼容旧版由导播公开答案的记录", async () => {
     const rules = (base: CEETournamentMatchRules): CEETournamentMatchRules => ({
       ...withFlow({ spectate: "settled", reveal: "director" })(withScoring(QUICK)(base)),
       clues: ["gender"],

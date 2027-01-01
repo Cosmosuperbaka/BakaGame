@@ -78,7 +78,7 @@ describe("赛事保密：对手", () => {
   });
 
   test("每题的结果结束后才给，只说到哪一步与加了几分，不带对手猜了谁", async () => {
-    const { a, b } = await playing({ rules: withFlow({ reveal: "director" }) });
+    const { a, b } = await playing();
     await a.guess(102, 101);
     await b.guess(103, 901);
     for (const client of [a, b]) expect(client.match!.question!.outcomes).toEqual([]);
@@ -90,9 +90,9 @@ describe("赛事保密：对手", () => {
         { entrantId: first!.id, kind: "exact", attempt: 2, gain: 3 },
         { entrantId: second!.id, kind: "franchise", attempt: null, gain: 1 },
       ]);
-    // 答案还没公布：对手的推送里只有自己猜过的几个，没有答案，也没有别人猜的。
-    expect(b.match!.question!.answer).toBeNull();
-    expect(seen(b)).not.toContain(101);
+    // 本题结束，答案已公布，对手猜过的其他角色仍保密。
+    expect(b.match!.question!.answer!.id).toBe(101);
+    expect(seen(b)).toContain(101);
     expect(seen(b)).not.toContain(102);
   });
 
@@ -119,16 +119,14 @@ describe("赛事保密：对手", () => {
     expect(b.match!.stats).not.toBeNull();
   });
 
-  test("约定由导播公布时，本题结束了也没有答案；裁判照常看得到", async () => {
+  test("沿用旧版导播公布规则的场次，结题也自动公布，关闭 X 光不会再隐藏", async () => {
     const { owner, a, b } = await playing({ rules: withFlow({ reveal: "director" }) });
     await a.guess(101);
+    expect(b.match!.question!.answer).toBeNull();
     await b.guess(...MISS);
-    expect(a.match!.question).toMatchObject({ phase: "settled", answer: null });
-    // 自己猜中的自己当然知道。
-    expect(a.match!.question!.guesses[0]!.character!.id).toBe(101);
-    expect(seen(b)).toEqual(MISS);
-    expect(owner.match!.question!.answer!.id).toBe(101);
+    for (const client of [owner, a, b]) expect(client.match!.question!.answer!.id).toBe(101);
     await xray(owner, true);
+    await xray(owner, false);
     expect(b.match!.question!.answer!.id).toBe(101);
   });
 
@@ -235,14 +233,29 @@ describe("赛事保密：观众、裁判与导播", () => {
     expect(viewer.match!.question!.guesses).toHaveLength(5);
   });
 
-  test("主办方什么都没改时，作答要等本题结束才给观众", async () => {
-    const { viewer, a, b } = await audience();
-    expect(viewer.match!.rules.flow.spectate).toBe("settled");
+  test("默认实时看作答，关掉 X 光仍保留猜测，本题结束后自动公布答案", async () => {
+    const { viewer, director, a, b } = await audience();
+    expect(viewer.match!.rules.flow).toMatchObject({ spectate: "live", reveal: "settled" });
     await a.guess(102, 101);
-    expect(viewer.match!.question).toMatchObject({ hidden: true, guesses: [], answer: null });
-    expect(seen(viewer)).toEqual([]);
+    const masked = {
+      hidden: false,
+      answer: null,
+      guesses: [
+        { correct: false, character: { id: 102 } },
+        { correct: true, character: null, feedback: null },
+      ],
+    };
+    expect(viewer.match!.question).toMatchObject(masked);
+    expect(seen(viewer)).toEqual([102]);
+    await xray(director, true);
+    expect(viewer.match!.question!.answer!.id).toBe(101);
+    expect(viewer.match!.question!.guesses[1]!.character!.id).toBe(101);
+    await xray(director, false);
+    expect(viewer.match!.question).toMatchObject(masked);
+    expect(seen(b)).toEqual([]);
     await b.guess(...MISS);
     expect(viewer.match!.question!.guesses).toHaveLength(5);
+    expect(viewer.match!.question!.answer!.id).toBe(101);
   });
 
   test("约定实时公开时，错误猜测马上可见，猜中只说猜中了", async () => {
@@ -262,7 +275,7 @@ describe("赛事保密：观众、裁判与导播", () => {
 
   test("X 光由导播开关：开着时除选手外都看得到答案，关掉就收回，跨题一直有效", async () => {
     const { owner, viewer, referee, director, a, b } = await audience(
-      withFlow({ spectate: "settled", reveal: "director" })
+      withFlow({ spectate: "settled" })
     );
     const answers = () =>
       [viewer, referee, director, a, b].map((client) => client.match!.question!.answer?.id ?? null);
@@ -289,17 +302,14 @@ describe("赛事保密：观众、裁判与导播", () => {
     expect(viewer.match!.question!.answer).toBeNull();
   });
 
-  test("裁判与管理员在本题结束后总能看到答案，答题中不行；导播要等公开", async () => {
-    const { cup, matchId, owner, referee, director, viewer, a, b } = await audience(
-      withFlow({ reveal: "director" })
-    );
+  test("不开 X 光，所有人都等到结题才得到答案", async () => {
+    const { cup, matchId, owner, referee, director, viewer, a, b } = await audience();
     await owner.enter(cup, matchId);
-    const judges = [owner, referee];
-    for (const client of judges) expect(client.match!.question!.answer).toBeNull();
+    const all = [owner, referee, director, viewer, a, b];
     await a.guess(...MISS);
+    for (const client of all) expect(seen(client)).not.toContain(101);
     await b.guess(...MISS);
-    for (const client of judges) expect(client.match!.question!.answer!.id).toBe(101);
-    for (const client of [director, viewer, a, b]) expect(seen(client)).not.toContain(101);
+    for (const client of all) expect(client.match!.question!.answer!.id).toBe(101);
   });
 
   test("错误猜测与答案同名时同样隐去名字，免得等于报了答案；自己猜的自己看得到", async () => {

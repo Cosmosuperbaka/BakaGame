@@ -402,9 +402,8 @@ function questionNotice(match: CEETournamentMatchView, replay: boolean): LiveNot
   // 新的一局还没开题：上一局最后一题的得分已经清掉，不能再挂着。
   if (board.game > 1 && !board.questions && board.phase === "regulation")
     return notice("info", `第 ${board.game} 局`, { next: wait, countdown });
-  const answer = question.answer ? null : "等导播公布答案";
   return notice("info", questionResult(match)!, {
-    next: sentence(playoffText(match), answer, wait),
+    next: sentence(playoffText(match), wait),
     countdown,
   });
 }

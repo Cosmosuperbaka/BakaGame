@@ -35,8 +35,7 @@ export type PracticeCopyScope =
   | "settings.tagCounts"
   | "flow.autoStart"
   | "flow.pauseOnDisconnect"
-  | "flow.spectate"
-  | "flow.reveal";
+  | "flow.spectate";
 
 export interface PracticeTemplateOption {
   key: string;
@@ -95,7 +94,6 @@ export const PRACTICE_COPY_SCOPE_GROUPS: readonly PracticeCopyScopeGroup[] = [
       { value: "flow.autoStart", label: "人齐自动开题" },
       { value: "flow.pauseOnDisconnect", label: "掉线暂停" },
       { value: "flow.spectate", label: "观众可见作答时机" },
-      { value: "flow.reveal", label: "答案公布时机" },
     ],
   },
 ];
@@ -359,7 +357,6 @@ const FIELD_APPLIERS: Partial<Record<PracticeCopyScope, ScopeApplier>> = {
     patchFlow(current, { pauseOnDisconnect: template.rules.flow.pauseOnDisconnect }),
   "flow.spectate": (current, template) =>
     patchFlow(current, { spectate: template.rules.flow.spectate }),
-  "flow.reveal": (current, template) => patchFlow(current, { reveal: template.rules.flow.reveal }),
 };
 
 /** 把训练房模板按整套、整段或单个值合入当前草稿；同步模式始终强制关闭。 */
@@ -410,7 +407,6 @@ const SCOPE_READERS: Partial<
   "flow.autoStart": (setup) => setup.rules.flow.autoStart,
   "flow.pauseOnDisconnect": (setup) => setup.rules.flow.pauseOnDisconnect,
   "flow.spectate": (setup) => setup.rules.flow.spectate,
-  "flow.reveal": (setup) => setup.rules.flow.reveal,
 };
 
 /** 序列化当前目标项的切片快照，供慢请求返回时判断是否已被玩家手动修改。 */

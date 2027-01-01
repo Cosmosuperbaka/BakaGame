@@ -212,13 +212,13 @@ it("X 光关着时先写观众此刻看不看得到答案，再写打开会怎�
   const { rerender } = render(desk(match));
   const note = () => screen.getByRole("switch", { name: /X 光/ });
   expect(note()).toHaveAccessibleDescription(/^现在 ?观众看不到答案 ?打开后 ?答案和双方作答都公开/);
-  // 答案已经公开的那一题不能还说看不到；约好由导播公布的，结束了也没公开。
+  // 即使旧规则里指定过导播公布，题目结束后也已经公开。
   const over = { ...match, question: { ...match.question!, phase: "settled" as const } };
   rerender(desk(over));
   expect(note()).toHaveAccessibleDescription(/^现在 ?这一题的答案已经公开 ?打开后 ?下一题一开始/);
   const flow = { ...match.rules.flow, reveal: "director" as const };
   rerender(desk({ ...over, rules: { ...match.rules, flow } }));
-  expect(note()).toHaveAccessibleDescription(/^现在 ?观众看不到答案/);
+  expect(note()).toHaveAccessibleDescription(/^现在 ?这一题的答案已经公开/);
 });
 
 it("导播开 X 光；只有导播身份的人没有裁判操作", async () => {

@@ -75,7 +75,11 @@ describe("PracticeSetup", () => {
           characterTagNum: 2,
           startYear: 2010,
         },
-        flow: { ...base.rules.flow, spectate: "live" as const, reveal: "director" as const },
+        flow: {
+          ...base.rules.flow,
+          spectate: "live" as const,
+          autoStart: !base.rules.flow.autoStart,
+        },
       },
     };
 
@@ -117,7 +121,7 @@ describe("PracticeSetup", () => {
 
     const onlySpectate = applyPracticeTemplate(base, template, "flow.spectate");
     expect(onlySpectate.rules.flow.spectate).toBe("live");
-    expect(onlySpectate.rules.flow.reveal).toBe(base.rules.flow.reveal);
+    expect(onlySpectate.rules.flow.autoStart).toBe(base.rules.flow.autoStart);
 
     const onlyBestOf = applyPracticeTemplate(base, template, "bestOf");
     expect(onlyBestOf.bestOf).toBe(5);

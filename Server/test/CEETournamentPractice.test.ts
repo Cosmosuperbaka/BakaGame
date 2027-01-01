@@ -666,7 +666,11 @@ test("网页自己坐下与换人，席位记录不跟人走；离场有宽限�
   });
   expect(b.match!.question!.guesses).toEqual([]);
   expect(b.match!.entrants[0]!.attempts).toBeNull();
-  expect(spectator.match!.question).toMatchObject({ hidden: true, guesses: [], answer: null });
+  expect(spectator.match!.question).toMatchObject({
+    hidden: false,
+    guesses: [{ character: { id: 501 }, feedback: { tags: [] } }],
+    answer: null,
+  });
   await owner.send("cee.tournament.xray", { on: true });
   expect(spectator.match!.question!.answer!.id).toBe(101);
   expect(b.match!.question!.answer).toBeNull();

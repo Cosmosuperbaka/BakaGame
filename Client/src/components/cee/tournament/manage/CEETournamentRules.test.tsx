@@ -105,17 +105,18 @@ describe("线索与赛场", () => {
     expect((await save()).settings.nonstopMode).toBe(initial);
   });
 
-  it("让观众实时看作答、等导播公布答案，都写明有什么后果", async () => {
+  it("主办方仍可推迟公开作答，公布答案不再单独设置", async () => {
     const { rules } = await open();
+    await choose("观众看到作答", "本题结束后");
+    expect(screen.getByText(/本题结束后再公开作答/)).toBeInTheDocument();
     await choose("观众看到作答", "实时");
+    expect(screen.queryByRole("radiogroup", { name: "公布答案" })).toBeNull();
     expect(screen.getByText(/也看得到对手怎么猜/)).toBeInTheDocument();
-    await choose("公布答案", "导播开 X 光时");
-    expect(screen.getByText(/导播打开 X 光才看得到/)).toBeInTheDocument();
     await flip("人齐自动开题");
     await flip("选手掉线时暂停");
     expect((await save()).flow).toEqual({
       spectate: "live",
-      reveal: "director",
+      reveal: rules.flow.reveal,
       autoStart: !rules.flow.autoStart,
       pauseOnDisconnect: !rules.flow.pauseOnDisconnect,
     });

@@ -221,12 +221,12 @@ function ruleLines(
     case "clues":
       return cluesText(rules.clues).map(line("clues"));
     case "flow": {
-      const { spectate, reveal, autoStart, pauseOnDisconnect } = rules.flow;
+      const { spectate, autoStart, pauseOnDisconnect } = rules.flow;
       // 裁判出题的场次总要裁判先选好角色，开着自动开题也不会自己开始。
       const auto = autoStart && rules.settings.answerMode === "random";
       return [
         line("watch")(spectate === "live" ? "观众实时看到作答" : "观众在本题结束后看到作答"),
-        line("reveal")(reveal === "settled" ? "本题结束公布答案" : "答案由导播开 X 光公布"),
+        line("reveal")("本题结束公布答案，导播开 X 光可提前公布"),
         either("start", auto, "人齐自动开题", "由裁判逐题开题"),
         either("pause", pauseOnDisconnect, "选手掉线时暂停", "选手掉线不暂停"),
       ];

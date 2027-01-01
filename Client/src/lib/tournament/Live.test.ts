@@ -317,7 +317,7 @@ describe("此刻在等什么", () => {
     ).toMatchObject({ next: "你还没到场", countdown: { label: "开始" } });
   });
 
-  it("一题结束后：先说结果再说在等什么；作废写原因，答案没公开写在等导播", () => {
+  it("一题结束后先说结果再说在等什么，作废写原因，无须等待导播", () => {
     const match = duel({ autoStartAt: NOW + 8000 });
     const question = match.question!;
     const { number } = question;
@@ -344,7 +344,7 @@ describe("此刻在等什么", () => {
     ).toMatchObject({ tone: "warning", text: `第 ${number} 题作废：资料有误` });
     expect(liveNotice({ ...match, question: { ...question, answer: null } })).toMatchObject({
       text: result,
-      next: "等导播公布答案",
+      next: null,
     });
     const quiet = { ...match, autoStartAt: null };
     expect(liveNotice(quiet)?.next).toBe(`等裁判开始第 ${number + 1} 题`);

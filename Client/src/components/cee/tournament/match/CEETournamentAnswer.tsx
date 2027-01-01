@@ -104,14 +104,10 @@ export function CEETournamentAnswerStrip({
   );
 }
 
-/**
- * 本题答案。答题中只有开着 X 光才有；本题结束后亮出整张答案卡。
- * 裁判在公布之前就看得到，注明还没公开。
- */
+/** 答题中只有开着 X 光才有答案，本题结束后亮出整张答案卡。 */
 export function CEETournamentAnswer({ match }: { match: CEETournamentMatchView }) {
-  const { question, xray, rules, duties } = match;
+  const { question, duties } = match;
   const answer = question?.answer ?? null;
-  const open = xray || rules.flow.reveal === "settled";
   return (
     <CollapsibleRegion open={answer !== null}>
       {answer && question ? (
@@ -126,8 +122,7 @@ export function CEETournamentAnswer({ match }: { match: CEETournamentMatchView }
             />
           ) : (
             <section aria-label={`第 ${question.number} 题的答案`} className="space-y-2">
-              {open ? null : <p className="text-sm text-warning">答案还没公布，只有裁判看得到。</p>}
-              <CEEAnswerCard key={`${question.number}-${open}`} answer={answer} sealed={open} />
+              <CEEAnswerCard key={question.number} answer={answer} sealed />
             </section>
           )}
         </div>

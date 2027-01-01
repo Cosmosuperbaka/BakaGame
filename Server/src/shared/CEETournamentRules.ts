@@ -79,7 +79,7 @@ const CEETournamentFlowSchema = t.Object(
     autoStart: t.Boolean(),
     /** 观众什么时候看到作答：live 随猜随看；settled 等本题结束，防止有人在场外给选手报点。 */
     spectate: t.Union([t.Literal("live"), t.Literal("settled")]),
-    /** 答案什么时候公开：settled 本题结束自动公开；director 只在导播打开 X 光时可见。 */
+    /** 仅用于兼容旧客户端与严格校验的赛事存档。两个旧值都在本题结束后公开答案。 */
     reveal: t.Union([t.Literal("settled"), t.Literal("director")]),
   },
   strict

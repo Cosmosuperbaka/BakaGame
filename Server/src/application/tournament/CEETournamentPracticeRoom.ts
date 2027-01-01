@@ -242,7 +242,7 @@ export class CEETournamentPracticeRoom {
     else this.directorOnly.delete(visitor.accountId);
     this.sync();
   }
-  /** 站点管理员也要按导播的公开时机看答案，不能由管理权限重新推成裁判视角。 */
+  /** 站点管理员切为只当导播时，不能由管理权限重新推成裁判视角。 */
   matchVisitor(visitor: CEETournamentVisitor): CEETournamentVisitor {
     return visitor.accountId && this.directorOnly.has(visitor.accountId)
       ? { ...visitor, admin: false }
