@@ -98,11 +98,19 @@ export const ceeTournamentGamblerOf = (
   manage: accessCEETournament(record, visitor).manage,
 });
 
-/** 练习不看某一场的指派，也不把只负责转播的人算作裁判。 */
+/** 赛事工作人员跨房执裁、管房，不看某一场的指派。单有导播身份不算裁判。 */
+export const canRunCEETournamentPractices = ({ manage, duties }: CEETournamentAccess): boolean =>
+  manage || duties.includes("referee");
+
+/** 选手和已安排的替补可以自行开房，不能因此管理其他人的房间。 */
 export const canCreateCEETournamentPractice = (
   record: CEETournamentRecord,
-  { manage, duties }: CEETournamentAccess
-): boolean => !record.chronicle && (manage || duties.includes("referee"));
+  access: CEETournamentAccess
+): boolean =>
+  !record.chronicle &&
+  (canRunCEETournamentPractices(access) ||
+    access.duties.includes("player") ||
+    access.duties.includes("substitute"));
 
 // ---------- 一场对局 ----------
 

@@ -16,6 +16,7 @@ import {
 import {
   accessCEETournament,
   canCreateCEETournamentPractice,
+  canRunCEETournamentPractices,
   type CEETournamentVisitor,
 } from "./CEETournamentAccess";
 import { createId } from "./CEETournamentIds";
@@ -224,20 +225,23 @@ export class CEETournamentPracticeRoom {
     const { record } = this.parent;
     return (
       visitor.accountId === this.creatorId ||
-      canCreateCEETournamentPractice(record, accessCEETournament(record, visitor))
+      canRunCEETournamentPractices(accessCEETournament(record, visitor))
     );
   }
-  canSwitchRole(visitor: CEETournamentVisitor): boolean {
+  /** 房主失去参赛或执裁资格后仍能关房，不能再以原身份执裁。 */
+  private canOfficiate(visitor: CEETournamentVisitor): boolean {
     const { record } = this.parent;
-    return (
-      !!visitor.accountId &&
-      !this.seated(visitor.accountId) &&
-      canCreateCEETournamentPractice(record, accessCEETournament(record, visitor))
-    );
+    const access = accessCEETournament(record, visitor);
+    return visitor.accountId === this.creatorId
+      ? canCreateCEETournamentPractice(record, access)
+      : canRunCEETournamentPractices(access);
+  }
+  canSwitchRole(visitor: CEETournamentVisitor): boolean {
+    return !!visitor.accountId && !this.seated(visitor.accountId) && this.canOfficiate(visitor);
   }
   switchRole(visitor: CEETournamentVisitor, role: "referee" | "director"): void {
     if (!visitor.accountId || !this.canSwitchRole(visitor))
-      throw new AppError("FORBIDDEN", "只有未入座且能执裁的工作人员可以切换身份");
+      throw new AppError("FORBIDDEN", "只有未入座且能在本房执裁的人可以切换身份");
     if (role === "director") this.directorOnly.add(visitor.accountId);
     else this.directorOnly.delete(visitor.accountId);
     this.sync();
@@ -305,7 +309,8 @@ export class CEETournamentPracticeRoom {
       if (
         accountId === record.ownerAccountId ||
         staff.includes("admin") ||
-        staff.includes("referee")
+        staff.includes("referee") ||
+        (accountId === this.creatorId && this.canOfficiate({ accountId, admin: false }))
       )
         crew.set(accountId, member(id, label, accountId, ["referee", "director"]));
       else if (staff.includes("director") && !crew.has(accountId))

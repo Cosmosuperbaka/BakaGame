@@ -232,7 +232,7 @@ test("自主练习不依赖正式赛程，指定人数、局数与带分，拒�
   expect(owner.tournament).toEqual(before);
 });
 
-test("只有创建者、管理员、任意裁判与站点管理员能开房，名单外不发列表，封禁与 Agent 在入口拒绝", async () => {
+test("创建者、管理员、任意裁判、站点管理员与正式选手能开房，名单外不发列表，封禁与 Agent 在入口拒绝", async () => {
   const cup = await openCup(setup(), { referees: 2, directors: 1 });
   const { owner, referees, directors, teams } = cup;
   const admin = arena.web("管理员");
@@ -253,13 +253,13 @@ test("只有创建者、管理员、任意裁判与站点管理员能开房，�
   const payload = { ...cupTarget(cup), source: { matchId } };
   const viewer = arena.web("路人");
   const player = teams[0]![0]!;
-  for (const who of [directors[0]!, player, viewer]) {
+  for (const who of [directors[0]!, viewer]) {
     await who.send("cee.tournament.open", cupTarget(cup));
     expect(who.self!.canCreatePractice).toBe(false);
     expect(await who.code("cee.tournament.practiceCreate", payload)).toBe("FORBIDDEN");
   }
   const site = arena.web(SITE_ADMIN);
-  for (const who of [owner, admin, referees[1]!, site]) {
+  for (const who of [owner, admin, referees[1]!, site, player]) {
     await who.send("cee.tournament.open", cupTarget(cup));
     expect(who.self!.canCreatePractice).toBe(true);
     await create(cup, { matchId }, who);
@@ -269,8 +269,9 @@ test("只有创建者、管理员、任意裁判与站点管理员能开房，�
     "管理员",
     "裁判2",
     "昵称-site-admin",
+    "选手1之1",
   ]);
-  expect(directors[0]!.self!.practices).toHaveLength(4);
+  expect(directors[0]!.self!.practices).toHaveLength(5);
   expect(viewer.self!.practices).toEqual([]);
   expect(site.self!.practices).toEqual([]);
   const target = { ...cupTarget(cup), matchId: player.self!.practices[0]!.matchId };
@@ -300,6 +301,81 @@ test("只有创建者、管理员、任意裁判与站点管理员能开房，�
   expect(await referees[1]!.code("cee.tournament.practiceCreate", payload)).toBe("LOGIN_REQUIRED");
   expect(referees[1]!.self).toMatchObject({ canCreatePractice: false, practices: [] });
   expect(await referees[1]!.code("cee.tournament.matchOpen", target)).toBe("MATCH_NOT_FOUND");
+});
+
+test("选手在自己开的训练房能管理、执裁和切换导播，入座只当选手，不影响别的训练房和正式比赛", async () => {
+  const cup = await openCup(setup());
+  const official = await openMatch(cup);
+  const host = cup.teams[0]![0]!;
+  const other = cup.teams[1]![0]!;
+  const target = await enter(cup, { matchId: official }, host);
+  const { matchId } = target;
+  expect(host.match).toMatchObject({
+    duties: ["referee", "director"],
+    practice: { actions: { manage: true, switchRole: true } },
+  });
+  await other.enter(cup, matchId);
+  expect(other.match).toMatchObject({
+    duties: [],
+    practice: { actions: { manage: false, switchRole: false } },
+  });
+  expect(await other.startCode()).toBe("FORBIDDEN");
+  expect(await other.code("cee.tournament.practiceRole", { matchId, role: "referee" })).toBe(
+    "FORBIDDEN"
+  );
+  expect(await other.code("cee.tournament.practiceRestart", target)).toBe("FORBIDDEN");
+  expect(await other.code("cee.tournament.practiceClose", target)).toBe("FORBIDDEN");
+  expect(await other.code("cee.tournament.practiceSeat", move(other, 0, "bot"))).toBe("FORBIDDEN");
+  await host.send("cee.tournament.practiceRole", { matchId, role: "director" });
+  expect(host.match!.duties).toEqual(["director"]);
+  expect(await host.startCode()).toBe("FORBIDDEN");
+  await host.send("cee.tournament.practiceRole", { matchId, role: "referee" });
+  await seat(host, 0, "sit");
+  expect(host.match!.duties).toEqual(["player"]);
+  expect(host.match!.practice!.actions.switchRole).toBe(false);
+  expect(await host.startCode()).toBe("FORBIDDEN");
+  expect(await host.code("cee.tournament.xray", { on: true })).toBe("FORBIDDEN");
+  await seat(host, 0, "leave");
+  await fill(host);
+  expect(await host.start()).toEqual({ pending: false });
+  await host.send("cee.tournament.xray", { on: true });
+  expect(host.match!.xray).toBe(true);
+  await host.send("cee.tournament.practiceRestart", target);
+  await host.send("cee.tournament.practiceClose", target);
+  await host.enter(cup, official);
+  expect(host.match!.duties).toEqual(["player"]);
+  expect(await host.startCode()).toBe("FORBIDDEN");
+});
+
+test("待审报名不能开房，已指派替补可以，撤销最后一场指派后立即收回开房与执裁资格", async () => {
+  const cup = await openCup(setup(), {
+    info: { registration: { mode: "open", until: null, approval: true } },
+  });
+  const tournament = cupTarget(cup);
+  const applicant = arena.web("待审核");
+  await applicant.send("cee.tournament.apply", { ...tournament, label: "待审核", teamWish: null });
+  await applicant.send("cee.tournament.open", tournament);
+  const payload = { ...tournament, source: node(cup) };
+  expect(applicant.self!.canCreatePractice).toBe(false);
+  expect(await applicant.code("cee.tournament.practiceCreate", payload)).toBe("FORBIDDEN");
+  const matchId = await openMatch(cup);
+  const target = { ...tournament, matchId, originalId: cup.memberId("选手1之1") };
+  const sub = arena.web("临时替补");
+  await sub.send("cee.tournament.open", tournament);
+  await cup.owner.send("cee.tournament.substitute", {
+    ...target,
+    replacement: { qqNumber: arena.qqOf(sub.userId!), label: "临时替补" },
+  });
+  expect(sub.self).toMatchObject({ duties: ["substitute"], canCreatePractice: true });
+  const room = await enter(cup, { matchId }, sub);
+  expect(sub.match!.duties).toEqual(["referee", "director"]);
+  await cup.owner.send("cee.tournament.substitute", { ...target, replacement: null });
+  expect(sub.self!.canCreatePractice).toBe(false);
+  expect(sub.match!.duties).toEqual([]);
+  expect(sub.match!.practice!.actions.switchRole).toBe(false);
+  expect(await sub.code("cee.tournament.practiceCreate", payload)).toBe("FORBIDDEN");
+  expect(await sub.startCode()).toBe("FORBIDDEN");
+  await sub.send("cee.tournament.practiceClose", room);
 });
 
 test("未锁定的赛程可取待定决赛与首轮：带分、阶段覆盖、局数、每队人数与快照各自独立", async () => {
