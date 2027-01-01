@@ -63,6 +63,21 @@ function open(
 }
 const xray = () => send.mock.calls.filter(([type]) => type === "cee.tournament.xray");
 
+it("单场转播页待命管理员须主动选择导播，单纯打开不申请执裁", async () => {
+  const match = open("live", {
+    state: (scene) =>
+      watched<CEETournamentMatchView>({
+        ...scene(Date.now()),
+        staffRole: "standby",
+      }),
+  });
+  const roles = () => send.mock.calls.filter(([type]) => type === "cee.tournament.matchRole");
+  expect(roles()).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "以导播身份转播" }));
+  expect(roles()).toHaveLength(1);
+  expect(roles()[0]![1]).toEqual({ matchId: match.id, role: "director" });
+});
+
 it("裁判兼任导播时，投屏不渲染操作台的私有答案", () => {
   const answer = { ...matchScene("xray").question!.answer!, nameCn: "裁判核题专用角色" };
   open("referee", {

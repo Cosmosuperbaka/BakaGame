@@ -45,7 +45,8 @@
   --text-4xl: round(var(--px) * 30, var(--device-pixel));
   --text-5xl: round(var(--px) * 40, var(--device-pixel));
 
-  padding: calc(var(--px) * 16) calc(var(--px) * 14);
+  /* 底下多留一截：滚到底时，导播台浮出来也压不住最后几行。 */
+  padding: calc(var(--px) * 16) calc(var(--px) * 14) calc(var(--px) * 76);
   overflow-y: auto;
 }
 
@@ -105,13 +106,22 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* 两页往书缝里微微暗下去，缝的位置照着下面两栏的比例。 */
 .cee-drawcast-spread {
+  --gutter: calc(100% * 45 / 112);
+
   display: grid;
   grid-template-areas:
     "stage board"
     "pool board";
   grid-template-columns: minmax(0, 45fr) minmax(0, 67fr);
   grid-template-rows: minmax(0, 1fr) auto;
+  background-image: linear-gradient(
+    to right,
+    transparent calc(var(--gutter) - var(--px) * 56),
+    var(--background) var(--gutter),
+    transparent calc(var(--gutter) + var(--px) * 56)
+  );
 }
 
 .cee-drawcast-result {
@@ -135,6 +145,7 @@
 .cee-drawcast-frame[data-narrow] .cee-drawcast-spread {
   display: flex;
   flex-direction: column;
+  background-image: none;
 }
 
 .cee-drawcast-frame[data-narrow] .cee-drawcast-verdict {
@@ -199,6 +210,21 @@
   min-block-size: 0;
   align-content: center;
   text-align: start;
+}
+
+/* 去向在句尾，窄屏保留第二行给组别和签位。 */
+.cee-drawcast-frame[data-narrow] .cee-drawcast-caption > .truncate {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  line-height: 1.35;
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-caption > .truncate:first-child {
+  font-size: var(--text-xl);
 }
 
 .cee-drawcast-frame[data-narrow] .cee-drawcast-fuse {

@@ -1,314 +1,547 @@
-/* 与直播画面相同的 16:9 基准，窄屏改成上下排。整页只用主题纸色、文字与主色。 */
+/*
+ * 场间画面：和抽签画面是同一本书，书眉、双线、纸面与页脚落在同样的位置，来回切时只换纸上的内容。
+ * 左页写接下来播什么，右页写上一场的赛果；一场都没打完时只有一页，居中排。
+ * 同样按 1920×1080 定稿，尺寸一律写成几个设计像素，随画面等比缩放。
+ */
 .cee-interval {
-  --interval-line: color-mix(in oklab, var(--foreground) 19%, transparent);
-  --interval-paper: color-mix(in oklab, var(--background) 98%, var(--primary));
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  flex: 1;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  container-type: size;
   inline-size: 100%;
   block-size: 100%;
-  min-inline-size: 0;
-  min-block-size: 0;
-  overflow: hidden;
-  padding: 2.1em 3.75em 1.55em;
-  color: var(--foreground);
-  background: var(--paper-grain, none), var(--interval-paper);
-  font-family: var(--font-ui);
-  font-size: min(1.25vw, 2.2222vh);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.4;
 }
 
-.cee-interval::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background:
-    radial-gradient(
-      circle at 8% 84%,
-      color-mix(in oklab, var(--primary) 5%, transparent),
-      transparent 43%
-    ),
-    repeating-radial-gradient(
-      circle at 105% 112%,
-      transparent 0 3.9em,
-      color-mix(in oklab, var(--primary) 6%, transparent) 3.9em 3.96em
-    );
-  mask-image: linear-gradient(20deg, currentColor, transparent 80%);
-  content: "";
-}
+.cee-interval-page {
+  --px: min(100cqw / 1920, 100cqh / 1080);
+  --spacing: calc(var(--px) * 6);
+  --text-sm: round(var(--px) * 22, var(--device-pixel));
+  --text-base: round(var(--px) * 25, var(--device-pixel));
+  --text-lg: round(var(--px) * 28, var(--device-pixel));
+  --text-xl: round(var(--px) * 32, var(--device-pixel));
+  --text-2xl: round(var(--px) * 38, var(--device-pixel));
+  --text-3xl: round(var(--px) * 46, var(--device-pixel));
+  --text-4xl: round(var(--px) * 58, var(--device-pixel));
 
-.cee-interval > header,
-.cee-interval > footer,
-.cee-interval > header p,
-.cee-interval > footer p,
-.cee-interval-kicker {
   display: flex;
-  align-items: center;
-  gap: 0.7em;
-}
-
-.cee-interval > header {
-  gap: 1.1em;
-  border-block-end: 0.09em solid var(--interval-line);
-  padding-block-end: 1.35em;
-}
-
-.cee-interval svg {
-  inline-size: 1.25em;
-  block-size: 1.25em;
-  flex: none;
-  stroke-width: 1.65;
-}
-
-.cee-interval > header > svg {
-  inline-size: 2em;
-  block-size: 2em;
-  color: var(--primary);
-}
-
-.cee-interval h1,
-.cee-interval h2,
-.cee-interval-name {
-  font-family: var(--font-serif);
-  font-weight: 650;
-}
-
-.cee-interval h1,
-.cee-interval-name {
-  min-inline-size: 0;
+  flex-direction: column;
+  block-size: 100%;
+  padding: calc(var(--px) * 36) calc(var(--px) * 64) calc(var(--px) * 14);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--foreground);
+  font-size: var(--text-base);
 }
 
-.cee-interval h1 {
-  font-size: 1.72em;
-}
-
-.cee-interval > header p {
+/* ---------- 书眉与页脚 ---------- */
+.cee-interval-head {
   flex: none;
-  margin-inline-start: auto;
-  font-size: 1.05em;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--px) * 40);
 }
 
-.cee-interval > header p[data-live],
-.cee-interval-kicker,
-.cee-interval-result li[data-winner] :is(.cee-interval-place, b) {
-  color: var(--primary);
+.cee-interval-rule {
+  position: relative;
+  flex: none;
+  block-size: calc(var(--px) * 5);
+  margin-block: calc(var(--px) * 14) calc(var(--px) * 30);
+  background-color: color-mix(in oklab, var(--foreground) 18%, transparent);
 }
 
-.cee-interval-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 3.1em;
+.cee-interval-rule::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(100% + var(--px) * 4);
+  block-size: 1px;
+  background-color: color-mix(in oklab, var(--foreground) 40%, transparent);
+}
+
+.cee-interval-foot {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  padding-block-start: calc(var(--px) * 10);
+}
+
+/* ---------- 纸面：左右两页，中间是书缝，往缝里微微暗下去 ---------- */
+.cee-interval-sheet {
+  --gutter: calc(100% * 6 / 11);
+
+  flex: 1;
   min-block-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--card);
+  background-image: linear-gradient(
+    to right,
+    transparent calc(var(--gutter) - var(--px) * 56),
+    var(--background) var(--gutter),
+    transparent calc(var(--gutter) + var(--px) * 56)
+  );
+  box-shadow: var(--shadow-sm);
 }
 
-.cee-interval-main[data-solo] {
-  grid-template-columns: minmax(0, 1fr);
-  text-align: center;
+.cee-interval-leaf {
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--px) * 48) calc(var(--px) * 72) calc(var(--px) * 52);
 }
 
-.cee-interval-main[data-solo] .cee-interval-kicker {
-  justify-content: center;
+.cee-interval-leaf + .cee-interval-leaf {
+  padding-inline: calc(var(--px) * 68);
+  border-inline-start: 1px solid var(--border);
 }
 
 .cee-interval-kicker {
-  font-size: 1.08em;
-  font-weight: 600;
-  letter-spacing: 0.12em;
+  flex: none;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
 }
 
-.cee-interval-focus .cee-interval-kicker::before {
-  inline-size: 2.2em;
-  block-size: 0.15em;
-  background: currentColor;
-  content: "";
-}
-
-.cee-interval h2,
-.cee-interval-pairing {
+.cee-interval-title {
+  flex: none;
   display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-block-start: calc(var(--px) * 8);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
-.cee-interval-focus h2 {
-  margin-block: 0.38em 0.35em;
-  font-size: 3.15em;
-  line-height: 1.23;
+/* ---------- 左页 ---------- */
+.cee-interval-body {
+  flex: 1;
+  min-block-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  padding-block: calc(var(--px) * 20);
+  font-family: var(--font-serif);
+}
+
+.cee-interval-headline {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: calc(var(--px) * 76);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
-.cee-interval-pairing {
-  font-family: var(--font-serif);
-  font-size: 1.64em;
-  line-height: 1.55;
-  -webkit-line-clamp: 3;
+/* 两方各占一行；字号照名字的长短定，旁边写比分时让出地方。 */
+.cee-interval-duel {
+  --name-max: 88;
+  --name-min: 40;
+  --name-room: 810;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--px) * 8);
 }
 
-.cee-interval-pairing span {
-  display: inline-block;
-  margin-inline-end: 0.8em;
+.cee-interval-duel[data-scored] {
+  --name-room: 630;
 }
 
-.cee-interval-focus strong {
-  display: block;
-  margin-block-start: 0.8em;
-  font-size: 2.55em;
-  font-weight: 600;
+.cee-interval-side {
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 32);
+  font-weight: var(--weight-semibold);
 }
 
-.cee-interval-countdown {
-  margin-block-start: 2.8em;
-}
-
-.cee-interval-countdown p {
-  color: var(--muted-foreground);
-  font-size: 1.2em;
-}
-
-.cee-interval-countdown strong {
-  margin-block-start: 0.14em;
-}
-
-.cee-interval-countdown .cee-interval-time {
-  font-family: var(--font-sans);
-  font-size: 6.5em;
-  font-weight: 550;
-  letter-spacing: -0.045em;
-  line-height: 1.1;
-}
-
-.cee-interval-time[data-long] {
-  font-size: 4.25em;
-}
-
-.cee-interval-time small {
-  font-size: 0.52em;
-}
-
-.cee-interval-result {
-  border-inline-start: 0.08em solid var(--interval-line);
-  padding-inline-start: 3em;
-}
-
-.cee-interval-result .cee-interval-kicker span {
-  margin-inline-start: auto;
-  color: var(--muted-foreground);
-  font-weight: 400;
-  letter-spacing: normal;
-}
-
-.cee-interval-result h2 {
-  margin-block: 0.58em 0.75em;
-  font-size: 1.78em;
+.cee-interval-name {
+  min-inline-size: 0;
+  font-size: clamp(
+    var(--px) * var(--name-min),
+    var(--px) * var(--name-room) / var(--ems),
+    var(--px) * var(--name-max)
+  );
   line-height: 1.3;
 }
 
-.cee-interval-result li {
-  display: flex;
-  align-items: center;
-  gap: 0.8em;
-  min-inline-size: 0;
-  border-block-start: 0.06em solid var(--interval-line);
-  padding-block: 0.66em;
-  font-size: 1.42em;
+.cee-interval-score {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: calc(var(--px) * var(--name-max));
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
-.cee-interval-result [data-dense] li {
-  padding-block: 0.32em;
-  font-size: 1.12em;
+.cee-interval-versus {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 20);
+  color: var(--muted-foreground);
+  font-size: var(--text-lg);
+}
+
+.cee-interval-versus::after {
+  content: "";
+  flex: 1;
+  block-size: 1px;
+  background-color: var(--border);
+}
+
+.cee-interval-roster {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  font-size: calc(var(--px) * 40);
+  font-weight: var(--weight-semibold);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cee-interval-standing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: calc(var(--px) * 48);
+  font-size: calc(var(--px) * 34);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  line-height: 1.3;
+}
+
+.cee-interval-standing > li {
+  min-inline-size: 0;
+  display: flex;
+  gap: calc(var(--px) * 16);
+  padding-block: calc(var(--px) * 12);
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+}
+
+.cee-interval-rest {
+  flex: none;
+  padding-block-start: calc(var(--px) * 14);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+.cee-interval-foretell {
+  flex: none;
+  padding-block-start: calc(var(--px) * 24);
+  border-block-start: 1px solid var(--border);
+}
+
+.cee-interval-figure {
+  font-family: var(--font-serif);
+  font-size: calc(var(--px) * 72);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  line-height: 1.25;
+}
+
+.cee-interval-figure[data-size="clock"] {
+  font-size: calc(var(--px) * 140);
+  line-height: 1.1;
+}
+
+.cee-interval-figure[data-size="long"] {
+  font-size: calc(var(--px) * 104);
+  line-height: 1.2;
+}
+
+.cee-interval-figure > small {
+  font-size: 0.56em;
+}
+
+/* ---------- 右页：三线表，行高按几方来分；长名字先缩到最小一档，再截断 ---------- */
+.cee-interval-table {
+  --row: 92;
+  --name: 38;
+  --name-min: 26;
+  --name-room: 500;
+  --mark: 50;
+  --table-rule: color-mix(in oklab, var(--foreground) 70%, transparent);
+
+  flex: none;
+  margin-block-start: calc(var(--px) * 14);
+  border-block-start: max(1px, var(--px) * 3) solid var(--table-rule);
+  font-family: var(--font-serif);
+  font-size: calc(var(--px) * var(--name));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.cee-interval-table[data-density="duel"] {
+  --row: 138;
+  --name: 52;
+  --name-min: 30;
+  --name-room: 450;
+  --mark: 84;
+}
+
+.cee-interval-table[data-density="dense"] {
+  --row: 62;
+  --name: 30;
+  --name-min: 22;
+  --name-room: 530;
+  --mark: 34;
+}
+
+.cee-interval-row {
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 22);
+  block-size: calc(var(--px) * var(--row));
+  border-block-end: 1px solid var(--border);
+}
+
+.cee-interval-row[data-winner] {
+  font-weight: var(--weight-semibold);
+}
+
+.cee-interval-row[data-winner] > :is(.cee-interval-place, .cee-interval-mark) {
+  color: var(--primary);
 }
 
 .cee-interval-place {
   flex: none;
-  inline-size: 1.3em;
+  min-inline-size: 1.2em;
   color: var(--muted-foreground);
-  font-weight: 500;
 }
 
-.cee-interval-name {
+.cee-interval-entrant {
   flex: 1;
+  min-inline-size: 0;
+  font-size: clamp(
+    var(--px) * var(--name-min),
+    var(--px) * var(--name-room) / var(--ems),
+    var(--px) * var(--name)
+  );
 }
 
-.cee-interval-result li small,
-.cee-interval-result > p {
+.cee-interval-aside {
+  flex: none;
   color: var(--muted-foreground);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: var(--weight-normal);
 }
 
-.cee-interval-result li b {
-  font-size: 1.22em;
-  font-weight: 600;
+.cee-interval-mark {
+  flex: none;
+  font-size: calc(var(--px) * var(--mark));
+  line-height: 1;
 }
 
-.cee-interval > footer {
-  justify-content: space-between;
-  border-block-start: 0.08em solid var(--interval-line);
-  padding-block-start: 1.05em;
-  color: var(--muted-foreground);
+/* ---------- 还没有上一场：只有一页，居中排，两方左右相对 ---------- */
+.cee-interval-sheet[data-solo] {
+  grid-template-columns: minmax(0, 1fr);
+  background-image: none;
+  text-align: center;
 }
 
-.cee-interval > footer span {
-  font-size: 0.85em;
+.cee-interval-sheet[data-solo] .cee-interval-leaf {
+  padding-inline: calc(var(--px) * 120);
 }
 
+.cee-interval-sheet[data-solo] .cee-interval-duel {
+  --name-max: 100;
+  --name-room: 690;
+
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--px) * 44);
+}
+
+.cee-interval-sheet[data-solo] .cee-interval-duel[data-scored] {
+  --name-room: 530;
+}
+
+/* 比分都靠里，挨着中间的「对」。 */
+.cee-interval-sheet[data-solo] .cee-interval-side:first-child {
+  justify-content: flex-end;
+}
+
+.cee-interval-sheet[data-solo] .cee-interval-side:last-child {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+
+.cee-interval-sheet[data-solo] .cee-interval-score {
+  margin-inline-start: 0;
+}
+
+.cee-interval-sheet[data-solo] .cee-interval-versus {
+  font-size: var(--text-2xl);
+}
+
+.cee-interval-sheet[data-solo] .cee-interval-versus::after {
+  display: none;
+}
+
+.cee-interval-sheet[data-solo] .cee-interval-foretell {
+  border-block-start: 0;
+}
+
+/* ---------- 竖着的画面：按 430×920 的版心，两页改成上下排 ---------- */
 @media (aspect-ratio < 6/5) {
-  .cee-interval {
-    padding: 1.6em;
-    font-size: min(3.25vw, 1.52vh);
+  .cee-interval-page {
+    --px: min(100cqw / 430, 100cqh / 920);
+    --spacing: calc(var(--px) * 4);
+    --text-sm: round(var(--px) * 13, var(--device-pixel));
+    --text-base: round(var(--px) * 14, var(--device-pixel));
+    --text-lg: round(var(--px) * 16, var(--device-pixel));
+    --text-xl: round(var(--px) * 17, var(--device-pixel));
+    --text-2xl: round(var(--px) * 20, var(--device-pixel));
+    --text-3xl: round(var(--px) * 25, var(--device-pixel));
+    --text-4xl: round(var(--px) * 28, var(--device-pixel));
+
+    padding: calc(var(--px) * 16) calc(var(--px) * 14) calc(var(--px) * 12);
   }
 
-  .cee-interval h1 {
-    font-size: 1.42em;
+  .cee-interval-head {
+    gap: calc(var(--px) * 12);
   }
 
-  .cee-interval-main:not([data-solo]) {
+  .cee-interval-rule {
+    block-size: calc(var(--px) * 3);
+    margin-block: calc(var(--px) * 8) calc(var(--px) * 16);
+  }
+
+  .cee-interval-foot {
+    padding-block-start: calc(var(--px) * 8);
+  }
+
+  .cee-interval-sheet {
     grid-template-columns: minmax(0, 1fr);
-    align-content: center;
-    gap: 1.8em;
+    grid-template-rows: minmax(0, 1fr) auto;
+    background-image: none;
   }
 
-  .cee-interval-focus h2 {
-    font-size: 2.1em;
+  .cee-interval-sheet[data-solo] {
+    grid-template-rows: minmax(0, 1fr);
   }
 
-  .cee-interval-pairing {
-    font-size: 1.25em;
+  .cee-interval-leaf,
+  .cee-interval-leaf + .cee-interval-leaf,
+  .cee-interval-sheet[data-solo] .cee-interval-leaf {
+    padding: calc(var(--px) * 18);
   }
 
-  .cee-interval-countdown {
-    margin-block-start: 1.3em;
+  .cee-interval-leaf + .cee-interval-leaf {
+    border-block-start: 1px solid var(--border);
+    border-inline-start: 0;
   }
 
-  .cee-interval-countdown .cee-interval-time {
-    font-size: 4.65em;
+  .cee-interval-title {
+    margin-block-start: calc(var(--px) * 4);
   }
 
-  .cee-interval-countdown .cee-interval-time[data-long] {
-    font-size: 3.4em;
+  .cee-interval-body {
+    padding-block: calc(var(--px) * 10);
   }
 
-  .cee-interval-result {
-    border-block-start: 0.08em solid var(--interval-line);
-    border-inline: 0;
-    padding-block-start: 1.4em;
-    padding-inline: 0;
+  .cee-interval-headline {
+    font-size: calc(var(--px) * 32);
   }
 
-  .cee-interval-result h2 {
-    font-size: 1.45em;
+  .cee-interval-duel,
+  .cee-interval-sheet[data-solo] .cee-interval-duel {
+    --name-max: 36;
+    --name-min: 18;
+    --name-room: 350;
+
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--px) * 2);
   }
 
-  .cee-interval-result li {
-    font-size: 1.16em;
+  .cee-interval-duel[data-scored],
+  .cee-interval-sheet[data-solo] .cee-interval-duel[data-scored] {
+    --name-room: 260;
+  }
+
+  .cee-interval-side {
+    gap: calc(var(--px) * 14);
+  }
+
+  .cee-interval-sheet[data-solo] .cee-interval-side:is(:first-child, :last-child) {
+    flex-direction: row;
+    justify-content: center;
+  }
+
+  .cee-interval-versus {
+    gap: calc(var(--px) * 10);
+  }
+
+  .cee-interval-sheet[data-solo] .cee-interval-versus {
+    justify-content: center;
+    font-size: var(--text-lg);
+  }
+
+  .cee-interval-roster {
+    font-size: calc(var(--px) * 21);
+  }
+
+  .cee-interval-standing {
+    column-gap: calc(var(--px) * 18);
+    font-size: calc(var(--px) * 16);
+  }
+
+  .cee-interval-standing > li {
+    gap: calc(var(--px) * 8);
+    padding-block: calc(var(--px) * 6);
+  }
+
+  .cee-interval-rest {
+    padding-block-start: calc(var(--px) * 6);
+  }
+
+  .cee-interval-foretell {
+    padding-block-start: calc(var(--px) * 12);
+  }
+
+  .cee-interval-figure {
+    font-size: calc(var(--px) * 32);
+  }
+
+  .cee-interval-figure[data-size="clock"] {
+    font-size: calc(var(--px) * 64);
+  }
+
+  .cee-interval-figure[data-size="long"] {
+    font-size: calc(var(--px) * 46);
+  }
+
+  .cee-interval-table {
+    --row: 42;
+    --name: 18;
+    --name-min: 14;
+    --name-room: 280;
+    --mark: 22;
+
+    margin-block-start: calc(var(--px) * 8);
+    border-block-start-width: max(1px, var(--px) * 2);
+  }
+
+  .cee-interval-table[data-density="duel"] {
+    --row: 54;
+    --name: 22;
+    --name-min: 15;
+    --name-room: 260;
+    --mark: 32;
+  }
+
+  .cee-interval-table[data-density="dense"] {
+    --row: 30;
+    --name: 15;
+    --name-min: 13;
+    --name-room: 290;
+    --mark: 16;
+  }
+
+  .cee-interval-row {
+    gap: calc(var(--px) * 10);
   }
 }

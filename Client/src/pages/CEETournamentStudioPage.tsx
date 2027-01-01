@@ -1,11 +1,18 @@
 import { useScreenIdle } from "@/hooks/UseCEETournamentScreenIdle";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useParams, useSearchParams } from "react-router";
-import { X } from "lucide-react";
-import type { CEETournamentView, CEETournamentSelfView } from "@bakagame/shared";
+import { MonitorPlay, X } from "lucide-react";
+import { Group as SelectGroup } from "@radix-ui/react-select";
+import type {
+  CEETournamentDrawView,
+  CEETournamentSelfView,
+  CEETournamentView,
+} from "@bakagame/shared";
 import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
 import { CEETournamentDrawScreen } from "@/components/cee/tournament/broadcast/CEETournamentDrawScreen";
 import { CEETournamentIntervalScreen } from "@/components/cee/tournament/broadcast/CEETournamentIntervalScreen";
+import { CEETournamentLiveDot } from "@/components/cee/tournament/CEETournamentMatchCard";
 import { CEETournamentSync } from "@/components/cee/tournament/CEETournamentSync";
 import { CEETournamentStaleNotice } from "@/components/cee/tournament/CEETournamentStaleNotice";
 import {
@@ -14,12 +21,27 @@ import {
 } from "@/components/cee/tournament/UseCEETournamentSync";
 import { Seo } from "@/components/common/Seo";
 import { Button } from "@/components/ui/Button";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/Select";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { CEETournamentWriteContext, useCEETournamentAction } from "@/hooks/UseCEETournamentAction";
 import { serverNow } from "@/stores/UseServerClock";
 import { ownEntrantIds } from "@/lib/tournament/Entrants";
 import { ownMatches } from "@/lib/tournament/OwnMatches";
-import { drawTitle, tournamentPath, tournamentStudioPath } from "@/lib/tournament/Labels";
+import {
+  drawTitle,
+  TOURNAMENT_MATCH_STATUS_TEXT,
+  tournamentPath,
+  tournamentStudioPath,
+} from "@/lib/tournament/Labels";
+import { locateMatch } from "@/lib/tournament/Locate";
 import { hasPlayerView } from "@/lib/tournament/Live";
 import {
   parseDirectorGuessView,
@@ -28,6 +50,7 @@ import {
 } from "@/lib/tournament/CompactGuesses";
 import { CEETournamentMatchFeed } from "./CEETournamentScreenPage";
 import "@/components/cee/tournament/CEETournamentLive.css";
+import "./CEETournamentStudioPage.css";
 
 type Source = { view: CEETournamentView; self: CEETournamentSelfView | null };
 
@@ -44,17 +67,146 @@ function broadcastSources({ view, self }: Source) {
     )
     .filter(({ draw }) => draw.reveal !== "instant")
     .sort((a, b) => (a.draw.at ?? 0) - (b.draw.at ?? 0));
-  return { matches, draws };
+  return { view, matches, draws };
+}
+
+const DRAW_STATUS_TEXT: Record<CEETournamentDrawView["status"], string> = {
+  scheduled: "待抽签",
+  drawing: "正在抽签",
+  done: "抽签完成",
+};
+const INTERVAL_LABEL = "场间画面";
+
+/** 一个能播的画面：叫什么，走到哪了。 */
+interface SourceOption {
+  value: string;
+  label: string;
+  status: string;
+  /** 此刻正在进行。 */
+  live: boolean;
+}
+function sourceGroups({ view, matches, draws }: ReturnType<typeof broadcastSources>) {
+  const groups: { label: string; options: SourceOption[] }[] = [
+    {
+      label: "抽签",
+      options: draws.map(({ stage, draw, key }) => {
+        const title = drawTitle(draw.round, stage);
+        return {
+          value: key,
+          label: stage.name === title ? title : `${stage.name} · ${title}`,
+          status: DRAW_STATUS_TEXT[draw.status],
+          live: draw.status === "drawing",
+        };
+      }),
+    },
+    {
+      label: "对局",
+      options: matches.map(({ id, title, nodeId, status }) => ({
+        value: "match/" + id,
+        label: locateMatch(view, { nodeId, matchId: id })?.full ?? title,
+        status: TOURNAMENT_MATCH_STATUS_TEXT[status],
+        live: status === "live",
+      })),
+    },
+  ];
+  return groups.filter(({ options }) => options.length > 0);
+}
+
+/** 选哪一路画面。自动跟随时把此刻跟到的那一路写在后面，不用展开就知道在播什么。 */
+function SourceSelect({
+  value,
+  current,
+  groups,
+  onValueChange,
+  onOpenChange,
+}: {
+  value: string;
+  /** 正在播的是哪一路。 */
+  current: string;
+  groups: ReturnType<typeof sourceGroups>;
+  onValueChange: (next: string) => void;
+  onOpenChange: (open: boolean) => void;
+}) {
+  // 鼠标选完时 Radix 主动归还的焦点也可能命中 :focus-visible，让控件一直留在直播里。
+  const pointerChoice = useRef(false);
+  const markPointer = () => {
+    pointerChoice.current = true;
+  };
+  return (
+    <Select value={value} onValueChange={onValueChange} onOpenChange={onOpenChange}>
+      <SelectTrigger aria-label="播出画面" className="cee-studio-source">
+        <MonitorPlay aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <SelectValue>
+          {value === "auto" ? (
+            <>
+              自动跟随<span className="text-muted-foreground"> · {current}</span>
+            </>
+          ) : (
+            current
+          )}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent
+        side="top"
+        align="start"
+        className="cee-studio-menu font-ui"
+        onPointerDownCapture={markPointer}
+        onPointerDownOutside={markPointer}
+        onKeyDownCapture={() => {
+          pointerChoice.current = false;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (pointerChoice.current) event.preventDefault();
+          pointerChoice.current = false;
+        }}
+      >
+        <SelectItem value="auto">自动跟随</SelectItem>
+        <SelectItem value="interval">{INTERVAL_LABEL}</SelectItem>
+        {groups.map(({ label, options }) => (
+          <SelectGroup key={label}>
+            <SelectLabel>{label}</SelectLabel>
+            {options.map((option) => (
+              <SelectItem
+                key={option.value}
+                value={option.value}
+                hint={
+                  option.live ? (
+                    <span className="flex items-center gap-1.5 text-primary">
+                      <CEETournamentLiveDot />
+                      {option.status}
+                    </span>
+                  ) : (
+                    option.status
+                  )
+                }
+              >
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** 键盘用完按 Esc 离开导播台，画面里随即不留控件。下拉开着时，这一下先用来收起下拉。 */
+function leaveOnEscape(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  if (event.target instanceof HTMLElement) event.target.blur();
 }
 
 function LiveFeed({
   tournamentId,
   matchId,
   mode,
+  duty,
 }: {
   tournamentId: string;
   matchId: string;
   mode: DirectorGuessView;
+  /** 导播台上留给「以导播身份转播」的位置。 */
+  duty: HTMLElement | null;
 }) {
   const {
     view: match,
@@ -67,16 +219,22 @@ function LiveFeed({
   const { run, busy } = useCEETournamentAction();
   if (!match)
     return (
-      <CEETournamentSync
-        error={error}
-        gone={gone}
-        goneText="该场对局已撤下"
-        connectingText="正在同步本场比赛"
-        onRetry={retry}
-      />
+      <div className="cee-studio-note">
+        <CEETournamentSync
+          error={error}
+          gone={gone}
+          goneText="该场对局已撤下"
+          connectingText="正在同步本场比赛"
+          onRetry={retry}
+        />
+      </div>
     );
   if (hasPlayerView(match) && !match.result)
-    return <p className="m-auto">本场选手不能转播自己的作答。</p>;
+    return (
+      <p className="cee-studio-note text-center text-sm text-muted-foreground">
+        本场选手不能转播自己的作答。
+      </p>
+    );
   return (
     <CEEDataSourceContext.Provider value={tournamentCEEDataSource}>
       <div className="flex h-full min-h-0 flex-col gap-4 px-8 py-6">
@@ -90,32 +248,35 @@ function LiveFeed({
           <CEETournamentStaleNotice stale={!live} failure={error} onRetry={retry} />
         </header>
         <CEETournamentMatchFeed match={match} loss={loss} viewMode={mode} />
-        {match.staffRole === "standby" && (
-          <div className="cee-studio-role">
-            <Button
-              size="sm"
-              disabled={!live || busy}
-              onClick={() => void run("cee.tournament.matchRole", { matchId, role: "director" })}
-            >
-              以导播身份转播
-            </Button>
-          </div>
-        )}
+        {match.staffRole === "standby" && !match.result && duty
+          ? createPortal(
+              <Button
+                disabled={!live || busy}
+                onClick={() => void run("cee.tournament.matchRole", { matchId, role: "director" })}
+              >
+                以导播身份转播
+              </Button>,
+              duty
+            )
+          : null}
       </div>
     </CEEDataSourceContext.Provider>
   );
 }
 
-function Studio({ view, self }: Source) {
+function Studio({ view, self, notice }: Source & { notice: ReactNode }) {
   const [params, setParams] = useSearchParams();
   const navigate = usePageNavigate();
   const idle = useScreenIdle();
+  const [choosing, setChoosing] = useState(false);
+  const [duty, setDuty] = useState<HTMLDivElement | null>(null);
   const [now, setNow] = useState(serverNow);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(serverNow()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const { matches, draws } = broadcastSources({ view, self });
+  const sources = useMemo(() => broadcastSources({ view, self }), [view, self]);
+  const { matches, draws } = sources;
   const source = params.get("source") ?? "auto";
   const mode = parseDirectorGuessView(params.get("view") ?? "team");
   const patch = (key: string, value: string) =>
@@ -139,63 +300,58 @@ function Studio({ view, self }: Source) {
     : draws.find((d) => d.key === source);
   const valid = automatic || source === "interval" || !!drawing || !!match;
   const exit = () => void navigate(tournamentPath(view.id, "watch"));
+  const groups = useMemo(() => sourceGroups(sources), [sources]);
+  const playing = match ? "match/" + match.id : drawing?.key;
+  const current =
+    groups.flatMap(({ options }) => options).find(({ value }) => value === playing)?.label ??
+    INTERVAL_LABEL;
+  // 下拉挂在导播台外面，展开时焦点不在台上；正挑着画面就不收。
+  const resting = (idle && !choosing) || undefined;
   return (
     <div
-      className="cee-screen relative h-full min-h-0 overflow-hidden bg-background"
-      data-idle={idle || undefined}
+      className="cee-screen cee-studio relative h-full min-h-0 overflow-hidden"
+      data-idle={resting}
     >
-      <nav
-        aria-label="导播切换"
-        className="cee-screen-controls max-w-[calc(100%-2rem)] flex-wrap font-ui"
-        data-idle={idle || undefined}
-      >
-        <select
-          className="max-w-[min(22rem,65vw)] rounded-md bg-panel px-3 py-2 text-sm"
-          aria-label="播出画面"
-          value={valid ? source : "interval"}
-          onChange={(e) => {
-            void patch("source", e.target.value);
-            e.target.blur();
-          }}
+      {/* 排在画面前面：从地址栏按一下 Tab 就到导播台，不用先走完画面里的内容。 */}
+      <div className="cee-studio-deck font-ui">
+        {notice ? <div className="cee-studio-notice floating-surface">{notice}</div> : null}
+        <nav
+          aria-label="导播切换"
+          className="cee-studio-dock floating-surface shadow-md"
+          data-idle={resting}
+          onKeyDown={leaveOnEscape}
         >
-          <option value="auto">自动跟随</option>
-          <option value="interval">场间画面</option>
-          {draws.map(({ stage, draw, key }) => (
-            <option value={key} key={key}>
-              {stage.name} · {drawTitle(draw.round, stage)}
-            </option>
-          ))}
-          {matches.map((m, i) => (
-            <option value={"match/" + m.id} key={m.id}>
-              第 {i + 1} 场 · {m.title}
-            </option>
-          ))}
-        </select>
-        {match && (
-          <select
-            aria-label="猜测视角"
-            className="rounded-md bg-panel px-3 py-2 text-sm"
-            value={mode}
-            onChange={(e) => {
-              void patch("view", e.target.value);
-              e.target.blur();
-            }}
-          >
-            {DIRECTOR_GUESS_VIEW_OPTIONS.map((o) => (
-              <option value={o.value} key={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        )}
-        <Button variant="ghost" size="sm" onClick={exit}>
-          <X aria-hidden="true" />
-          退出
-        </Button>
-      </nav>
+          <SourceSelect
+            value={valid ? source : "interval"}
+            current={current}
+            groups={groups}
+            onValueChange={(next) => void patch("source", next)}
+            onOpenChange={setChoosing}
+          />
+          {match && (
+            <SegmentedControl
+              aria-label="猜测视角"
+              value={mode}
+              options={DIRECTOR_GUESS_VIEW_OPTIONS}
+              onValueChange={(next) => void patch("view", next)}
+            />
+          )}
+          <div ref={setDuty} className="cee-studio-duty" />
+          <Button variant="ghost" className="cee-studio-exit" onClick={exit}>
+            <X aria-hidden="true" />
+            退出
+          </Button>
+        </nav>
+      </div>
       {match ? (
         <CEETournamentWriteContext.Provider value={{ tournamentId: view.id, matchId: match.id }}>
-          <LiveFeed key={match.id} tournamentId={view.id} matchId={match.id} mode={mode} />
+          <LiveFeed
+            key={match.id}
+            tournamentId={view.id}
+            matchId={match.id}
+            mode={mode}
+            duty={duty}
+          />
         </CEETournamentWriteContext.Provider>
       ) : drawing ? (
         <CEETournamentDrawScreen
@@ -224,20 +380,22 @@ export default function CEETournamentStudioPage() {
         indexable={false}
       />
       {view ? (
-        <Studio key={view.id} view={view} self={self} />
-      ) : (
-        <CEETournamentSync
-          error={error}
-          gone={gone}
-          goneText="这届赛事暂时无法观看"
-          connectingText="正在同步赛事"
-          back={{ label: "返回赛事", to: tournamentPath(tournamentId) }}
-          onRetry={retry}
+        <Studio
+          key={view.id}
+          view={view}
+          self={self}
+          notice={live ? null : <CEETournamentStaleNotice stale failure={error} onRetry={retry} />}
         />
-      )}
-      {view && !live && (
-        <div className="absolute bottom-3 left-4">
-          <CEETournamentStaleNotice stale failure={error} onRetry={retry} />
+      ) : (
+        <div className="cee-studio-note">
+          <CEETournamentSync
+            error={error}
+            gone={gone}
+            goneText="这届赛事暂时无法观看"
+            connectingText="正在同步赛事"
+            back={{ label: "返回赛事", to: tournamentPath(tournamentId) }}
+            onRetry={retry}
+          />
         </div>
       )}
     </main>

@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { CEETournamentMatchEntry, CEETournamentView } from "@bakagame/shared";
 import { tournamentScene } from "@/stories/fixtures/CEETournament";
+import { tournamentEntrants } from "@/lib/tournament/Entrants";
 import { CEETournamentIntervalScreen } from "./CEETournamentIntervalScreen";
 
 const now = Date.UTC(2027, 0, 1, 12);
@@ -73,6 +74,62 @@ describe("场间转播", () => {
     );
     expect(screen.getByText("直播中")).toBeInTheDocument();
     expect(screen.queryByText("等待开赛")).toBeNull();
+  });
+
+  it("场间展示更早的预排，不假定对手，过期后改播接下来的正式对局", () => {
+    const stage = base.stages.find(({ nodes }) => nodes.length > 0)!;
+    const plan = {
+      id: "planned",
+      title: "待定半决赛",
+      startAt: now + 10_000,
+      endAt: now + 60_000,
+      crew: null,
+      draft: null,
+    };
+    const node = { ...stage.nodes[0]!, status: "pending" as const, matchId: null, plan };
+    const view = {
+      ...base,
+      stages: [{ ...stage, nodes: [node], draws: [] }],
+      matches: [{ ...waiting, nodeId: null }],
+    };
+    const { rerender } = render(<CEETournamentIntervalScreen view={view} now={now} />);
+    expect(screen.getByText(/参赛方待定/)).toBeInTheDocument();
+    expect(screen.getByText(/待定半决赛/)).toBeInTheDocument();
+    expect(screen.getByText("00:10")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(<CEETournamentIntervalScreen view={view} now={plan.endAt} />);
+    expect(screen.queryByText(/待定半决赛/)).toBeNull();
+    expect(screen.getByText(/下一轮决赛/)).toBeInTheDocument();
+  });
+
+  it("两方各写各的名字，开赛后比分跟在自己的名字旁边", () => {
+    const entrants = tournamentEntrants(base);
+    const names = [left!, right!].map((id) => entrants.get(id)!.name);
+    const { rerender } = render(
+      <CEETournamentIntervalScreen view={{ ...base, matches: [waiting] }} now={now} />
+    );
+    const preview = within(screen.getByRole("region", { name: "转播预告" }));
+    for (const name of names) expect(preview.getByText(name)).toBeInTheDocument();
+    const live: CEETournamentMatchEntry = {
+      ...waiting,
+      status: "live",
+      begun: true,
+      live: {
+        question: 2,
+        game: 1,
+        betweenGames: false,
+        wins: [0, 0],
+        scores: [7, 3],
+        ranks: [1, 2],
+        extra: null,
+      },
+    };
+    rerender(
+      <CEETournamentIntervalScreen view={{ ...base, matches: [live] }} now={waiting.startAt} />
+    );
+    expect(preview.getByText(names[0]!).closest("p")).toHaveTextContent(`${names[0]}7`);
+    expect(preview.getByText(names[1]!).closest("p")).toHaveTextContent(`${names[1]}3`);
+    expect(preview.getByText("第 2 题")).toBeInTheDocument();
   });
 
   it("直播抽签优先于更晚的对局，开始后显示公开进度", () => {

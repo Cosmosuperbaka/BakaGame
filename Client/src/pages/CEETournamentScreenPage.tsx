@@ -92,6 +92,17 @@ function Controls({
           onValueChange={onViewModeChange}
         />
       ) : null}
+      {match?.staffRole === "standby" && !match.result ? (
+        <Button
+          size="sm"
+          disabled={!live || busy}
+          onClick={() =>
+            void run("cee.tournament.matchRole", { matchId: match.id, role: "director" })
+          }
+        >
+          以导播身份转播
+        </Button>
+      ) : null}
       {able ? (
         <label className="flex cursor-pointer items-center gap-2 px-2 text-sm">
           <Switch checked={xray} disabled={!canToggle} onCheckedChange={toggle} />X 光（按 X 键）

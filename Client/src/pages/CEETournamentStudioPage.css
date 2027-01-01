@@ -1,0 +1,186 @@
+/* 全局导播页：一整屏的画面，加一条用完就收起的导播台。三种画面各自的排版在它们自己的样式表里。 */
+
+/* 三种画面共用一张底，切换时只换上面的内容。 */
+.cee-studio {
+  background: var(--background) var(--paper-grain) 0 0 / 160px 160px;
+}
+
+/*
+ * 画面的根字号随窗口缩放，手机上只剩几个像素。导播台是给人点的，字号与间距收在一个范围里；
+ * 下拉菜单挂在 body 下，取不到导播台的变量，一并写在这里。
+ */
+.cee-studio-deck,
+.cee-studio-menu,
+.cee-studio-note {
+  --studio-rem: clamp(17px, 1rem, 22px);
+  --spacing: calc(var(--studio-rem) / 4);
+  --text-xs: round(var(--studio-rem) * 0.75, var(--device-pixel));
+  --text-sm: round(var(--studio-rem) * 0.875, var(--device-pixel));
+}
+
+/* 两方对战时，比分板正中已有题号。只在剩下的高度里放大时间和次数，给下方的导播台留位。 */
+.cee-studio:has(.cee-progress > p) .cee-standby-number {
+  display: none;
+}
+
+.cee-studio:has(.cee-duel) .cee-screen-guesses:has(.cee-standby) {
+  container-type: size;
+}
+
+.cee-studio:has(.cee-duel) .cee-standby {
+  gap: min(1rem, 4cqh);
+  padding-block-end: min(3.5rem, 24cqh);
+  font-size: min(1.6rem, 8cqh);
+}
+
+.cee-studio:has(.cee-duel) .cee-standby-sides {
+  --cee-standby-time: min(5.5rem, 22cqh);
+}
+
+/* 竖屏对决的队名和比分本就分行，留出可读的字号。 */
+@media (width < 40rem) and (orientation: portrait) {
+  html:has(.cee-studio .cee-duel) {
+    font-size: min(2.5vw, 1.6vh);
+  }
+}
+
+/* ---------- 导播台：停在画面底边正中，让开书眉的标题与右上角的赛况；断线说明在它左边，不随它收起 ---------- */
+.cee-studio-deck {
+  position: absolute;
+  inset-inline: 1.25rem;
+  inset-block-end: max(0.85rem, env(safe-area-inset-bottom));
+  z-index: var(--z-index-sticky);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: calc(var(--spacing) * 3);
+  pointer-events: none;
+}
+
+.cee-studio-deck > * {
+  pointer-events: auto;
+}
+
+.cee-studio-notice {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+}
+
+/* 连着线、正在重新打开时没有话要说，不留一个空框。 */
+.cee-studio-notice:empty {
+  display: none;
+}
+
+.cee-studio-dock {
+  grid-column: 2;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 1.5);
+  transition:
+    opacity var(--motion-duration-base) var(--motion-ease-out),
+    translate var(--motion-spring-swift-duration) var(--motion-spring-swift);
+}
+
+/*
+ * 鼠标停下就收回底边，收起时点不中。只有键盘焦点能留住它：鼠标选完画面后焦点也会回到下拉框，
+ * 那时不该一直留在画面里。
+ */
+.cee-studio-dock[data-idle]:not(:has(:focus-visible)) {
+  opacity: 0;
+  translate: 0 calc(var(--spacing) * 2);
+  pointer-events: none;
+}
+
+.cee-studio[data-idle]:not(:has(.cee-studio-dock :focus-visible)) {
+  cursor: none;
+}
+
+/* 宽度固定：自动跟随换了画面、字数变了，旁边的按钮不跟着挪。 */
+.cee-studio-source {
+  flex: 0 1 calc(var(--studio-rem) * 19);
+  min-inline-size: 0;
+}
+
+/* 平时不画框，悬停时铺底，键盘聚焦与展开时用回输入框的描边。 */
+.cee-studio-source:not(:focus-visible, [data-state="open"]) {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.cee-studio-source:hover:not(:focus-visible, [data-state="open"]) {
+  background-color: var(--accent);
+}
+
+.cee-studio-source > span {
+  flex: 1;
+  text-align: start;
+}
+
+/* 只有待命的导播在看对局时才有接手的按钮，其余时候这一格不占间距。 */
+.cee-studio-duty:empty {
+  display: none;
+}
+
+.cee-studio-menu {
+  max-inline-size: min(calc(var(--studio-rem) * 28), 100vw - 24px);
+  max-block-size: min(calc(var(--studio-rem) * 26), var(--radix-select-content-available-height));
+}
+
+/* ---------- 还没有画面可放：同步中、对局撤下、选手不能转播自己 ---------- */
+.cee-studio-note {
+  block-size: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--studio-rem) * 28));
+  place-content: center;
+  padding: calc(var(--spacing) * 4);
+}
+
+/* 窄屏排成几行：画面与退出同一行，视角、接手各占一行，拇指点得准。 */
+@media (width < 48rem) {
+  .cee-studio-deck,
+  .cee-studio-menu {
+    /* 圆角以 rem 计，跟着根字号会缩成直角。 */
+    --radius: 6px;
+  }
+
+  .cee-studio-deck {
+    inset-inline: 12px;
+    inset-block-end: max(12px, env(safe-area-inset-bottom));
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cee-studio-dock {
+    grid-column: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .cee-studio-source {
+    grid-area: 1 / 1;
+  }
+
+  .cee-studio-exit {
+    grid-area: 1 / 2;
+  }
+
+  .cee-studio-dock > :is([role="radiogroup"], .cee-studio-duty) {
+    grid-column: 1 / -1;
+    inline-size: 100%;
+  }
+
+  .cee-studio-duty > button {
+    inline-size: 100%;
+  }
+
+  /* 导播台弹出时只盖住页脚，不压住上一场最后一名的成绩，也不让战报上下跳动。 */
+  .cee-studio .cee-interval-foot {
+    min-block-size: calc(40px + max(12px, env(safe-area-inset-bottom)));
+    align-items: center;
+  }
+}
