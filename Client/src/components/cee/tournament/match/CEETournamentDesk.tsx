@@ -2,6 +2,7 @@ import { ScanEye } from "lucide-react";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { CollapsibleRegion } from "@/components/ui/Collapsible";
 import type { DirectorGuessView } from "@/lib/tournament/CompactGuesses";
+import { CEETournamentRefereeAnswer } from "./CEETournamentAnswer";
 import { CEETournamentDirectorDesk } from "./CEETournamentDirectorDesk";
 import { CEETournamentMotionCard } from "./CEETournamentMotionCard";
 import { CEETournamentRefereeDesk } from "./CEETournamentRefereeDesk";
@@ -48,6 +49,7 @@ export function CEETournamentDesk({
       {judging || directing ? (
         <div className="overflow-hidden rounded-md border bg-panel">
           <XrayState on={match.xray && !result} />
+          {judging ? <CEETournamentRefereeAnswer match={match} /> : null}
           <CollapsibleRegion open={judging}>
             <CEETournamentRefereeDesk match={match} />
           </CollapsibleRegion>

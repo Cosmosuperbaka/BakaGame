@@ -46,6 +46,21 @@ describe("锦标赛回放", () => {
       }
   });
 
+  it("回放的每一帧都丢弃裁判核题资料，揭晓只用公开答案", () => {
+    const first = arranged(duel)[0]!;
+    const question = first.log.question;
+    const refereeAnswer = { ...question.answer!, nameCn: "仅供裁判核题的资料" };
+    const chapter = { ...first, log: { ...first.log, question: { ...question, refereeAnswer } } };
+    for (const step of [1, lastStep(first)]) {
+      for (const revealed of [false, true]) {
+        const frame = tournamentReplayFrame(duel.log, chapter, step, revealed);
+        expect(JSON.stringify(frame)).not.toContain(refereeAnswer.nameCn);
+        expect(frame.question).not.toHaveProperty("refereeAnswer");
+        expect(frame.question!.answer).toEqual(revealed || step > 1 ? question.answer : null);
+      }
+    }
+  });
+
   it("作答一条条长出来，次数跟着走，走到最后与打完时一致", () => {
     for (const question of arranged(duel)) {
       const frames = question.steps.map((_, index) =>

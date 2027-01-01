@@ -126,7 +126,13 @@ export function tournamentReplayFrame(
   step: number,
   revealed: boolean
 ): CEETournamentMatchView {
-  const { question, before, after, steps } = log;
+  // 回放帧只能从公开答案揭晓，避免展开原始题目时带入裁判核题数据。
+  const {
+    question: { refereeAnswer: _privateAnswer, ...question },
+    before,
+    after,
+    steps,
+  } = log;
   const over = step >= steps.length + 2;
   const { endedAt } = questions.find(({ number }) => number === log.number)!;
   /** 裁判记录跟着放映走：还没放到的不提前写出来。 */

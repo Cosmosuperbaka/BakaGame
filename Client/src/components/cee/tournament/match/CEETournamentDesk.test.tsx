@@ -201,7 +201,44 @@ it("自己提的可以撤回，不能替别人表态", async () => {
   expect(sent()).toEqual([["cee.tournament.motionWithdraw", { motionId: match.motion!.id }]]);
 });
 
-it("没执裁的管理员能换裁判，不能开题", () => {
+it("兼任导播的裁判能私下核题，切为仅导播立即移除，监看与执裁状态由服务端决定", () => {
+  const scene = matchScene("referee");
+  const answer = { ...matchScene("xray").question!.answer!, nameCn: "仅供裁判核对的角色" };
+  const match: CEETournamentMatchView = {
+    ...scene,
+    duties: ["admin", "referee", "director"],
+    refereeStandby: true,
+    xray: false,
+    question: { ...scene.question!, phase: "guessing", answer: null, refereeAnswer: answer },
+  };
+  const panel = (state: CEETournamentMatchView, directorOnly = false) => (
+    <MemoryRouter>
+      <CEETournamentDesk match={state} directorOnly={directorOnly} />
+    </MemoryRouter>
+  );
+  const { rerender } = render(panel(match));
+  const privateAnswer = screen.getByRole("region", { name: "裁判核题" });
+  expect(privateAnswer).toHaveTextContent("仅裁判可见");
+  expect(privateAnswer).toHaveTextContent(answer.nameCn);
+  expect(screen.getByText(/监看时无需表态/)).toBeInTheDocument();
+  rerender(panel({ ...match, refereeStandby: false }));
+  expect(screen.getByText(/你已参与合议/)).toBeInTheDocument();
+  rerender(panel(match, true));
+  expect(screen.queryByText(answer.nameCn)).toBeNull();
+  for (const patch of [
+    { duties: ["director"] },
+    { duties: ["admin"] },
+    { seatId: match.seats[0]!.id },
+    { xray: true },
+    { question: { ...match.question!, phase: "settled" } },
+  ] satisfies Partial<CEETournamentMatchView>[]) {
+    rerender(panel({ ...match, ...patch }));
+    expect(screen.queryByText(answer.nameCn)).toBeNull();
+  }
+  expect(sent()).toEqual([]);
+});
+
+it("本场另行指定裁判时未获指派的管理员能换裁判，不能开题", () => {
   render(desk(ready({ duties: ["admin"] })));
   expect(screen.getByRole("button", { name: "换裁判与导播" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^开始第/ })).toBeNull();

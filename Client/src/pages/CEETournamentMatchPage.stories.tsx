@@ -129,7 +129,26 @@ export const 混战还没开打: Story = playing("brawl", (match) => ({
   },
 }));
 export const 裁判主持混战: Story = playing("brawlReferee");
-export const 裁判答题中: Story = playing("referee");
+export const 裁判答题中: Story = playing("referee", (match) => ({
+  ...match,
+  xray: false,
+  question: {
+    ...match.question!,
+    answer: null,
+    refereeAnswer: matchScene("xray").question!.answer!,
+  },
+}));
+export const 管理员监看中: Story = playing("referee", (match) => ({
+  ...match,
+  duties: ["admin", "referee", "director"],
+  refereeStandby: true,
+  xray: false,
+  question: {
+    ...match.question!,
+    answer: null,
+    refereeAnswer: matchScene("xray").question!.answer!,
+  },
+}));
 export const 裁判暂停中: Story = playing("pausedReferee");
 /** 这一场由裁判出题：开下一题之前要先选好角色。 */
 export const 裁判选角色出题: Story = playing("picking");

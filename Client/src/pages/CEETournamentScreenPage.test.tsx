@@ -63,6 +63,24 @@ function open(
 }
 const xray = () => send.mock.calls.filter(([type]) => type === "cee.tournament.xray");
 
+it("裁判兼任导播时，投屏不渲染操作台的私有答案", () => {
+  const answer = { ...matchScene("xray").question!.answer!, nameCn: "裁判核题专用角色" };
+  open("referee", {
+    state: (scene) => {
+      const match = scene(Date.now());
+      return watched({
+        ...match,
+        duties: ["referee", "director"],
+        xray: false,
+        question: { ...match.question!, phase: "guessing", answer: null, refereeAnswer: answer },
+      });
+    },
+  });
+  expect(screen.getByRole("region", { name: "比分" })).toBeInTheDocument();
+  expect(document.body.innerHTML).not.toContain(answer.nameCn);
+  expect(screen.queryByRole("region", { name: "裁判核题" })).toBeNull();
+});
+
 it("选手直达投屏地址时不渲染自己的反馈，直接回到对局", async () => {
   open("player");
   expect(screen.queryByRole("table")).toBeNull();

@@ -104,7 +104,29 @@ export function CEETournamentAnswerStrip({
   );
 }
 
-/** 答题中只有开着 X 光才有答案，本题结束后亮出整张答案卡。 */
+/** 裁判核题只放在操作台，不能沿用公开答案或随退场动效留在画面上。 */
+export function CEETournamentRefereeAnswer({ match }: { match: CEETournamentMatchView }) {
+  const { question, seatId, duties, xray } = match;
+  if (
+    seatId !== null ||
+    !duties.includes("referee") ||
+    xray ||
+    question?.phase !== "guessing" ||
+    !question.refereeAnswer
+  )
+    return null;
+  return (
+    <section aria-label="裁判核题" className={cn(STRIP, "border-b")}>
+      <StripBody
+        answer={question.refereeAnswer}
+        label={`第 ${question.number} 题答案 · 仅裁判可见`}
+        screen={false}
+      />
+    </section>
+  );
+}
+
+/** 公开答案只认服务端的公开字段。裁判兼任导播时也不能把核题内容送上投屏。 */
 export function CEETournamentAnswer({ match }: { match: CEETournamentMatchView }) {
   const { question, duties } = match;
   const answer = question?.answer ?? null;
