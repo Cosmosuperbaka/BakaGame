@@ -40,10 +40,12 @@ test("准备与结算全场可见，答题队聊只给当时的队友和本场�
   arena.answers = [101];
   await owner.start();
   expect(a.match!.chat.channel).toBe("team");
-  for (const client of [manager, publicView, web]) expect(client.match!.chat.channel).toBeNull();
+  expect(manager.match!.chat.channel).toBe("all");
+  for (const client of [publicView, web]) expect(client.match!.chat.channel).toBeNull();
   await chat(a, "只有同队应知", "team");
   await director.send("cee.tournament.xray", { on: true });
-  for (const client of [a, mate, owner, director]) expect(texts(client)).toContain("只有同队应知");
+  for (const client of [a, mate, owner, director, manager])
+    expect(texts(client)).toContain("只有同队应知");
   await chat(director, "导播就位", "all");
   await chat(owner, "请继续", "all");
   expect(director.match!.chat.messages.map((item) => item.mine)).toEqual([
@@ -63,7 +65,7 @@ test("准备与结算全场可见，答题队聊只给当时的队友和本场�
   await chat(b, "这题真难", "all");
   const late = arena.web("后来的人");
   await late.enter(cup, matchId);
-  for (const who of [b, late, web, manager, publicView]) {
+  for (const who of [b, late, web, publicView]) {
     expect(who.frames.join("")).not.toContain("只有同队应知");
     expect(texts(who)).toContain("这题真难");
   }

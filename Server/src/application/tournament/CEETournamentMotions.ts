@@ -33,11 +33,11 @@ const isOpen = (motion: CEETournamentMotion | null): motion is CEETournamentMoti
 
 /** 裁决由谁作出，写进记录：提出的人在前，其余是同意的。 */
 const signersOf = (
-  { record }: CEETournamentRuntime,
+  { roster }: CEETournamentScene,
   { authorId, approved }: Pick<CEETournamentMotion, "authorId" | "approved">
 ): string[] =>
   [authorId, ...approved].flatMap(
-    (id) => record.members.find((member) => member.id === id)?.label ?? []
+    (id) => roster.members.find((member) => member.id === id)?.label ?? []
   );
 
 /** 还要等谁表态：在场裁判里除去发起人与已经同意的。后到场的也要问。 */
@@ -58,14 +58,17 @@ export class CEETournamentMotions {
     runtime: CEETournamentRuntime,
     matchId: string,
     authorId: string,
-    ruling: CEETournamentRuling
+    ruling: CEETournamentRuling,
+    officiate: () => void
   ): Promise<boolean> {
     let scene = ceeTournamentSceneOf(this.ctx, runtime, matchId);
     requireNoMotion(scene);
     this.matches.requireRuling(scene, ruling);
+    // 通过裁决校验就已开始执裁。查题期间另一位裁判提出的裁决也要等他表态。
+    officiate();
     if (ceeTournamentPresentReferees(scene).every(({ id }) => id === authorId)) {
       scene.state.motion = null;
-      const by = signersOf(runtime, { authorId, approved: new Set() });
+      const by = signersOf(scene, { authorId, approved: new Set() });
       await this.matches.rule(runtime, matchId, ruling, by, authorId);
       return false;
     }
@@ -145,7 +148,7 @@ export class CEETournamentMotions {
         runtime,
         matchId,
         motion.ruling,
-        signersOf(runtime, motion),
+        signersOf(ceeTournamentSceneOf(this.ctx, runtime, matchId), motion),
         motion.authorId
       );
     } catch (error) {
@@ -159,10 +162,10 @@ export class CEETournamentMotions {
 
   /** 局面一变就重新核对：动作不再成立、或提出的人已经不是这一场的裁判，就此作废。 */
   refresh(scene: CEETournamentScene): void {
-    const { record, match, state, now } = scene;
+    const { roster, match, state, now } = scene;
     const { motion } = state;
     if (!isOpen(motion)) return;
-    const eligible = ceeTournamentCrewOf(record, match, "referee");
+    const eligible = ceeTournamentCrewOf(roster, match, "referee");
     if (eligible.some(({ id }) => id === motion.authorId) && this.holds(scene, motion)) return;
     state.motion = { ...motion, ended: { reason: "obsolete", by: null, at: now } };
   }
@@ -178,7 +181,12 @@ export class CEETournamentMotions {
   }
 
   due(runtime: CEETournamentRuntime, scene: CEETournamentScene): CEETournamentDue[] {
-    const { match, state, online, now } = scene;
+    const {
+      match,
+      state,
+      refereeAttendance: { present, away },
+      now,
+    } = scene;
     const { motion } = state;
     if (!motion) return [];
     if (motion.ended) {
@@ -193,9 +201,9 @@ export class CEETournamentMotions {
     const pending = ceeTournamentMotionPending(scene, motion);
     // 刚断开的裁判过了宽限就不再等他。
     for (const { id } of pending)
-      if (!online.has(id))
+      if (!present.has(id))
         due.push({
-          at: state.missing.get(id)! + CEE_TOURNAMENT_GRACE_MS,
+          at: away.get(id)! + CEE_TOURNAMENT_GRACE_MS,
           run: () => this.ctx.changed(runtime, match.id),
         });
     // 要等的人都走了，剩下的都同意过，就算通过；一个裁判都不剩时先放着，等人回来或过时。

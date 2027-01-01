@@ -223,6 +223,8 @@ export interface CEETournamentMatchEntry {
   status: "waiting" | "live" | "done" | "expired";
   /** 开过题。没开过的还能修改或删除安排，过了结束时刻、或已经直接裁定了胜者也一样能删。 */
   begun: boolean;
+  /** 已开赛且实际规则与当前配置不同时，供详情与复制还原开赛时的规则。 */
+  frozenRules?: CEETournamentMatchRules;
   live: CEETournamentLiveScore | null;
   result: CEETournamentMatchResult | null;
   /** 这一场单独改过的规则段与局数，供赛制说明另列；没改的不在内。 */
@@ -500,6 +502,8 @@ export interface CEETournamentQuestionView {
   hidden: boolean;
   /** 本题结束后公开答案。答题期间开 X 光只向场外公开。 */
   answer: CEECharacterView | null;
+  /** 关 X 光时只给本场裁判核题。严禁在直播画面、猜测表及回放里使用。 */
+  refereeAnswer?: CEECharacterView;
 }
 
 /** 记分板的一行。 */
@@ -662,6 +666,8 @@ export interface CEETournamentMatchView {
   stages: number;
   /** 赛事主页列着裁判的名字：本场的裁判是谁不告诉选手，但可以指他去那里找人。 */
   refereesListed: boolean;
+  /** 正式对局里有执裁资格的管理员是否仍在监看，尚不必参与合议。 */
+  refereeStandby?: boolean;
   /** 本人在这场的身份：坐在场上的人只算选手。 */
   duties: CEETournamentDuty[];
   /** 选手自己的席位；其余身份为 null。 */

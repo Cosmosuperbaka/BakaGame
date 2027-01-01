@@ -39,6 +39,7 @@ import type { EventLogger } from "../../infrastructure/EventLogger";
 import { ceeTournamentCrewOf } from "./CEETournamentAccess";
 import type { CEETournamentChatEntry } from "./CEETournamentChat";
 import type { CEETournamentJournal } from "./CEETournamentJournal";
+import { CEETournamentOfficials } from "./CEETournamentOfficials";
 import type { CEETournamentPresence } from "./CEETournamentPresence";
 import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
 import type { CEETournamentStore } from "./CEETournamentStore";
@@ -64,6 +65,7 @@ export interface CEETournamentMotion {
 }
 export type CEETournamentWindow = "before" | "open" | "draining" | "closed";
 export interface CEETournamentMatchRuntime {
+  readonly officials: CEETournamentOfficials;
   /** 聊天只随在场视图推送，不写入赛事实录和回放。 */
   chat: CEETournamentChatEntry[];
   /** 还没开过题、或已经收起来时为 null。 */
@@ -181,6 +183,7 @@ export function ceeTournamentMatchState(
   const known = matches.get(matchId);
   if (known) return known;
   const state: CEETournamentMatchRuntime = {
+    officials: new CEETournamentOfficials(),
     chat: [],
     play: null,
     loading: null,
@@ -246,6 +249,12 @@ function earlierStats(
 
 /** 一场对局此刻的全貌：安排、运行状态与到场的人。 */
 export interface CEETournamentScene {
+  /** 本场工作人员的临时名单；不能用于写入。 */
+  readonly roster: CEETournamentRecord;
+  readonly refereeAttendance: {
+    readonly present: ReadonlySet<string>;
+    readonly away: ReadonlyMap<string, number>;
+  };
   readonly practice: CEETournamentPracticeRoom | null;
   readonly record: CEETournamentRecord;
   readonly match: CEETournamentMatchRecord;
@@ -263,12 +272,18 @@ export function ceeTournamentSceneOf(
   const match = requireCEETournamentMatch(record, matchId);
   const state = ceeTournamentMatchState(runtime, matchId);
   const practice = runtime.practice ?? null;
+  const roster = practice ? record : state.officials.roster(record);
+  const online = presence.membersIn(roster, match, practice);
   return {
+    roster,
+    refereeAttendance: practice
+      ? { present: online, away: state.missing }
+      : state.officials.attendance(roster, online, state.missing),
     record,
     match,
     state,
     practice,
-    online: presence.membersIn(record, match, practice),
+    online,
     now: now(),
   };
 }
@@ -291,19 +306,19 @@ export function ceeTournamentWindowOf(
 
 /** 约好没有导播就暂停的对局，此刻一个导播都不在。 */
 export const lacksCEETournamentDirector = ({
-  record,
+  roster,
   match,
   online,
 }: CEETournamentScene): boolean =>
   match.crew.pauseWithoutDirector &&
-  !ceeTournamentCrewOf(record, match, "director").some(({ id }) => online.has(id));
+  !ceeTournamentCrewOf(roster, match, "director").some(({ id }) => online.has(id));
 
 /**
  * 比赛在等谁回来：来过又断开的人里，只算此刻真正需要的——本题还能猜的选手、下一题要上场的选手，
  * 以及一个都不剩的导播。没开掉线暂停时，只有重启后续赛才要等选手。
  */
 export function ceeTournamentAbsentees(scene: CEETournamentScene): CEETournamentMemberRecord[] {
-  const { record, match, state } = scene;
+  const { record, roster, match, state } = scene;
   const { play, missing } = state;
   if (missing.size === 0) return [];
   const needed = new Set<string>();
@@ -320,7 +335,7 @@ export function ceeTournamentAbsentees(scene: CEETournamentScene): CEETournament
   if (lacksCEETournamentDirector(scene)) {
     // 练习房可以中途换身份。最后一位导播一旦坐下就已不在工作人员名单里。
     const last = scene.practice?.lastDirector;
-    const directors = last ? [last] : ceeTournamentCrewOf(record, match, "director");
+    const directors = last ? [last] : ceeTournamentCrewOf(roster, match, "director");
     // 只需一位导播在场。此前的轮换不消耗最后一位离岗后的宽限。
     const away = directors.filter(({ id }) => missing.has(id));
     const lastAt = Math.max(...away.map(({ id }) => missing.get(id)!));
@@ -380,22 +395,21 @@ export function ceeTournamentStartProblem(scene: CEETournamentScene): string | n
 
 /** 查题期间裁判可能已被撤下，或在练习房换到选手席。 */
 export function requireCEETournamentReferee(
-  { record, match }: CEETournamentScene,
+  { roster, match }: CEETournamentScene,
   authorId: string
 ): void {
-  if (!ceeTournamentCrewOf(record, match, "referee").some(({ id }) => id === authorId))
+  if (!ceeTournamentCrewOf(roster, match, "referee").some(({ id }) => id === authorId))
     throw new AppError("FORBIDDEN", "提出裁决的人已经不是本场裁判");
 }
 
 /** 在场的裁判。刚断开的先算在内，刷新页面不该让合议少一票。 */
 export const ceeTournamentPresentReferees = ({
-  record,
+  roster,
   match,
-  state,
-  online,
+  refereeAttendance: { present, away },
   now,
 }: CEETournamentScene): CEETournamentMemberRecord[] =>
-  ceeTournamentCrewOf(record, match, "referee").filter(({ id }) => {
-    const leftAt = state.missing.get(id);
-    return online.has(id) || (leftAt !== undefined && now < leftAt + CEE_TOURNAMENT_GRACE_MS);
+  ceeTournamentCrewOf(roster, match, "referee").filter(({ id }) => {
+    const leftAt = away.get(id);
+    return present.has(id) || (leftAt !== undefined && now < leftAt + CEE_TOURNAMENT_GRACE_MS);
   });

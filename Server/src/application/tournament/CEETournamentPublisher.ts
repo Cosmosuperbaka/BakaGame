@@ -264,7 +264,7 @@ export class CEETournamentPublisher {
         continue;
       }
       const role = ceeTournamentMatchRoleOf(
-        record,
+        scene.roster,
         scene.match,
         practice?.matchVisitor(visitor) ?? visitor
       );

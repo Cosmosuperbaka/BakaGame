@@ -267,7 +267,8 @@ describe("赛事保密：观众、裁判与导播", () => {
         { correct: false, character: { id: 102 } },
         { correct: true, character: null, feedback: null },
       ]);
-      expect(seen(client)).toEqual([102]);
+      expect(seen(client)).toEqual(client === referee ? [101, 102] : [102]);
+      expect(client.match!.question!.answer).toBeNull();
     }
     await b.guess(...MISS);
     expect(viewer.match!.question!.guesses[1]!.character!.id).toBe(101);
@@ -302,14 +303,22 @@ describe("赛事保密：观众、裁判与导播", () => {
     expect(viewer.match!.question!.answer).toBeNull();
   });
 
-  test("不开 X 光，所有人都等到结题才得到答案", async () => {
+  test("关 X 光仅裁判可私下核题，播出用的答案与猜测表等到结题才揭晓", async () => {
     const { cup, matchId, owner, referee, director, viewer, a, b } = await audience();
     await owner.enter(cup, matchId);
     const all = [owner, referee, director, viewer, a, b];
+    for (const client of [owner, referee])
+      expect(client.match!.question).toMatchObject({ answer: null, refereeAnswer: { id: 101 } });
+    for (const client of [director, viewer, a, b])
+      expect(client.frames.join("")).not.toContain("refereeAnswer");
     await a.guess(...MISS);
-    for (const client of all) expect(seen(client)).not.toContain(101);
+    for (const client of [director, viewer, a, b]) expect(seen(client)).not.toContain(101);
+    for (const client of all) expect(client.match!.question!.answer).toBeNull();
     await b.guess(...MISS);
-    for (const client of all) expect(client.match!.question!.answer!.id).toBe(101);
+    for (const client of all) {
+      expect(client.match!.question!.answer!.id).toBe(101);
+      expect(client.match!.question).not.toHaveProperty("refereeAnswer");
+    }
   });
 
   test("错误猜测与答案同名时同样隐去名字，免得等于报了答案；自己猜的自己看得到", async () => {
@@ -351,7 +360,8 @@ describe("赛事保密：观众、裁判与导播", () => {
       });
     for (const client of [referee, director]) {
       expect(client.match!.referees).toMatchObject([
-        { label: "主办方", online: true },
+        // 主办方只在监看，合议无需等他。
+        { label: "主办方", online: false },
         { label: "裁判1", online: true },
       ]);
       expect(client.match).toMatchObject({ crew: null, staff: [], actions: { crew: false } });

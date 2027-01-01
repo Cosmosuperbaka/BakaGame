@@ -100,8 +100,8 @@ export function ceeTournamentMatchScope(
     entrants: ceeTournamentEntrantsOf(record, match),
     lineup: ceeTournamentLineupOf(record, match),
     board: scoreboard(scene, rules),
-    referees: ceeTournamentCrewOf(record, match, "referee"),
-    directors: ceeTournamentCrewOf(record, match, "director"),
+    referees: ceeTournamentCrewOf(scene.roster, match, "referee"),
+    directors: ceeTournamentCrewOf(scene.roster, match, "director"),
     waitingFor: ceeTournamentAbsentees(scene).map(({ label }) => label),
     hold: ceeTournamentHold(scene),
     startProblem: ceeTournamentStartProblem(scene),
@@ -210,8 +210,11 @@ export function ceeTournamentMatchView(
   const { role } = viewer;
   const viewpoint = viewpointOf(scope, viewer);
   const staff = role.manage || role.referee || role.director;
-  const crewView = (members: CEETournamentMemberRecord[]): CEETournamentCrewMember[] =>
-    staff ? members.map(({ id, label }) => ({ id, label, online: online.has(id) })) : [];
+  const crewView = (
+    members: CEETournamentMemberRecord[],
+    present = online
+  ): CEETournamentCrewMember[] =>
+    staff ? members.map(({ id, label }) => ({ id, label, online: present.has(id) })) : [];
   return {
     id: match.id,
     chat: ceeTournamentChatView(scene, role, viewer.clientIssue),
@@ -229,6 +232,10 @@ export function ceeTournamentMatchView(
       record.stages.filter(({ format }) => format.kind !== "split").length,
     refereesListed: ceeTournamentStaffOf(record).some(({ roles }) => roles.includes("referee")),
     duties: role.duties,
+    ...(!scene.practice &&
+      role.manage &&
+      role.referee &&
+      role.memberId && { refereeStandby: !scene.refereeAttendance.present.has(role.memberId) }),
     seatId: role.seatId,
     clientIssue: viewpoint.clientIssue,
     phase: scope.window,
@@ -243,13 +250,15 @@ export function ceeTournamentMatchView(
       ...(original && { original }),
       online: online.has(memberId),
     })),
-    question: play?.question ? questionView(scope, viewpoint, play, play.question) : null,
+    question: play?.question
+      ? questionView(scope, viewpoint, play, play.question, role.referee)
+      : null,
     board: scope.board,
     xray: play?.xray ?? false,
     pause: play?.pause ? { resumeAt: state.resume?.at ?? null } : null,
     waitingFor: scope.waitingFor,
     hold: staff ? scope.hold : null,
-    referees: crewView(scope.referees),
+    referees: crewView(scope.referees, scene.refereeAttendance.present),
     directors: crewView(scope.directors),
     crew: role.manage && !scene.practice ? match.crew : null,
     staff: role.manage && !scene.practice ? ceeTournamentStaffOf(record) : [],
@@ -337,7 +346,8 @@ function questionView(
   { scene: { match } }: CEETournamentMatchScope,
   viewpoint: Viewpoint,
   play: CEETournamentPlay,
-  question: CEETournamentQuestion
+  question: CEETournamentQuestion,
+  referee: boolean
 ): CEETournamentQuestionView {
   const round = play.room.round!;
   // 题中只有 X 光能提前公开答案，且始终不能给正在作答的选手。旧存档的 reveal 不再参与判定。
@@ -361,6 +371,8 @@ function questionView(
           .map((guess) => guessView(play, question, viewpoint, guess, known)),
     hidden,
     answer: known ? round.answer : null,
+    // 兼任导播时直播画面仍只读公开答案，不能连带解开猜测表里的同名与命中。
+    ...(referee && !known && viewpoint.sight === "staff" && { refereeAnswer: round.answer }),
   };
 }
 
@@ -410,10 +422,10 @@ function motionView(
   scene: CEETournamentScene,
   { memberId, referee }: CEETournamentMatchRole
 ): CEETournamentMotionView | null {
-  const { record, state } = scene;
+  const { roster, state } = scene;
   const { motion } = state;
   if (!motion) return null;
-  const labelOf = (id: string) => record.members.find((member) => member.id === id)?.label ?? "";
+  const labelOf = (id: string) => roster.members.find((member) => member.id === id)?.label ?? "";
   const { id, ruling, pick, authorId, approved, expiresAt, ended } = motion;
   const self =
     !referee || memberId === null

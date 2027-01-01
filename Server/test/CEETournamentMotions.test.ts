@@ -269,6 +269,113 @@ describe("赛事合议", () => {
   });
 });
 
+describe("管理员按实际执裁加入合议", () => {
+  test("站点管理员不需要报名；只监看或开关 X 光不占裁判席，成功执裁后才需要表态", async () => {
+    const { cup, matchId, owner, first, a } = await setup();
+    const admin = arena.web(SITE_ADMIN);
+    const record = await arena.service.admin.read(cup.id);
+    await admin.enter(cup, matchId);
+    await first.enter(cup, matchId);
+    expect(admin.match!.duties).toEqual(["referee", "director"]);
+    expect(admin.match!.actions.start).toBe(true);
+    expect(admin.match!.refereeStandby).toBe(true);
+    expect(await admin.ruleCode(VOID)).not.toBeNull();
+    // 主办方和站点管理员都只在监看。无效请求也不能占席。
+    expect(await first.start()).toEqual({ pending: false });
+    await admin.send("cee.tournament.xray", { on: true });
+    expect(a.match!.xray).toBe(true);
+    expect(await first.rule(VOID)).toEqual({ pending: false });
+    expect(await admin.start()).toEqual({ pending: true });
+    expect(admin.match!.refereeStandby).toBe(false);
+    expect(first.match!.motion).toMatchObject({ by: `昵称-${SITE_ADMIN}`, pending: ["裁判1"] });
+    expect(await first.vote(true)).toBeNull();
+    expect(await first.rule({ ...VOID, number: 2 })).toEqual({ pending: true });
+    expect(owner.match!.motion!.pending).toEqual([`昵称-${SITE_ADMIN}`]);
+    expect(await admin.vote(true)).toBeNull();
+    expect(first.match!.rulings.at(-1)!.by).toEqual(["裁判1", `昵称-${SITE_ADMIN}`]);
+    expect(a.frames.join("")).not.toContain(SITE_ADMIN);
+    expect((await arena.service.admin.read(cup.id)).members).toEqual(record.members);
+    expect(owner.match!.staff).toEqual(owner.tournament!.staff);
+  });
+
+  test("名单内只授予管理员也能执裁和导播；普通裁判照常合议，监看页不替执裁页值班", async () => {
+    const { cup, matchId, owner, first, second } = await setup();
+    const admin = arena.web("赛事管理");
+    const monitor = arena.web(admin.userId);
+    await owner.send("cee.tournament.rosterAdd", {
+      tournamentId: cup.id,
+      entries: [
+        {
+          label: "管理甲",
+          qqNumber: arena.qqOf(admin.userId!),
+          grant: { staff: ["admin"], player: false, teamId: null },
+        },
+      ],
+    });
+    for (const who of [admin, monitor, first, second]) await who.enter(cup, matchId);
+    expect(admin.match!.duties).toEqual(["admin", "referee", "director"]);
+    expect(await first.start()).toEqual({ pending: true });
+    expect(first.match!.motion!.pending).toEqual(["裁判2"]);
+    // 旁听的管理员可以主动表态；两个页面也只有一票。
+    expect(await admin.vote(true)).toBeNull();
+    expect(await second.vote(true)).toBeNull();
+    expect(await first.rule(VOID)).toEqual({ pending: true });
+    expect(first.match!.motion!.pending).toEqual(["裁判2", "管理甲"]);
+    expect(await second.vote(true)).toBeNull();
+    admin.disconnect();
+    await arena.advance(GRACE - 1);
+    expect(first.match!.motion!.pending).toEqual(["管理甲"]);
+    await arena.advance(1);
+    expect(first.match!.motion).toBeNull();
+    expect(monitor.match!.question!.phase).toBe("voided");
+    expect(monitor.match!.refereeStandby).toBe(true);
+    expect(await first.start()).toEqual({ pending: true });
+    expect(first.match!.motion!.pending).toEqual(["裁判2"]);
+  });
+
+  test("名单上已有导播的站点管理员复用原席，降权后立即回到原身份", async () => {
+    const { cup, matchId, owner, first, second } = await setup();
+    await owner.send("cee.tournament.member", {
+      tournamentId: cup.id,
+      memberId: cup.memberId("裁判2"),
+      qqNumber: null,
+      label: "裁判2",
+      staff: ["director"],
+      player: "none",
+      teamId: null,
+    });
+    arena.accounts.set(second.userId!, { admin: true });
+    await second.enter(cup, matchId);
+    await first.enter(cup, matchId);
+    expect(second.match!.duties).toEqual(["referee", "director"]);
+    expect(second.match!.directors.filter(({ label }) => label === "裁判2")).toHaveLength(1);
+    expect(await second.start()).toEqual({ pending: true });
+    expect(first.match!.motion!.by).toBe("裁判2");
+    arena.accounts.delete(second.userId!);
+    await second.send("cee.tournament.open", { tournamentId: cup.id });
+    expect(second.match!.duties).toEqual(["director"]);
+    expect(first.match!.motion!.ended?.reason).toBe("obsolete");
+    expect(await second.startCode()).toBe("FORBIDDEN");
+  });
+
+  test("管理员正在上场时仍然只有选手身份，网页不能作答也不算到场", async () => {
+    const { cup, matchId, a } = await setup();
+    a.disconnect();
+    arena.accounts.set(a.userId!, { admin: true });
+    const player = arena.web(a.userId);
+    await player.enter(cup, matchId);
+    expect(player.match).toMatchObject({
+      duties: ["player"],
+      clientIssue: "required",
+      actions: { start: false, xray: false },
+      crew: null,
+    });
+    expect(player.match!.seats.find(({ id }) => id === player.match!.seatId)!.online).toBe(false);
+    expect(await player.startCode()).toBe("FORBIDDEN");
+    expect(await player.code("cee.tournament.xray", { on: true })).toBe("FORBIDDEN");
+  });
+});
+
 describe("赛事裁判记录", () => {
   const logOf = (client: ArenaClient) =>
     client.match!.rulings.map(({ kind, number, note, by }) => [kind, number, note, by]);

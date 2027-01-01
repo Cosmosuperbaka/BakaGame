@@ -49,7 +49,7 @@ export function ceeTournamentChatView(
   const staff = role.referee || role.director;
   const accountId =
     (staff || role.seatId) && !clientIssue
-      ? record.members.find((m) => m.id === role.memberId)?.accountId
+      ? scene.roster.members.find((m) => m.id === role.memberId)?.accountId
       : null;
   const team =
     role.seatId &&
@@ -79,7 +79,7 @@ export function sendCEETournamentChat(
   const { record, match, state, now, practice } = scene;
   if (payload.matchId !== match.id) throw new AppError("MATCH_CHANGED", "对局已经切换，请重新发送");
   const channel = channelOf(scene, role);
-  const member = record.members.find((m) => m.id === role.memberId);
+  const member = scene.roster.members.find((m) => m.id === role.memberId);
   if (!member?.accountId || !channel)
     throw new AppError("FORBIDDEN", "只有本场选手、裁判和导播可以发言");
   if (channel !== payload.channel || payload.seatSessionId !== seatSessionIdOf(scene, role))
@@ -109,8 +109,8 @@ export function sendCEETournamentChat(
           teammates: accountsOf(record.members.filter(({ id }) => teammates.has(id))),
           // 只看指派与席位。暂时离线的工作人员回来后仍能看到任内的消息。
           crew: accountsOf([
-            ...ceeTournamentCrewOf(record, match, "referee"),
-            ...ceeTournamentCrewOf(record, match, "director"),
+            ...ceeTournamentCrewOf(scene.roster, match, "referee"),
+            ...ceeTournamentCrewOf(scene.roster, match, "director"),
           ]),
         }
       : null;

@@ -223,11 +223,20 @@ export class CEETournamentService {
     }
     const runtime = left && runtimes.get(left.tournamentId);
     const match = runtime?.record.matches.find(({ id }) => id === left?.matchId);
-    const member = runtime && ceeTournamentMemberOf(runtime.record, ceeTournamentVisitorOf(watch));
-    const present =
-      match && member && presence.membersIn(runtime.record, match).has(member.id) ? member : null;
+    if (!runtime || !match || !left) {
+      watch.match = null;
+      return;
+    }
+    const { roster, online, state } = ceeTournamentSceneOf(this.engine.ctx, runtime, match.id);
+    const member = ceeTournamentMemberOf(roster, ceeTournamentVisitorOf(watch));
+    const leftDesk = state.officials.leave(left, this.now());
     watch.match = null;
-    if (present) this.engine.matches.left(runtime!, match!.id, present.id);
+    if (member && online.has(member.id)) {
+      this.engine.matches.left(runtime, match.id, member.id);
+      // 另一页仍在监看时账号没有离场，执裁席却要单独开始计宽限。
+      if (leftDesk && presence.membersIn(roster, match).has(member.id))
+        this.engine.ctx.changed(runtime, match.id);
+    }
   }
 
   /**
@@ -257,6 +266,15 @@ export class CEETournamentService {
       const wasAdmin = watch.account?.admin;
       watch.account = account;
       watch.gone = account === null;
+      if (open && !open.practice && wasAdmin !== account?.admin) {
+        const runtime = this.engine.ctx.runtimes.get(open.tournamentId);
+        if (runtime?.record.matches.some(({ id }) => id === open.matchId)) {
+          const { officials } = ceeTournamentMatchState(runtime, open.matchId);
+          officials.identify(watch);
+          if (!account?.admin) officials.leave(open, this.now());
+          this.engine.ctx.changed(runtime, open.matchId);
+        }
+      }
       if (practice && wasAdmin !== account?.admin) {
         practice.identify(watch);
         practice.sync();
@@ -294,7 +312,8 @@ export class CEETournamentService {
       throw new AppError("AGENTS_NOT_ALLOWED", "赛事不支持 Agent 进入");
     const watch = this.engine.ctx.presence.watchOf(connection);
     if (
-      watch.match?.practice &&
+      watch.match &&
+      (watch.match.practice || watch.account?.admin) &&
       this.now() - watch.identifiedAt >= IDENTITY_MAX_AGE_MS &&
       message.type !== "cee.tournament.matchClose" &&
       message.type !== "cee.tournament.matchOpen"
@@ -647,13 +666,14 @@ export class CEETournamentService {
       return question;
     },
     "cee.tournament.ruling": async (watch, { ruling }) => {
-      const { runtime, match, refereeId, motions } = this.refereeSeat(watch);
-      const pending = await motions.propose(runtime, match.id, refereeId, ruling);
+      const { runtime, match, refereeId, motions, officiated } = this.refereeSeat(watch);
+      const pending = await motions.propose(runtime, match.id, refereeId, ruling, officiated);
       return { pending };
     },
     "cee.tournament.motionVote": async (watch, vote) => {
-      const { runtime, match, refereeId, motions } = this.refereeSeat(watch);
+      const { runtime, match, refereeId, motions, officiated } = this.refereeSeat(watch);
       await motions.vote(runtime, match.id, refereeId, vote);
+      officiated();
       return {};
     },
     "cee.tournament.motionWithdraw": async (watch, { motionId }) => {
@@ -956,6 +976,7 @@ export class CEETournamentService {
       room.sync();
       return {};
     }
+    await this.identify(watch, IDENTITY_MAX_AGE_MS);
     const runtime = await this.acquire(watch, tournamentId);
     if (!isCurrent()) return {};
     if (runtime.record.matches.some(({ id }) => id === matchId)) this.link(watch, runtime);
@@ -968,9 +989,14 @@ export class CEETournamentService {
       this.requireViewable(watch, runtime, matchId);
     }
     if (watch.match?.matchId !== matchId) this.leaveMatch(watch);
-    watch.match = { tournamentId, matchId, practice: false };
+    watch.match ??= { tournamentId, matchId, practice: false };
     publisher.restart(watch, "match");
-    const member = ceeTournamentMemberOf(runtime.record, ceeTournamentVisitorOf(watch));
+    const { officials } = ceeTournamentMatchState(runtime, matchId);
+    officials.identify(watch);
+    const member = ceeTournamentMemberOf(
+      officials.roster(runtime.record),
+      ceeTournamentVisitorOf(watch)
+    );
     if (member) matches.joined(runtime, matchId, member.id);
     else publisher.match(runtime, matchId, watch);
     return {};
@@ -1044,19 +1070,36 @@ export class CEETournamentService {
     const match = requireCEETournamentMatch(record, open.matchId);
     const visitor = ceeTournamentVisitorOf(watch);
     const role = ceeTournamentMatchRoleOf(
-      record,
+      runtime.practice
+        ? record
+        : ceeTournamentMatchState(runtime, match.id).officials.roster(record),
       match,
       runtime.practice?.matchVisitor(visitor) ?? visitor
     );
     const { matches, motions } = runtime.practice ?? this.engine;
     return { runtime, match, role, matches, motions };
   }
-  private refereeSeat(watch: CEETournamentWatch): Seat & { readonly refereeId: string } {
+  private refereeSeat(
+    watch: CEETournamentWatch
+  ): Seat & { readonly refereeId: string; readonly officiated: () => void } {
     const seat = this.seatOf(watch);
     const { memberId, referee } = seat.role;
     if (!referee || memberId === null)
       throw new AppError("FORBIDDEN", "只有这场对局的裁判可以这样做");
-    return { ...seat, refereeId: memberId };
+    const page = watch.match;
+    const { runtime, match, role } = seat;
+    const officiated = () => {
+      if (!page || page.practice || watch.match !== page || !role.manage) return;
+      const { ctx } = this.engine;
+      if (
+        ctx.runtimes.get(runtime.record.id) !== runtime ||
+        !runtime.record.matches.some(({ id }) => id === match.id)
+      )
+        return;
+      const { officials } = ceeTournamentMatchState(runtime, match.id);
+      if (officials.join(page, memberId)) ctx.changed(runtime, match.id);
+    };
+    return { ...seat, refereeId: memberId, officiated };
   }
   /** 选手在正式对局里作答要用官方客户端。 */
   private playerSeat(watch: CEETournamentWatch): Seat & { readonly seatId: string } {
