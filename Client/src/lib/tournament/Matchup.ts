@@ -279,7 +279,23 @@ function unplacedSlotRow(
   return { ...BLANK, entrantId: null, name: pendingSlotText(node, stage) };
 }
 
-/** 赛程里的一场；`match` 是已经排好的对局，没排为 undefined；`now` 用来认出过了点还没开的。 */
+/** 预排只定了时间，对阵仍要等上游赛果、抽签或主办方安排。 */
+function unsettledCaption(
+  { plan }: CEETournamentNode,
+  status: "pending" | "undrawn" | "ready",
+  pairing: CEETournamentStageView["pairing"],
+  now: number
+) {
+  const wait =
+    status === "undrawn" && pairing === "manual"
+      ? PLACING_WAIT
+      : TOURNAMENT_MATCH_STATUS_TEXT[status];
+  if (!plan) return wait;
+  const time = formatPlanned(now > plan.startAt ? "原定" : "预定", plan.startAt, now);
+  return `${time} · ${status === "undrawn" ? wait : "对阵待定"}`;
+}
+
+/** 赛程里的一场；只有生成了正式对局才有 `match`，预排仍按场次展示席位来源。 */
 export function nodeMatchup(
   node: CEETournamentNode,
   match: CEETournamentMatchEntry | undefined,
@@ -311,10 +327,7 @@ export function nodeMatchup(
     cut: node.slots.length > 2 && node.up > 0 ? node.up : null,
     bestOf: node.bestOf,
     game: null,
-    caption:
-      status === "undrawn" && stage.pairing === "manual"
-        ? PLACING_WAIT
-        : TOURNAMENT_MATCH_STATUS_TEXT[status],
+    caption: unsettledCaption(node, status, stage.pairing, now),
     step: null,
     special: false,
     awarded: false,

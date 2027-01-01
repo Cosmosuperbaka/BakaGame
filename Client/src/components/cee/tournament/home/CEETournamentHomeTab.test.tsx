@@ -13,6 +13,7 @@ import { presetCEE } from "@/stories/StorePresets";
 import { ownEntrantIds } from "@/lib/tournament/Entrants";
 import { ownMatches } from "@/lib/tournament/OwnMatches";
 import { useCEETournamentDraftStore } from "@/stores/UseCEETournamentDraftStore";
+import { CEETournamentScopeContext, useCEETournamentScopeValue } from "../CEETournamentScope";
 import { CEETournamentHomeTab } from "./CEETournamentHomeTab";
 
 vi.mock("@/lib/CEEWs", async (importOriginal) => ({
@@ -197,4 +198,48 @@ it("整届结束时主页最终成绩按 successor 展示新归属，名单下�
   const subList = within(screen.getByRole("region", { name: "替补记录" }));
   expect(subList.getByText(`接替新星 代 ${original.label}`)).toBeInTheDocument();
   expect(subList.getByText("已接替席位")).toBeInTheDocument();
+});
+
+it("只有预排时主页列出时间和晋级来源，点击只打开场次详情", async () => {
+  const { view, self } = tournamentScene("playoffs", "player");
+  const startAt = Date.now() + 3_600_000;
+  const plan = {
+    id: "reservation",
+    title: "晋级资格战",
+    startAt,
+    endAt: startAt + 3_600_000,
+    draft: null,
+    crew: null,
+  };
+  const nodeId = "p-l4-0";
+  const stages = view.stages.map((stage) => ({
+    ...stage,
+    nodes: stage.nodes.map((node) => (node.id === nodeId ? { ...node, plan } : node)),
+  }));
+  const openMatch = vi.fn();
+  const planned = { ...view, stages, matches: [] };
+  function Home() {
+    const scope = useCEETournamentScopeValue(planned, self, openMatch);
+    return (
+      <CEETournamentScopeContext.Provider value={scope}>
+        <CEETournamentHomeTab />
+      </CEETournamentScopeContext.Provider>
+    );
+  }
+  render(
+    <MemoryRouter>
+      <Home />
+    </MemoryRouter>
+  );
+  expect(screen.getByRole("heading", { name: "接下来的对局" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "轮到你的对局" })).toBeNull();
+  expect(screen.queryByText("现在没有对局。")).toBeNull();
+  const card = screen.getByRole("button", {
+    name: /晋级资格战.*败者组第 3 轮胜者.*胜者组决赛败者.*预定.*对阵待定/,
+  });
+  expect(card).toHaveTextContent(/预定.*\d\d:\d\d/);
+  expect(card.querySelector("a")).toBeNull();
+  expect(openMatch).not.toHaveBeenCalled();
+  await userEvent.click(card);
+  expect(openMatch).toHaveBeenCalledExactlyOnceWith({ nodeId, matchId: null }, expect.anything());
 });

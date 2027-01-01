@@ -13,10 +13,10 @@ import {
   tournamentPath,
 } from "@/lib/tournament/Labels";
 import { locateMatch } from "@/lib/tournament/Locate";
-import { matchup } from "@/lib/tournament/Matchup";
+import { matchup, nodeMatchup } from "@/lib/tournament/Matchup";
 import { ownMatches } from "@/lib/tournament/OwnMatches";
 import { boardPodium } from "@/lib/tournament/Podium";
-import { spotlightMatches } from "@/lib/tournament/Spotlight";
+import { spotlightMatches, upcomingMatches } from "@/lib/tournament/Spotlight";
 import { looseExhibitions, stageCards } from "@/lib/tournament/StageCards";
 import { finalEntrants, finalOwnIds } from "@/lib/tournament/Substitutions";
 import { formatTournamentTime } from "@/lib/tournament/Time";
@@ -33,7 +33,7 @@ import { CEETournamentPracticeList } from "./CEETournamentPracticeList";
 import { CEETournamentPodium } from "../CEETournamentPodium";
 import { CEETournamentRoster } from "./CEETournamentRoster";
 import { CEETournamentRulesSheet } from "./CEETournamentRulesSheet";
-import { useCEETournamentScope } from "../CEETournamentScope";
+import { useCEETournamentScope, type TournamentMatchTarget } from "../CEETournamentScope";
 import { CEETournamentStars } from "../stars/CEETournamentStars";
 import { CEETournamentEmpty, CEETournamentSection } from "../CEETournamentShell";
 import {
@@ -69,17 +69,41 @@ function Results() {
   );
 }
 
+function UpcomingCard({ target }: { target: TournamentMatchTarget }) {
+  const { view, entrants, own, now, openMatch } = useCEETournamentScope();
+  const found = locateMatch(view, target);
+  if (!found) return null;
+  const { node, stage, match } = found;
+  const shown =
+    node && stage
+      ? nodeMatchup(node, match, stage, view.stages, entrants, now)
+      : match && matchup(match, entrants, now);
+  if (!shown) return null;
+  return (
+    <li>
+      <CEETournamentMatchCard
+        matchup={shown}
+        title={found.full}
+        heading={found.name}
+        own={own}
+        onOpen={(event) => openMatch(target, event)}
+      />
+    </li>
+  );
+}
+
 /**
  * 正在打的整块摆出比分，接下来的只列谁对谁、什么时候。
  * 开赛以后报名与参赛身份摆在旁边：点邀请链接进来的窄屏上先办这件事，别人先看比赛。
  */
 function Matches({ before, after }: { before?: ReactNode; after?: ReactNode }) {
-  const { view, self, entrants, own, now, openMatch } = useCEETournamentScope();
+  const { view, self, own } = useCEETournamentScope();
   const { live, next, mine } = useMemo(() => {
     // 轮到本人的那一场已经在最上面，不再摆一遍。
     const [mine] = ownMatches(view.matches, self, own);
-    return { mine, ...spotlightMatches(view.matches.filter((match) => match !== mine?.match)) };
-  }, [view.matches, self, own]);
+    const { live, next } = spotlightMatches(view.matches.filter((match) => match !== mine?.match));
+    return { mine, live, next: upcomingMatches(next, view.stages) };
+  }, [view.matches, view.stages, self, own]);
   const quiet = !live.length && !next.length;
   if (quiet && !before && !after) return null;
   return (
@@ -106,21 +130,9 @@ function Matches({ before, after }: { before?: ReactNode; after?: ReactNode }) {
           action={next.length > NEXT ? <More tab="bracket">全部 {next.length} 场</More> : null}
         >
           <ul className="cee-matches grid gap-3">
-            {next.slice(0, NEXT).map((match) => {
-              const target = { nodeId: match.nodeId, matchId: match.id };
-              const found = locateMatch(view, target);
-              return (
-                <li key={match.id}>
-                  <CEETournamentMatchCard
-                    matchup={matchup(match, entrants, now, found?.node?.up)}
-                    title={found?.full ?? match.title}
-                    heading={found?.name}
-                    own={own}
-                    onOpen={(event) => openMatch(target, event)}
-                  />
-                </li>
-              );
-            })}
+            {next.slice(0, NEXT).map((target) => (
+              <UpcomingCard key={target.matchId ?? `plan-${target.nodeId}`} target={target} />
+            ))}
           </ul>
         </CEETournamentSection>
       ) : null}

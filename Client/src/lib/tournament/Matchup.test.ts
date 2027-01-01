@@ -114,6 +114,33 @@ describe("一场对局的比分", () => {
     expect(nodeAt("p-l3-0").status).toBe("ready");
   });
 
+  it("预排写开打时间并保留席位来源，过点仍需等对阵确定", () => {
+    const stage = view.stages.find(({ id }) => id === "p")!;
+    const node = stage.nodes.find(({ id }) => id === "p-l4-0")!;
+    const startAt = new Date(2026, 11, 24, 11).getTime();
+    const plan = {
+      id: "plan",
+      title: "下半区",
+      startAt,
+      endAt: startAt + 3_600_000,
+      draft: null,
+      crew: null,
+    };
+    const shown = (now: number) =>
+      nodeMatchup({ ...node, plan }, undefined, stage, view.stages, entrants, now);
+    expect(shown(startAt - 60_000)).toMatchObject({
+      status: "pending",
+      caption: "预定 11:00 · 对阵待定",
+      rows: nodeAt(node.id).rows,
+    });
+    expect(shown(startAt + 60_000).caption).toBe("原定 11:00 · 对阵待定");
+    const drawn = { ...node, plan, status: "undrawn" as const };
+    const caption = (pairing: "draw" | "manual") =>
+      nodeMatchup(drawn, undefined, { ...stage, pairing }, view.stages, entrants, startAt).caption;
+    expect(caption("draw")).toBe("预定 11:00 · 等待抽签");
+    expect(caption("manual")).toBe("预定 11:00 · 等主办方排对阵");
+  });
+
   it("过了预定的时间还没开的写明原定几点", () => {
     const waiting = view.matches.find(({ status }) => status === "waiting")!;
     const startAt = new Date(2026, 11, 24, 11, 0).getTime();
