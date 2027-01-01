@@ -2,6 +2,7 @@
 // 规则在 domain/CEETournament*，内存、时钟与推送在 CEETournamentEngine；这里只管连接、身份与命令。
 import { randomInt } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import type { CEETournamentPageRole } from "./CEETournamentOfficials";
 import type { ConnectionRecord } from "../../shared/Index";
 import type { ClientEnvelope } from "../../shared/Protocol";
 import {
@@ -88,7 +89,6 @@ import {
   ceeTournamentMemberOf,
   type CEETournamentAccount,
   type CEETournamentAccounts,
-  type CEETournamentMatchRole,
 } from "./CEETournamentAccess";
 import { CEETournamentAdmin } from "./CEETournamentAdmin";
 import { CEETournamentEngine, type CEETournamentEngineOptions } from "./CEETournamentEngine";
@@ -152,7 +152,7 @@ type Handlers = {
 interface Seat extends Pick<CEETournamentEngine, "matches" | "motions"> {
   readonly runtime: CEETournamentRuntime;
   readonly match: CEETournamentMatchRecord;
-  readonly role: CEETournamentMatchRole;
+  readonly role: CEETournamentPageRole;
 }
 
 export class CEETournamentService {
@@ -638,6 +638,27 @@ export class CEETournamentService {
 
     // ---------- 对局里 ----------
     "cee.tournament.matchOpen": (watch, payload) => this.openMatch(watch, payload),
+    "cee.tournament.matchRole": async (watch, { matchId, role: choice }) => {
+      const { runtime, match, role } = this.seatOf(watch);
+      const page = watch.match;
+      if (!page || match.id !== matchId)
+        throw new AppError("MATCH_CHANGED", "对局已经切换，请重新选择身份");
+      if (!role.staffRole || !role.memberId || page.practice)
+        throw new AppError("FORBIDDEN", "只有兼任本场裁判和导播的管理员可以切换身份");
+      if (match.result) throw new AppError("INVALID_PHASE", "这场对局已经结束");
+      const state = ceeTournamentMatchState(runtime, matchId);
+      if (choice === "referee") state.officials.join(page, role.memberId);
+      else {
+        if (
+          role.staffRole === "referee" &&
+          (state.picking || (state.motion?.authorId === role.memberId && !state.motion.ended))
+        )
+          throw new AppError("INVALID_PHASE", "请等开题完成，或先撤回你提出的裁决");
+        state.officials.direct(page, role.memberId);
+      }
+      this.engine.ctx.changed(runtime, matchId);
+      return {};
+    },
     "cee.tournament.chat": async (watch, payload) => {
       const { runtime, match, role } = this.seatOf(watch);
       if (role.seatId && !runtime.practice)
@@ -922,7 +943,7 @@ export class CEETournamentService {
         accessCEETournament(record, ceeTournamentVisitorOf(watch))
       )
     )
-      throw new AppError("FORBIDDEN", "只有赛事管理员和裁判可以开训练房");
+      throw new AppError("FORBIDDEN", "只有赛事管理员、裁判、正式选手和已安排的替补可以开训练房");
     return parent;
   }
 
@@ -1069,12 +1090,14 @@ export class CEETournamentService {
     const { record } = runtime;
     const match = requireCEETournamentMatch(record, open.matchId);
     const visitor = ceeTournamentVisitorOf(watch);
-    const role = ceeTournamentMatchRoleOf(
-      runtime.practice
-        ? record
-        : ceeTournamentMatchState(runtime, match.id).officials.roster(record),
-      match,
-      runtime.practice?.matchVisitor(visitor) ?? visitor
+    const { officials } = ceeTournamentMatchState(runtime, match.id);
+    const role = officials.roleOf(
+      open,
+      ceeTournamentMatchRoleOf(
+        runtime.practice ? record : officials.roster(record),
+        match,
+        runtime.practice?.matchVisitor(visitor) ?? visitor
+      )
     );
     const { matches, motions } = runtime.practice ?? this.engine;
     return { runtime, match, role, matches, motions };

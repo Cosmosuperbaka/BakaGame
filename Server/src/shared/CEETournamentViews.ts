@@ -668,6 +668,8 @@ export interface CEETournamentMatchView {
   refereesListed: boolean;
   /** 正式对局里有执裁资格的管理员是否仍在监看，尚不必参与合议。 */
   refereeStandby?: boolean;
+  /** 仅正式对局有双重资格的管理员。选择当页身份，不改变其他页面。 */
+  staffRole?: "standby" | "referee" | "director";
   /** 本人在这场的身份：坐在场上的人只算选手。 */
   duties: CEETournamentDuty[];
   /** 选手自己的席位；其余身份为 null。 */

@@ -3,15 +3,20 @@ import type {
   CEETournamentMemberRecord,
   CEETournamentRecord,
 } from "../../domain/tournament/CEETournamentRecord";
+import type { CEETournamentMatchView } from "../../shared/CEETournament";
+import type { CEETournamentMatchRole } from "./CEETournamentAccess";
 import { createId } from "./CEETournamentIds";
 import { ceeTournamentVisitorOf, type CEETournamentWatch } from "./CEETournamentPresence";
 
 type Page = NonNullable<CEETournamentWatch["match"]>;
+export type CEETournamentPageRole = CEETournamentMatchRole &
+  Pick<CEETournamentMatchView, "staffRole">;
 
 export class CEETournamentOfficials {
   /** 站点管理员可能根本不在这届名单里。同一账号各页面用同一个临时编号，绝不把账号编号发给观众。 */
   private readonly visitors = new Map<string, CEETournamentMemberRecord>();
   private readonly desks = new Map<Page, string>();
+  private readonly directing = new WeakSet<Page>();
   private readonly leftAt = new Map<string, number>();
 
   identify(watch: CEETournamentWatch): void {
@@ -55,9 +60,31 @@ export class CEETournamentOfficials {
     );
   }
 
-  /** 只有提出有效裁决或表态成功的那个页面才值班；另开的直播监看页不会接班。 */
+  /** 同一账号可以一页执裁、一页转播。先检查本场指派与选手席，再按页面裁剪。 */
+  roleOf(page: Page | null, role: CEETournamentMatchRole): CEETournamentPageRole {
+    if (!page || page.practice || !role.manage || !role.memberId || !role.referee || !role.director)
+      return role;
+    if (this.directing.has(page))
+      return {
+        ...role,
+        staffRole: "director",
+        referee: false,
+        duties: role.duties.filter((duty) => duty !== "referee"),
+      };
+    return { ...role, staffRole: this.desks.get(page) === role.memberId ? "referee" : "standby" };
+  }
+
+  /** 主动转为导播不等掉线宽限。另一页仍在执裁时，账号继续参与合议。 */
+  direct(page: Page, id: string): void {
+    this.directing.add(page);
+    this.desks.delete(page);
+    if (![...this.desks.values()].includes(id)) this.leftAt.delete(id);
+  }
+
+  /** 选为裁判，或旧版页面第一次实际执裁时入席。 */
   join(page: Page, id: string): boolean {
     if (this.desks.get(page) === id) return false;
+    this.directing.delete(page);
     this.desks.set(page, id);
     this.leftAt.delete(id);
     return true;

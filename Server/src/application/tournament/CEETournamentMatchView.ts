@@ -54,6 +54,7 @@ import {
   type CEETournamentMatchRole,
 } from "./CEETournamentAccess";
 import { ceeTournamentMotionPending } from "./CEETournamentMotions";
+import type { CEETournamentPageRole } from "./CEETournamentOfficials";
 import { ceeTournamentChatView } from "./CEETournamentChat";
 import {
   ceeTournamentAbsentees,
@@ -82,7 +83,7 @@ export interface CEETournamentMatchScope {
 export interface CEETournamentMatchViewer {
   readonly practiceManage?: boolean | undefined;
   readonly practiceSwitch?: boolean;
-  readonly role: CEETournamentMatchRole;
+  readonly role: CEETournamentPageRole;
   /** 选手这条连接的客户端问题；没有问题、或不是选手为 null。 */
   readonly clientIssue: CEETournamentMatchView["clientIssue"];
 }
@@ -232,6 +233,7 @@ export function ceeTournamentMatchView(
       record.stages.filter(({ format }) => format.kind !== "split").length,
     refereesListed: ceeTournamentStaffOf(record).some(({ roles }) => roles.includes("referee")),
     duties: role.duties,
+    ...(role.staffRole && !match.result && { staffRole: role.staffRole }),
     ...(!scene.practice &&
       role.manage &&
       role.referee &&
@@ -251,7 +253,13 @@ export function ceeTournamentMatchView(
       online: online.has(memberId),
     })),
     question: play?.question
-      ? questionView(scope, viewpoint, play, play.question, role.referee)
+      ? questionView(
+          scope,
+          viewpoint,
+          play,
+          play.question,
+          role.referee && role.staffRole !== "standby"
+        )
       : null,
     board: scope.board,
     xray: play?.xray ?? false,
@@ -420,7 +428,7 @@ function withoutPick(ruling: CEETournamentRuling): CEETournamentRuling {
 }
 function motionView(
   scene: CEETournamentScene,
-  { memberId, referee }: CEETournamentMatchRole
+  { memberId, referee, staffRole }: CEETournamentPageRole
 ): CEETournamentMotionView | null {
   const { roster, state } = scene;
   const { motion } = state;
@@ -438,7 +446,7 @@ function motionView(
   return {
     id,
     ruling: withoutPick(ruling),
-    pick: referee ? pick : null,
+    pick: referee && staffRole !== "standby" ? pick : null,
     by: labelOf(authorId),
     approved: [...approved].map(labelOf),
     pending: ended ? [] : ceeTournamentMotionPending(scene, motion).map(({ label }) => label),

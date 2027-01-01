@@ -313,6 +313,11 @@ export const CEETournamentPayloadSchemas = {
   /** 进入一场对局并订阅；以下命令都作用在这条连接当前进入的对局上。 */
   "cee.tournament.matchOpen": t.Object(match, strict),
   "cee.tournament.matchClose": empty,
+  /** 正式对局里有双重资格的管理员仅切换当前页面的身份。 */
+  "cee.tournament.matchRole": t.Object(
+    { matchId: id, role: t.Union([t.Literal("referee"), t.Literal("director")]) },
+    strict
+  ),
   /** 带上撰写时的频道和本次入座编号，不能把旧队聊发到全场或换座后的另一队。 */
   "cee.tournament.chat": t.Object(
     {

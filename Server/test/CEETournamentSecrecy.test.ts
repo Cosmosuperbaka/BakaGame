@@ -307,6 +307,9 @@ describe("赛事保密：观众、裁判与导播", () => {
     const { cup, matchId, owner, referee, director, viewer, a, b } = await audience();
     await owner.enter(cup, matchId);
     const all = [owner, referee, director, viewer, a, b];
+    expect(owner.match!.staffRole).toBe("standby");
+    expect(owner.match!.question).not.toHaveProperty("refereeAnswer");
+    await owner.send("cee.tournament.matchRole", { matchId, role: "referee" });
     for (const client of [owner, referee])
       expect(client.match!.question).toMatchObject({ answer: null, refereeAnswer: { id: 101 } });
     for (const client of [director, viewer, a, b])

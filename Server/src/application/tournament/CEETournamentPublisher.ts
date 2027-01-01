@@ -263,10 +263,13 @@ export class CEETournamentPublisher {
         this.dropMatch(watch);
         continue;
       }
-      const role = ceeTournamentMatchRoleOf(
-        scene.roster,
-        scene.match,
-        practice?.matchVisitor(visitor) ?? visitor
+      const role = scene.state.officials.roleOf(
+        watch.match,
+        ceeTournamentMatchRoleOf(
+          scene.roster,
+          scene.match,
+          practice?.matchVisitor(visitor) ?? visitor
+        )
       );
       const practiceManage = practice?.canManage(visitor);
       const practiceSwitch = practice?.canSwitchRole(visitor) ?? false;
@@ -279,6 +282,7 @@ export class CEETournamentPublisher {
         clientIssue,
         role.duties,
         role.manage,
+        role.staffRole,
         practiceManage,
         practiceSwitch,
       ]);

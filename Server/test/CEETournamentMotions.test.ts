@@ -270,6 +270,46 @@ describe("赛事合议", () => {
 });
 
 describe("管理员按实际执裁加入合议", () => {
+  test("同一管理员可以一页执裁一页导播，切回导播立即退出合议且不再收到私有答案", async () => {
+    const { cup, matchId, first, a } = await setup();
+    const desk = arena.web(SITE_ADMIN);
+    const screen = arena.web(SITE_ADMIN);
+    const change = (who: ArenaClient, role: "referee" | "director") =>
+      who.code("cee.tournament.matchRole", { matchId, role });
+    for (const who of [desk, screen, first]) await who.enter(cup, matchId);
+    expect(desk.match!.staffRole).toBe("standby");
+    expect(await change(a, "referee")).toBe("FORBIDDEN");
+    expect(await change(first, "director")).toBe("FORBIDDEN");
+    expect(await desk.code("cee.tournament.matchRole", { matchId: "stale", role: "referee" })).toBe(
+      "MATCH_CHANGED"
+    );
+    expect(await change(desk, "referee")).toBeNull();
+    expect(await change(screen, "director")).toBeNull();
+    expect(screen.match).toMatchObject({
+      staffRole: "director",
+      duties: ["director"],
+      actions: { start: false },
+    });
+    expect(await screen.startCode()).toBe("FORBIDDEN");
+    expect(await first.start()).toEqual({ pending: true });
+    expect(first.match!.motion!.pending).toEqual([`昵称-${SITE_ADMIN}`]);
+    expect(await screen.vote(true)).toBe("FORBIDDEN");
+    expect(await desk.vote(true)).toBeNull();
+    expect(desk.match!.question!.refereeAnswer).toBeDefined();
+    expect(screen.match!.question).not.toHaveProperty("refereeAnswer");
+    expect(screen.frames.join("")).not.toContain("refereeAnswer");
+    expect(await first.rule(VOID)).toEqual({ pending: true });
+    expect(await change(desk, "director")).toBeNull();
+    expect(desk.match!.question).not.toHaveProperty("refereeAnswer");
+    expect(first.match!.motion!.pending).toEqual([]);
+    await arena.advance(1);
+    expect(first.match!.motion).toBeNull();
+    expect(first.match!.question!.phase).toBe("voided");
+    expect(await first.start()).toEqual({ pending: false });
+    expect(await change(desk, "referee")).toBeNull();
+    expect(desk.match!.question!.refereeAnswer).toBeDefined();
+  });
+
   test("站点管理员不需要报名；只监看或开关 X 光不占裁判席，成功执裁后才需要表态", async () => {
     const { cup, matchId, owner, first, a } = await setup();
     const admin = arena.web(SITE_ADMIN);
