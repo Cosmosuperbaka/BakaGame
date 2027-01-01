@@ -7,6 +7,7 @@ interface PersonCredit {
   id: number;
   name: string;
   subject_type: number;
+  subject_id?: number;
 }
 interface VoiceRow {
   person_id: number;
@@ -20,13 +21,20 @@ const validId = (id: unknown): id is number =>
 function voiceList(rows: PersonCredit[]): Map<number, string> {
   if (!Array.isArray(rows)) throw new Error("人物关系不是列表");
   const actors = new Map<number, string>();
+  let hasPlaceholder = false;
   for (const row of rows) {
     if (!validId(row?.subject_type)) throw new Error("缺少配音作品类别");
     if (row.subject_type !== 2 && row.subject_type !== 4) continue;
+    // 已有作品、尚未指定人物时，上游可能同时给出零编号和空原名。
+    if (row.id === 0 && row.name === "" && validId(row.subject_id)) {
+      hasPlaceholder = true;
+      continue;
+    }
     if (!validId(row.id) || typeof row.name !== "string" || !row.name.trim())
       throw new Error("配音人物信息无效");
     if (!actors.has(row.id)) actors.set(row.id, row.name);
   }
+  if (hasPlaceholder && !actors.size) throw new Error("配音清单只有空关联");
   return actors;
 }
 

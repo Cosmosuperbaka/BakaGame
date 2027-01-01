@@ -127,6 +127,37 @@ test("人物清单按动画与游戏的原始位置去重，缩短需重新确�
   expect(await refresh([voice(101, "甲")], 900_000)).toBe("ok");
   expect(read()).toEqual([[101, "甲", "甲译"]]);
 });
+test("配音的空关联占位不产生标签，也不能独自覆盖有效名单", async () => {
+  using db = database();
+  const refresh = (data: unknown, at = 0) =>
+    refreshCharacterVoices(
+      db,
+      get(() => data),
+      7,
+      at
+    );
+  const blank = { ...voice(0, ""), subject_id: 1 };
+  const read = () =>
+    db.query("SELECT person_id,name FROM character_vas ORDER BY position").values();
+  for (const rows of [
+    [blank],
+    [voice(0, "")],
+    [blank, voice(5, "音乐", 3)],
+    [voice(0, "甲"), voice(1, "乙")],
+  ])
+    await expect(refresh(rows)).rejects.toThrow();
+  expect(read()).toEqual([[101, "甲"]]);
+  expect(await refresh([blank, voice(101, "甲"), voice(102, "乙"), blank])).toBe("ok");
+  expect(read()).toEqual([
+    [101, "甲"],
+    [102, "乙"],
+  ]);
+  expect(await refresh([blank, voice(102, "乙")])).toBe("confirm");
+  expect(read()).toHaveLength(2);
+  expect(await refresh([blank, voice(102, "乙")], 300_000)).toBe("ok");
+  expect(read()).toEqual([[102, "乙"]]);
+});
+
 test("双向清单复核撤销，旧关系可改级，新作品要等反查；空表、单侧缺项和损坏不清库", async () => {
   using db = database();
   const requests: number[] = [];
