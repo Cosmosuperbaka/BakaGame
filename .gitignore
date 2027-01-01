@@ -87,6 +87,7 @@ Server/data/*.sqlite.backup
 Server/data/*.sqlite.backup.prev
 Server/data/*.sqlite.backup-journal
 Server/data/*.tagdiff.json
+Server/data/*.sqlite.recheck.json
 
 # 运行时存储：房间快照、本地日志与索引库都落在 Server/storage，可由服务重建。
 /Server/storage/
