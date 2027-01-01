@@ -81,6 +81,7 @@ it("裁判兼任导播时，投屏不渲染操作台的私有答案", () => {
   expect(document.body.innerHTML).not.toContain(answer.nameCn);
   expect(screen.queryByRole("radiogroup", { name: "本页身份" })).toBeNull();
   expect(screen.queryByRole("region", { name: "裁判核题" })).toBeNull();
+  expect(screen.getByText("X 光关闭")).toBeInTheDocument();
 });
 
 it("选手直达投屏地址时不渲染自己的反馈，直接回到对局", async () => {

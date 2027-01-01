@@ -4,7 +4,10 @@ import { FlaskConical, LogIn, X } from "lucide-react";
 import { Navigate, useParams, useSearchParams } from "react-router";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { CEEDataSourceContext, tournamentCEEDataSource } from "@/components/cee/CEEDataSource";
-import { CEETournamentAnswerStrip } from "@/components/cee/tournament/match/CEETournamentAnswer";
+import {
+  CEETournamentAnswerStrip,
+  CEETournamentXrayOff,
+} from "@/components/cee/tournament/match/CEETournamentAnswer";
 import { CEETournamentCompactGuesses } from "@/components/cee/tournament/match/CEETournamentCompactGuesses";
 import { CEETournamentGuessTable } from "@/components/cee/tournament/match/CEETournamentGuesses";
 import { CEETournamentMatchRules } from "@/components/cee/tournament/match/CEETournamentMatchNotes";
@@ -216,6 +219,8 @@ function Screen({
           scanning={question.phase === "guessing"}
           screen
         />
+      ) : question?.phase === "guessing" && !match.xray && !result ? (
+        <CEETournamentXrayOff screen />
       ) : null}
       <Guesses match={match} viewMode={viewMode} />
     </>

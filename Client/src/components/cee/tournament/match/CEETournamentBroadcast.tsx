@@ -54,7 +54,7 @@ export function CEETournamentBroadcast({
           {notes}
         </div>
       ) : null}
-      <CEETournamentAnswer match={match} />
+      <CEETournamentAnswer match={match} showClosed={!desk && !replay && match.seatId === null} />
       <PresenceBoundary>
         <AnimatePresence initial={false} mode="wait">
           <motion.div

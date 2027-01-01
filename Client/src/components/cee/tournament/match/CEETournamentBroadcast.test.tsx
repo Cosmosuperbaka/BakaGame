@@ -175,3 +175,28 @@ it("切换为按队伍或按个人精简视角时渲染竖排猜测列", async (
     expect(document.querySelector("[data-compact-view='player']")).not.toBeNull()
   );
 });
+
+it("观众在答案原位看到 X 光关闭，开灯或结题就换成答案，猜测表始终保留", () => {
+  const open = matchScene("xray");
+  const closed = {
+    ...open,
+    xray: false,
+    seatId: null,
+    duties: [],
+    question: { ...open.question!, answer: null },
+  };
+  const view = (match: CEETournamentMatchView) => (
+    <MemoryRouter>
+      <CEETournamentBroadcast match={match} />
+    </MemoryRouter>
+  );
+  const { rerender } = render(view(closed));
+  expect(screen.getByText("X 光关闭")).toBeInTheDocument();
+  expect(screen.getByText("本题结束后公布答案")).toBeInTheDocument();
+  expect(screen.getAllByRole("table").length).toBeGreaterThan(0);
+  rerender(view(open));
+  expect(screen.queryByText("X 光关闭")).toBeNull();
+  expect(screen.getByRole("region", { name: "X 光看到的答案" })).toBeInTheDocument();
+  rerender(view(matchScene("settled")));
+  expect(screen.queryByText("X 光关闭")).toBeNull();
+});

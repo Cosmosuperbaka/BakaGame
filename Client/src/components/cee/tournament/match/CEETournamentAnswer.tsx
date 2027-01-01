@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { ScanEye } from "lucide-react";
+import { EyeOff, ScanEye } from "lucide-react";
 import type { CEECharacterView, CEETournamentMatchView } from "@bakagame/shared";
 import { CollapsibleRegion } from "@/components/ui/Collapsible";
 import { revealCard, xrayScan } from "@/lib/motion/NamedMoves";
@@ -54,6 +54,23 @@ function StripBody({
 }
 
 const STRIP = "flex items-center gap-4 px-4 py-3";
+
+/** 在公开答案的原位说明隐藏原因，不读取裁判的核题资料。 */
+export function CEETournamentXrayOff({ screen = false }: { screen?: boolean }) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex shrink-0 items-center gap-3 rounded-md border bg-panel px-4 text-muted-foreground",
+        screen ? "min-h-18 py-3 text-xl" : "py-3 text-sm"
+      )}
+    >
+      <EyeOff aria-hidden="true" className={cn("shrink-0", screen ? "size-6" : "size-4")} />
+      <span className="font-semibold text-foreground">X 光关闭</span>
+      <span>本题结束后公布答案</span>
+    </div>
+  );
+}
 
 /** 答案压成一条，把高度留给各方的作答：答题中开着 X 光时由光带扫出来，本题结束后随揭晓抬起。 */
 export function CEETournamentAnswerStrip({
@@ -127,9 +144,21 @@ export function CEETournamentRefereeAnswer({ match }: { match: CEETournamentMatc
 }
 
 /** 公开答案只认服务端的公开字段。裁判兼任导播时也不能把核题内容送上投屏。 */
-export function CEETournamentAnswer({ match }: { match: CEETournamentMatchView }) {
+export function CEETournamentAnswer({
+  match,
+  showClosed = false,
+}: {
+  match: CEETournamentMatchView;
+  showClosed?: boolean;
+}) {
   const { question, duties } = match;
   const answer = question?.answer ?? null;
+  if (showClosed && !match.xray && !answer && question?.phase === "guessing" && !match.result)
+    return (
+      <div className="pb-4">
+        <CEETournamentXrayOff />
+      </div>
+    );
   return (
     <CollapsibleRegion open={answer !== null}>
       {answer && question ? (
