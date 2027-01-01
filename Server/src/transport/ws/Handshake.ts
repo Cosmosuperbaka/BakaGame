@@ -67,12 +67,12 @@ const reserveHandshakeSlot = (
  * 而反作弊房只存在于 CEE。网页没有 ticket，`clientChannel` 即为空。
  */
 const resolveSocketChannel = (
-  context: { request: Request; clientIp?: string; clientChannel?: ClientChannelProof },
+  context: { request: Request; clientChannel?: ClientChannelProof },
   channel: ClientChannel | undefined
 ): void => {
   if (!channel) return;
   const ticket = new URL(context.request.url).searchParams.get("ticket") ?? undefined;
-  const proof = channel.consume(ticket, context.clientIp ?? "");
+  const proof = channel.consume(ticket);
   if (proof) context.clientChannel = proof;
 };
 

@@ -18,7 +18,6 @@ import { compareDottedVersion } from "../../shared/ModelValues";
 import type { ClientWebBundle } from "../../infrastructure/ClientWebBundle";
 import { ThreeTierRateLimiter } from "../../infrastructure/RateLimiter";
 import { resolveClientIp } from "../ClientIp";
-import { requestContext } from "../RequestContext";
 import { errorResponse, httpError, rateLimitHeaders, traceIdOf } from "../HttpErrorEnvelope";
 
 /**
@@ -127,7 +126,6 @@ export const clientChannelRoutes = (
   // 限流挂在请求入口、先于 body 校验：挂在 beforeHandle 上，校验失败的请求就不计额度，
   // 非法请求体成了不限速的探测通道。
   return new Elysia({ name: "client-channel", normalize: false })
-    .use(requestContext)
     .onRequest(({ request, server, set }) => {
       if (
         request.method !== "POST" ||
@@ -170,26 +168,19 @@ export const clientChannelRoutes = (
       },
       { body: t.Object({ clientId: clientIdSchema }, { additionalProperties: false }) }
     )
-    .post(
-      CLIENT_CHANNEL_PATHS.attest,
-      async ({ body, clientIp }) => {
-        // 票绑定签发时的来源网段：抓到的票转到另一张网络上用不掉。
-        return require().attest(body, clientIp);
-      },
-      {
-        body: t.Object(
-          {
-            clientId: clientIdSchema,
-            challenge: t.String({ minLength: 16, maxLength: 256 }),
-            signature: t.String({ minLength: 32, maxLength: 512 }),
-            clientType: clientTypeSchema,
-            clientVersion: versionSchema,
-            selfCheck: selfCheckSchema,
-          },
-          { additionalProperties: false }
-        ),
-      }
-    )
+    .post(CLIENT_CHANNEL_PATHS.attest, ({ body }) => require().attest(body), {
+      body: t.Object(
+        {
+          clientId: clientIdSchema,
+          challenge: t.String({ minLength: 16, maxLength: 256 }),
+          signature: t.String({ minLength: 32, maxLength: 512 }),
+          clientType: clientTypeSchema,
+          clientVersion: versionSchema,
+          selfCheck: selfCheckSchema,
+        },
+        { additionalProperties: false }
+      ),
+    })
     .get(
       CLIENT_CHANNEL_PATHS.updateCheck,
       async ({ query, request, set }) => {

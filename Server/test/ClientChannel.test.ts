@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { createPublicKey, generateKeyPairSync, sign as nodeSign } from "node:crypto";
 import {
   ClientChannel,
-  clientNetworkOf,
-  ipFamilyOf,
   InMemoryClientChannelStore,
   CLIENT_CHALLENGE_TTL_MS,
   CLIENT_TICKET_TTL_MS,
@@ -229,18 +227,15 @@ describe("客户端通道换票", () => {
       selfCheck: clean,
     });
     const { challenge } = channel.issue(clientId);
-    const { ticket } = await channel.attest(
-      {
-        clientId,
-        challenge,
-        signature: sign(challenge),
-        clientType: "desktop",
-        clientVersion: "1.0.0",
-        selfCheck: clean,
-      },
-      "203.0.113.7"
-    );
-    expect(channel.consume(ticket, "203.0.113.7")).toMatchObject({
+    const { ticket } = await channel.attest({
+      clientId,
+      challenge,
+      signature: sign(challenge),
+      clientType: "desktop",
+      clientVersion: "1.0.0",
+      selfCheck: clean,
+    });
+    expect(channel.consume(ticket)).toMatchObject({
       clientId,
       clientType: "desktop",
       keyProtection: "hardware",
@@ -248,7 +243,7 @@ describe("客户端通道换票", () => {
       outdated: false,
     });
   });
-  test("票是一次性的，且绑定签发时的来源地址", async () => {
+  test("同一张票只能兑换一次设备证明", async () => {
     const { channel } = harness();
     const { device, sign } = desktopDevice();
     const { clientId } = await channel.register({
@@ -260,20 +255,16 @@ describe("客户端通道换票", () => {
       selfCheck: clean,
     });
     const { challenge } = channel.issue(clientId);
-    const { ticket } = await channel.attest(
-      {
-        clientId,
-        challenge,
-        signature: sign(challenge),
-        clientType: "desktop",
-        clientVersion: "1.0.0",
-        selfCheck: clean,
-      },
-      "203.0.113.7"
-    );
-    expect(channel.consume(ticket, "198.51.100.9")).toBeUndefined();
-    expect(channel.consume(ticket, "203.0.113.7")?.clientId).toBe(clientId);
-    expect(channel.consume(ticket, "203.0.113.7")).toBeUndefined();
+    const { ticket } = await channel.attest({
+      clientId,
+      challenge,
+      signature: sign(challenge),
+      clientType: "desktop",
+      clientVersion: "1.0.0",
+      selfCheck: clean,
+    });
+    expect(channel.consume(ticket)?.clientId).toBe(clientId);
+    expect(channel.consume(ticket)).toBeUndefined();
   });
   test("换票响应追加相对有效期 ttlMs，旧字段 expiresAt 与 outdated 原样保留", async () => {
     const clock = { value: 1_000_000 };
@@ -288,17 +279,14 @@ describe("客户端通道换票", () => {
       selfCheck: clean,
     });
     const { challenge } = channel.issue(clientId);
-    const attested = await channel.attest(
-      {
-        clientId,
-        challenge,
-        signature: sign(challenge),
-        clientType: "desktop",
-        clientVersion: "1.0.0",
-        selfCheck: clean,
-      },
-      "203.0.113.7"
-    );
+    const attested = await channel.attest({
+      clientId,
+      challenge,
+      signature: sign(challenge),
+      clientType: "desktop",
+      clientVersion: "1.0.0",
+      selfCheck: clean,
+    });
     // 壳不再拿本地墙上时钟去比服务端时钟：相对量与服务端判过期用的是同一个 TTL。
     expect(attested.ttlMs).toBe(CLIENT_TICKET_TTL_MS);
     // 旧壳只读这三个字段：取值与改动前一致，绝对时刻仍是服务端时钟。
@@ -307,27 +295,24 @@ describe("客户端通道换票", () => {
     expect(typeof attested.ticket).toBe("string");
     // 服务端判票过期只看 expiresAt（与相对量无关）：恰好到点仍可换，过了 1 毫秒不行。
     clock.value += CLIENT_TICKET_TTL_MS;
-    expect(channel.consume(attested.ticket, "203.0.113.7")?.clientId).toBe(clientId);
+    expect(channel.consume(attested.ticket)?.clientId).toBe(clientId);
     const second = await (async () => {
       const issued = channel.issue(clientId);
-      return channel.attest(
-        {
-          clientId,
-          challenge: issued.challenge,
-          signature: sign(issued.challenge),
-          clientType: "desktop",
-          clientVersion: "1.0.0",
-          selfCheck: clean,
-        },
-        "203.0.113.7"
-      );
+      return channel.attest({
+        clientId,
+        challenge: issued.challenge,
+        signature: sign(issued.challenge),
+        clientType: "desktop",
+        clientVersion: "1.0.0",
+        selfCheck: clean,
+      });
     })();
     clock.value += CLIENT_TICKET_TTL_MS + 1;
-    expect(channel.consume(second.ticket, "203.0.113.7")).toBeUndefined();
+    expect(channel.consume(second.ticket)).toBeUndefined();
   });
-  test("被拒的票留下可归因日志：地址不符、未知与过期分开记", async () => {
+  test("被拒的票区分未知与过期，日志不含票值", async () => {
     const clock = { value: 1_000_000 };
-    const { channel, warnings } = harness({ clock });
+    const { channel, warnings, warnDetails } = harness({ clock });
     const { device, sign } = desktopDevice();
     const { clientId } = await channel.register({
       clientType: "desktop",
@@ -340,32 +325,25 @@ describe("客户端通道换票", () => {
     const attest = async () => {
       const { challenge } = channel.issue(clientId);
       return (
-        await channel.attest(
-          {
-            clientId,
-            challenge,
-            signature: sign(challenge),
-            clientType: "desktop",
-            clientVersion: "1.0.0",
-            selfCheck: clean,
-          },
-          "203.0.113.7"
-        )
+        await channel.attest({
+          clientId,
+          challenge,
+          signature: sign(challenge),
+          clientType: "desktop",
+          clientVersion: "1.0.0",
+          selfCheck: clean,
+        })
       ).ticket;
     };
-    const wrongIp = await attest();
-    expect(channel.consume(wrongIp, "198.51.100.9")).toBeUndefined();
-    expect(warnings).toContain("客户端通道票据来源地址不符");
-    // 地址不符不销毁票：口径一致后再来一次仍能换到证明。
-    expect(channel.consume(wrongIp, "203.0.113.7")?.clientId).toBe(clientId);
-    expect(channel.consume("not-a-ticket", "203.0.113.7")).toBeUndefined();
+    expect(channel.consume("not-a-ticket")).toBeUndefined();
     expect(warnings).toContain("客户端通道票据无效或已被使用");
     const expired = await attest();
     clock.value += CLIENT_TICKET_TTL_MS + 1;
-    expect(channel.consume(expired, "203.0.113.7")).toBeUndefined();
+    expect(channel.consume(expired)).toBeUndefined();
     expect(warnings).toContain("客户端通道票据已过期");
+    expect(warnDetails).toEqual([{ reason: "unknown_ticket" }, { reason: "expired_ticket" }]);
   });
-  test("换票被拒与地址不符都记下原因与地址族，便于分清手机卡在哪一步", async () => {
+  test("换票拒绝记录原因和客户端信息，不写入挑战与签名", async () => {
     const logged: Array<{ message: string; context?: Record<string, unknown> }> = [];
     const channel = new ClientChannel({
       store: new InMemoryClientChannelStore(),
@@ -383,17 +361,14 @@ describe("客户端通道换票", () => {
       selfCheck: clean,
     });
     const attest = (challenge: string, signature: string) =>
-      channel.attest(
-        {
-          clientId,
-          challenge,
-          signature,
-          clientType: "desktop",
-          clientVersion: "1.0.0",
-          selfCheck: clean,
-        },
-        "203.0.113.7"
-      );
+      channel.attest({
+        clientId,
+        challenge,
+        signature,
+        clientType: "desktop",
+        clientVersion: "1.0.0",
+        selfCheck: clean,
+      });
     const first = channel.issue(clientId).challenge;
     await expect(attest(first, sign("别的内容"))).rejects.toMatchObject({
       code: "CLIENT_UNTRUSTED",
@@ -413,70 +388,8 @@ describe("客户端通道换票", () => {
       },
     });
 
-    const second = channel.issue(clientId).challenge;
-    const { ticket } = await attest(second, sign(second));
-    expect(channel.consume(ticket, "2001:db8::1")).toBeUndefined();
-    expect(logged.at(-1)).toMatchObject({
-      message: "客户端通道票据来源地址不符",
-      context: { clientType: "desktop", ticketIpFamily: "ipv4", handshakeIpFamily: "ipv6" },
-    });
-    // 日志里只有地址族，没有地址本身
-    expect(JSON.stringify(logged)).not.toContain("203.0.113.7");
-    expect(JSON.stringify(logged)).not.toContain("2001:db8");
-  });
-  test("票按来源网段绑定：出口在同一 /24（IPv6 同 /64）内轮换照常换到证明，换网就拒", async () => {
-    const { channel } = harness();
-    const { device, sign } = desktopDevice();
-    const { clientId } = await channel.register({
-      clientType: "desktop",
-      platform: "windows",
-      clientVersion: "1.0.0",
-      keyAlgorithm: "ed25519",
-      publicKey: device.publicKey,
-      selfCheck: clean,
-    });
-    const ticketFrom = async (ip: string) => {
-      const { challenge } = channel.issue(clientId);
-      return (
-        await channel.attest(
-          {
-            clientId,
-            challenge,
-            signature: sign(challenge),
-            clientType: "desktop",
-            clientVersion: "1.0.0",
-            selfCheck: clean,
-          },
-          ip
-        )
-      ).ticket;
-    };
-    // 运营商地址池：换票与握手各走一个出口，但同在一个 /24
-    expect(channel.consume(await ticketFrom("203.0.113.25"), "203.0.113.30")?.clientId).toBe(
-      clientId
-    );
-    expect(
-      channel.consume(await ticketFrom("::ffff:203.0.113.25"), "203.0.113.200")?.clientId
-    ).toBe(clientId);
-    expect(
-      channel.consume(await ticketFrom("2001:db8:1:2::1"), "2001:db8:1:2:aaaa::9")?.clientId
-    ).toBe(clientId);
-    // 不同网段一律拒：票被转到另一张网络上用不掉
-    expect(channel.consume(await ticketFrom("203.0.113.25"), "203.0.114.25")).toBeUndefined();
-    expect(channel.consume(await ticketFrom("2001:db8:1:2::1"), "2001:db8:1:3::1")).toBeUndefined();
-  });
-  test("来源网段：IPv4 取 /24、IPv6 展开后取 /64，无法解析的按原样比较", () => {
-    expect(clientNetworkOf("203.0.113.7")).toBe("v4:203.0.113");
-    expect(clientNetworkOf("::ffff:203.0.113.7")).toBe("v4:203.0.113");
-    expect(clientNetworkOf("2001:db8::1")).toBe("v6:2001:0db8:0000:0000");
-    expect(clientNetworkOf("2001:DB8:0:0:ffff::1")).toBe("v6:2001:0db8:0000:0000");
-    expect(clientNetworkOf("unknown")).toBe("raw:unknown");
-  });
-  test("地址族判定：IPv4 映射的 IPv6 按 IPv4 计", () => {
-    expect(ipFamilyOf("203.0.113.7")).toBe("ipv4");
-    expect(ipFamilyOf("::ffff:203.0.113.7")).toBe("ipv4");
-    expect(ipFamilyOf("2001:db8::1")).toBe("ipv6");
-    expect(ipFamilyOf("")).toBe("unknown");
+    expect(JSON.stringify(logged)).not.toContain(first);
+    expect(JSON.stringify(logged)).not.toContain(sign("别的内容"));
   });
   test("挑战只能用一次且有过期：重放与超窗都拒", async () => {
     const clock = { value: 1_000_000 };
@@ -491,17 +404,14 @@ describe("客户端通道换票", () => {
       selfCheck: clean,
     });
     const attest = (challenge: string) =>
-      channel.attest(
-        {
-          clientId,
-          challenge,
-          signature: sign(challenge),
-          clientType: "desktop",
-          clientVersion: "1.0.0",
-          selfCheck: clean,
-        },
-        "203.0.113.7"
-      );
+      channel.attest({
+        clientId,
+        challenge,
+        signature: sign(challenge),
+        clientType: "desktop",
+        clientVersion: "1.0.0",
+        selfCheck: clean,
+      });
     const { challenge } = channel.issue(clientId);
     await attest(challenge);
     await expect(attest(challenge)).rejects.toMatchObject({ code: "CHALLENGE_EXPIRED" });
@@ -523,17 +433,14 @@ describe("客户端通道换票", () => {
     });
     const { challenge } = channel.issue(clientId);
     await expect(
-      channel.attest(
-        {
-          clientId,
-          challenge,
-          signature: other.sign(challenge),
-          clientType: "desktop",
-          clientVersion: "1.0.0",
-          selfCheck: clean,
-        },
-        "203.0.113.7"
-      )
+      channel.attest({
+        clientId,
+        challenge,
+        signature: other.sign(challenge),
+        clientType: "desktop",
+        clientVersion: "1.0.0",
+        selfCheck: clean,
+      })
     ).rejects.toMatchObject({ code: "CLIENT_UNTRUSTED" });
   });
   test("注册阶段自检不过即拒：不把作弊设备先记进设备表再拦", async () => {
@@ -593,21 +500,18 @@ describe("客户端通道换票", () => {
     });
     const { challenge } = channel.issue(clientId);
     await expect(
-      channel.attest(
-        {
-          clientId,
-          challenge,
-          signature: sign(challenge),
-          clientType: "desktop",
-          clientVersion: "1.0.1",
-          selfCheck: {
-            ...clean,
-            hardFail: ["module_not_allowed:x.dll"],
-            softFail: ["parent_process"],
-          },
+      channel.attest({
+        clientId,
+        challenge,
+        signature: sign(challenge),
+        clientType: "desktop",
+        clientVersion: "1.0.1",
+        selfCheck: {
+          ...clean,
+          hardFail: ["module_not_allowed:x.dll"],
+          softFail: ["parent_process"],
         },
-        "203.0.113.7"
-      )
+      })
     ).rejects.toMatchObject({ code: "CLIENT_UNTRUSTED" });
     expect(warnings).toEqual(["客户端完整性校验未通过"]);
     expect(warnDetails[0]).toEqual({
@@ -620,9 +524,8 @@ describe("客户端通道换票", () => {
       reason: "module_not_allowed:x.dll",
       hits: ["module_not_allowed:x.dll", "parent_process"],
     });
-    // 登记号与来源地址都不整串落日志
+    // 日志只保留登记号的开头。
     expect(JSON.stringify(warnDetails)).not.toContain(clientId);
-    expect(JSON.stringify(warnDetails)).not.toContain("203.0.113.7");
   });
   test("可疑但放行的设备每个窗口只留一条信息，不占告警", async () => {
     const { channel, clock, warnings, infos } = harness();
@@ -638,20 +541,17 @@ describe("客户端通道换票", () => {
     });
     const attest = () => {
       const { challenge } = channel.issue(clientId);
-      return channel.attest(
-        {
-          clientId,
-          challenge,
-          signature: sign(challenge),
-          clientType: "desktop",
-          clientVersion: "1.0.0",
-          selfCheck: { ...clean, softFail },
-        },
-        "203.0.113.7"
-      );
+      return channel.attest({
+        clientId,
+        challenge,
+        signature: sign(challenge),
+        clientType: "desktop",
+        clientVersion: "1.0.0",
+        selfCheck: { ...clean, softFail },
+      });
     };
     for (let i = 0; i < 3; i += 1)
-      expect(channel.consume((await attest()).ticket, "203.0.113.7")?.integrity).toBe("suspect");
+      expect(channel.consume((await attest()).ticket)?.integrity).toBe("suspect");
     expect(infos).toHaveLength(1);
     expect(infos[0]).toMatchObject({
       message: "客户端以可疑状态放行",
@@ -692,35 +592,29 @@ describe("客户端通道换票", () => {
     });
     expect(registered).toMatchObject({ outdated: true, minimumVersion: "2.0.0" });
     const { challenge } = channel.issue(registered.clientId);
-    const attested = await channel.attest(
-      {
-        clientId: registered.clientId,
-        challenge,
-        signature: sign(challenge),
-        clientType: "desktop",
-        clientVersion: "1.5.0",
-        selfCheck: clean,
-      },
-      "203.0.113.7"
-    );
+    const attested = await channel.attest({
+      clientId: registered.clientId,
+      challenge,
+      signature: sign(challenge),
+      clientType: "desktop",
+      clientVersion: "1.5.0",
+      selfCheck: clean,
+    });
     expect(attested.outdated).toBe(true);
-    expect(channel.consume(attested.ticket, "203.0.113.7")?.outdated).toBe(true);
+    expect(channel.consume(attested.ticket)?.outdated).toBe(true);
   });
   test("未注册与过期的 clientId 都拿不到票", async () => {
     const { channel } = harness();
     const { challenge } = channel.issue("ccd_000000000000000000000000");
     await expect(
-      channel.attest(
-        {
-          clientId: "ccd_000000000000000000000000",
-          challenge,
-          signature: "AAAAAAAA",
-          clientType: "desktop",
-          clientVersion: "1.0.0",
-          selfCheck: clean,
-        },
-        "203.0.113.7"
-      )
+      channel.attest({
+        clientId: "ccd_000000000000000000000000",
+        challenge,
+        signature: "AAAAAAAA",
+        clientType: "desktop",
+        clientVersion: "1.0.0",
+        selfCheck: clean,
+      })
     ).rejects.toMatchObject({ code: "CLIENT_UNKNOWN" });
   });
   test("票过期即失效", async () => {
@@ -736,24 +630,21 @@ describe("客户端通道换票", () => {
       selfCheck: clean,
     });
     const { challenge } = channel.issue(clientId);
-    const { ticket } = await channel.attest(
-      {
-        clientId,
-        challenge,
-        signature: sign(challenge),
-        clientType: "desktop",
-        clientVersion: "1.0.0",
-        selfCheck: clean,
-      },
-      "203.0.113.7"
-    );
+    const { ticket } = await channel.attest({
+      clientId,
+      challenge,
+      signature: sign(challenge),
+      clientType: "desktop",
+      clientVersion: "1.0.0",
+      selfCheck: clean,
+    });
     clock.value += CLIENT_TICKET_TTL_MS + 1;
-    expect(channel.consume(ticket, "203.0.113.7")).toBeUndefined();
+    expect(channel.consume(ticket)).toBeUndefined();
   });
   test("无 ticket 的握手拿不到通道证明：网页接入就是这条路径", () => {
     const { channel } = harness();
-    expect(channel.consume(undefined, "203.0.113.7")).toBeUndefined();
-    expect(channel.consume("not-a-ticket", "203.0.113.7")).toBeUndefined();
+    expect(channel.consume(undefined)).toBeUndefined();
+    expect(channel.consume("not-a-ticket")).toBeUndefined();
   });
   test("待处理条目有基数上限：伪造 clientId 不能按需撑爆内存", async () => {
     const { channel } = harness();
@@ -769,18 +660,15 @@ describe("客户端通道换票", () => {
     });
     const { challenge } = channel.issue(clientId);
     // 早先的挑战已被挤出，最后这条仍在：上限生效但不能把刚发的票也一起挤掉。
-    const { ticket } = await channel.attest(
-      {
-        clientId,
-        challenge,
-        signature: sign(challenge),
-        clientType: "desktop",
-        clientVersion: "1.0.0",
-        selfCheck: clean,
-      },
-      "203.0.113.7"
-    );
-    expect(channel.consume(ticket, "203.0.113.7")?.clientId).toBe(clientId);
+    const { ticket } = await channel.attest({
+      clientId,
+      challenge,
+      signature: sign(challenge),
+      clientType: "desktop",
+      clientVersion: "1.0.0",
+      selfCheck: clean,
+    });
+    expect(channel.consume(ticket)?.clientId).toBe(clientId);
   });
   test("验签对损坏的公钥与畸形签名失败关闭，不抛穿到握手", () => {
     const device: StoredClientDevice = {
@@ -829,18 +717,15 @@ describe("密钥口径", () => {
     const signature = nodeSign("sha256", Buffer.from(challenge, "ascii"), privateKey).toString(
       "base64"
     );
-    const { ticket } = await context.channel.attest(
-      {
-        clientId,
-        challenge,
-        signature,
-        clientType: "mobile",
-        clientVersion: "1.0.0",
-        selfCheck: clean,
-      },
-      "203.0.113.7"
-    );
-    expect(context.channel.consume(ticket, "203.0.113.7")).toMatchObject({
+    const { ticket } = await context.channel.attest({
+      clientId,
+      challenge,
+      signature,
+      clientType: "mobile",
+      clientVersion: "1.0.0",
+      selfCheck: clean,
+    });
+    expect(context.channel.consume(ticket)).toMatchObject({
       clientId,
       clientType: "mobile",
       keyProtection: "hardware",
@@ -1021,17 +906,14 @@ describe("Android 平台证明接入", () => {
       "base64"
     );
     await expect(
-      channel.attest(
-        {
-          clientId,
-          challenge,
-          signature,
-          clientType: "mobile",
-          clientVersion: "1.0.0",
-          selfCheck: { ...clean, attestationLevel: "trusted" },
-        },
-        "203.0.113.7"
-      )
+      channel.attest({
+        clientId,
+        challenge,
+        signature,
+        clientType: "mobile",
+        clientVersion: "1.0.0",
+        selfCheck: { ...clean, attestationLevel: "trusted" },
+      })
     ).rejects.toMatchObject({ code: "CLIENT_UNTRUSTED" });
   });
   test("存量移动设备档位为空 → 换票回 CLIENT_UNKNOWN，自报 trusted 也换不到票；带链重注册后自愈", async () => {
@@ -1055,17 +937,14 @@ describe("Android 平台证明接入", () => {
       const signature = nodeSign("sha256", Buffer.from(challenge, "ascii"), privateKey).toString(
         "base64"
       );
-      return channel.attest(
-        {
-          clientId,
-          challenge,
-          signature,
-          clientType: "mobile",
-          clientVersion: "1.0.0",
-          selfCheck: { ...clean, attestationLevel: "trusted" },
-        },
-        "203.0.113.7"
-      );
+      return channel.attest({
+        clientId,
+        challenge,
+        signature,
+        clientType: "mobile",
+        clientVersion: "1.0.0",
+        selfCheck: { ...clean, attestationLevel: "trusted" },
+      });
     };
     await expect(attempt()).rejects.toMatchObject({ code: "CLIENT_UNKNOWN" });
     expect(warnings).toContain("客户端换票被拒");
@@ -1080,17 +959,14 @@ describe("Android 平台证明接入", () => {
     await store.save(device);
     const { challenge } = channel.issue(device.clientId);
     await expect(
-      channel.attest(
-        {
-          clientId: device.clientId,
-          challenge,
-          signature: sign(challenge),
-          clientType: "desktop",
-          clientVersion: "1.0.0",
-          selfCheck: clean,
-        },
-        "203.0.113.7"
-      )
+      channel.attest({
+        clientId: device.clientId,
+        challenge,
+        signature: sign(challenge),
+        clientType: "desktop",
+        clientVersion: "1.0.0",
+        selfCheck: clean,
+      })
     ).resolves.toHaveProperty("ticket");
   });
 });
@@ -1113,17 +989,14 @@ describe("设备登记表清理", () => {
     device: { clientId: string; sign: (challenge: string) => string },
     challenge: string
   ) =>
-    channel.attest(
-      {
-        clientId: device.clientId,
-        challenge,
-        signature: device.sign(challenge),
-        clientType: "desktop",
-        clientVersion: "1.0.0",
-        selfCheck: clean,
-      },
-      "203.0.113.7"
-    );
+    channel.attest({
+      clientId: device.clientId,
+      challenge,
+      signature: device.sign(challenge),
+      clientType: "desktop",
+      clientVersion: "1.0.0",
+      selfCheck: clean,
+    });
 
   test("闲置超过保留期的登记被清，期内活跃的保留", async () => {
     const { channel, clock, store } = harness();
@@ -1151,8 +1024,8 @@ describe("设备登记表清理", () => {
     expect(await store.find(idle.clientId)).toBeUndefined();
     // 清理发生在挑战签发之后：该挑战仍可换票，先前的票仍可消费。
     const next = await attestWith(channel, active, challenge);
-    expect(channel.consume(next.ticket, "203.0.113.7")).toBeDefined();
-    expect(channel.consume(issued.ticket, "203.0.113.7")).toBeDefined();
+    expect(channel.consume(next.ticket)).toBeDefined();
+    expect(channel.consume(issued.ticket)).toBeDefined();
   });
 
   test("注册路径上到期自动清理，窗口内不重复触发", async () => {

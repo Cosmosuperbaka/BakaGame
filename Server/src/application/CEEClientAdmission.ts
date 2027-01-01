@@ -26,7 +26,7 @@ const ADMISSION_TEXTS: Record<CEEClientAdmissionPurpose, AdmissionTexts> = {
     loginRequired: "请先登录",
   },
   // 无票与票被拒都落在 clientRequired：原因由 ClientChannel.consume 的日志区分；给玩家的文案
-  // 只说明「这条连接没有客户端通道」，不臆断是网页、过期还是地址不符。
+  // 只说明「这条连接没有客户端通道」，不臆断是网页、票已过期还是已被使用。
   antiCheatRoom: {
     agentConnection: null,
     clientRequired: "当前连接没有客户端通道证明，请使用客户端重新进入游戏",

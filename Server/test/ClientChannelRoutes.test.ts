@@ -8,6 +8,7 @@ import {
 } from "../src/infrastructure/ClientChannel";
 import { DESKTOP_MACOS_MINIMUM_SYSTEM_VERSION } from "../src/infrastructure/ClientChannelContract";
 import { ClientWebBundle } from "../src/infrastructure/ClientWebBundle";
+import { issueDesktopTicket } from "./support/DesktopTicket";
 import { clientChannelRoutes } from "../src/transport/routes/ClientChannelRoutes";
 
 /** 桌面一档给最低版本、移动一档留空：正好覆盖「两端各自门槛」的读回口径。 */
@@ -546,45 +547,13 @@ test("旧壳视角：按旧请求形状走完注册、领挑战、换票，只�
       minimumVersion: () => "",
     })
   );
-  const post = async (path: string, body: unknown) => {
-    const response = await app.handle(
-      new Request(`http://localhost${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-real-ip": "203.0.113.30" },
-        body: JSON.stringify(body),
-      })
-    );
-    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
-  };
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-  const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
-  const selfCheck = { hardFail: [], softFail: [], keyProtection: "software" };
-  const registered = await post("/api/client/register", {
-    clientType: "desktop",
-    platform: "windows",
-    clientVersion: "0.1.1",
-    keyAlgorithm: "ed25519",
-    publicKey: raw,
-    selfCheck,
-  });
-  expect(registered.status).toBe(200);
-  const clientId = registered.body.clientId as string;
-  const challenge = (await post("/api/client/challenge", { clientId })).body.challenge as string;
-  const attested = await post("/api/client/attest", {
-    clientId,
-    challenge,
-    signature: nodeSign(null, Buffer.from(challenge, "ascii"), privateKey).toString("base64"),
-    clientType: "desktop",
-    clientVersion: "0.1.1",
-    selfCheck,
-  });
-  expect(attested.status).toBe(200);
+  const attested = await issueDesktopTicket("http://localhost", (request) => app.handle(request));
   // 旧壳读的三个字段：形状与取值不变（expiresAt 仍是服务端时钟的绝对毫秒）。
-  expect(typeof attested.body.ticket).toBe("string");
-  expect(attested.body.expiresAt).toBe(now + CLIENT_TICKET_TTL_MS);
-  expect(attested.body.outdated).toBe(false);
+  expect(typeof attested.ticket).toBe("string");
+  expect(attested.expiresAt).toBe(now + CLIENT_TICKET_TTL_MS);
+  expect(attested.outdated).toBe(false);
   // 新壳读的追加字段：相对有效期，不依赖两端时钟是否一致。
-  expect(attested.body.ttlMs).toBe(CLIENT_TICKET_TTL_MS);
+  expect(attested.ttlMs).toBe(CLIENT_TICKET_TTL_MS);
 });
 
 test("旧壳视角（移动）：按带证明链的移动壳请求形状走完注册、领挑战、换票，只读旧字段，票照常能用", async () => {
@@ -643,5 +612,5 @@ ${"A".repeat(80)}
   // 旧移动壳只读 ticket 与 expiresAt：形状与取值不变。
   expect(typeof attested.body.ticket).toBe("string");
   expect(attested.body.expiresAt).toBe(now + CLIENT_TICKET_TTL_MS);
-  expect(channel.consume(attested.body.ticket as string, "203.0.113.31")?.clientId).toBe(clientId);
+  expect(channel.consume(attested.body.ticket as string)?.clientId).toBe(clientId);
 });
