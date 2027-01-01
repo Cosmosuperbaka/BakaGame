@@ -97,7 +97,7 @@ export const CEETournamentEventSchema = t.Union([
   event("paused", {}),
   event("resumed", { by, waived }),
   event("voided", { note: text, by }),
-  /** 导播开关 X 光：开着的时候观众与直播画面随时能看到答案与作答。 */
+  /** 导播开关 X 光。只有本场当值裁判和导播的页面能提前取得答案。 */
   event("xray", { on: t.Boolean(), by }),
   event("bansReset", { by }),
   event("gameStarted", { by }),

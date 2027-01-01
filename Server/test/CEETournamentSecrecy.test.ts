@@ -248,8 +248,10 @@ describe("赛事保密：观众、裁判与导播", () => {
     expect(viewer.match!.question).toMatchObject(masked);
     expect(seen(viewer)).toEqual([102]);
     await xray(director, true);
-    expect(viewer.match!.question!.answer!.id).toBe(101);
-    expect(viewer.match!.question!.guesses[1]!.character!.id).toBe(101);
+    expect(viewer.match!.question).toMatchObject(masked);
+    expect(seen(viewer)).toEqual([102]);
+    expect(director.match!.question!.answer!.id).toBe(101);
+    expect(director.match!.question!.guesses[1]!.character!.id).toBe(101);
     await xray(director, false);
     expect(viewer.match!.question).toMatchObject(masked);
     expect(seen(b)).toEqual([]);
@@ -274,7 +276,7 @@ describe("赛事保密：观众、裁判与导播", () => {
     expect(viewer.match!.question!.guesses[1]!.character!.id).toBe(101);
   });
 
-  test("X 光由导播开关：开着时除选手外都看得到答案，关掉就收回，跨题一直有效", async () => {
+  test("X 光只影响当值裁判与导播，跨题一直有效，不能提前公开延迟的作答", async () => {
     const { owner, viewer, referee, director, a, b } = await audience(
       withFlow({ spectate: "settled" })
     );
@@ -284,9 +286,13 @@ describe("赛事保密：观众、裁判与导播", () => {
     expect(await viewer.code("cee.tournament.xray", { on: true })).toBe("FORBIDDEN");
     await a.guess(102);
     await xray(director, true);
-    expect(answers()).toEqual([101, 101, 101, null, null]);
-    expect(viewer.match).toMatchObject({ xray: true, question: { hidden: false } });
-    expect(viewer.match!.entrants[0]!.attempts).toBe(1);
+    expect(answers()).toEqual([null, 101, 101, null, null]);
+    expect(viewer.match).toMatchObject({
+      xray: true,
+      question: { hidden: true, guesses: [], answer: null },
+    });
+    expect(viewer.match!.entrants[0]!.attempts).toBeNull();
+    expect(seen(viewer)).toEqual([]);
     await xray(director, false);
     expect(answers()).toEqual([null, null, null, null, null]);
     expect(viewer.match!.question).toMatchObject({ hidden: true, guesses: [] });
@@ -295,12 +301,78 @@ describe("赛事保密：观众、裁判与导播", () => {
     await b.guess(...MISS);
     expect(answers()).toEqual([101, 101, 101, 101, 101]);
     await referee.start();
-    expect(answers()).toEqual([201, 201, 201, null, null]);
+    expect(answers()).toEqual([null, 201, 201, null, null]);
     expect([...seen(a), ...seen(b)]).not.toContain(201);
     // 管理员不是导播也能关：开着的人走了总得有人能收回来。
     await owner.enter({ id: owner.tournament!.id }, director.match!.id);
     await xray(owner, false);
     expect(viewer.match!.question!.answer).toBeNull();
+  });
+
+  test("开 X 光只给当值页面，访客、监看、换岗和重连不能借用同账号的执裁视图", async () => {
+    const { cup, matchId, owner, referee, director, viewer, a, b } = await audience();
+    const monitor = arena.web(owner.userId);
+    const desk = arena.web(owner.userId);
+    const screen = arena.web(owner.userId);
+    const registered = arena.web("普通观众");
+    const change = (who: ArenaClient, role: "director" | "referee") =>
+      who.send("cee.tournament.matchRole", { matchId, role });
+    for (const page of [desk, monitor, screen, registered]) await page.enter(cup, matchId);
+    await change(desk, "referee");
+    await change(screen, "director");
+    await xray(director, true);
+    await a.guess(102, 101);
+    const masked = {
+      answer: null,
+      hidden: false,
+      guesses: [
+        { correct: false, character: { id: 102 }, feedback: expect.anything() },
+        { correct: true, character: null, feedback: null, franchise: null, partial: false },
+      ],
+    };
+    for (const page of [director, referee, desk, screen]) {
+      expect(page.match!.question!.answer?.id).toBe(101);
+      expect(page.match!.question!.guesses[1]!.character?.id).toBe(101);
+      expect(page.match!.question).not.toHaveProperty("refereeAnswer");
+    }
+    const reconnected = arena.web(owner.userId);
+    await reconnected.enter(cup, matchId);
+    for (const page of [registered, viewer, monitor, reconnected]) {
+      expect(page.match!.xray).toBe(true);
+      expect(page.match!.question).toMatchObject(masked);
+      expect(seen(page)).toEqual([102]);
+      expect(page.frames.join("")).not.toContain("refereeAnswer");
+    }
+    expect(b.match!.question).toMatchObject({ answer: null, guesses: [] });
+    expect(a.match!.question!.answer).toBeNull();
+    // 仅切换本页，其余在监看的同账号页面仍无权看题。
+    await change(monitor, "director");
+    expect(monitor.match!.question!.answer?.id).toBe(101);
+    expect(reconnected.match!.question).toMatchObject(masked);
+    await xray(director, false);
+    expect(desk.match!.question!.refereeAnswer?.id).toBe(101);
+    expect(screen.match!.question).not.toHaveProperty("refereeAnswer");
+    await change(desk, "director");
+    expect(desk.match!.question).not.toHaveProperty("refereeAnswer");
+    await xray(director, true);
+    await owner.send("cee.tournament.matchCrew", {
+      tournamentId: cup.id,
+      matchId,
+      crew: {
+        refereeIds: [cup.memberId("裁判1")],
+        directorIds: [cup.memberId("导播1")],
+        pauseWithoutDirector: false,
+      },
+    });
+    for (const page of [monitor, screen, desk, reconnected]) {
+      expect(page.match!.question).toMatchObject(masked);
+      expect(page.match!.question).not.toHaveProperty("refereeAnswer");
+    }
+    await b.guess(...MISS);
+    for (const page of [registered, viewer, monitor, reconnected]) {
+      expect(page.match!.question!.answer?.id).toBe(101);
+      expect(page.match!.question!.guesses[1]!.character?.id).toBe(101);
+    }
   });
 
   test("关 X 光仅裁判可私下核题，播出用的答案与猜测表等到结题才揭晓", async () => {

@@ -175,7 +175,7 @@ export const CEE_TOURNAMENT_SCORING: CEETournamentScoring = {
   overtime: { mode: "race", target: 4 },
   bans: { every: null, onOvertime: true, betweenGames: false },
 };
-/** 默认实时展示作答。主办方可以推迟到本题结束，答案统一在本题结束或开 X 光时公布。 */
+/** 默认实时展示作答。主办方可推迟到本题结束，答案在本题结束后向观众公布。 */
 export const CEE_TOURNAMENT_FLOW: CEETournamentFlow = {
   pauseOnDisconnect: true,
   autoStart: false,

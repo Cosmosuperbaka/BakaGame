@@ -342,7 +342,7 @@ export const CEETournamentPayloadSchemas = {
     { number: CEETournamentQuestionNumberSchema, characterId: catalogId },
     strict
   ),
-  /** 导播开关 X 光：开着时观众与直播画面随时能看到答案，选手不受影响。 */
+  /** 导播开关 X 光。只有本场当值裁判和导播的页面能提前取得答案。 */
   "cee.tournament.xray": t.Object({ on: t.Boolean() }, strict),
 
   "cee.tournament.characterSearch": keyword,

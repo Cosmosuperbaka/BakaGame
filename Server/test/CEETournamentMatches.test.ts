@@ -235,7 +235,7 @@ describe("赛事对局：选手要用客户端", () => {
     expect(await old.guessCode(101)).toBe("CLIENT_OUTDATED");
   });
 
-  test("裁判、导播、观众，以及在看别人比赛的选手，用网页都不受限", async () => {
+  test("网页观赛不受参赛客户端限制，只有本场导播和裁判能用 X 光看答案", async () => {
     const cup = await openCup(setup(), { teams: 4, referees: 1, directors: 1 });
     const playersOf = cup
       .nodes()[0]!
@@ -253,7 +253,9 @@ describe("赛事对局：选手要用客户端", () => {
     await director.send("cee.tournament.xray", { on: true });
     for (const client of [referee, director, ...others]) {
       expect(client.match!.clientIssue).toBeNull();
-      expect(client.match!.question!.answer).not.toBeNull();
+      if (client === referee || client === director)
+        expect(client.match!.question!.answer).not.toBeNull();
+      else expect(client.match!.question!.answer).toBeNull();
     }
   });
 });

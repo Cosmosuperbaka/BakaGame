@@ -188,6 +188,40 @@ describe("赛事回放", () => {
     expect(await viewer.send("cee.tournament.characterImage", picture)).toHaveProperty("imageUrl");
   });
 
+  test("延迟公开时答题中途裁定，赛果落定后回放完整给出命中和答案", async () => {
+    arena = new CEETournamentArena();
+    const { cup, owner, matchId, a } = await openPlaying(arena, {
+      rules: withFlow({ spectate: "settled" }),
+    });
+    const target = { tournamentId: cup.id, matchId };
+    const viewer = arena.web();
+    await viewer.enter(cup, matchId);
+    await owner.send("cee.tournament.xray", { on: true });
+    await a.guess(102, 101);
+    expect(viewer.match!.question).toMatchObject({ hidden: true, answer: null, guesses: [] });
+    expect(await viewer.code("cee.tournament.matchQuestion", { ...target, number: 1 })).toBe(
+      "MATCH_NOT_FINISHED"
+    );
+    await owner.send("cee.tournament.matchAward", {
+      ...target,
+      ranking: cup.entrantIds.map((id) => [id]),
+      note: "提前终止",
+    });
+    for (const client of [viewer, arena.web("登录观众")]) {
+      const replay = await question(client, target)(1);
+      expect(replay.question).toMatchObject({
+        hidden: false,
+        answer: { id: 101 },
+        guesses: [
+          { character: { id: 102 } },
+          { correct: true, character: { id: 101 }, feedback: expect.anything() },
+        ],
+      });
+      expect(replay.question).not.toHaveProperty("refereeAnswer");
+      expect(replay.sealed).toEqual([replay.question.guesses[1]!.id]);
+    }
+  });
+
   test("回放只给赛制放行的线索，兼容旧版由导播公开答案的记录", async () => {
     const rules = (base: CEETournamentMatchRules): CEETournamentMatchRules => ({
       ...withFlow({ spectate: "settled", reveal: "director" })(withScoring(QUICK)(base)),

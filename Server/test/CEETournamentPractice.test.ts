@@ -748,7 +748,9 @@ test("网页自己坐下与换人，席位记录不跟人走；离场有宽限�
     answer: null,
   });
   await owner.send("cee.tournament.xray", { on: true });
-  expect(spectator.match!.question!.answer!.id).toBe(101);
+  expect(spectator.match!.question!.answer).toBeNull();
+  expect(spectator.match!.question).not.toHaveProperty("refereeAnswer");
+  expect(owner.match!.question!.answer!.id).toBe(101);
   expect(b.match!.question!.answer).toBeNull();
   await owner.send("cee.tournament.xray", { on: false });
   await seat(a, 0, "leave");

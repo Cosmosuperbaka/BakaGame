@@ -500,7 +500,7 @@ export interface CEETournamentQuestionView {
   guesses: CEETournamentGuess[];
   /** 赛事约定本题结束后才向观众公开作答，此刻先不给。 */
   hidden: boolean;
-  /** 本题结束后公开答案。答题期间开 X 光只向场外公开。 */
+  /** 本题结束后公开答案。答题期间开 X 光只给本场当值裁判和导播。 */
   answer: CEECharacterView | null;
   /** 关 X 光时只给本场裁判核题。严禁在直播画面、猜测表及回放里使用。 */
   refereeAnswer?: CEECharacterView;
@@ -688,7 +688,7 @@ export interface CEETournamentMatchView {
   seats: CEETournamentSeatView[];
   question: CEETournamentQuestionView | null;
   board: CEETournamentScoreboard;
-  /** 导播的 X 光开着：观众与直播画面随时能看到答案与作答。 */
+  /** X 光开关的真实状态，不代表本人能看答案。答案是否可见以 question.answer 为准。 */
   xray: boolean;
   pause: CEETournamentPauseView | null;
   /** 中途掉线、比赛在等他回来的人；裁判可以决定不等。 */

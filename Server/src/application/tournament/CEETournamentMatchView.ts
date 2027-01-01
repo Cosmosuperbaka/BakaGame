@@ -162,7 +162,7 @@ function clockOf(
 
 /** 工作人员随时看作答，选手只看自己一方，观众按赛事约定。 */
 interface Viewpoint {
-  readonly sight: "staff" | "player" | "viewer";
+  readonly sight: "staff" | "player" | "viewer" | "finished";
   /** 选手所在的一方。 */
   readonly entrantId: string | null;
   readonly clientIssue: CEETournamentMatchViewer["clientIssue"];
@@ -174,31 +174,31 @@ function viewpointOf(
   { role, clientIssue }: CEETournamentMatchViewer
 ): Viewpoint {
   const { match, state } = scene;
+  // 有了赛果后，裁定中止时仍在答的题与回放中尚未结算的步骤也全部公开。
+  if (match.result) return { sight: "finished", entrantId: null, clientIssue: null, rules };
   const entrantId = lineup.find((seat) => seat.memberId === role.seatId)?.entrantId ?? null;
   if (entrantId !== null) {
-    // 混战加赛里已经没他的事了，余下的题目和观众看得一样多；出了赛果恢复选手身份。
-    const benched = !match.result && state.play && isCEETournamentBenched(state.play, entrantId);
+    // 混战加赛里已经没他的事了，余下的题目和观众看得一样多。
+    const benched = state.play && isCEETournamentBenched(state.play, entrantId);
     return benched
       ? { sight: "viewer", entrantId: null, clientIssue: null, rules }
-      : { sight: "player", entrantId, clientIssue: match.result ? null : clientIssue, rules };
+      : { sight: "player", entrantId, clientIssue, rules };
   }
-  const sight = role.manage || role.referee || role.director ? "staff" : "viewer";
+  // 有管理权限或正在监看不等于本页在执裁、导播。同一账号的不同页面也要分别判定。
+  const sight =
+    role.staffRole !== "standby" && (role.referee || role.director) ? "staff" : "viewer";
   return { sight, entrantId: null, clientIssue: null, rules };
 }
 
 /** 答题期间能不能知道这一方猜没猜中；次数与限时能推出结果，同样照它给。 */
-function seesOutcome(
-  play: CEETournamentPlay,
-  { sight, entrantId, rules }: Viewpoint,
-  target: string
-): boolean {
+function seesOutcome({ sight, entrantId, rules }: Viewpoint, target: string): boolean {
   if (sight === "player") return entrantId === target;
-  return sight !== "viewer" || rules.flow.spectate === "live" || play.xray;
+  return sight !== "viewer" || rules.flow.spectate === "live";
 }
 /** 答题期间能不能看到作答记录。选手要用客户端：网页上给了线索，就等于还能在网页上比赛。 */
-function seesGuesses(play: CEETournamentPlay, { sight, clientIssue, rules }: Viewpoint): boolean {
+function seesGuesses({ sight, clientIssue, rules }: Viewpoint): boolean {
   if (sight === "player") return clientIssue === null;
-  return sight !== "viewer" || rules.flow.spectate === "live" || play.xray;
+  return sight !== "viewer" || rules.flow.spectate === "live";
 }
 
 export function ceeTournamentMatchView(
@@ -252,15 +252,7 @@ export function ceeTournamentMatchView(
       ...(original && { original }),
       online: online.has(memberId),
     })),
-    question: play?.question
-      ? questionView(
-          scope,
-          viewpoint,
-          play,
-          play.question,
-          role.referee && role.staffRole !== "standby"
-        )
-      : null,
+    question: play?.question ? questionView(viewpoint, play, play.question, role.referee) : null,
     board: scope.board,
     xray: play?.xray ?? false,
     pause: play?.pause ? { resumeAt: state.resume?.at ?? null } : null,
@@ -275,7 +267,7 @@ export function ceeTournamentMatchView(
     result: match.result,
     rulings: rulingsOf(scene, staff),
     // 推进与同系列会说出对手猜到过哪一步，Rating 又是拿对手当尺子算的：上场的人打完才看。
-    stats: viewpoint.sight === "player" && !match.result ? null : scope.stats,
+    stats: viewpoint.sight === "player" ? null : scope.stats,
     autoStartAt: state.autoStartAt,
     startBlock: staff ? scope.startProblem : null,
     actions: actionsOf(scope, viewpoint, role),
@@ -300,19 +292,18 @@ function entrantStatus(
   if (play.question?.phase === "voided") return "waiting";
   const status = ceeTournamentEntrantStatus(play, entrantId);
   if (status === "waiting" || status === "playing") return status;
-  if (play.question?.phase === "guessing" && !seesOutcome(play, viewpoint, entrantId))
-    return "done";
+  if (play.question?.phase === "guessing" && !seesOutcome(viewpoint, entrantId)) return "done";
   return status === "solved" ? "solved" : "missed";
 }
 
 function entrantView(
-  { scene: { match, state } }: CEETournamentMatchScope,
+  { scene: { state } }: CEETournamentMatchScope,
   viewpoint: Viewpoint,
   { id, name }: CEETournamentFrozen["entrants"][number]
 ): CEETournamentEntrantView {
   const { play } = state;
   // 对手锁了哪些系列等于对手猜过哪些系列，整场都是战术信息。
-  const rival = viewpoint.sight === "player" && viewpoint.entrantId !== id && !match.result;
+  const rival = viewpoint.sight === "player" && viewpoint.entrantId !== id;
   if (!play)
     return {
       id,
@@ -323,7 +314,7 @@ function entrantView(
       remainingMs: null,
       bans: rival ? null : [],
     };
-  const secret = play.question?.phase === "guessing" && !seesOutcome(play, viewpoint, id);
+  const secret = play.question?.phase === "guessing" && !seesOutcome(viewpoint, id);
   const unit = secret ? undefined : ceeTournamentUnitOf(play, id);
   const locked = (play.question?.shownBans ?? play.bans).locked[id]!;
   return {
@@ -340,20 +331,20 @@ function entrantView(
 // ---------- 当前题 ----------
 
 function questionView(
-  { scene: { match } }: CEETournamentMatchScope,
   viewpoint: Viewpoint,
   play: CEETournamentPlay,
   question: CEETournamentQuestion,
   referee: boolean
 ): CEETournamentQuestionView {
   const round = play.room.round!;
-  // 题中只有 X 光能提前公开答案，且始终不能给正在作答的选手。旧存档的 reveal 不再参与判定。
-  const known = question.phase !== "guessing" || (play.xray && viewpoint.sight !== "player");
-  const hidden = question.phase === "guessing" && !seesGuesses(play, viewpoint);
+  // X 光只影响当值裁判与导播。观众开着同一场也只能按公开时机看猜测，不能看到命中内容。
+  const known =
+    question.phase !== "guessing" ||
+    viewpoint.sight === "finished" ||
+    (play.xray && viewpoint.sight === "staff");
+  const hidden = question.phase === "guessing" && !seesGuesses(viewpoint);
   const visible = (guess: CEEGuess) =>
-    viewpoint.sight !== "player" ||
-    match.result !== null ||
-    question.marks.get(guess.id)!.entrantId === viewpoint.entrantId;
+    viewpoint.sight !== "player" || question.marks.get(guess.id)!.entrantId === viewpoint.entrantId;
   return {
     number: question.number,
     overtime: question.overtime,
