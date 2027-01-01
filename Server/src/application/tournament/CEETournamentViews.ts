@@ -1,6 +1,7 @@
 // ==================== 赛事：赛事页视图 ====================
 // 整张赛事页只分三档，同一档的人共用一份；因人而异的只有很小的 self。
 // 账号编号从不下发，预填名单里的 QQ 号只给管理员看打码后的样子。
+import { isDeepStrictEqual } from "node:util";
 import type {
   CEETournamentDrawView,
   CEETournamentLiveScore,
@@ -31,6 +32,7 @@ import {
 import {
   ceeTournamentLockedStages,
   ceeTournamentPhaseOf,
+  ceeTournamentRulesOf,
   ceeTournamentScheduleOf,
   isCEETournamentApplying,
   isCEETournamentLocked,
@@ -125,6 +127,11 @@ function matchEntry(
     endAt: draft.endAt,
     status,
     begun: frozen !== null,
+    // 相同规则无需逐场重复下发。原始覆盖留给编辑器，详情和复制优先用开赛时规则。
+    ...(frozen &&
+      !isDeepStrictEqual(frozen.rules, ceeTournamentRulesOf(record, { draft, frozen: null })) && {
+        frozenRules: frozen.rules,
+      }),
     live: status === "live" && play ? ceeTournamentLiveScore(play) : null,
     result,
     overrides: { ...draft.rules, ...(draft.bestOf === null ? {} : { bestOf: draft.bestOf }) },

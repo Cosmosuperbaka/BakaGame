@@ -547,6 +547,33 @@ describe("赛事对局：并发与裁定", () => {
     expect(owner.match!.question).toMatchObject({ number: 2, guesses: [] });
   });
 
+  test("改通用规则不覆盖已开场的实际 BP，主页保留开赛规则且不改变单场草稿", async () => {
+    const cup = await openCup(setup(), {
+      rules: withScoring({ bans: { every: null, onOvertime: false, betweenGames: true } }),
+    });
+    const { owner } = cup;
+    const matchId = await openMatch(cup);
+    const entry = () => owner.tournament!.matches.find((row) => row.id === matchId)!;
+    expect(entry().frozenRules).toBeUndefined();
+    await owner.start();
+    const original = owner.match!.rules;
+    expect(entry().frozenRules).toBeUndefined();
+    const { rules, revision } = owner.tournament!;
+    await owner.send("cee.tournament.rules", {
+      tournamentId: cup.id,
+      revision,
+      rules: {
+        ...rules,
+        scoring: { ...rules.scoring, bans: { every: 1, onOvertime: false, betweenGames: true } },
+      },
+    });
+    expect(owner.tournament!.rules.scoring.bans?.every).toBe(1);
+    expect(entry().frozenRules).toEqual(original);
+    expect(entry().frozenRules!.scoring.bans?.every).toBeNull();
+    expect(entry().overrides.scoring).toBeUndefined();
+    expect(entry().draft?.rules.scoring).toBeUndefined();
+  });
+
   test("抽题期间改了规则就不开这一题；抽到打过的角色会重抽", async () => {
     const cup = await openCup(setup());
     const { owner } = cup;
