@@ -306,17 +306,36 @@ export function readCEETournamentKillLine(record: CEETournamentRecord, now: numb
 
 // ---------- 下注、竞猜与捡钱 ----------
 
-/**
- * 名单或安排变了之后，把不该再留的注撤掉，本金随之回到余额：选手只能押自己赢，
- * 先押了再编进对面也不行。`gamblerOf` 给出一个账号在赛事里是谁。返回改过的钱包。
- */
-export function releaseCEETournamentBets(
+/** 只有保留预测的单场换人会改现有候选。高低盘押的是高低，无需换选项。 */
+function transferredChoices(before: CEETournamentRecord, after: CEETournamentRecord) {
+  const transfers = new Map<string, { from: string; to: string }>();
+  if (before.predictions === after.predictions) return transfers;
+  const previous = new Map(before.predictions.map(({ id, spec }) => [id, spec]));
+  for (const { id, spec, cancelled } of after.predictions) {
+    if (cancelled || spec.kind !== "statTop") continue;
+    const old = previous.get(id);
+    if (old === spec || old?.kind !== "statTop" || old.matchId !== spec.matchId) continue;
+    const from = old.memberIds.find((member) => !spec.memberIds.includes(member));
+    const to = spec.memberIds.find((member) => !old.memberIds.includes(member));
+    if (from && to) transfers.set(id, { from, to });
+  }
+  return transfers;
+}
+
+/** 先让本席的注跟随换人，再按新名单撤掉违规下注。普通观众的钱包也要一起换。 */
+export function reconcileCEETournamentBets(
+  before: CEETournamentRecord,
   record: CEETournamentRecord,
   stats: CEETournamentStatsByMatch,
   wallets: ReadonlyMap<string, CEETournamentWallet>,
   gamblerOf: (accountId: string) => CEETournamentGambler,
   now: number
 ): Map<string, CEETournamentWallet> {
+  const transfers = transferredChoices(before, record);
+  const transferBet = (bet: Bet): Bet => {
+    const move = transfers.get(bet.predictionId);
+    return move && move.from === bet.option ? { ...bet, option: move.to } : bet;
+  };
   const states = new Map<string, CEETournamentPredictionState>();
   const stateOf = (predictionId: string) => {
     const prediction = record.predictions.find((entry) => entry.id === predictionId);
@@ -329,14 +348,23 @@ export function releaseCEETournamentBets(
   const changed = new Map<string, CEETournamentWallet>();
   for (const [accountId, wallet] of wallets) {
     const gambler = gamblerOf(accountId);
-    if (gambler.memberId === null && !gambler.manage) continue;
-    const bets = wallet.bets.filter(({ predictionId, option }) => {
-      const state = stateOf(predictionId);
-      return (
-        !state || choices(option).every((id) => isCEETournamentBetKept(record, state, gambler, id))
-      );
-    });
-    if (bets.length < wallet.bets.length) changed.set(accountId, { ...wallet, bets });
+    const restricted = gambler.memberId !== null || gambler.manage;
+    if (!restricted && !transfers.size) continue;
+    const current = transfers.size ? wallet.bets.map(transferBet) : wallet.bets;
+    const bets = restricted
+      ? current.filter(({ predictionId, option }) => {
+          const state = stateOf(predictionId);
+          return (
+            !state ||
+            choices(option).every((id) => isCEETournamentBetKept(record, state, gambler, id))
+          );
+        })
+      : current;
+    if (
+      bets.length !== wallet.bets.length ||
+      (transfers.size && bets.some((bet, index) => bet !== wallet.bets[index]))
+    )
+      changed.set(accountId, { ...wallet, bets });
   }
   return changed;
 }

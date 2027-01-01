@@ -89,6 +89,8 @@ describe("CEETournamentSubstituteEditor", () => {
   it("从名单指定替补并发送 cee.tournament.substitute", async () => {
     renderEditor();
     await userEvent.click(screen.getByRole("button", { name: "指定替补" }));
+    expect(screen.getByRole("radio", { name: "作废退款" })).toBeChecked();
+    expect(screen.getByText(/涉及「原甲」的单场个人预测整项作废/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "候补乙" }));
     await userEvent.click(screen.getByRole("button", { name: "确认指定" }));
     await waitFor(() =>
@@ -105,10 +107,12 @@ describe("CEETournamentSubstituteEditor", () => {
     );
   });
 
-  it("切换到填 QQ 号可指派未报名站内账号", async () => {
+  it("切换到填 QQ 号可指派未报名站内账号，并明确保留本席预测", async () => {
     renderEditor({ reduced: "always" });
     await userEvent.click(screen.getByRole("button", { name: "指定替补" }));
+    await userEvent.click(screen.getByRole("radio", { name: "保留预测" }));
     await userEvent.click(screen.getByRole("radio", { name: "填 QQ 号" }));
+    expect(screen.getByText(/押「原甲」的注由新替补承接/)).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "QQ 号" }), "88990011");
     await userEvent.type(screen.getByRole("textbox", { name: "本场显示名（可选）" }), "外援小岚");
     await userEvent.click(screen.getByRole("button", { name: "确认指定" }));
@@ -120,6 +124,33 @@ describe("CEETournamentSubstituteEditor", () => {
           matchId: "M1",
           originalId: "m1",
           replacement: { qqNumber: "88990011", label: "外援小岚" },
+          keepPredictions: true,
+        },
+        undefined
+      )
+    );
+  });
+
+  it("改派按当前替补说明，改为撤销时重新选择，确认前不发命令", async () => {
+    renderEditor({ replacement: { memberId: "m2", label: "候补乙" } });
+    await userEvent.click(screen.getByRole("button", { name: "改派" }));
+    await userEvent.click(screen.getByRole("radio", { name: "保留预测" }));
+    expect(screen.getByText(/押「候补乙」的注由新替补承接/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole("radio", { name: "作废退款" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "保留预测" }));
+    expect(screen.getByText(/押「候补乙」的注由「原甲」承接/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "确认撤销" }));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        "cee.tournament.substitute",
+        {
+          tournamentId: "T1",
+          matchId: "M1",
+          originalId: "m1",
+          replacement: null,
+          keepPredictions: true,
         },
         undefined
       )
@@ -131,6 +162,7 @@ describe("CEETournamentSubstituteEditor", () => {
     const side = within(screen.getByRole("region", { name: "原甲" }));
     expect(side.getByText("代 原甲")).toBeInTheDocument();
     await userEvent.click(side.getByRole("button", { name: "撤销" }));
+    await userEvent.click(side.getByRole("button", { name: "确认撤销" }));
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         "cee.tournament.substitute",

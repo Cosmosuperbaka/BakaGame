@@ -235,12 +235,16 @@ test("替补真实回执严格区分成员和临时账号，换入后只给实�
   const send = (who: typeof owner, candidate: typeof replacement | null) =>
     who.send("cee.tournament.substitute", { ...base, replacement: candidate });
   expect((await send(first, replacement)).error?.code).toBe("FORBIDDEN");
+  const keep = (keepPredictions: boolean) =>
+    owner.send("cee.tournament.substitute", { ...base, replacement, keepPredictions });
+  // @ts-expect-error 走真实协议校验，字符串不能被当作同意承接下注。
+  expect((await keep("true")).error?.code).toBe("INVALID_MESSAGE");
   const mixed = { ...replacement, memberId: originalId };
   expect((await send(owner, mixed)).error?.code).toBe("INVALID_MESSAGE");
   expect((await send(owner, { ...replacement, label: "操你妈" })).error?.code).toBe(
     "TEXT_SENSITIVE"
   );
-  expect((await send(owner, replacement)).payload).toEqual({});
+  expect((await keep(true)).payload).toEqual({});
   for (const client of [sub, first])
     expect((await client.send("cee.tournament.matchOpen", target)).payload).toEqual({});
   const active = await sub.event(CEE_TOURNAMENT_MATCH_EVENT, /"original":\{/);

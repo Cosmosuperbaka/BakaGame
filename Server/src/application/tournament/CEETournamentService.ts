@@ -840,6 +840,7 @@ export class CEETournamentService {
       matchId,
       originalId,
       replacement,
+      keepPredictions = false,
     }: CEETournamentPayload<"cee.tournament.substitute">
   ): Promise<Done> {
     const runtime = await this.managed(watch, tournamentId);
@@ -847,7 +848,14 @@ export class CEETournamentService {
     const match = requireCEETournamentMatch(before, matchId);
     if (!replacement)
       return this.commitManaged(watch, runtime, (record) =>
-        substituteCEETournamentMember(record, matchId, originalId, null, this.now())
+        substituteCEETournamentMember(
+          record,
+          matchId,
+          originalId,
+          null,
+          this.now(),
+          keepPredictions
+        )
       );
     const member =
       "memberId" in replacement
@@ -874,7 +882,8 @@ export class CEETournamentService {
         matchId,
         originalId,
         registered.memberId,
-        this.now()
+        this.now(),
+        keepPredictions
       );
     });
   }

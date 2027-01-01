@@ -30,11 +30,17 @@ import { CEETournamentDialogTitle } from "./CEETournamentDialogTitle";
 import { CEETournamentSearchInput } from "./CEETournamentSearchInput";
 
 type PickMode = "roster" | "qq";
+type SeatAction = "assign" | "revoke";
+type PredictionAction = "void" | "keep";
 type RosterSync = "loading" | { retry: () => void } | undefined;
 
 const MODE_OPTIONS: { value: PickMode; label: string }[] = [
   { value: "roster", label: "从名单选" },
   { value: "qq", label: "填 QQ 号" },
+];
+const PREDICTION_OPTIONS: { value: PredictionAction; label: string }[] = [
+  { value: "void", label: "作废退款" },
+  { value: "keep", label: "保留预测" },
 ];
 const SEARCH_THRESHOLD = 6;
 
@@ -167,6 +173,7 @@ function SeatPicker({
   tournamentId,
   matchId,
   seat,
+  revoking,
   candidates,
   rosterSync,
   locked,
@@ -176,6 +183,7 @@ function SeatPicker({
   tournamentId: string;
   matchId: string;
   seat: SubstituteSeat;
+  revoking: boolean;
   candidates: readonly SubstituteCandidate[];
   rosterSync: RosterSync;
   locked: boolean;
@@ -183,23 +191,37 @@ function SeatPicker({
   onCancel: () => void;
 }) {
   const [mode, setMode] = useState<PickMode>("roster");
+  const [predictions, setPredictions] = useState<PredictionAction>("void");
   const [memberId, setMemberId] = useState<string | null>(seat.replacement?.memberId ?? null);
   const [qqNumber, setQqNumber] = useState("");
   const [label, setLabel] = useState("");
   const form = useCEETournamentForm(() => {
-    useCEEStore.getState().showToast(seat.replacement ? "替补已改派" : "替补已指定", "success");
+    useCEEStore
+      .getState()
+      .showToast(
+        revoking ? "已撤销替补" : seat.replacement ? "替补已改派" : "替补已指定",
+        "success"
+      );
     onDone();
   });
 
   // 选中后成员可能离开、被占用或失去同步。恢复时须重新选择，不能提交不可见的旧人选。
   const selected = !rosterSync && candidates.some(({ id }) => id === memberId);
   if (memberId !== null && !selected) setMemberId(null);
-  const problem = mode === "roster" ? (selected ? null : "先选一名成员") : subQqProblem(qqNumber);
+  const problem = revoking
+    ? null
+    : mode === "roster"
+      ? selected
+        ? null
+        : "先选一名成员"
+      : subQqProblem(qqNumber);
+  const outgoing = seat.replacement?.label ?? seat.originalLabel;
 
   const submit = async () => {
     if (locked || problem) return;
-    const replacement =
-      mode === "roster"
+    const replacement = revoking
+      ? null
+      : mode === "roster"
         ? { memberId: memberId! }
         : {
             qqNumber: qqNumber.trim(),
@@ -210,6 +232,7 @@ function SeatPicker({
       matchId,
       originalId: seat.originalId,
       replacement,
+      ...(predictions === "keep" ? { keepPredictions: true } : {}),
     });
   };
 
@@ -221,52 +244,77 @@ function SeatPicker({
         void submit();
       }}
     >
-      <SegmentedControl
-        size="sm"
-        aria-label={`为${seat.originalLabel}选择替补方式`}
-        value={mode}
-        options={MODE_OPTIONS}
-        onValueChange={(next) => {
-          form.reset();
-          setMode(next);
-        }}
-      />
-      <PresenceBoundary>
-        <AnimatePresence initial={false} mode="popLayout">
-          <motion.div
-            key={mode}
-            variants={phaseSwap}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-          >
-            {mode === "roster" ? (
-              <RosterPicker
-                candidates={candidates}
-                selectedId={memberId}
-                rosterSync={rosterSync}
-                onSelect={(id) => {
-                  form.reset();
-                  setMemberId(id);
-                }}
-              />
-            ) : (
-              <QqFields
-                qqNumber={qqNumber}
-                label={label}
-                onQqChange={(next) => {
-                  form.reset();
-                  setQqNumber(next);
-                }}
-                onLabelChange={(next) => {
-                  form.reset();
-                  setLabel(next);
-                }}
-              />
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </PresenceBoundary>
+      {revoking ? (
+        <p className="text-sm">
+          撤下{outgoing}，由{seat.originalLabel}上场。
+        </p>
+      ) : (
+        <>
+          <SegmentedControl
+            size="sm"
+            aria-label={`为${seat.originalLabel}选择替补方式`}
+            value={mode}
+            options={MODE_OPTIONS}
+            onValueChange={(next) => {
+              form.reset();
+              setMode(next);
+            }}
+          />
+          <PresenceBoundary>
+            <AnimatePresence initial={false} mode="popLayout">
+              <motion.div
+                key={mode}
+                variants={phaseSwap}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+              >
+                {mode === "roster" ? (
+                  <RosterPicker
+                    candidates={candidates}
+                    selectedId={memberId}
+                    rosterSync={rosterSync}
+                    onSelect={(id) => {
+                      form.reset();
+                      setMemberId(id);
+                    }}
+                  />
+                ) : (
+                  <QqFields
+                    qqNumber={qqNumber}
+                    label={label}
+                    onQqChange={(next) => {
+                      form.reset();
+                      setQqNumber(next);
+                    }}
+                    onLabelChange={(next) => {
+                      form.reset();
+                      setLabel(next);
+                    }}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </PresenceBoundary>
+        </>
+      )}
+      <div className="space-y-1.5 border-t pt-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-medium">本场个人预测</span>
+          <SegmentedControl
+            size="sm"
+            aria-label="本场个人预测"
+            value={predictions}
+            options={PREDICTION_OPTIONS}
+            onValueChange={setPredictions}
+          />
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground" aria-live="polite">
+          {predictions === "keep"
+            ? `押「${outgoing}」的注由${revoking ? `「${seat.originalLabel}」` : "新替补"}承接，按实际出场表现结算。`
+            : `涉及「${outgoing}」的单场个人预测整项作废，退回所有人的本金。`}
+        </p>
+      </div>
       <CollapsibleRegion open={Boolean(form.error)}>
         {form.error ? <FormAlert className="text-sm">{form.error}</FormAlert> : null}
       </CollapsibleRegion>
@@ -280,7 +328,7 @@ function SeatPicker({
           取消
         </Button>
         <Button type="submit" size="sm" loading={form.busy} disabled={locked || problem !== null}>
-          {seat.replacement ? "确认改派" : "确认指定"}
+          {revoking ? "确认撤销" : seat.replacement ? "确认改派" : "确认指定"}
         </Button>
       </div>
     </form>
@@ -324,23 +372,10 @@ function SeatRow({
   rosterSync: RosterSync;
   locked: boolean;
   reduced: boolean | null;
-  editing: boolean;
-  onToggleEdit: () => void;
+  editing: SeatAction | null;
+  onToggleEdit: (action: SeatAction) => void;
   onCloseEdit: () => void;
 }) {
-  const revoke = useCEETournamentForm(() => {
-    useCEEStore.getState().showToast("已撤销替补", "success");
-    onCloseEdit();
-  });
-  const handleRevoke = () => {
-    if (locked) return;
-    void revoke.submit("cee.tournament.substitute", {
-      tournamentId,
-      matchId,
-      originalId: seat.originalId,
-      replacement: null,
-    });
-  };
   return (
     <motion.li
       layout={reduced ? false : "position"}
@@ -386,9 +421,9 @@ function SeatRow({
             type="button"
             variant="outline"
             size="sm"
-            aria-expanded={editing && !locked}
-            disabled={locked || revoke.busy}
-            onClick={onToggleEdit}
+            aria-expanded={editing === "assign" && !locked}
+            disabled={locked}
+            onClick={() => onToggleEdit("assign")}
           >
             {seat.replacement ? (
               <>
@@ -408,9 +443,9 @@ function SeatRow({
               variant="ghost"
               size="sm"
               className="text-muted-foreground"
-              loading={revoke.busy}
+              aria-expanded={editing === "revoke" && !locked}
               disabled={locked}
-              onClick={handleRevoke}
+              onClick={() => onToggleEdit("revoke")}
             >
               <Undo2 aria-hidden="true" />
               撤销
@@ -418,12 +453,10 @@ function SeatRow({
           ) : null}
         </div>
       </div>
-      <CollapsibleRegion open={Boolean(revoke.error)}>
-        {revoke.error ? <FormAlert className="text-sm">{revoke.error}</FormAlert> : null}
-      </CollapsibleRegion>
-      <CollapsibleRegion open={editing && !locked}>
+      <CollapsibleRegion open={editing !== null && !locked}>
         <SeatPicker
-          key={seat.replacement?.memberId ?? "new"}
+          key={`${editing}-${seat.replacement?.memberId ?? "new"}`}
+          revoking={editing === "revoke"}
           tournamentId={tournamentId}
           matchId={matchId}
           seat={seat}
@@ -462,7 +495,7 @@ export function CEETournamentSubstituteEditor({
   backLabel?: string;
   onBack: () => void;
 }) {
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; action: SeatAction } | null>(null);
   const reduced = useReducedMotion();
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-4">
@@ -504,13 +537,18 @@ export function CEETournamentSubstituteEditor({
                       rosterSync={rosterSync}
                       locked={locked}
                       reduced={reduced}
-                      editing={editingId === seat.originalId}
-                      onToggleEdit={() =>
-                        setEditingId((current) =>
-                          current === seat.originalId ? null : seat.originalId
-                        )
+                      editing={
+                        editing?.id === (seat.replacement?.memberId ?? seat.originalId)
+                          ? editing.action
+                          : null
                       }
-                      onCloseEdit={() => setEditingId(null)}
+                      onToggleEdit={(action) => {
+                        const id = seat.replacement?.memberId ?? seat.originalId;
+                        setEditing((current) =>
+                          current?.id === id && current.action === action ? null : { id, action }
+                        );
+                      }}
+                      onCloseEdit={() => setEditing(null)}
                     />
                   ))}
                 </ul>

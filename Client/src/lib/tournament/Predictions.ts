@@ -327,16 +327,21 @@ export function matchLineup(
     entrantIds,
     exhibition,
     draft,
-  }: Pick<CEETournamentMatchEntry, "entrantIds" | "exhibition" | "draft">,
+    substitutions,
+  }: Pick<CEETournamentMatchEntry, "entrantIds" | "exhibition" | "draft" | "substitutions">,
   players: CEETournamentView["players"]
 ): string[][] {
-  if (exhibition) return exhibition.sides.map(({ memberIds }) => memberIds);
+  const substitutes = new Map(
+    substitutions?.map(({ originalId, memberId }) => [originalId, memberId])
+  );
+  const actual = (id: string) => substitutes.get(id) ?? id;
+  if (exhibition) return exhibition.sides.map(({ memberIds }) => memberIds.map(actual));
   const named = draft?.contest.mode === "node" ? draft.contest.memberIds : null;
   return entrantIds.map((id) =>
     players
       .filter((player) => player.id === id || player.teamId === id)
       .filter((player) => !named || named.includes(player.id))
-      .map((player) => player.id)
+      .map((player) => actual(player.id))
   );
 }
 

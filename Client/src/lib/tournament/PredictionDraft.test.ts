@@ -23,6 +23,28 @@ const build = (patch: Partial<PredictionDraft>) => {
 const waiting = view.matches.filter(({ begun }) => !begun);
 
 describe("能选的对象", () => {
+  it("本场个人预测只列实际出场者，整届预测仍按报名名单", () => {
+    const match = waiting[0]!;
+    const draftTop = { ...draft, kind: "statTop" as const, matchId: match.id };
+    const originalId = predictionChoices(draftTop, context).memberIds[0]!;
+    const sub = {
+      originalId,
+      originalLabel: "原选手",
+      memberId: "temp",
+      label: "外援",
+      entrantId: match.entrantIds[0]!,
+    };
+    const next = { ...view, matches: [{ ...match, substitutions: [sub] }] };
+    const ctx = { view: next, entrants: tournamentEntrants(next) };
+    const choices = predictionChoices(draftTop, ctx);
+    expect(choices.memberIds).toContain(sub.memberId);
+    expect(choices.memberIds).not.toContain(originalId);
+    expect(ctx.entrants.get(sub.memberId)?.name).toBe(sub.label);
+    const total = predictionChoices({ ...draftTop, kind: "totalTop" }, ctx);
+    expect(total.memberIds).toContain(originalId);
+    expect(total.memberIds).not.toContain(sub.memberId);
+  });
+
   it("只有还没开打的对局", () => {
     const { matches, match } = predictionChoices(draft, context);
     expect(matches.map(({ id }) => id)).toEqual(waiting.map(({ id }) => id));

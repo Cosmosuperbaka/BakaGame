@@ -140,6 +140,28 @@ describe("推荐开哪几项", () => {
     expect(kinds(matchPredictions(waiting.id, playoffs))).toEqual(
       expect.arrayContaining(["winner", "score", "statTop"])
     );
+    const side = waiting.exhibition!.sides[0]!;
+    const sub = {
+      originalId: side.memberIds[0]!,
+      originalLabel: "原选手",
+      memberId: "temp",
+      label: "外援",
+      entrantId: side.id,
+    };
+    const next = { ...view, matches: [{ ...waiting, substitutions: [sub] }] };
+    const specs = matchPredictions(waiting.id, { ...playoffs, view: next });
+    expect(specs).toContainEqual(
+      expect.objectContaining({ kind: "statLine", memberId: sub.memberId })
+    );
+    expect(specs).toContainEqual(
+      expect.objectContaining({
+        kind: "statTop",
+        memberIds: [
+          sub.memberId,
+          ...waiting.exhibition!.sides.flatMap((entry) => entry.memberIds).slice(1),
+        ],
+      })
+    );
     const live = view.matches.find(({ status }) => status === "live")!;
     expect(matchPredictions(live.id, playoffs)).toEqual([]);
   });

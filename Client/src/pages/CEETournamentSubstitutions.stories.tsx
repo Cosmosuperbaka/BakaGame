@@ -218,6 +218,15 @@ async function openWaitingSubDialog(canvasElement: HTMLElement, switchToQq = fal
     ? await editor.findByRole("textbox", { name: "QQ 号" })
     : await editor.findByRole("group", { name: "选择替补成员" });
   await waitFor(() => expect(target).toBeVisible());
+  const refund = await editor.findByRole("radio", { name: "作废退款" });
+  await expect(refund).toBeChecked();
+  if (switchToQq) {
+    const keep = await editor.findByRole("radio", { name: "保留预测" });
+    await userEvent.click(await untilPointerReady(keep));
+    await expect(keep).toBeChecked();
+  }
+  const submit = await editor.findByRole("button", { name: "确认指定" });
+  submit.scrollIntoView({ block: "nearest" });
   dropFocus();
 }
 

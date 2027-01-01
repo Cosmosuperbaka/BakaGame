@@ -21,7 +21,7 @@ import {
 } from "../../domain/tournament/CEETournamentRecord";
 import {
   isCEETournamentPredictionJoined,
-  releaseCEETournamentBets,
+  reconcileCEETournamentBets,
   type CEETournamentWallet,
 } from "../../domain/tournament/CEETournamentWallets";
 import { AppError } from "../../domain/Errors";
@@ -382,7 +382,8 @@ export class CEETournamentEngine {
     const record = syncCEETournamentPredictions(runtime.record, checked, now, (id) =>
       isCEETournamentPredictionJoined(runtime.wallets, id)
     );
-    const released = releaseCEETournamentBets(
+    const wallets = reconcileCEETournamentBets(
+      runtime.record,
       record,
       runtime.stats,
       runtime.wallets,
@@ -394,7 +395,7 @@ export class CEETournamentEngine {
     runtime.stale = true;
     runtime.archived = ceeTournamentPhaseOf(record, now) === "finished";
     this.ctx.journal.save(record);
-    for (const [accountId, wallet] of released) this.setWallet(runtime, accountId, wallet);
+    for (const [accountId, wallet] of wallets) this.setWallet(runtime, accountId, wallet);
     const kept = new Set(record.matches.map(({ id }) => id));
     for (const matches of [runtime.matches, runtime.stats])
       for (const matchId of matches.keys()) if (!kept.has(matchId)) matches.delete(matchId);

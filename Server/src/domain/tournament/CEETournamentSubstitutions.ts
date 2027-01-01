@@ -10,8 +10,32 @@ import {
   ceeTournamentPhaseOf,
   ceeTournamentSubstituteIds,
   type CEETournamentMatchRecord,
+  type CEETournamentPredictionRecord,
   type CEETournamentRecord,
 } from "./CEETournamentRecord";
+
+/** 只改本场、本席的个人数据预测。已手动截止的保留截止时间，候选快照也要同步换人。 */
+function transferPredictions(
+  predictions: CEETournamentPredictionRecord[],
+  matchId: string,
+  outgoing: string,
+  incoming: string
+): CEETournamentPredictionRecord[] {
+  if (outgoing === incoming) return predictions;
+  const replace = (id: string) => (id === outgoing ? incoming : id);
+  return predictions.map((prediction) => {
+    const { spec, closed, cancelled } = prediction;
+    if (cancelled || !("matchId" in spec) || spec.matchId !== matchId) return prediction;
+    if (spec.kind === "statLine" && spec.memberId === outgoing)
+      return { ...prediction, spec: { ...spec, memberId: incoming } };
+    if (spec.kind !== "statTop" || !spec.memberIds.includes(outgoing)) return prediction;
+    return {
+      ...prediction,
+      spec: { ...spec, memberIds: spec.memberIds.map(replace) },
+      closed: closed && { ...closed, options: closed.options.map(replace) },
+    };
+  });
+}
 
 /** 第一题锁定整场：不改赛程里的队伍或个人编号，只换这一场实际出席的人。 */
 export function substituteCEETournamentMember(
@@ -19,7 +43,8 @@ export function substituteCEETournamentMember(
   matchId: string,
   originalId: string,
   memberId: string | null,
-  now: number
+  now: number,
+  keepPredictions: boolean
 ): CEETournamentRecord {
   const match = requireCEETournamentMatch(record, matchId);
   if (match.frozen || match.result || now >= match.draft.endAt)
@@ -31,9 +56,14 @@ export function substituteCEETournamentMember(
     throw new AppError("INVALID_LINEUP", "这个席位没有安排替补");
   const changed: CEETournamentMatchRecord = { ...match, substitutions };
   if (!substitutions.length) delete changed.substitutions;
+  const outgoing =
+    replacements.find((entry) => entry.originalId === originalId)?.memberId ?? originalId;
   return {
     ...record,
     matches: record.matches.map((entry) => (entry === match ? changed : entry)),
+    predictions: keepPredictions
+      ? transferPredictions(record.predictions, matchId, outgoing, memberId ?? originalId)
+      : record.predictions,
   };
 }
 

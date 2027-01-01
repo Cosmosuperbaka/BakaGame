@@ -158,6 +158,8 @@ export const CEETournamentPayloadSchemas = {
     {
       ...match,
       originalId: id,
+      /** 仅本次换人。保留时，涉及本席的单场个人预测和已有下注由新出场者承接。 */
+      keepPredictions: t.Optional(t.Boolean()),
       replacement: nullable(
         t.Union([
           t.Object({ memberId: id }, strict),

@@ -205,6 +205,157 @@ describe("赛事数据", () => {
 });
 
 describe("立刻捡钱", () => {
+  test("换人保留预测：已截止的最高项与未截止的高低项按替补表现结算，彩池和钱包可恢复", async () => {
+    const cup = await quick({ rules: withScoring({ win: { mode: "questions", count: 1 } }) });
+    const { owner, id: tournamentId } = cup;
+    const matchId = await openMatch(cup);
+    const originalId = cup.memberId("选手1之1");
+    const rival = cup.memberId("选手2之1");
+    const [top, line, winner, total, rating] = await post(
+      cup,
+      { kind: "statTop", matchId, metric: "hits", memberIds: [originalId, rival] },
+      { kind: "statLine", matchId, metric: "hits", memberId: originalId, line: 0.5 },
+      { kind: "winner", matchId },
+      { kind: "totalTop", metric: "hits", memberIds: [originalId, rival] },
+      { kind: "statTop", matchId, metric: "rating", memberIds: [originalId, rival] }
+    );
+    const fan = await watch(arena.client("观众"), cup, "predictions");
+    const other = await watch(arena.client("另一位"), cup, "predictions");
+    const sub = await watch(arena.client("替补"), cup, "predictions");
+    const bet = (who: ArenaClient, predictionId: string, option: string) =>
+      who.send("cee.tournament.bet", { tournamentId, predictionId, option, stake: 100 });
+    await bet(fan, top!, originalId);
+    await bet(fan, line!, "over");
+    await bet(fan, winner!, cup.entrantIds[0]!);
+    await bet(fan, total!, originalId);
+    await bet(other, top!, rival);
+    // 另一项只有对手被押过。换掉零注候选也不能影响这笔钱或原有彩池。
+    await bet(other, rating!, rival);
+    await bet(sub, top!, originalId);
+    await owner.send("cee.tournament.predictionClose", { tournamentId, predictionId: top! });
+    const closedAt = arena.now;
+    await arena.advance(MERGE);
+    const ratingOptions = fan.predictions!.predictions.find(({ id }) => id === rating)!.options;
+    expect(
+      await owner.code("cee.tournament.substitute", {
+        tournamentId,
+        matchId,
+        originalId,
+        replacement: { memberId: rival },
+        keepPredictions: true,
+      })
+    ).toBe("INVALID_LINEUP");
+    expect(fan.wallet!.bets[0]!.option).toBe(originalId);
+    await owner.send("cee.tournament.substitute", {
+      tournamentId,
+      matchId,
+      originalId,
+      replacement: { qqNumber: arena.qqOf(sub.userId!), label: "替补" },
+      keepPredictions: true,
+    });
+    const actual = cup.memberId("替补");
+    await arena.advance(MERGE);
+    expect(fan.predictions!.predictions).toMatchObject([
+      {
+        id: top,
+        status: "closed",
+        closesAt: closedAt,
+        spec: { memberIds: [actual, rival] },
+        options: [
+          { id: actual, backers: 1 },
+          { id: rival, backers: 1 },
+        ],
+      },
+      { id: line, status: "open", spec: { memberId: actual, line: 0.5 } },
+      { id: winner, status: "open" },
+      { id: total, spec: { memberIds: [originalId, rival] } },
+      {
+        id: rating,
+        status: "open",
+        options: [{ ...ratingOptions[0], id: actual }, ratingOptions[1]],
+      },
+    ]);
+    expect(fan.wallet).toMatchObject({
+      balance: 600,
+      staked: 400,
+      bets: [
+        { predictionId: top, option: actual, stake: 100 },
+        { predictionId: line, option: "over", stake: 100 },
+        { predictionId: winner, option: cup.entrantIds[0] },
+        { predictionId: total, option: originalId },
+      ],
+    });
+    expect(other.wallet!.bets).toMatchObject([
+      { predictionId: top, option: rival, stake: 100 },
+      { predictionId: rating, option: rival, stake: 100 },
+    ]);
+    expect(sub.wallet).toMatchObject({ bets: [], balance: 1_000 });
+    await sub.enter(cup, matchId);
+    arena.answers = [101];
+    await owner.start();
+    await cup.teams[1]![0]!.guess(...MISS);
+    await sub.guess(101);
+    await arena.advance(MERGE);
+    expect(fan.predictions!.predictions.slice(0, 2)).toMatchObject([
+      { status: "settled", winners: [actual] },
+      { status: "settled", winners: ["over"] },
+    ]);
+    expect(fan.wallet!.bets[0]!.payout).toBeGreaterThan(100);
+    expect(other.wallet!.bets[0]!.payout).toBe(0);
+    await arena.restart("crash");
+    const restored = await watch(arena.client(fan.userId), cup, "predictions");
+    expect(restored.wallet).toEqual(fan.wallet);
+    expect(restored.predictions).toEqual(fan.predictions);
+  });
+
+  test("保留只跟随本次换人，改派和撤销可继续承接，省略选项按原规则退款且不复活", async () => {
+    const cup = await quick({ directors: 1, unit: "solo" });
+    const matchId = await openMatch(cup);
+    const { owner, id: tournamentId, entrantIds } = cup;
+    const originalId = entrantIds[0]!;
+    const target = { tournamentId, matchId, originalId };
+    const [id] = await post(cup, {
+      kind: "statTop",
+      matchId,
+      metric: "rating",
+      memberIds: entrantIds,
+    });
+    const fan = await watch(arena.client("观众"), cup, "predictions");
+    const bet = (option: string) =>
+      fan.send("cee.tournament.bet", { tournamentId, predictionId: id!, option, stake: 100 });
+    await bet(originalId);
+    const first = { memberId: cup.memberId("导播1") };
+    const second = { qqNumber: arena.qqOf("临时"), label: "临时" };
+    const keep = async (replacement: typeof first | typeof second | null) => {
+      await owner.send("cee.tournament.substitute", {
+        ...target,
+        replacement,
+        keepPredictions: true,
+      });
+      await arena.advance(MERGE);
+    };
+    await keep(first);
+    await bet(first.memberId);
+    await keep(second);
+    expect(fan.wallet!.bets).toMatchObject([{ option: cup.memberId("临时"), stake: 200 }]);
+    await keep(null);
+    expect(fan.wallet!.bets).toMatchObject([{ option: originalId, stake: 200 }]);
+    expect(fan.predictions!.predictions[0]).toMatchObject({
+      status: "open",
+      spec: { memberIds: entrantIds },
+    });
+    await owner.send("cee.tournament.substitute", { ...target, replacement: first });
+    await arena.advance(MERGE);
+    expect(fan.wallet).toMatchObject({
+      balance: 1_000,
+      bets: [{ option: originalId, payout: 200 }],
+    });
+    expect(statusOf(fan, id!)).toBe("void");
+    await keep(null);
+    expect(statusOf(fan, id!)).toBe("void");
+    expect(fan.wallet!.balance).toBe(1_000);
+  });
+
   test("多选整组加注、派奖与重启恢复都沿用同一份选择，管理者不能押自己出的题", async () => {
     const cup = await quick();
     const [id] = await post(cup, {
