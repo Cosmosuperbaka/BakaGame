@@ -6,7 +6,7 @@ import {
   tournamentEntrants,
   type TournamentEntrants,
 } from "@/lib/tournament/Entrants";
-import { drawTitle } from "@/lib/tournament/Labels";
+import { drawTitle, nodeTitle } from "@/lib/tournament/Labels";
 import { locateMatch } from "@/lib/tournament/Locate";
 import { matchup, type MatchupRow } from "@/lib/tournament/Matchup";
 import {
@@ -195,6 +195,74 @@ const Headline = ({ children }: { children: string }) => (
   </div>
 );
 
+/** 只展示已公开且席位齐全的对阵。按赛程列出同一阶段，不把签位顺序说成开赛顺序。 */
+function confirmedPairings(view: CEETournamentView, entrants: TournamentEntrants) {
+  if (!view.open || !view.locked) return null;
+  for (const stage of view.stages) {
+    const rows = stage.nodes.flatMap((node) => {
+      if (node.status !== "ready" || node.matchId || node.plan || node.slots.length < 2) return [];
+      const names = node.slots.flatMap(({ entrantId }) =>
+        entrantId ? (entrants.get(entrantId)?.name ?? []) : []
+      );
+      return names.length === node.slots.length ? [{ node, names }] : [];
+    });
+    if (rows.length) return { stage, rows };
+  }
+  return null;
+}
+
+const MAX_PAIRINGS = 4;
+function Unscheduled({
+  view,
+  entrants,
+}: {
+  view: CEETournamentView;
+  entrants: TournamentEntrants;
+}) {
+  const ready = confirmedPairings(view, entrants);
+  if (!ready) return <Headline>赛程待公布</Headline>;
+  const { stage, rows } = ready;
+  return (
+    <>
+      <p className="cee-interval-kicker text-primary">已确定对阵</p>
+      <div className="flex items-end gap-4">
+        <h2 className="cee-interval-title min-w-0 flex-1 text-2xl">{stage.name}</h2>
+        <p className="shrink-0 text-lg text-muted-foreground">开赛时间待定</p>
+      </div>
+      <ul className="cee-interval-table" aria-label="已确定对阵">
+        {rows.slice(0, MAX_PAIRINGS).map(({ node, names }) => (
+          <li key={node.id} className="cee-interval-row cee-interval-pair">
+            <span className="cee-interval-aside text-muted-foreground">
+              {nodeTitle(node, stage)}
+            </span>
+            {names.length === 2 ? (
+              <>
+                <span className="cee-interval-entrant truncate text-end" style={fitName(names[0]!)}>
+                  {names[0]}
+                </span>
+                <span className="cee-interval-aside text-muted-foreground">对</span>
+                <span
+                  className="cee-interval-entrant truncate text-start"
+                  style={fitName(names[1]!)}
+                >
+                  {names[1]}
+                </span>
+              </>
+            ) : (
+              <span className="min-w-0 flex-1 truncate text-end">{names.join("、")}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {rows.length > MAX_PAIRINGS ? (
+        <p className="cee-interval-rest text-muted-foreground">
+          本阶段另有 {rows.length - MAX_PAIRINGS} 场对阵已确定
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function Spotlight({ view, now, schedule }: Props & { schedule: ReturnType<typeof programme> }) {
   const { match, draw, entrants, pending } = schedule;
   if (draw) {
@@ -247,11 +315,9 @@ function Spotlight({ view, now, schedule }: Props & { schedule: ReturnType<typeo
       </>
     );
   }
-  return (
-    <Headline>
-      {view.phase === "finished" ? "本届赛事已结束" : pending ? "赛果待裁定" : "赛程待公布"}
-    </Headline>
-  );
+  if (view.phase === "finished") return <Headline>本届赛事已结束</Headline>;
+  if (pending) return <Headline>赛果待裁定</Headline>;
+  return <Unscheduled view={view} entrants={entrants} />;
 }
 
 // ---------- 右页：上一场赛果 ----------

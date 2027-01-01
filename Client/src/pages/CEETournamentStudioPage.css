@@ -177,7 +177,9 @@
   .cee-studio-duty > button {
     inline-size: 100%;
   }
+}
 
+@media (width < 48rem), (aspect-ratio < 6/5) {
   /* 导播台弹出时只盖住页脚，不压住上一场最后一名的成绩，也不让战报上下跳动。 */
   .cee-studio .cee-interval-foot {
     min-block-size: calc(40px + max(12px, env(safe-area-inset-bottom)));

@@ -154,6 +154,63 @@ describe("场间转播", () => {
     expect(screen.getByText(/已揭晓 1/)).toBeInTheDocument();
   });
 
+  it("未排时间时只播锁定且已确定的公开对阵，排好后优先播倒计时", () => {
+    const stage = base.stages.find(({ nodes }) => nodes.length > 0)!;
+    const ready = {
+      ...stage.nodes[0]!,
+      status: "ready" as const,
+      matchId: null,
+      slots: [left!, right!].map((entrantId) => ({ entrantId, source: null })),
+    };
+    const nodes = [
+      ready,
+      { ...ready, id: "waiting-draw", status: "undrawn" as const },
+      { ...ready, id: "not-known", slots: [ready.slots[0]!, { entrantId: null, source: null }] },
+      { ...ready, id: "bye", status: "bye" as const },
+      { ...ready, id: "already", matchId: "arranged" },
+    ];
+    const view = {
+      ...base,
+      locked: true,
+      matches: [played],
+      stages: [{ ...stage, nodes, draws: [] }],
+    };
+    const { rerender } = render(<CEETournamentIntervalScreen view={view} now={now} />);
+    const box = within(screen.getByRole("list", { name: "已确定对阵" }));
+    expect(box.getAllByRole("listitem")).toHaveLength(1);
+    const entrants = tournamentEntrants(view);
+    for (const id of [left!, right!])
+      expect(box.getByText(entrants.get(id)!.name)).toBeInTheDocument();
+    expect(screen.getByText("开赛时间待定")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "上一场赛果" })).toBeInTheDocument();
+    for (const changes of [
+      { open: false },
+      { locked: false },
+      { phase: "finished" as const },
+      { matches: [played, waiting] },
+    ]) {
+      rerender(<CEETournamentIntervalScreen view={{ ...view, ...changes }} now={now} />);
+      expect(screen.queryByRole("list", { name: "已确定对阵" })).toBeNull();
+    }
+    expect(screen.getByText("01:01")).toBeInTheDocument();
+  });
+
+  it("同阶段有多场时说明未列出的场数，混战保留各方名称", () => {
+    const { view } = tournamentScene("drawn");
+    const { rerender } = render(<CEETournamentIntervalScreen view={view} now={now} />);
+    expect(
+      within(screen.getByRole("list", { name: "已确定对阵" })).getAllByRole("listitem")
+    ).toHaveLength(4);
+    expect(screen.getByText("本阶段另有 2 场对阵已确定")).toBeInTheDocument();
+    const { view: brawl } = tournamentScene("brawls");
+    rerender(<CEETournamentIntervalScreen view={brawl} now={now} />);
+    const node = brawl.stages.flatMap((s) => s.nodes).find((n) => n.status === "ready")!;
+    const entrants = tournamentEntrants(brawl);
+    const row = within(screen.getByRole("list", { name: "已确定对阵" })).getByRole("listitem");
+    for (const { entrantId } of node.slots)
+      expect(row).toHaveTextContent(entrants.get(entrantId!)!.name);
+  });
+
   it("未公开或尚未安排赛程时不展示隐藏对阵，全部完赛时保留最后一场", () => {
     const { rerender } = render(
       <CEETournamentIntervalScreen

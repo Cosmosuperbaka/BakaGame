@@ -297,6 +297,39 @@
   border-block-end: 1px solid var(--border);
 }
 
+/* 两边都有表格时把表头和分隔线对齐，时间与分数各在本栏右侧。 */
+.cee-interval-sheet:has(.cee-interval-pair) .cee-interval-title {
+  flex: 1;
+  text-align: start;
+}
+
+.cee-interval-sheet:has(.cee-interval-pair) .cee-interval-table:not([data-density]) {
+  --row: 124;
+}
+
+.cee-interval-pair {
+  --name-room: 235;
+  --name-min: 22;
+  text-align: start;
+}
+
+.cee-interval-pair > :first-child {
+  width: 30%;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+
+@media (aspect-ratio < 6/5) {
+  .cee-interval-sheet:has(.cee-interval-pair) .cee-interval-table:not([data-density]) {
+    --row: 58;
+  }
+
+  .cee-interval-pair {
+    --name-room: 92;
+    --name-min: 13;
+  }
+}
+
 .cee-interval-row[data-winner] {
   font-weight: var(--weight-semibold);
 }

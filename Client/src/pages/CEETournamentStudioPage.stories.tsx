@@ -13,7 +13,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 function scene(
-  moment: "drawPlanned" | "drawing" | "drawn" | "finished",
+  moment: "drawPlanned" | "drawing" | "drawn" | "finished" | "placed",
   intermission = false
 ): Story {
   const { view } = tournamentScene(moment);
@@ -59,6 +59,34 @@ export const 场间战报: Story = {
     };
     return presetCEETournament({
       tournament: watched({ ...view, phase: "running", matches: [previous, preview] }),
+      self,
+    });
+  },
+};
+
+/** 已经揭晓三场对阵，主办方还没安排开赛时间。 */
+export const 对阵已定: Story = {
+  ...scene("placed", true),
+  beforeEach: () => {
+    const { view, self } = tournamentScene("placed");
+    const stage = view.stages.find(
+      ({ nodes }) =>
+        nodes.length === 3 && nodes.every((n) => n.status === "undrawn" && n.slots.length === 2)
+    )!;
+    const nodes = stage.nodes.map((node, i) => ({
+      ...node,
+      status: "ready" as const,
+      slots: node.slots.map((slot, j) => ({
+        ...slot,
+        entrantId: stage.seats[i * 2 + j]!.entrantId,
+      })),
+    }));
+    return presetCEETournament({
+      tournament: watched({
+        ...view,
+        matches: view.matches.filter(({ result }) => !!result),
+        stages: view.stages.map((s) => (s.id === stage.id ? { ...s, nodes } : s)),
+      }),
       self,
     });
   },
