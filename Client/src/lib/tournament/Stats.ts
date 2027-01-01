@@ -1,8 +1,10 @@
 import type {
   CEETournamentMatchEntry,
+  CEETournamentMatchResult,
   CEETournamentMatchStats,
   CEETournamentMetric,
   CEETournamentRatingPart,
+  CEETournamentScoreRow,
   CEETournamentStageView,
   CEETournamentStatLine,
   CEETournamentStats,
@@ -23,6 +25,7 @@ import {
   unpackCEETournamentLines,
 } from "@bakagame/shared/values";
 import type { TournamentEntrants } from "./Entrants";
+import { ranksOf } from "./Matchup";
 
 // ==================== 选手与队伍的数据 ====================
 
@@ -225,6 +228,26 @@ export function bestLine({
 }: Pick<CEETournamentMatchStats, "lines">): CEETournamentStatLine | null {
   const [best, next] = lines.toSorted(lineOrder);
   return best && (!next || lineOrder(best, next)) ? best : null;
+}
+
+export interface MatchStatTeam {
+  id: string;
+  name: string;
+  rank: number | undefined;
+}
+
+/** 队伍顺序跟随本场正式名次或实时记分板。同名次保留席位顺序，不由个人 Rating 决定。 */
+export function matchStatTeams(
+  sides: readonly { id: string; name: string }[],
+  result: Pick<CEETournamentMatchResult, "ranking"> | null,
+  scores: readonly Pick<CEETournamentScoreRow, "entrantId" | "rank">[] = []
+): MatchStatTeam[] {
+  const ranks = result
+    ? ranksOf(result.ranking)
+    : new Map(scores.map(({ entrantId, rank }) => [entrantId, rank]));
+  return sides
+    .map(({ id, name }) => ({ id, name, rank: ranks.get(id) }))
+    .sort((left, right) => (left.rank ?? Infinity) - (right.rank ?? Infinity));
 }
 
 /** 一场或其中一局里各人的数据，打得好的在前。 */

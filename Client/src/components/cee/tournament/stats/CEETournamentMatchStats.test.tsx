@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { unpackCEETournamentLines } from "@bakagame/shared/values";
+import { matchStatTeams } from "@/lib/tournament/Stats";
 import { matchScene } from "@/stories/fixtures/CEETournament";
 import { CEETournamentMatchStats } from "./CEETournamentMatchStats";
 
@@ -11,7 +12,7 @@ const show = (match: CEETournamentMatchView, stats: Stats = match.stats!) =>
   render(
     <CEETournamentMatchStats
       stats={stats}
-      sides={match.entrants}
+      teams={matchStatTeams(match.entrants, match.result, match.board.rows)}
       nameOf={(id) => match.seats.find((seat) => seat.id === id)?.label}
       finished={match.result !== null}
       exhibition={match.exhibition}
@@ -41,6 +42,71 @@ it("整场没作答的一方写明，不留一张空表", () => {
   expect(screen.getByRole("table", { name: left!.name })).not.toHaveTextContent("没有作答");
 });
 
+it("三队混战按正式名次分表，队内从高到低，替补归本场实际参赛队，最佳仍只评一次", () => {
+  const match = matchScene("finished");
+  const [original] = match.stats!.lines;
+  const line = (member: string, team: string, rating: number): Stats["lines"][number] => [
+    member,
+    team,
+    rating,
+    ...original!.slice(3).map(Number),
+  ];
+  const lines = [
+    line("甲一", "a", 0.6),
+    line("乙一", "b", 1.2),
+    line("丙一", "c", 1.7),
+    line("替补", "a", 1.3),
+    line("乙二", "b", 1.4),
+    line("丙二", "c", 0.7),
+  ];
+  const teams = matchStatTeams(
+    [
+      { id: "a", name: "甲队" },
+      { id: "b", name: "乙队" },
+      { id: "c", name: "丙队" },
+    ],
+    { ranking: [["b"], ["a"], ["c"]] },
+    [{ entrantId: "c", rank: 1 }]
+  );
+  render(
+    <CEETournamentMatchStats
+      stats={{ ...match.stats!, lines, games: [] }}
+      teams={teams}
+      nameOf={String}
+      subNoteOf={(id) => (id === "替补" ? "代 甲二" : undefined)}
+      finished
+      exhibition={false}
+    />
+  );
+  expect(screen.getAllByRole("table").map((table) => table.getAttribute("aria-label"))).toEqual([
+    "乙队",
+    "甲队",
+    "丙队",
+  ]);
+  expect(ratings()).toEqual(["1.40", "1.20", "1.30", "0.60", "1.70", "0.70"]);
+  expect(screen.getByRole("table", { name: "甲队" })).toHaveTextContent("替补代 甲二");
+  expect(screen.getByText("最佳").closest("table")).toHaveAccessibleName("丙队");
+});
+
+it("进行中按记分板名次排队，并列保持席位顺序，单看一局也不会重排队伍", async () => {
+  const match = matchScene("live");
+  const [first, second] = match.entrants;
+  const teams = matchStatTeams(match.entrants, null, match.board.rows);
+  expect(teams.map(({ id }) => id)).toEqual([first!.id, second!.id]);
+  show({
+    ...match,
+    board: {
+      ...match.board,
+      rows: match.board.rows.map((row, index) => ({ ...row, rank: 2 - index })),
+    },
+  });
+  expect(screen.getAllByRole("table")[0]).toHaveAccessibleName(second!.name);
+  await press("第 1 局");
+  await expect
+    .poll(() => screen.getAllByRole("table").map((table) => table.getAttribute("aria-label")))
+    .toEqual([second!.name, first!.name]);
+});
+
 it("打了三局的可以单看一局，数字与最佳都换成那一局的，再回到全场", async () => {
   const match = matchScene("finished");
   const { lines, games } = match.stats!;
@@ -64,7 +130,7 @@ it("只打一局的不摆选择；换到没有那一局的对局，回到全场"
   rerender(
     <CEETournamentMatchStats
       stats={single.stats!}
-      sides={single.entrants}
+      teams={null}
       nameOf={() => undefined}
       finished
       exhibition={false}
@@ -72,6 +138,8 @@ it("只打一局的不摆选择；换到没有那一局的对局，回到全场"
   );
   expect(screen.queryByRole("radiogroup")).toBeNull();
   await expect.poll(ratings).toHaveLength(single.stats!.lines.length);
+  expect(screen.getByRole("table")).toHaveAccessibleName("选手");
+  expect(ratings()).toEqual(["1.17", "1.14", "0.98", "0.72"]);
   expect(screen.getAllByText("已离开").length).toBeGreaterThan(0);
 });
 

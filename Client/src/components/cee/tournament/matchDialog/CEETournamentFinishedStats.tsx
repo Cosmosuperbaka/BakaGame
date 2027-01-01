@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useCEETournamentMatchStats } from "@/hooks/UseCEETournamentMatchStats";
 import { matchEntrants } from "@/lib/tournament/Entrants";
+import { matchStatTeams } from "@/lib/tournament/Stats";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentMatchStats } from "../stats/CEETournamentMatchStats";
 
@@ -11,6 +12,8 @@ export function CEETournamentFinishedStats({ match }: { match: CEETournamentMatc
   const { view, entrants } = useCEETournamentScope();
   const { reply, error, retry } = useCEETournamentMatchStats(view.id, match.id);
   const sides = matchEntrants(match, entrants);
+  const teamMatch =
+    match.exhibition !== null || view.teams.some(({ id }) => match.entrantIds.includes(id));
   const people = sides.reduce((total, { members }) => total + Math.max(members.length, 1), 0);
   return (
     <section aria-label="本场数据" className="space-y-3 border-t pt-4">
@@ -18,7 +21,7 @@ export function CEETournamentFinishedStats({ match }: { match: CEETournamentMatc
       {reply?.stats ? (
         <CEETournamentMatchStats
           stats={reply.stats}
-          sides={sides}
+          teams={teamMatch ? matchStatTeams(sides, match.result) : null}
           nameOf={(id) =>
             match.substitutions?.find((sub) => sub.memberId === id)?.label ?? entrants.get(id)?.name
           }

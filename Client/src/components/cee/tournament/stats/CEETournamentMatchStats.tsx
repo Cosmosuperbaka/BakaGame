@@ -13,6 +13,7 @@ import {
   METRIC_SHORT,
   metricOf,
   metricValue,
+  type MatchStatTeam,
   type StatRow,
 } from "@/lib/tournament/Stats";
 import { CEETournamentMetricValue } from "./CEETournamentMetricValue";
@@ -21,23 +22,38 @@ import "../CEETournament.css";
 function Lines({
   rows,
   best,
-  label,
+  team,
   empty,
   subNoteOf,
 }: {
   rows: StatRow[];
   best: string;
-  label: string;
+  team?: MatchStatTeam;
   /** 一个作答的人都没有时写的话。 */
   empty: string;
   subNoteOf?: (memberId: string) => string | undefined;
 }) {
   return (
-    <table aria-label={label} className="w-full table-fixed font-ui text-sm tabular-nums">
+    <table
+      aria-label={team?.name ?? "选手"}
+      className="w-full table-fixed font-ui text-sm tabular-nums"
+    >
+      {team ? (
+        <caption className="pb-2 text-left">
+          <span className="flex items-baseline gap-2">
+            {team.rank !== undefined ? (
+              <span className="shrink-0 text-xs text-muted-foreground">第 {team.rank} 名</span>
+            ) : null}
+            <span className="min-w-0 break-all font-serif text-base font-semibold">
+              {team.name}
+            </span>
+          </span>
+        </caption>
+      ) : null}
       <thead>
         <tr className="border-b text-xs text-muted-foreground">
           <th scope="col" className="pb-1.5 text-left font-normal">
-            {label}
+            选手
           </th>
           <th scope="col" className="cee-line-cell pb-1.5 text-right font-normal">
             {METRIC_SHORT.hits}
@@ -71,7 +87,9 @@ function Lines({
                     {row.name}
                   </span>
                   {subNote ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">{subNote}</span>
+                    <span className="max-w-full break-all text-xs text-muted-foreground">
+                      {subNote}
+                    </span>
                   ) : null}
                   {row.id === best ? (
                     <Badge variant="active" size="xs" className="shrink-0">
@@ -140,19 +158,20 @@ function GamePicker({
 }
 
 /**
- * 一场里各人的数据：一对一按两边分开摆，混战按 Rating 排成一张。
+ * 团队赛按当场实际参赛方分表，个人赛一张表。每张表里按 Rating 从高到低。
  * 打了不止一局的，除了全场还能单看其中一局。
  */
 export function CEETournamentMatchStats({
   stats,
-  sides,
+  teams,
   nameOf,
   subNoteOf,
   finished,
   exhibition,
 }: {
   stats: CEETournamentPackedStats;
-  sides: readonly { id: string; name: string }[];
+  /** 已按本场名次排好；个人赛没有队伍。 */
+  teams: readonly MatchStatTeam[] | null;
   /** 查不到的是已经离开的人。 */
   nameOf: (memberId: string) => string | undefined;
   /** 替补选手旁附的替代说明（如 `代 雾切`），主名仍认实际参赛者。 */
@@ -165,11 +184,14 @@ export function CEETournamentMatchStats({
   const game = stats.games.find((entry) => String(entry.game) === chosen);
   const shown = game ? chosen : WHOLE;
   const lines = unpackCEETournamentLines((game ?? stats).lines);
-  const rows = matchRows(lines, nameOf, (id) => sides.find((side) => side.id === id)?.name);
   const best = bestLine({ lines })?.memberId ?? "";
   const over = finished || (game && game !== stats.games.at(-1));
   const empty = over ? `${game ? "这一局" : "整场"}没有作答` : "还没有作答";
-  const sideOf = new Map(lines.map(({ memberId, entrantId }) => [memberId, entrantId]));
+  // 队员和替补都以本场统计行中的参赛方为准，赛后换队不改写历史。
+  const groups = teams?.map((team) => ({
+    team,
+    lines: lines.filter(({ entrantId }) => entrantId === team.id),
+  })) ?? [{ team: undefined, lines }];
   return (
     <div className="cee-match-stats space-y-3">
       {stats.games.length ? (
@@ -187,22 +209,18 @@ export function CEETournamentMatchStats({
             initial="initial"
             animate="animate"
             exit="exit"
-            className="cee-lines"
+            className="cee-lines items-start"
           >
-            {sides.length > 2 ? (
-              <Lines rows={rows} best={best} label="选手" empty={empty} subNoteOf={subNoteOf} />
-            ) : (
-              sides.map(({ id, name }) => (
-                <Lines
-                  key={id}
-                  rows={rows.filter((row) => sideOf.get(row.id) === id)}
-                  best={best}
-                  label={name}
-                  empty={empty}
-                  subNoteOf={subNoteOf}
-                />
-              ))
-            )}
+            {groups.map(({ team, lines: own }) => (
+              <Lines
+                key={team?.id ?? "players"}
+                rows={matchRows(own, nameOf, () => team?.name)}
+                best={best}
+                team={team}
+                empty={empty}
+                subNoteOf={subNoteOf}
+              />
+            ))}
           </motion.div>
         </AnimatePresence>
       </div>

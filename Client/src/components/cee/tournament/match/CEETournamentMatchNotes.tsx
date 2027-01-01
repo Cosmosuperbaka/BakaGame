@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CollapsibleRegion, DisclosureChevron } from "@/components/ui/Collapsible";
 import { contestOf } from "@/lib/tournament/Rules";
+import { matchStatTeams } from "@/lib/tournament/Stats";
 import { CEETournamentRuleBoard } from "../CEETournamentRuleBoard";
 import { CEETournamentMatchStats } from "../stats/CEETournamentMatchStats";
 import { CEETournamentReplayButton } from "../replay/CEETournamentReplayButton";
@@ -71,6 +72,8 @@ export function CEETournamentMatchNotes({
   const id = useId();
   const [chosen, setChosen] = useState<Note | null | undefined>(undefined);
   const { rules, entrants, seats, question, result, stats, rulings } = match;
+  // 单人席位的参赛方就是原选手，临时换人仍按个人赛展示。
+  const teamMatch = seats.some(({ id, original, entrantId }) => (original?.id ?? id) !== entrantId);
   const played = (stats?.lines.length ?? 0) > 0;
   const fallback = result && played ? "stats" : staff || question || result ? null : "rules";
   const open = chosen === undefined ? fallback : chosen;
@@ -119,7 +122,7 @@ export function CEETournamentMatchNotes({
           {stats ? (
             <CEETournamentMatchStats
               stats={stats}
-              sides={entrants}
+              teams={teamMatch ? matchStatTeams(entrants, result, match.board.rows) : null}
               nameOf={(id) => seats.find((seat) => seat.id === id)?.label}
               subNoteOf={(id) => {
                 const orig = seats.find((seat) => seat.id === id)?.original;
