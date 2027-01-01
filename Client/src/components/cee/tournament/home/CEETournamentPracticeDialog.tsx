@@ -37,7 +37,7 @@ import {
   validatePracticeSetup,
 } from "@/lib/tournament/PracticeSetup";
 import {
-  applyRules,
+  matchRules,
   contestOf,
   RULE_SECTION_TEXT,
   RULE_SECTIONS,
@@ -79,7 +79,7 @@ function rulesSummary(
   match: CEETournamentMatchEntry | undefined,
   entrantCount: number
 ) {
-  const rules = applyRules(view.rules, stage?.rules ?? {}, match?.overrides ?? {});
+  const rules = matchRules(view.rules, stage?.rules, match);
   const contest = stage ? stageContest(stage) : contestOf(entrantCount);
   return RULE_SECTIONS.map((section) => ({
     label: RULE_SECTION_TEXT[section],

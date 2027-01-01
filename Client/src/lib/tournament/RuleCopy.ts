@@ -1,10 +1,11 @@
 import type {
   CEETournamentBestOf,
+  CEETournamentMatchEntry,
   CEETournamentMatchRules,
   CEETournamentRuleOverrides,
   CEETournamentView,
 } from "@bakagame/shared";
-import { applyRules, RULE_SECTIONS, type RuleSection } from "./Rules";
+import { applyRules, matchRules, RULE_SECTIONS, type RuleSection } from "./Rules";
 
 // ==================== 规则复制纯逻辑 ====================
 // 赛事通用规则、阶段规则与单场规则共用一套四段结构；这里统一收集可复制来源并深拷贝单段或全部数值。
@@ -17,13 +18,22 @@ export type RuleCopySource = {
   group: string;
   rules: CEETournamentMatchRules;
   /** 题目设置整段继承，数值相同也可能是单独规定的。 */
-  settingsFrom: "赛事通用" | "阶段单独规定" | "本场单独规定";
+  settingsFrom: "赛事通用" | "阶段单独规定" | "本场单独规定" | "开赛时规则";
   bestOf?: CEETournamentBestOf;
 } & ({ kind: "stage"; stageId: string } | { kind: "tournament" | "match" });
 
 export interface RuleCopyExclude {
   excludeStageId?: string;
   excludeMatchId?: string;
+}
+
+function settingsSource(
+  stage?: CEETournamentRuleOverrides,
+  match?: CEETournamentMatchEntry
+): RuleCopySource["settingsFrom"] {
+  if (match?.begun) return "开赛时规则";
+  if (match?.overrides.settings) return "本场单独规定";
+  return stage?.settings ? "阶段单独规定" : "赛事通用";
 }
 
 /** 收集当前赛事内所有可复制的规则来源：赛事通用、非分组阶段、已安排的对局与表演赛。 */
@@ -50,7 +60,7 @@ export function ruleCopySources(
       label: stage.name,
       group: "阶段",
       rules: applyRules(view.rules, stage.rules),
-      settingsFrom: stage.rules.settings ? "阶段单独规定" : "赛事通用",
+      settingsFrom: settingsSource(stage.rules),
     });
   }
   for (const match of view.matches) {
@@ -59,19 +69,15 @@ export function ruleCopySources(
       ({ id, nodes }) =>
         id === match.exhibition?.stageId || nodes.some((node) => node.id === match.nodeId)
     );
-    const { bestOf, ...overrides } = match.overrides;
+    const { bestOf } = match.overrides;
     const prefix = stage ? `${stage.name} · ` : match.exhibition ? "表演赛 · " : "";
     sources.push({
       key: `match:${match.id}`,
       kind: "match",
       label: `${prefix}${match.title}`,
       group: "对局",
-      rules: applyRules(view.rules, stage?.rules ?? {}, overrides),
-      settingsFrom: overrides.settings
-        ? "本场单独规定"
-        : stage?.rules.settings
-          ? "阶段单独规定"
-          : "赛事通用",
+      rules: matchRules(view.rules, stage?.rules, match),
+      settingsFrom: settingsSource(stage?.rules, match),
       ...(bestOf ? { bestOf } : {}),
     });
   }

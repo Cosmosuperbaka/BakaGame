@@ -67,6 +67,32 @@ const show = (
   return within(screen.getByRole("dialog"));
 };
 
+it("开赛后改成每题清空，已结束的详情仍按开赛时的作品 BP 和胜负条件显示", () => {
+  const { view } = tournamentScene("finished");
+  const nodeId = "p-u1-0";
+  const bans = { every: null, onOvertime: false, betweenGames: false };
+  const frozenRules = {
+    ...view.rules,
+    scoring: { ...view.rules.scoring, bans, win: { mode: "questions" as const, count: 17 } },
+  };
+  const current = { ...view.rules.scoring, bans: { ...bans, every: 1 } };
+  const dialog = show(
+    {
+      ...view,
+      rules: { ...view.rules, scoring: current },
+      stages: view.stages.map((stage) => ({ ...stage, rules: {} })),
+      matches: view.matches.map((match) =>
+        match.nodeId === nodeId ? { ...match, begun: true, overrides: {}, frozenRules } : match
+      ),
+    },
+    nodeId
+  );
+  expect(dialog.getByText("（开赛时规则）")).toBeInTheDocument();
+  expect(dialog.getByText(/打满 17 题/)).toBeInTheDocument();
+  expect(dialog.getByText(/猜到过的系列对本方锁住/)).toBeInTheDocument();
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("每 1 题");
+});
+
 describe("看得出谁赢", () => {
   const { view } = tournamentScene("finished");
   const names = (id: string) => view.teams.find((team) => team.id === id)!.name;

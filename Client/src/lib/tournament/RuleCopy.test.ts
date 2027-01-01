@@ -36,8 +36,8 @@ describe("规则复制", () => {
       rules: { ...view.rules, settings: off },
       stages: [{ ...stage, rules: { settings: { ...off, nonstopMode: true } } }],
       matches: [
-        { ...match, id: "inherited", overrides: {} },
-        { ...match, id: "own", overrides: { settings: off } },
+        { ...match, id: "inherited", begun: false, overrides: {} },
+        { ...match, id: "own", begun: false, overrides: { settings: off } },
       ],
     });
     expect(
@@ -48,6 +48,25 @@ describe("规则复制", () => {
       ["match:inherited", "阶段单独规定", true],
       ["match:own", "本场单独规定", false],
     ]);
+  });
+
+  it("已开赛对局优先复制开赛规则，不把当前默认或编辑草稿当成实战规则", () => {
+    const original = view.matches[0]!;
+    const bans = { every: null, onOvertime: false, betweenGames: false };
+    const frozenRules = { ...view.rules, scoring: { ...view.rules.scoring, bans } };
+    const scoring = { ...view.rules.scoring, bans: { ...bans, every: 1 } };
+    const overrides = { scoring, bestOf: 3 as const };
+    const match = { ...original, begun: true, overrides, frozenRules };
+    const source = ruleCopySources({ ...view, matches: [match] }).at(-1)!;
+    expect(source.settingsFrom).toBe("开赛时规则");
+    expect(copyFullRules(source, "scoring", view.rules).scoring.bans?.every).toBeNull();
+    expect(copyRuleOverrides(source, "all", {}).scoring?.bans?.every).toBeNull();
+    expect(match.overrides.scoring.bans.every).toBe(1);
+    expect(match.draft).toBe(original.draft);
+    const fallback = { ...original, begun: true, overrides };
+    const current = ruleCopySources({ ...view, matches: [fallback] }).at(-1)!;
+    expect(current.rules.scoring.bans?.every).toBe(1);
+    expect(current.rules).not.toHaveProperty("bestOf");
   });
 
   it("按单段深拷贝覆盖项，不牵连其它段，且强制关闭同步模式", () => {

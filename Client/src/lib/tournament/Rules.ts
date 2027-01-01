@@ -249,6 +249,17 @@ export const applyRules = (
 ): CEETournamentMatchRules =>
   overrides.reduce<CEETournamentMatchRules>((rules, layer) => ({ ...rules, ...layer }), base);
 
+/** 对局展示与复制使用实际开赛规则。没有快照时按原有层级合成，保留原始安排供编辑。 */
+export function matchRules(
+  base: CEETournamentMatchRules,
+  stage: CEETournamentRuleOverrides | undefined,
+  match: Pick<CEETournamentMatchEntry, "overrides" | "frozenRules"> | undefined
+): CEETournamentMatchRules {
+  if (match?.frozenRules) return match.frozenRules;
+  const { bestOf: _bestOf, ...overrides } = match?.overrides ?? {};
+  return applyRules(base, stage ?? {}, overrides);
+}
+
 /** 还不能照着打的地方；没有问题为 null。分数与题数由控件限住，不会越界。 */
 export function rulesProblem({ settings }: CEETournamentRuleOverrides): string | null {
   if (!settings) return null;
@@ -305,18 +316,26 @@ export function stageRuleSheets(
   return sheets;
 }
 
-/** 单独改过规则的一场，与它所在阶段的规则比。 */
+/** 本场实际规则与当前阶段的不同之处，包含开赛后上一级规则的变化。 */
 export function matchRuleVariants(
-  match: Pick<CEETournamentMatchEntry, "nodeId" | "entrantIds" | "overrides">,
+  match: Pick<CEETournamentMatchEntry, "nodeId" | "entrantIds" | "overrides" | "frozenRules"> &
+    Partial<Pick<CEETournamentMatchEntry, "exhibition">>,
   rules: CEETournamentMatchRules,
-  stages: readonly Pick<CEETournamentStageView, "format" | "rules" | "nodes">[]
+  stages: readonly Pick<CEETournamentStageView, "id" | "format" | "rules" | "nodes">[]
 ): { bestOf: string | null; variants: RuleVariant[] } {
-  const stage = stages.find(({ nodes }) => nodes.some(({ id }) => id === match.nodeId));
-  const { bestOf, ...overrides } = match.overrides;
+  const stage = stages.find(
+    ({ id, nodes }) =>
+      id === match.exhibition?.stageId || nodes.some((node) => node.id === match.nodeId)
+  );
+  const { bestOf } = match.overrides;
   const contest = stage ? stageContest(stage) : contestOf(match.entrantIds.length);
   return {
     bestOf: bestOf ? `BO${bestOf}` : null,
-    variants: ruleVariants(applyRules(rules, stage?.rules ?? {}), overrides, contest),
+    variants: ruleVariants(
+      applyRules(rules, stage?.rules ?? {}),
+      matchRules(rules, stage?.rules, match),
+      contest
+    ),
   };
 }
 

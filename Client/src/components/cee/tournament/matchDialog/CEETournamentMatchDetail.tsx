@@ -19,7 +19,7 @@ import {
 } from "@/lib/tournament/Labels";
 import { begunAfter, locateMatch } from "@/lib/tournament/Locate";
 import { awardText, matchup, nodeMatchup, type Matchup } from "@/lib/tournament/Matchup";
-import { applyRules, matchRuleVariants, splitWinRule, winText } from "@/lib/tournament/Rules";
+import { matchRules, matchRuleVariants, splitWinRule, winText } from "@/lib/tournament/Rules";
 import { formatSubstitutionPair } from "@/lib/tournament/Substitutions";
 import { tournamentTimeZone } from "@/lib/tournament/Time";
 import { cn } from "@/lib/Utils";
@@ -46,7 +46,7 @@ function useMatchDetail(target: TournamentMatchTarget) {
   return {
     ...found,
     matchup: shown,
-    rules: applyRules(view.rules, stage?.rules ?? {}, match?.overrides ?? {}),
+    rules: matchRules(view.rules, stage?.rules, match),
   };
 }
 
@@ -59,12 +59,14 @@ function RuleFacts({ match, node, matchup: { bestOf }, rules }: Detail) {
     <>
       <Fact term="胜负">
         {[node ? heatNote(node) : `BO${bestOf}`, winText(win)].filter(Boolean).join("，")}
-        {special?.winning ? (
+        {match?.begun ? (
+          <span className="whitespace-nowrap text-muted-foreground">（开赛时规则）</span>
+        ) : special?.winning ? (
           <span className="whitespace-nowrap text-muted-foreground">（另有规定）</span>
         ) : null}
       </Fact>
       {special?.rest.length ? (
-        <Fact term="另有规定">
+        <Fact term={match?.begun ? "与现行规则的差异" : "另有规定"}>
           <ul className="space-y-1">
             {special.rest.map((variant) => (
               <CEETournamentRuleVariant key={variant.section} variant={variant} />
