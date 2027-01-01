@@ -47,6 +47,26 @@ function compareNumber(
           : "--";
   return { value, comparison };
 }
+/** 逐项比较也供回放分析使用，保证反推范围与实际箭头的边界一致。 */
+export function compareCEENumericClue(
+  field: "popularity" | "rating" | "appearancesCount" | "earliestAppearance" | "latestAppearance",
+  value: number,
+  answer: number
+): CEEFeedbackValue {
+  switch (field) {
+    case "popularity":
+      return compareNumber(value, answer, answer * 0.05, answer * 0.2);
+    case "rating":
+      return value === -1 || answer === -1
+        ? { value, comparison: "?" }
+        : compareNumber(value, answer, 0.3, 1);
+    case "appearancesCount":
+      return compareNumber(value, answer, 0, 2);
+    case "earliestAppearance":
+    case "latestAppearance":
+      return compareNumber(value, answer, 0, 2, true);
+  }
+}
 /** 各类先独立选满再合并。同名只占一个位置，任意已选来源命中就点亮。 */
 export function mergeCEEFeedbackTags(tags: CEEFeedback["tags"]): CEEFeedback["tags"] {
   const byText = new Map<string, CEEFeedback["tags"][number]>();
@@ -95,25 +115,23 @@ export function buildCEEFeedback(
     tags.push({ text, matched: answerVoices.has(text), hidden: false, kind: "voice" });
   return {
     gender: { value: guess.gender, comparison: guess.gender === answer.gender ? "yes" : "no" },
-    popularity: compareNumber(
-      guess.popularity,
-      answer.popularity,
-      answer.popularity * 0.05,
-      answer.popularity * 0.2
+    popularity: compareCEENumericClue("popularity", guess.popularity, answer.popularity),
+    rating: compareCEENumericClue("rating", guess.highestRating, answer.highestRating),
+    appearancesCount: compareCEENumericClue(
+      "appearancesCount",
+      guess.appearances.length,
+      answer.appearances.length
     ),
-    rating:
-      guess.highestRating === -1 || answer.highestRating === -1
-        ? { value: guess.highestRating, comparison: "?" }
-        : compareNumber(guess.highestRating, answer.highestRating, 0.3, 1),
-    appearancesCount: compareNumber(guess.appearances.length, answer.appearances.length, 0, 2),
-    earliestAppearance: compareNumber(
+    earliestAppearance: compareCEENumericClue(
+      "earliestAppearance",
       guess.earliestAppearance,
-      answer.earliestAppearance,
-      0,
-      2,
-      true
+      answer.earliestAppearance
     ),
-    latestAppearance: compareNumber(guess.latestAppearance, answer.latestAppearance, 0, 2, true),
+    latestAppearance: compareCEENumericClue(
+      "latestAppearance",
+      guess.latestAppearance,
+      answer.latestAppearance
+    ),
     sharedAppearances,
     tags: tagMode === "byKind" ? tags : mergeCEEFeedbackTags(tags),
     extraTags: guess.extraTags.map(({ section, tags }) => {
