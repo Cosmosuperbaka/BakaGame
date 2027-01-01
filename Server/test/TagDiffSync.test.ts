@@ -120,6 +120,37 @@ async function runUntilRescheduled(options: Parameters<typeof scheduleTagDiffSyn
   }
 }
 
+test("原版清单失败按次退避，成功后回到正常周期，之后失败从头再试", async () => {
+  const spy = spyOn(globalThis, "setTimeout");
+  let attempts = 0;
+  const stop = scheduleTagDiffSync({
+    synchronize: async () => {
+      if (++attempts !== 3) throw new Error("临时不可用");
+      return { applied: true, replaced: 1, removed: 0 };
+    },
+    retryDelaysMs: [17_000, 23_000],
+  });
+  try {
+    let timerIndex = spy.mock.calls.length - 1;
+    for (const next of [17_000, 23_000, 6 * 60 * 60 * 1000, 17_000]) {
+      const timer = spy.mock.results[timerIndex]!;
+      if (timer.type === "return") clearTimeout(timer.value);
+      const before = spy.mock.calls.length;
+      (spy.mock.calls[timerIndex]![0] as () => void)();
+      await until(
+        "未排下预期核对间隔",
+        () => spy.mock.calls.slice(before).some(([, ms]) => ms === next),
+        { intervalMs: 1 }
+      );
+      timerIndex = before + spy.mock.calls.slice(before).findIndex(([, ms]) => ms === next);
+    }
+    expect(attempts).toBe(4);
+  } finally {
+    stop();
+    spy.mockRestore();
+  }
+});
+
 test("定时同步：首跑延后一分钟，之后每 6 小时一轮，stop 后不再排程", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bakagame-tagdiff-"));
   try {

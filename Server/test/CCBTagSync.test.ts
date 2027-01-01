@@ -43,6 +43,7 @@ function fixture() {
   const manifest = { tree, truncated: false };
   const fetcher = fakeFetch((input, init) => {
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(init?.redirect).toBe("error");
     const url = new URL(requestUrlText(input));
     requests.push(url.pathname);
     if (url.pathname.endsWith("/main")) {

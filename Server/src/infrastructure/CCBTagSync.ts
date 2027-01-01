@@ -93,9 +93,12 @@ export async function syncCCBTags(
     const response = await fetcher(target, {
       headers: { Accept: accept, "User-Agent": BANGUMI_USER_AGENT },
       signal: AbortSignal.timeout(BANGUMI_TAG_FULL_TIMEOUT_MS),
+      redirect: "error",
     });
-    if (!response.ok)
+    if (!response.ok) {
+      await response.body?.cancel();
       throw new AppError("BANGUMI_DATA_UNAVAILABLE", `原版标签下载失败：HTTP ${response.status}`);
+    }
     return readFileBytes(response);
   };
   url.searchParams.set("recursive", "1");

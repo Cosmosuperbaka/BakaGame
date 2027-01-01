@@ -66,11 +66,14 @@ export function scheduleTagDiffSync(
     | { synchronize: () => Promise<TagDiffResult> }
   ) & {
     logger?: { warn?: (message: string) => void; info?: (message: string) => void };
+    /** 原版清单可能拉取多个文件。首次接入时失败可提前补跑，连续失败逐步退回正常周期。 */
+    retryDelaysMs?: readonly number[];
     /** 每轮结束回报结果，供状态页留痕。 */
     onResult?: (result: { ok: boolean; summary: string; error: string | null }) => void;
   }
 ): () => void {
   let stopped = false;
+  let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const run = async (): Promise<void> => {
     try {
@@ -84,6 +87,7 @@ export function scheduleTagDiffSync(
               statePath: options.statePath,
               fetcher: options.fetcher,
             });
+      failures = result.applied || result.reason === TAG_DIFF_UP_TO_DATE ? 0 : failures + 1;
       if (result.applied) {
         if (result.reason) options.logger?.info?.(`角色标签增量：${result.reason}`);
         const summary = result.summary ?? `${result.replaced} 条变更 / ${result.removed} 条移除`;
@@ -104,6 +108,7 @@ export function scheduleTagDiffSync(
       }
     } catch (error) {
       // 增量同步失败不影响服务：下一轮会重试，库里的标签仍是上一版。
+      failures++;
       const message = error instanceof Error ? error.message : String(error);
       options.logger?.warn?.(`角色标签增量同步失败：${message}`);
       options.onResult?.({ ok: false, summary: "更新失败", error: message });
@@ -121,7 +126,7 @@ export function scheduleTagDiffSync(
             `角色标签增量收尾失败：${error instanceof Error ? error.message : String(error)}`
           )
         )
-        .finally(() => schedule(SYNC_INTERVAL_MS));
+        .finally(() => schedule(options.retryDelaysMs?.[failures - 1] ?? SYNC_INTERVAL_MS));
     }, delay);
   };
   schedule(FIRST_DELAY_MS);

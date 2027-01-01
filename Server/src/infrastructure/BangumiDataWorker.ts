@@ -387,6 +387,8 @@ const scheduleRuntimeMaintenance = (request: InitRequest): void => {
   stopTagDiff = tagDiff
     ? scheduleTagDiffSync({
         synchronize: synchronizeTags,
+        retryDelaysMs:
+          "treeUrl" in tagDiff ? [15, 30, 60, 120].map((minutes) => minutes * 60_000) : undefined,
         logger: bridgedLogger("maintenance.tagDiff"),
         onResult: (run) => updater?.recordMaintenanceRun({ task: "tagDiff", ...run }),
       })
