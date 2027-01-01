@@ -23,6 +23,7 @@ import {
   readCEETournament,
   readCEETournamentEvents,
   readCEETournaments,
+  unpackCEETournamentEvents,
   type CEETournamentRawRow,
 } from "./CEETournamentCodec";
 import type { Database } from "./Database";
@@ -37,6 +38,8 @@ import { inBatches } from "./SqlHelpers";
 
 /** 一条语句最多写几行：平时一次一两行，连不上库时攒下的分批发。 */
 const SAVE_BATCH = 200;
+/** 整场只读一个快照，按序号分块使每块压缩前的大小不随场长增长。 */
+const EVENT_BLOCK_SIZE = 64;
 /** 删除赛事时一条语句最多清几行：托管库限制单个事务的大小，不能一口气删完。 */
 const PURGE_BATCH = 1_000;
 /** 已经有这一行就换成这次要写的。上一次可能已经写成、只是没收到回音，重写一遍结果不变。 */
@@ -220,13 +223,21 @@ export class CEETournamentRepository implements CEETournamentStore {
 
   async events(matchId: string): Promise<CEETournamentEvent[]> {
     const db = await this.database.client();
-    return readCEETournamentEvents(
-      await db
-        .select({ seq: ceeTournamentEvent.seq, event: ceeTournamentEvent.event })
-        .from(ceeTournamentEvent)
-        .where(eq(ceeTournamentEvent.matchId, matchId))
-        .orderBy(asc(ceeTournamentEvent.seq))
-    );
+    const { seq, event } = ceeTournamentEvent;
+    const chosen = eq(ceeTournamentEvent.matchId, matchId);
+    const blocks = await db
+      .select({
+        size: count(),
+        packed: sql<unknown>`compress(cast(json_arrayagg(json_array(${seq}, ${event})) as char character set utf8mb4))`,
+      })
+      .from(ceeTournamentEvent)
+      .where(chosen)
+      .groupBy(sql`${seq} div ${EVENT_BLOCK_SIZE}`);
+    // 不支持压缩的库会返回 NULL。只在解包失败时整场改读原行，查询超时交给统一的语句守卫。
+    const rows =
+      unpackCEETournamentEvents(blocks) ??
+      (await db.select({ seq, event }).from(ceeTournamentEvent).where(chosen).orderBy(asc(seq)));
+    return readCEETournamentEvents(rows);
   }
 
   async archive({ official, accountId, before, limit }: CEETournamentArchiveQuery) {

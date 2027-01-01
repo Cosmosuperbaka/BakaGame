@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { deflateSync } from "node:zlib";
 import {
   ceeTournamentRowOf,
   type CEETournamentRow,
@@ -27,6 +28,12 @@ const setup = () => {
 const RECORD = withPlayers(tournamentRecord(), ["a"]);
 const rowOf = (): CEETournamentRow => ceeTournamentRowOf(RECORD, TOURNAMENT_NOW);
 const paused = (at: number): CEETournamentEvent => ({ type: "paused", at });
+const packedBlock = (rows: unknown[], count = rows.length) => {
+  const bytes = Buffer.from(JSON.stringify(rows));
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(bytes.length);
+  return tupleOf(count, Buffer.concat([header, deflateSync(bytes)]));
+};
 const eventsOf = (count: number) =>
   Array.from({ length: count }, (_, seq) => ({ matchId: "m1", seq, event: paused(seq) }));
 /** 一道题的开始；角色带着图片地址，进出数据库都该被去掉。 */
@@ -105,15 +112,68 @@ describe("赛事仓储：读", () => {
     await expect(broken).rejects.toThrow("赛事记录格式不正确：/members");
   });
 
-  test("对局日志按次序读回；缺了一条就报错，不当成打到这里", async () => {
+  test("同一条语句按块取整场，块与块内事件都可乱序，空场不再查库", async () => {
+    const { stub, repository } = setup();
+    const rows = eventsOf(66).map(({ seq, event }) => [seq, event]);
+    stub.reply(
+      [packedBlock(rows.slice(64).reverse()), packedBlock(rows.slice(0, 64).reverse())],
+      []
+    );
+    expect(await repository.events("m1")).toEqual(eventsOf(66).map(({ event }) => event));
+    const { statement, params } = stub.queryAt(0);
+    expect(statement).toContain("compress(cast(json_arrayagg(json_array(");
+    expect(statement).toEndWith("group by `cee_tournament_event`.`seq` div ?");
+    expect(params).toEqual(["m1", 64]);
+    expect(await repository.events("empty")).toEqual([]);
+    expect(stub.queries).toHaveLength(2);
+  });
+
+  test("序号缺失、重复或事件内容损坏仍判坏档，不拿另一次快照补洞", async () => {
     const { stub, repository } = setup();
     stub.reply(
-      [tupleOf(0, paused(1)), tupleOf(1, paused(2))],
-      [tupleOf(0, paused(1)), tupleOf(2, paused(3))]
+      [
+        packedBlock([
+          [0, paused(1)],
+          [2, paused(3)],
+        ]),
+      ],
+      [
+        packedBlock([
+          [0, paused(1)],
+          [0, paused(2)],
+        ]),
+      ],
+      [packedBlock([[0, { type: "秘密内容" }]])]
     );
-    expect(await repository.events("m1")).toEqual([paused(1), paused(2)]);
-    expect(stub.queryAt(0).statement).toEndWith("order by `cee_tournament_event`.`seq` asc");
     await expect(repository.events("m1")).rejects.toThrow("对局日志缺少第 1 条");
+    await expect(repository.events("m1")).rejects.toThrow("对局日志缺少第 1 条");
+    await expect(repository.events("m1")).rejects.toBeInstanceOf(CEETournamentUnreadable);
+    expect(stub.queries).toHaveLength(3);
+  });
+
+  test("压缩不可用、块损坏、长度异常或聚合缺行都整场改读原行", async () => {
+    const { stub, repository } = setup();
+    for (const block of [
+      tupleOf(1, null),
+      tupleOf(1, Buffer.alloc(2)),
+      tupleOf(1, Buffer.from([255, 255, 255, 255, 0])),
+      tupleOf(1, Buffer.from([20, 0, 0, 0, 0])),
+      packedBlock([[1, paused(2)]], 2),
+      packedBlock([["1", paused(2)]]),
+    ]) {
+      stub.reset().reply([packedBlock([[0, paused(1)]]), block], [tupleOf(0, paused(42))]);
+      expect(await repository.events("m1")).toEqual([paused(42)]);
+      expect(stub.queryAt(1).statement).toEndWith("order by `cee_tournament_event`.`seq` asc");
+      expect(stub.queryAt(1).params).toEqual(["m1"]);
+      expect(stub.queries).toHaveLength(2);
+    }
+  });
+
+  test("查询报错不额外发起第二次全量读取", async () => {
+    const { stub, repository } = setup();
+    stub.reject(0, new Error("connection lost"));
+    await expect(repository.events("m1")).rejects.toThrow();
+    expect(stub.queries).toHaveLength(1);
   });
 
   test("日志里不留角色图地址：写进去时去掉，早先存着的读出来也不带", async () => {
@@ -121,7 +181,7 @@ describe("赛事仓储：读", () => {
     const event = startedWith("https://old.example/100.jpg");
     await repository.save("cup", batchOf({ events: [{ matchId: "m1", seq: 0, event }] }));
     expect(stub.queryAt(1).params.at(-1)).toBe(JSON.stringify(startedWith()));
-    stub.reply([tupleOf(0, event)]);
+    stub.reply([packedBlock([[0, event]])]);
     const [read] = await repository.events("m1");
     expect(JSON.stringify(read)).toBe(JSON.stringify(startedWith()));
   });

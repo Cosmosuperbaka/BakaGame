@@ -1,5 +1,6 @@
 // ==================== 赛事存盘格式 ====================
 // 写进库之前与读出来之后照同一份格式核对：写错的当场报错，不等重启时才发现读不出来。
+import { inflateSync } from "node:zlib";
 import type { Static, TSchema } from "@sinclair/typebox";
 import { TypeCompiler, type TypeCheck } from "@sinclair/typebox/compiler";
 import {
@@ -98,10 +99,42 @@ export function readCEETournaments(rows: readonly CEETournamentRawRow[]): {
   }
   return { saved, broken };
 }
+interface RawEvent {
+  readonly seq: number;
+  readonly event: unknown;
+}
+
+/** COMPRESS 的前四字节是原文长度。限制单块解压量，超出时由仓储改读原行。 */
+const MAX_BLOCK_BYTES = 8 * 1024 * 1024;
+
+/** 聚合不保证顺序。任一块没读全就丢弃整批，不能把传输问题判成存档损坏。 */
+export function unpackCEETournamentEvents(
+  blocks: readonly { readonly size: number; readonly packed: unknown }[]
+): RawEvent[] | null {
+  const rows: RawEvent[] = [];
+  for (const { size, packed } of blocks) {
+    if (!Buffer.isBuffer(packed) || packed.length <= 4) return null;
+    const bytes = packed.readUInt32LE(0);
+    if (bytes === 0 || bytes > MAX_BLOCK_BYTES) return null;
+    let items: unknown;
+    try {
+      const plain = inflateSync(packed.subarray(4), { maxOutputLength: bytes });
+      if (plain.length !== bytes) return null;
+      items = JSON.parse(plain.toString("utf8"));
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(items) || items.length !== size || size === 0) return null;
+    for (const item of items) {
+      if (!Array.isArray(item) || item.length !== 2 || !Number.isSafeInteger(item[0])) return null;
+      rows.push({ seq: item[0], event: item[1] });
+    }
+  }
+  return rows.sort((a, b) => a.seq - b.seq);
+}
+
 /** 一场对局的全部事件，已按序号排好；缺了一条就不能重放。 */
-export const readCEETournamentEvents = (
-  rows: readonly { readonly seq: number; readonly event: unknown }[]
-): CEETournamentEvent[] =>
+export const readCEETournamentEvents = (rows: readonly RawEvent[]): CEETournamentEvent[] =>
   rows.map(({ seq, event }, index) => {
     if (seq !== index) throw new CEETournamentUnreadable(`对局日志缺少第 ${index} 条`);
     return withoutImages(requireShape(eventShape(), event, "对局事件"));
