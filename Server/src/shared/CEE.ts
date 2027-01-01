@@ -46,7 +46,7 @@ export interface CEECharacterSummary {
 }
 /** 检索到的一条角色。 */
 export interface CEECharacterMatch extends CEECharacterSummary {
-  /** 公开登场作品中热度最高的一部，不随本局题目变化。没有可展示的作品时省略。 */
+  /** 公开关联的代表作，主配角优先，同档按热度选取。不随本局题目变化，无可展示作品时省略。 */
   work?: string;
 }
 export interface CEEAppearance {

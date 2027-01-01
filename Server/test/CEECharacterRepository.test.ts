@@ -240,7 +240,6 @@ describe("CEE 本地角色资料", () => {
       db.run("UPDATE subjects SET name='Original',name_cn='  ' WHERE id=10");
       db.run("UPDATE subjects SET name_cn='游戏译名',heat=1000 WHERE id=11");
       db.run("UPDATE subjects SET name_cn='',name='' WHERE id=18");
-      db.run("INSERT INTO character_subject_relations VALUES (5,10,3,0)");
       const found = await repository.searchCharacters("");
       expect(found.find(({ id }) => id === 1)?.work).toBe("Original");
       expect(found.find(({ id }) => id === 2)?.work).toBe("Original");
@@ -251,6 +250,28 @@ describe("CEE 本地角色资料", () => {
       expect((await repository.searchCharacters("LL"))[0]).not.toHaveProperty("work");
       expect((await repository.searchCharacters("3"))[0]?.work).toBe("游戏译名");
       expect((await repository.getSubjectCharacters(11))[0]).not.toHaveProperty("work");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("有主配角作品优先展示，没有时才用公开客串，检索出处不改变游戏登场", async () => {
+    const { repository, dbPath } = create();
+    const db = new Database(dbPath);
+    try {
+      db.run(
+        "INSERT INTO character_subject_relations VALUES (5,10,3,0),(5,11,4,0),(5,15,3,0),(5,14,0,0)"
+      );
+      const work = async () =>
+        (await repository.searchCharacters("5")).find((r) => r.id === 5)?.work;
+      expect(await work()).toBe("冷门作品");
+      recordSubjectAccess(db, 18, "locked");
+      expect(await work()).toBe("动画作品");
+      recordSubjectAccess(db, 10, "missing");
+      expect(await work()).toBe("游戏作品");
+      expect((await repository.getSubjectCharacters(11)).some((row) => row.id === 5)).toBe(false);
+      recordSubjectAccess(db, 11, "locked");
+      expect(await work()).toBeUndefined();
     } finally {
       db.close();
     }

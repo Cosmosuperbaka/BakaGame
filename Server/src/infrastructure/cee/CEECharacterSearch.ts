@@ -66,9 +66,10 @@ export class CEESearch {
       .query<{ character_id: number; work: string }, number[]>(
         `SELECT character_id, work FROM (
           SELECT r.character_id, COALESCE(NULLIF(TRIM(s.name_cn), ''), TRIM(s.name)) AS work,
-                 ROW_NUMBER() OVER (PARTITION BY r.character_id ORDER BY s.heat DESC, s.id) AS rank
+                 ROW_NUMBER() OVER (PARTITION BY r.character_id
+                   ORDER BY r.relation_type IN (1,2) DESC, s.heat DESC, s.id) AS rank
           FROM character_subject_relations r CROSS JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id
-          WHERE r.character_id IN (${ids.map(() => "?").join(",")}) AND r.relation_type IN (1,2)
+          WHERE r.character_id IN (${ids.map(() => "?").join(",")}) AND r.relation_type > 0
             AND (TRIM(s.name_cn)<>'' OR TRIM(s.name)<>'')
         ) WHERE rank=1`
       )
