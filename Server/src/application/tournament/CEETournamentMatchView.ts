@@ -16,7 +16,7 @@ import {
   type CEETournamentRulingEntry,
   type CEETournamentScoreboard,
 } from "../../shared/CEETournament";
-import type { CEECharacterSummary, CEEGuess } from "../../shared/CEE";
+import type { CEEGuess } from "../../shared/CEE";
 import {
   ceeTournamentEntrantsOf,
   ceeTournamentFormatOf,
@@ -339,17 +339,6 @@ function entrantView(
 
 // ---------- 当前题 ----------
 
-const namesOf = ({ name, nameCn }: CEECharacterSummary): string[] =>
-  [name, nameCn].map((text) => text.trim().toLowerCase()).filter(Boolean);
-/** 题库里同一角色可能有好几条：猜错的那条与答案同名时，把名字亮出来就等于报了答案。 */
-export const isCEETournamentNamesake = (
-  left: CEECharacterSummary,
-  right: CEECharacterSummary
-): boolean => {
-  const names = new Set(namesOf(right));
-  return namesOf(left).some((name) => names.has(name));
-};
-
 function questionView(
   { scene: { match } }: CEETournamentMatchScope,
   viewpoint: Viewpoint,
@@ -374,18 +363,15 @@ function questionView(
     syncRound: round.syncRound,
     guesses: hidden
       ? []
-      : round.guesses
-          .filter(visible)
-          .map((guess) => guessView(play, question, viewpoint, guess, known)),
+      : round.guesses.filter(visible).map((guess) => guessView(question, viewpoint, guess, known)),
     hidden,
     answer: known ? round.answer : null,
-    // 兼任导播时直播画面仍只读公开答案，不能连带解开猜测表里的同名与命中。
+    // 兼任导播时直播画面仍只读公开答案，不能连带解开猜测表里的命中记录。
     ...(referee && !known && viewpoint.sight === "staff" && { refereeAnswer: round.answer }),
   };
 }
 
 function guessView(
-  play: CEETournamentPlay,
   question: CEETournamentQuestion,
   { entrantId, rules: { clues } }: Viewpoint,
   guess: CEEGuess,
@@ -393,10 +379,7 @@ function guessView(
 ): CEETournamentGuess {
   const mark = question.marks.get(guess.id)!;
   // 自己一方猜过什么自己当然知道，不必隐去。
-  const secret =
-    !known &&
-    mark.entrantId !== entrantId &&
-    (guess.correct || isCEETournamentNamesake(guess.character, play.room.round!.answer));
+  const secret = !known && mark.entrantId !== entrantId && guess.correct;
   const clued = !secret && !mark.banned;
   const comparable = mark.franchise !== null && question.franchise !== null;
   return {

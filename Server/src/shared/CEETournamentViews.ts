@@ -465,7 +465,7 @@ export interface CEETournamentSeatView {
 /** 一次猜测。线索按主办方放行的项裁剪。 */
 export interface CEETournamentGuess extends Omit<CEEGuess, "character" | "feedback"> {
   entrantId: string;
-  /** 猜中的角色就是答案：看的人还不能知道答案时为 null，只说有人猜中；与答案同名的错误猜测同样隐去。 */
+  /** 猜中的角色就是答案：看的人还不能知道答案时为 null，只说有人猜中。与答案同名的错误猜测照常显示。 */
   character: CEECharacterSummary | null;
   /** 角色被隐去、或猜的是已锁系列时没有线索。 */
   feedback: CEEFeedback | null;
@@ -733,7 +733,7 @@ export interface CEETournamentQuestionLog {
   number: number;
   /** 打完之后的这一题：全部作答与答案。 */
   question: CEETournamentQuestionView;
-  /** 揭晓之前不能摆出来的几次：猜中的，以及与答案同名的。 */
+  /** 揭晓之前只遮住实际猜中的记录。 */
   sealed: string[];
   before: CEETournamentLogMoment;
   after: CEETournamentLogMoment;

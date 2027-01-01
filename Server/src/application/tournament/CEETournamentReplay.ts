@@ -20,7 +20,6 @@ import {
   ceeTournamentEntrantViews,
   ceeTournamentMatchScope,
   ceeTournamentMatchView,
-  isCEETournamentNamesake,
   type CEETournamentMatchViewer,
 } from "./CEETournamentMatchView";
 import {
@@ -82,9 +81,7 @@ export function projectCEETournamentReplay(
     questions.set(number, {
       number,
       question: view.question!,
-      sealed: view.question!.guesses.flatMap(({ id, correct, character }) =>
-        correct || isCEETournamentNamesake(character!, view.question!.answer!) ? [id] : []
-      ),
+      sealed: view.question!.guesses.flatMap(({ id, correct }) => (correct ? [id] : [])),
       before: draft.before,
       after: { board: view.board, entrants: view.entrants },
       steps: draft.steps,

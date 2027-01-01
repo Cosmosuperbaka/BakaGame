@@ -18,7 +18,7 @@ export interface TournamentReplayQuestion {
 const nameIn = ({ match }: CEETournamentMatchLog, id: string) =>
   match.entrants.find((entrant) => entrant.id === id)?.name ?? "";
 
-/** 时间轴上会提前看到这些字：猜中的与同名的不写是谁。 */
+/** 时间轴上会提前看到这些字：只有猜中的不写是谁。 */
 function guessLabel(
   log: CEETournamentMatchLog,
   { entrantId, playerName, correct, character, banned, franchise }: CEETournamentGuess,

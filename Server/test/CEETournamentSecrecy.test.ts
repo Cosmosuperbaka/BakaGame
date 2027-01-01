@@ -324,16 +324,20 @@ describe("赛事保密：观众、裁判与导播", () => {
     }
   });
 
-  test("错误猜测与答案同名时同样隐去名字，免得等于报了答案；自己猜的自己看得到", async () => {
-    const { viewer, a } = await audience(withFlow({ spectate: "live" }));
+  test("关 X 光只遮住实际猜中的记录，同名不同角色照常展示", async () => {
+    const { viewer, director, a, b } = await audience(withFlow({ spectate: "live" }));
     const twin = tournamentCharacter(102, { nameCn: "角色101" });
     arena.data.getCharacter = async (id) => (id === 102 ? twin : tournamentCharacter(id));
-    await a.guess(102);
-    expect(viewer.match!.question!.guesses).toMatchObject([
-      { correct: false, character: null, feedback: null },
-    ]);
-    expect(seen(viewer)).toEqual([]);
+    await a.guess(102, 101);
+    for (const client of [viewer, director]) {
+      expect(client.match!.question!.answer).toBeNull();
+      expect(client.match!.question!.guesses).toMatchObject([
+        { correct: false, character: { id: 102, nameCn: "角色101" }, feedback: expect.anything() },
+        { correct: true, character: null, feedback: null },
+      ]);
+    }
     expect(a.match!.question!.guesses[0]!.character!.id).toBe(102);
+    expect(b.match!.question!.guesses).toEqual([]);
   });
 
   test("暂停时冻结的剩余时间同样只给看得到作答的人", async () => {
