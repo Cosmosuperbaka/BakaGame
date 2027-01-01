@@ -7,6 +7,7 @@ import {
   CEETournamentBetChoiceSchema,
   CEETournamentIdSchema,
   CEETournamentPicksSchema,
+  ceeTournamentBetLimitReason,
   ceeTournamentCombinationKey,
   ceeTournamentCombinationPayout,
   ceeTournamentPayout,
@@ -405,7 +406,7 @@ export function betCEETournament(
   if (allowed && choices(option).some((id) => !allowed.includes(id)))
     throw new AppError(
       "BET_NOT_ALLOWED",
-      allowed.length > 0 ? "你在这一场里，只能押自己这一方" : "这一项的结果与你有关，不能押"
+      ceeTournamentBetLimitReason(entry.prediction.spec.kind, allowed)
     );
   const placed = wallet.bets.find((bet) => bet.predictionId === predictionId);
   // 原来押的选项已经不在了，那一注算退回，可以重新押。

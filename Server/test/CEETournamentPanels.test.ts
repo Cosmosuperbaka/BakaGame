@@ -232,6 +232,9 @@ describe("立刻捡钱", () => {
     // 另一项只有对手被押过。换掉零注候选也不能影响这笔钱或原有彩池。
     await bet(other, rating!, rival);
     await bet(sub, top!, originalId);
+    // 上场后本人数据仍开放。押原选手的跟随席位，押其他人以及高低方向都不变。
+    await bet(sub, line!, "under");
+    await bet(sub, rating!, rival);
     await owner.send("cee.tournament.predictionClose", { tournamentId, predictionId: top! });
     const closedAt = arena.now;
     await arena.advance(MERGE);
@@ -262,7 +265,7 @@ describe("立刻捡钱", () => {
         closesAt: closedAt,
         spec: { memberIds: [actual, rival] },
         options: [
-          { id: actual, backers: 1 },
+          { id: actual, backers: 2 },
           { id: rival, backers: 1 },
         ],
       },
@@ -289,7 +292,15 @@ describe("立刻捡钱", () => {
       { predictionId: top, option: rival, stake: 100 },
       { predictionId: rating, option: rival, stake: 100 },
     ]);
-    expect(sub.wallet).toMatchObject({ bets: [], balance: 1_000 });
+    expect(sub.wallet).toMatchObject({
+      bets: [
+        { predictionId: top, option: actual, stake: 100 },
+        { predictionId: line, option: "under", stake: 100 },
+        { predictionId: rating, option: rival, stake: 100 },
+      ],
+      balance: 700,
+    });
+    expect(sub.wallet!.limits).toEqual({ [winner!]: [cup.entrantIds[0]!] });
     await sub.enter(cup, matchId);
     arena.answers = [101];
     await owner.start();
@@ -301,11 +312,15 @@ describe("立刻捡钱", () => {
       { status: "settled", winners: ["over"] },
     ]);
     expect(fan.wallet!.bets[0]!.payout).toBeGreaterThan(100);
+    expect(sub.wallet!.bets[0]!.payout).toBe(fan.wallet!.bets[0]!.payout);
+    expect(sub.wallet!.bets.slice(1).map(({ payout }) => payout)).toEqual([0, 0]);
     expect(other.wallet!.bets[0]!.payout).toBe(0);
     await arena.restart("crash");
     const restored = await watch(arena.client(fan.userId), cup, "predictions");
     expect(restored.wallet).toEqual(fan.wallet);
     expect(restored.predictions).toEqual(fan.predictions);
+    const back = await watch(arena.client(sub.userId), cup, "predictions");
+    expect(back.wallet).toEqual(sub.wallet);
   });
 
   test("保留只跟随本次换人，改派和撤销可继续承接，省略选项按原规则退款且不复活", async () => {
@@ -565,24 +580,35 @@ describe("立刻捡钱", () => {
     expect(statusOf(fan, winner!)).toBe("void");
   });
 
-  test("选手不能押对手、不能押自己的数据，主办方不能押要他公布结果的", async () => {
+  test("选手可押本场比分、题数与个人数据，胜负、加注与自定义题限制照旧", async () => {
     const cup = await quick();
     const matchId = await openMatch(cup);
     const player = cup.teams[0]![0]!;
     const memberId = cup.memberId("选手1之1");
-    const [winner, hits, asked] = await post(
+    const [winner, hits, asked, questions, score, other, top] = await post(
       cup,
       { kind: "winner", matchId },
       { kind: "statLine", matchId, metric: "hits", memberId, line: 2.5 },
-      custom("会不会加时")
+      custom("会不会加时"),
+      { kind: "questions", matchId, line: 7.5 },
+      { kind: "score", matchId, margin: 2 },
+      { kind: "statLine", matchId, metric: "hits", memberId: cup.memberId("选手2之1"), line: 1.5 },
+      { kind: "statTop", matchId, metric: "hits", memberIds: [memberId, cup.memberId("选手2之1")] }
     );
     await watch(player, cup, "predictions");
-    expect(player.wallet!.limits).toEqual({ [winner!]: [cup.entrantIds[0]!], [hits!]: [] });
+    expect(player.wallet!.limits).toEqual({ [winner!]: [cup.entrantIds[0]!] });
     expect(cup.owner.wallet!.limits).toEqual({ [asked!]: [] });
     const bet = (client: ArenaClient, predictionId: string, option: string) =>
       client.code("cee.tournament.bet", { tournamentId: cup.id, predictionId, option, stake: 10 });
     expect(await bet(player, winner!, cup.entrantIds[1]!)).toBe("BET_NOT_ALLOWED");
-    expect(await bet(player, hits!, "over")).toBe("BET_NOT_ALLOWED");
+    expect(await bet(player, hits!, "under")).toBeNull();
+    expect(await bet(player, hits!, "under")).toBeNull();
+    expect(await bet(player, hits!, "over")).toBe("BET_PLACED");
+    expect(await bet(player, top!, cup.memberId("选手2之1"))).toBeNull();
+    expect(await bet(player, other!, "under")).toBeNull();
+    expect(await bet(player, questions!, "under")).toBeNull();
+    expect(await bet(player, score!, "overtime")).toBeNull();
+    expect(await bet(player, score!, "wide1")).toBe("BET_PLACED");
     expect(await bet(cup.owner, asked!, "0")).toBe("BET_NOT_ALLOWED");
     expect(await bet(player, winner!, cup.entrantIds[0]!)).toBeNull();
   });

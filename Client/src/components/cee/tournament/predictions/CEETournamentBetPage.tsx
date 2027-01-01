@@ -59,7 +59,11 @@ const TIPS: readonly CEETournamentTip[] = [
     lead: "平均数",
     text: "猜谁的 Rating 这类最高时，打的题不到最多那人四分之一的不算。",
   },
-  { icon: UserRoundX, lead: "参赛选手", text: "只能押自己赢，不能押自己上场的比分和数据。" },
+  {
+    icon: UserRoundX,
+    lead: "参赛选手",
+    text: "猜胜负和阶段头名只能押本方。比分、名次、题数和选手数据都能押。",
+  },
   {
     icon: Sword,
     lead: "斩杀线",

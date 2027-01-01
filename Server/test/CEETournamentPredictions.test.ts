@@ -747,7 +747,7 @@ describe("结果", () => {
   });
 });
 
-test("选手只能押自己赢，自己上场的比分与数据不能押；主办方不能押由他公布结果的", () => {
+test("选手只在胜负与阶段头名题回避，主办方仍不能押自定义题", () => {
   const booth = bracket();
   const ids = booth.open(
     { kind: "winner", matchId: "m1" },
@@ -755,6 +755,7 @@ test("选手只能押自己赢，自己上场的比分与数据不能押；主�
     { kind: "statLine", matchId: "m1", metric: "hits", memberId: "team4-1", line: 3.5 },
     { kind: "totalLine", metric: "hits", memberId: "team1-1", line: 3.5 },
     { kind: "champion", stageId: "a" },
+    { kind: "questions", matchId: "m1", line: 10.5 },
     custom()
   );
   ids.push(...booth.pickem([{ stageId: "a", cut: 2, perfect: 0, winless: 0, pass: 1 }]));
@@ -763,11 +764,44 @@ test("选手只能押自己赢，自己上场的比分与数据不能押；主�
       limitCEETournamentPrediction(booth.record, booth.read(id), { memberId, manage })
     );
   expect(limits(null)).toEqual(ids.map(() => null));
-  expect(limits("team1-1")).toEqual([["team1"], [], [], [], ["team1"], null, null]);
-  // 队友的数据可以押，别的场次、别队的数据随便押。
-  expect(limits("team1-2")).toEqual([["team1"], [], [], null, ["team1"], null, null]);
-  expect(limits("team2-1")).toEqual([null, null, null, null, ["team2"], null, null]);
-  expect(limits("host", true)).toEqual([null, null, null, null, null, [], null]);
+  expect(limits("team1-1")).toEqual([["team1"], null, null, null, ["team1"], null, null, null]);
+  expect(limits("team1-2")).toEqual([["team1"], null, null, null, ["team1"], null, null, null]);
+  expect(limits("team4-1")).toEqual([["team4"], null, null, null, ["team4"], null, null, null]);
+  expect(limits("team2-1")).toEqual([null, null, null, null, ["team2"], null, null, null]);
+  expect(limits("host", true)).toEqual([null, null, null, null, null, null, [], null]);
+});
+
+test("比分、单场和整届最高即使本人上场或入选也能自由选择", () => {
+  const booth = bracket();
+  booth.rearrange("m1", nodeContest("a-u1-0"), { bestOf: 3 });
+  const memberIds = ["team1-1", "team4-1"];
+  const ids = booth.open(
+    { kind: "score", matchId: "m1", margin: 5 },
+    { kind: "statTop", matchId: "m1", metric: "hits", memberIds },
+    { kind: "totalTop", metric: "rating", memberIds }
+  );
+  const limits = (memberId: string) =>
+    ids.map((id) =>
+      limitCEETournamentPrediction(booth.record, booth.read(id), { memberId, manage: false })
+    );
+  for (const id of ["team1-1", "team4-1", "team1-2", "team3-1"])
+    expect(limits(id)).toEqual([null, null, null]);
+});
+
+test("混战名次预测对本人及其他方都开放", () => {
+  const booth = bracket();
+  exhibition(booth);
+  const ids = booth.open(
+    { kind: "place", matchId: "show", entrantId: "side1", top: 2 },
+    { kind: "place", matchId: "show", entrantId: "side2", top: 1 },
+    { kind: "place", matchId: "show", entrantId: "side2", top: 2 }
+  );
+  const limits = (memberId: string) =>
+    ids.map((id) =>
+      limitCEETournamentPrediction(booth.record, booth.read(id), { memberId, manage: false })
+    );
+  for (const id of ["team1-1", "team2-1", "team4-1"])
+    expect(limits(id)).toEqual([null, null, null]);
 });
 
 describe("钱包", () => {

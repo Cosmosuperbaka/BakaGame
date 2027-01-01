@@ -183,11 +183,32 @@ describe("能押哪几项", () => {
       betStanding(prediction({ spec }), wallet({ limits: { p1: limit } })).reason;
     const winner = { kind: "winner", matchId: "m1" } as const;
     expect(reason(winner, ["a"])).toBe("这一场有你，只能押自己这一方");
+    expect(reason({ kind: "champion", stageId: "a" }, ["a"])).toBe("只能押自己代表的一方拿第一");
     expect(reason(winner, [])).toBe("结果和你有关，不能押");
     expect(reason({ kind: "custom", title: "会吗", options: ["会", "不会"], closeAt: 9 }, [])).toBe(
       "结果由主办方公布，能管理赛事的人不能押"
     );
     expect(betStanding(prediction({}), wallet()).reason).toBeNull();
+  });
+
+  it("同一场只有胜负受限时，比分和自己的高低预测仍能选全部选项", () => {
+    const mine = wallet({ limits: { win: ["a"] } });
+    const fields = (id: string) => ({ id, pool: 100, backers: 0 });
+    const score = prediction({
+      spec: { kind: "score", matchId: "m1", margin: 5 },
+      options: ["wide1", "narrow1", "overtime", "narrow2", "wide2"].map(fields),
+    });
+    const line = prediction({
+      id: "line",
+      spec: { kind: "statLine", matchId: "m1", memberId: "me", metric: "hits", line: 3.5 },
+      options: ["over", "under"].map(fields),
+    });
+    for (const p of [score, line]) {
+      const { allowed, reason } = betStanding(p, mine);
+      expect([...allowed]).toEqual(p.options.map(({ id }) => id));
+      expect(reason).toBeNull();
+    }
+    expect([...betStanding(prediction({ id: "win" }), mine).allowed]).toEqual(["a"]);
   });
 });
 

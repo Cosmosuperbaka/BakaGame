@@ -8,6 +8,7 @@ import type {
 } from "@bakagame/shared";
 import {
   CEE_TOURNAMENT_PURSE as PURSE,
+  ceeTournamentBetLimitReason,
   ceeTournamentCombinationKey,
   ceeTournamentCombinationPayout,
   ceeTournamentPayout,
@@ -130,14 +131,8 @@ export function betStanding(
   if (status !== "open") return { bet, allowed: new Set(), reason: null };
   const limit = wallet?.limits[id];
   const allowed = bet ? choiceIds(bet.option) : (limit ?? options.map((option) => option.id));
-  const reason = () => {
-    if (!limit || bet) return null;
-    if (limit.length) return "这一场有你，只能押自己这一方";
-    return spec.kind === "custom"
-      ? "结果由主办方公布，能管理赛事的人不能押"
-      : "结果和你有关，不能押";
-  };
-  return { bet, allowed: new Set(allowed), reason: reason() };
+  const reason = limit && !bet ? ceeTournamentBetLimitReason(spec.kind, limit) : null;
+  return { bet, allowed: new Set(allowed), reason };
 }
 
 /** 快捷的几档，押不起的不列；最后总有「全部」。 */

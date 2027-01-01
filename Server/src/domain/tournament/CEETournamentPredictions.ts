@@ -797,10 +797,7 @@ function representedChampions(
   // 同时代表了多方时，押任何一方都可能和另一方的利益冲突。
   return represented.size === 0 ? null : represented.size === 1 ? [...represented] : [];
 }
-/**
- * 这个人只能选哪几项，空的就是不能参加；没有限制为 null。选手只能押自己赢，
- * 自己上场的比分、名次与数据都不能押；自定义预测由主办方公布结果，能管理赛事的人不能押。
- */
+/** 选手只在胜负和头名题回避。空数组表示整项不能参加，null 表示没有限制。 */
 export function limitCEETournamentPrediction(
   record: CEETournamentRecord,
   { prediction: { spec, cancelled }, options }: CEETournamentPredictionState,
@@ -808,13 +805,11 @@ export function limitCEETournamentPrediction(
 ): string[] | null {
   if (cancelled) return null;
   if (spec.kind === "custom") return manage ? [] : null;
-  if (memberId === null || spec.kind === "pickem") return null;
+  if (memberId === null) return null;
   if (spec.kind === "champion") return representedChampions(record, memberId, options);
-  if (spec.kind === "totalLine" || spec.kind === "totalTop")
-    return memberIdsOf(spec).includes(memberId) ? [] : null;
+  if (spec.kind !== "winner") return null;
   const side = sideOf(record, matchOf(record, spec.matchId)!, memberId);
-  if (side === null) return null;
-  return spec.kind === "winner" ? [side] : [];
+  return side === null ? null : [side];
 }
 
 /**

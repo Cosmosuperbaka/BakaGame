@@ -81,6 +81,7 @@ export {
   CEE_TOURNAMENT_STAFF,
   CEE_TOURNAMENT_STAR_LIMITS,
   CEE_TOURNAMENT_VISIBILITIES,
+  ceeTournamentBetLimitReason,
   ceeTournamentCombinationKey,
   ceeTournamentCombinationPayout,
   ceeTournamentPayout,

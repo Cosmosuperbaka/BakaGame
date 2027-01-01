@@ -5,6 +5,7 @@ import type {
   CEETournamentFormat,
   CEETournamentScoring,
 } from "./CEETournamentRules";
+import type { CEETournamentPredictionSpec } from "./CEETournamentPredictions";
 
 export const CEE_TOURNAMENT_LIMITS = {
   /** 时间最晚到 9999 年底：再往后数据库的时间列存不下。 */
@@ -81,6 +82,17 @@ export const CEE_TOURNAMENT_PURSE = {
   /** 硬币每升一级发多少，依次是升到银币、金币、钻石币。 */
   upgrades: [200, 400, 800],
 } as const;
+
+/** 页面和拒绝下注的回执都解释服务端给出的限制，不从参赛身份再猜一次。 */
+export function ceeTournamentBetLimitReason(
+  kind: CEETournamentPredictionSpec["kind"],
+  allowed: readonly string[]
+): string {
+  if (kind === "custom") return "结果由主办方公布，能管理赛事的人不能押";
+  if (!allowed.length) return "结果和你有关，不能押";
+  return kind === "champion" ? "只能押自己代表的一方拿第一" : "这一场有你，只能押自己这一方";
+}
+
 /** 赛事通行证的四种硬币，从低到高。参加就有铜币。 */
 export const CEE_TOURNAMENT_COINS = ["bronze", "silver", "gold", "diamond"] as const;
 export type CEETournamentCoin = (typeof CEE_TOURNAMENT_COINS)[number];
