@@ -2,6 +2,7 @@
 import type { CEEFeedback } from "../../shared/CEE";
 import type { CEETournamentClue } from "../../shared/CEETournament";
 import { WITHHELD_FEEDBACK } from "../CEEPickRules";
+import { mergeCEEFeedbackTags } from "../CEERules";
 
 const TAG_CLUE = {
   subject: "subjectTags",
@@ -25,7 +26,7 @@ export function withholdCEETournamentClues(
     earliestAppearance: value("year", "earliestAppearance"),
     latestAppearance: value("year", "latestAppearance"),
     sharedAppearances: allow("sharedAppearances") ? feedback.sharedAppearances : [],
-    tags: feedback.tags.filter((tag) => allow(TAG_CLUE[tag.kind])),
+    tags: mergeCEEFeedbackTags(feedback.tags.filter((tag) => allow(TAG_CLUE[tag.kind]))),
     extraTags: allow("extraTags") ? feedback.extraTags : [],
   };
 }

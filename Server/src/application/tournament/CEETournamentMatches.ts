@@ -375,7 +375,8 @@ export class CEETournamentMatches {
       ]);
       // 查资料的这段时间里可能到时、暂停，或者队友先猜中了。
       const { answer, settings } = check().room.round!;
-      const verdict = judgeCEEGuess(character, answer, settings);
+      // 日志保留同名词的各类命中，投影时先裁掉禁用的类别，再合并剩余线索。
+      const verdict = judgeCEEGuess(character, answer, settings, "byKind");
       this.emit(runtime, matchId, { type: "guessed", seatId, ...verdict, franchise });
     } finally {
       this.guessing.delete(key);

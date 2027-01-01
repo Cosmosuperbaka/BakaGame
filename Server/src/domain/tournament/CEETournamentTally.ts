@@ -2,6 +2,7 @@
 // 每结算一题就把这一题记下来，读的时候再算到人。它是对局状态的一部分，重放日志时跟着重算，结果与当时一致。
 import { Type as t } from "@sinclair/typebox";
 import type { CEEFeedback } from "../../shared/CEE";
+import { mergeCEEFeedbackTags } from "../CEERules";
 import { CEETournamentIdSchema, tournamentStrict as strict } from "../../shared/CEETournament";
 import {
   blankCEETournamentStats,
@@ -95,7 +96,7 @@ export function ceeTournamentCloseness(
     if (comparison === "=") near += 4;
     else if (comparison === "+" || comparison === "-") near += 2;
   }
-  const { tags } = feedback;
+  const tags = mergeCEEFeedbackTags(feedback.tags);
   if (tags.length > 0) near += (15 * tags.filter((tag) => tag.matched).length) / tags.length;
   return Math.min(NEAREST, Math.round(near));
 }

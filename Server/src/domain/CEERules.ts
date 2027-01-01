@@ -47,10 +47,22 @@ function compareNumber(
           : "--";
   return { value, comparison };
 }
+/** 各类先独立选满再合并。同名只占一个位置，任意已选来源命中就点亮。 */
+export function mergeCEEFeedbackTags(tags: CEEFeedback["tags"]): CEEFeedback["tags"] {
+  const byText = new Map<string, CEEFeedback["tags"][number]>();
+  for (const tag of tags) {
+    const first = byText.get(tag.text);
+    if (!first) byText.set(tag.text, tag);
+    else if (tag.matched && !first.matched) byText.set(tag.text, { ...first, matched: true });
+  }
+  return [...byText.values()];
+}
+
 export function buildCEEFeedback(
   guess: CEECharacterView,
   answer: CEECharacterView,
-  settings: CEESettings
+  settings: CEESettings,
+  tagMode: "merged" | "byKind" = "merged"
 ): CEEFeedback {
   const answerIds = new Set(
     answer.comparisonAppearances.filter((item) => item.id > 0).map((item) => item.id)
@@ -65,7 +77,7 @@ export function buildCEEFeedback(
     values: string[],
     answers: string[],
     limit: number,
-    kind: "subject" | "character" | "voice"
+    kind: "subject" | "character"
   ) => {
     const answerSet = new Set(answers);
     const matched = values.filter((value) => answerSet.has(value)).slice(0, limit);
@@ -74,12 +86,13 @@ export function buildCEEFeedback(
       limit
     );
     for (const text of selected)
-      if (!tags.some((tag) => tag.text === text))
-        tags.push({ text, matched: answerSet.has(text), hidden: false, kind });
+      tags.push({ text, matched: answerSet.has(text), hidden: false, kind });
   };
   appendTags(guess.subjectTags, answer.subjectTags, settings.subjectTagNum, "subject");
   appendTags(guess.characterTags, answer.characterTags, settings.characterTagNum, "character");
-  appendTags(guess.voiceActors, answer.voiceActors, Number.POSITIVE_INFINITY, "voice");
+  const answerVoices = new Set(answer.voiceActors);
+  for (const text of guess.voiceActors)
+    tags.push({ text, matched: answerVoices.has(text), hidden: false, kind: "voice" });
   return {
     gender: { value: guess.gender, comparison: guess.gender === answer.gender ? "yes" : "no" },
     popularity: compareNumber(
@@ -102,7 +115,7 @@ export function buildCEEFeedback(
     ),
     latestAppearance: compareNumber(guess.latestAppearance, answer.latestAppearance, 0, 2, true),
     sharedAppearances,
-    tags,
+    tags: tagMode === "byKind" ? tags : mergeCEEFeedbackTags(tags),
     extraTags: guess.extraTags.map(({ section, tags }) => {
       const matched = new Set(answer.extraTags.find((item) => item.section === section)?.tags);
       return { section, tags: tags.map((text) => ({ text, matched: matched.has(text) })) };

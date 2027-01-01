@@ -6,6 +6,9 @@ import {
   validateCEESettings,
 } from "../src/domain/CEERules";
 import { createDefaultCEESettings, type CEECharacterView } from "../src/shared/CEE";
+import { judgeCEEGuess } from "../src/domain/CEERound";
+import { withholdCEETournamentClues } from "../src/domain/tournament/CEETournamentClues";
+import { ceeTournamentCloseness } from "../src/domain/tournament/CEETournamentTally";
 const character = (id: number): CEECharacterView => ({
   id,
   name: `角色${id}`,
@@ -89,6 +92,39 @@ describe("CEE 玩法规则", () => {
       { text: "校园", matched: true, hidden: false, kind: "subject" },
       { text: "声优甲", matched: true, hidden: false, kind: "voice" },
     ]);
+  });
+  test("同名标签按各类名额入选后合并命中，声优维持原顺序", () => {
+    const guess = {
+      ...character(2),
+      subjectTags: ["中二病", "科幻"],
+      characterTags: ["红发", "中二病", "眼镜"],
+      voiceActors: ["声优乙", "声优甲", "科幻"],
+    };
+    const answer = { ...character(1), characterTags: ["中二病"], voiceActors: ["声优甲", "科幻"] };
+    const settings = { ...createDefaultCEESettings(), subjectTagNum: 2, characterTagNum: 1 };
+    const feedback = buildCEEFeedback(guess, answer, settings);
+    expect(feedback.tags.map(({ text, matched }) => [text, matched])).toEqual([
+      ["中二病", true],
+      ["科幻", true],
+      ["声优乙", false],
+      ["声优甲", true],
+    ]);
+    const separate = judgeCEEGuess(guess, answer, settings, "byKind");
+    const project = (clues: Parameters<typeof withholdCEETournamentClues>[1]) =>
+      withholdCEETournamentClues(separate.feedback, clues).tags;
+    expect(project(["characterTags"])).toEqual([
+      { text: "中二病", matched: true, hidden: false, kind: "character" },
+    ]);
+    expect(project(["subjectTags"]).map((tag) => tag.matched)).toEqual([false, false]);
+    expect(project(["subjectTags", "characterTags", "voiceActors"])).toEqual(feedback.tags);
+    expect(project([])).toEqual([]);
+    expect(ceeTournamentCloseness(separate, false)).toBe(
+      ceeTournamentCloseness({ correct: false, feedback }, false)
+    );
+    expect(project(["subjectTags"]).map((tag) => tag.matched)).toEqual([false, false]);
+    expect(
+      buildCEEFeedback(guess, answer, { ...settings, characterTagNum: 0 }).tags[0]?.matched
+    ).toBe(false);
   });
   test("未知年份双方相同而未知评分始终未知", () => {
     const unknown = { ...character(1), highestRating: -1, earliestAppearance: -1 };

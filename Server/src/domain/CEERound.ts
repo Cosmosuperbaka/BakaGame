@@ -267,10 +267,11 @@ export type CEEVerdict = Pick<CEEGuess, "character" | "correct" | "partial" | "f
 export function judgeCEEGuess(
   character: CEECharacterView,
   answer: CEECharacterView,
-  settings: CEESettings
+  settings: CEESettings,
+  tagMode: "merged" | "byKind" = "merged"
 ): CEEVerdict {
   const correct = character.id === answer.id;
-  const feedback = buildCEEFeedback(character, answer, settings);
+  const feedback = buildCEEFeedback(character, answer, settings, tagMode);
   return {
     character: {
       id: character.id,
