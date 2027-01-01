@@ -61,6 +61,10 @@ export const GAME_CLIENT: { [G in GameId]: GameClientEntry } = {
         lazy: lazyPage(() => import("@/pages/CEETournamentScreenPage")),
       },
       {
+        path: "tournament/:tournamentId/screen",
+        lazy: lazyPage(() => import("@/pages/CEETournamentStudioPage")),
+      },
+      {
         path: "tournament/:tournamentId/:tab?/:part?",
         lazy: lazyPage(() => import("@/pages/CEETournamentPage")),
       },

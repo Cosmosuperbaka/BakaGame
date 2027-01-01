@@ -1,3 +1,4 @@
+import { useScreenIdle } from "@/hooks/UseCEETournamentScreenIdle";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { FlaskConical, LogIn, X } from "lucide-react";
@@ -40,29 +41,6 @@ import { useAccountStore } from "@/stores/UseAccountStore";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import "@/components/cee/tournament/CEETournamentLive.css";
 
-/** 鼠标停下这么久就把操作收起来：投出去的画面里不留按钮。 */
-const IDLE_MS = 2500;
-
-function usePointerIdle(): boolean {
-  const [idle, setIdle] = useState(true);
-  useEffect(() => {
-    let timer: number | undefined;
-    const wake = () => {
-      setIdle(false);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setIdle(true), IDLE_MS);
-    };
-    window.addEventListener("pointermove", wake);
-    window.addEventListener("pointerdown", wake);
-    return () => {
-      window.removeEventListener("pointermove", wake);
-      window.removeEventListener("pointerdown", wake);
-      window.clearTimeout(timer);
-    };
-  }, []);
-  return idle;
-}
-
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable || /^(TEXTAREA|SELECT)$/.test(target.tagName)) return true;
@@ -85,7 +63,7 @@ function Controls({
   onExit: () => void;
 }) {
   const { run, busy } = useCEETournamentAction();
-  const idle = usePointerIdle();
+  const idle = useScreenIdle();
   const xray = match?.xray ?? false;
   const able = match?.actions.xray ?? false;
   const canToggle = able && live && !busy;
@@ -192,7 +170,7 @@ function Guesses({
   );
 }
 
-function Screen({
+export function CEETournamentMatchFeed({
   match,
   loss,
   viewMode,
@@ -219,8 +197,8 @@ function Screen({
           scanning={question.phase === "guessing"}
           screen
         />
-      ) : question?.phase === "guessing" && !match.xray && !result ? (
-        <CEETournamentXrayOff screen />
+      ) : question?.phase === "guessing" && !result ? (
+        <CEETournamentXrayOff screen limited={match.xray} />
       ) : null}
       <Guesses match={match} viewMode={viewMode} />
     </>
@@ -322,7 +300,7 @@ export default function CEETournamentScreenPage() {
               <CEETournamentStaleNotice stale={!live} failure={error} onRetry={retry} />
             </div>
           </header>
-          <Screen match={match} loss={loss} viewMode={viewMode} />
+          <CEETournamentMatchFeed match={match} loss={loss} viewMode={viewMode} />
         </CEEDataSourceContext.Provider>
       ) : needsLogin ? (
         <CEETournamentEmpty

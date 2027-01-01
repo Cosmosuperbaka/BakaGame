@@ -1,0 +1,566 @@
+/*
+ * 整屏抽签画面：摊开的一本书，左页揭签、右页记结果，揭完翻到整面的结果页。
+ * 按 1920×1080 定稿，尺寸一律写成几个设计像素，随画面等比缩放，投到多大都是同一张图；
+ * 不取 rem，外面那一页的根字号怎么定都不影响这里。
+ */
+.cee-drawcast {
+  container-type: size;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+/* 字号与间距的全局档位换成跟着画面走的取值，里面照常用公共工具类。 */
+.cee-drawcast-frame {
+  --px: min(100cqw / 1920, 100cqh / 1080);
+  --spacing: calc(var(--px) * 6);
+  --text-sm: round(var(--px) * 22, var(--device-pixel));
+  --text-base: round(var(--px) * 25, var(--device-pixel));
+  --text-lg: round(var(--px) * 28, var(--device-pixel));
+  --text-xl: round(var(--px) * 32, var(--device-pixel));
+  --text-2xl: round(var(--px) * 38, var(--device-pixel));
+  --text-3xl: round(var(--px) * 46, var(--device-pixel));
+  --text-4xl: round(var(--px) * 58, var(--device-pixel));
+  --text-5xl: round(var(--px) * 84, var(--device-pixel));
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  padding: calc(var(--px) * 36) calc(var(--px) * 64) calc(var(--px) * 14);
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: var(--text-base);
+}
+
+/* 窄屏按 430 宽的版心排成一栏，放不下时整页往下滚。 */
+.cee-drawcast-frame[data-narrow] {
+  --px: min(100cqw / 430, 1.25px);
+  --spacing: calc(var(--px) * 4);
+  --text-sm: round(var(--px) * 14, var(--device-pixel));
+  --text-base: round(var(--px) * 16, var(--device-pixel));
+  --text-lg: round(var(--px) * 18, var(--device-pixel));
+  --text-xl: round(var(--px) * 20, var(--device-pixel));
+  --text-2xl: round(var(--px) * 24, var(--device-pixel));
+  --text-3xl: round(var(--px) * 26, var(--device-pixel));
+  --text-4xl: round(var(--px) * 30, var(--device-pixel));
+  --text-5xl: round(var(--px) * 40, var(--device-pixel));
+
+  padding: calc(var(--px) * 16) calc(var(--px) * 14);
+  overflow-y: auto;
+}
+
+/* ---------- 书眉：赛事、轮次与进度，底下一粗一细两道线，粗线就是揭到了哪里 ---------- */
+.cee-drawcast-head {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--px) * 40);
+}
+
+.cee-drawcast-rule {
+  position: relative;
+  flex: none;
+  block-size: calc(var(--px) * 5);
+  margin-block: calc(var(--px) * 14) calc(var(--px) * 30);
+  background-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+
+.cee-drawcast-rule::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(100% + var(--px) * 4);
+  block-size: 1px;
+  background-color: color-mix(in oklab, var(--foreground) 40%, transparent);
+}
+
+.cee-drawcast-progress {
+  position: absolute;
+  inset: 0;
+  background-color: var(--primary);
+  transform-origin: left;
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-head {
+  gap: calc(var(--px) * 12);
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-rule {
+  block-size: calc(var(--px) * 3);
+  margin-block: calc(var(--px) * 8) calc(var(--px) * 16);
+}
+
+.cee-drawcast-foot {
+  flex: none;
+  padding-block-start: calc(var(--px) * 10);
+}
+
+/* ---------- 纸面：抽着的时候左右两页，中间一道书缝；揭完合成一整面 ---------- */
+.cee-drawcast-sheet {
+  flex: 1;
+  min-block-size: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+.cee-drawcast-spread {
+  display: grid;
+  grid-template-areas:
+    "stage board"
+    "pool board";
+  grid-template-columns: minmax(0, 45fr) minmax(0, 67fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.cee-drawcast-result {
+  display: flex;
+  flex-direction: column;
+}
+
+.cee-drawcast-verdict {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 16);
+  padding: calc(var(--px) * 28) calc(var(--px) * 64) 0;
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-sheet {
+  flex: none;
+}
+
+/* 先看台上，再看落到哪里，签池排在最后。不用网格：网格里吸顶的签出不了自己那一格。 */
+.cee-drawcast-frame[data-narrow] .cee-drawcast-spread {
+  display: flex;
+  flex-direction: column;
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-verdict {
+  flex-wrap: wrap;
+  gap: calc(var(--px) * 4) calc(var(--px) * 8);
+  padding: calc(var(--px) * 14) calc(var(--px) * 14) 0;
+}
+
+/* ---------- 左页上半：一叠签，底下写这一签去哪里 ---------- */
+.cee-drawcast-stage {
+  grid-area: stage;
+  position: relative;
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--px) * 22);
+  padding: calc(var(--px) * 20) calc(var(--px) * 48) calc(var(--px) * 12);
+}
+
+/* 倒数换成抽签时高度不变，签牌不挪地方。 */
+.cee-drawcast-caption {
+  inline-size: 100%;
+  min-block-size: calc(var(--px) * 176);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: calc(var(--px) * 4);
+  text-align: center;
+}
+
+/* 离自动翻开下一签还有多久：烧的就是签和签池之间的那道线。 */
+.cee-drawcast-fuse {
+  position: absolute;
+  inset-inline: calc(var(--px) * 48);
+  inset-block-end: 0;
+  block-size: calc(var(--px) * 4);
+  background-color: color-mix(in oklab, var(--primary) 65%, transparent);
+  transform-origin: left;
+}
+
+/* 窄屏把签留在视野里，和它要落进去的那一格同屏。 */
+.cee-drawcast-frame[data-narrow] .cee-drawcast-stage {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: calc(var(--px) * 12);
+  padding: calc(var(--px) * 14);
+  border-block-end: 1px solid var(--border);
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  background-color: var(--card);
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-caption {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+  align-content: center;
+  text-align: start;
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-fuse {
+  inset-inline: 0;
+}
+
+/* ---------- 签：底下的每张往右下错开一点，抽到只剩几张时看得出来 ---------- */
+.cee-drawcast-pile {
+  --slip-edge: color-mix(in oklab, var(--primary) 45%, var(--border));
+  --ink: color-mix(in oklab, var(--primary) 20%, transparent);
+  --grid: calc(var(--px) * 16);
+  --slip-step: calc(var(--px) * 7);
+  --slip-inset: calc(var(--px) * 10);
+  --slip-two: calc(var(--slip-step) * 2);
+  --slip-three: calc(var(--slip-step) * 3);
+  --slip-max: 88;
+  --slip-min: 40;
+  --slip-room: 496;
+  --slip-1:
+    var(--slip-step) var(--slip-step) 0 -1px var(--background),
+    var(--slip-step) var(--slip-step) 0 0 var(--slip-edge);
+  --slip-2:
+    var(--slip-two) var(--slip-two) 0 -1px var(--background),
+    var(--slip-two) var(--slip-two) 0 0 var(--slip-edge);
+  --slip-3:
+    var(--slip-three) var(--slip-three) 0 -1px var(--background),
+    var(--slip-three) var(--slip-three) 0 0 var(--slip-edge);
+
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  inline-size: calc(var(--px) * 560);
+  block-size: calc(var(--px) * 292);
+  margin: 0 var(--slip-three) var(--slip-three) 0;
+  border-radius: var(--radius-md);
+}
+
+.cee-drawcast-pile[data-rest="1"] {
+  box-shadow: var(--slip-1);
+}
+
+.cee-drawcast-pile[data-rest="2"] {
+  box-shadow: var(--slip-1), var(--slip-2);
+}
+
+.cee-drawcast-pile[data-rest="3"] {
+  box-shadow: var(--slip-1), var(--slip-2), var(--slip-3);
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-pile {
+  --grid: calc(var(--px) * 9);
+  --slip-step: calc(var(--px) * 3);
+  --slip-inset: calc(var(--px) * 5);
+  --slip-max: 30;
+  --slip-min: 15;
+  --slip-room: 144;
+
+  inline-size: calc(var(--px) * 172);
+  block-size: calc(var(--px) * 112);
+}
+
+.cee-drawcast-slip {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.cee-drawcast-under {
+  transform: rotateY(180deg);
+}
+
+/* 收走的那张从上面抽走，不从新提起来的那张背后钻出去。 */
+.cee-drawcast-open {
+  z-index: 1;
+}
+
+/* 正反两面叠在一起，转到哪面看哪面；里面再描一圈细线，像印好的签纸。 */
+.cee-drawcast-face,
+.cee-drawcast-back {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--slip-edge);
+  border-radius: var(--radius-md);
+  outline: 1px solid color-mix(in oklab, var(--primary) 25%, transparent);
+  outline-offset: calc(var(--slip-inset) * -1);
+  background-color: var(--background);
+  backface-visibility: hidden;
+}
+
+/* 名字占正中一行，飞走之后上下两行也不挪动。 */
+.cee-drawcast-face {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) 1.5em;
+  padding: calc(var(--slip-inset) * 2.2) calc(var(--slip-inset) * 3.2);
+  font-size: var(--text-sm);
+}
+
+.cee-drawcast-back {
+  display: grid;
+  place-items: center;
+  padding: var(--slip-inset);
+  background:
+    repeating-linear-gradient(45deg, var(--ink) 0 1px, transparent 1px var(--grid)) content-box,
+    repeating-linear-gradient(-45deg, var(--ink) 0 1px, transparent 1px var(--grid)) content-box,
+    var(--background);
+  transform: rotateY(180deg);
+}
+
+.cee-drawcast-seal {
+  display: grid;
+  place-items: center;
+  inline-size: 1.7em;
+  block-size: 1.7em;
+  border: calc(var(--px) * 3) solid var(--primary);
+  border-radius: var(--radius-md);
+  background-color: var(--background);
+  color: var(--primary);
+  font-family: var(--font-serif);
+  font-size: var(--text-4xl);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+}
+
+/* 字号照名字的长短定，尽量一行写完；实在太长的折成两行。 */
+.cee-drawcast-drawn {
+  --slip-fit: calc(var(--px) * var(--slip-room) / var(--ems));
+
+  grid-row: 2;
+  place-self: center;
+  max-inline-size: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: clamp(var(--px) * var(--slip-min), var(--slip-fit), var(--px) * var(--slip-max));
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.cee-drawcast-members {
+  grid-row: 3;
+  max-inline-size: 56%;
+}
+
+.cee-drawcast-stamp {
+  position: absolute;
+  inset-inline-end: calc(var(--slip-inset) * 2);
+  inset-block-end: calc(var(--slip-inset) * 2);
+  max-inline-size: 60%;
+  overflow: hidden;
+  padding: 0 0.4em;
+  border: calc(var(--px) * 3) solid var(--primary);
+  border-radius: var(--radius-md);
+  color: var(--primary);
+  font-size: var(--text-xl);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cee-drawcast-frame[data-narrow] :is(.cee-drawcast-seal, .cee-drawcast-stamp) {
+  border-width: calc(var(--px) * 2);
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-stamp {
+  font-size: var(--text-sm);
+}
+
+/* 签面小，队员留给签位旁边那一行写。 */
+.cee-drawcast-frame[data-narrow] .cee-drawcast-members {
+  display: none;
+}
+
+/* ---------- 左页下半：签池，抽走了的留在原处划掉，还剩谁一眼看得出 ---------- */
+.cee-drawcast-pool {
+  grid-area: pool;
+  min-inline-size: 0;
+  margin-inline: calc(var(--px) * 48);
+  padding-block: calc(var(--px) * 18) calc(var(--px) * 26);
+  border-block-start: 1px solid var(--border);
+}
+
+.cee-drawcast-entries {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), calc(var(--px) * 46));
+  column-gap: calc(var(--px) * 24);
+  margin-block-start: calc(var(--px) * 8);
+}
+
+.cee-drawcast-entry {
+  overflow: hidden;
+  border-block-end: 1px solid var(--border);
+  line-height: calc(var(--px) * 45);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.cee-drawcast-entry[data-drawn="true"] {
+  color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+  text-decoration: line-through;
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-pool {
+  margin-inline: calc(var(--px) * 14);
+  padding-block: calc(var(--px) * 12);
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-entries {
+  grid-template-rows: repeat(var(--rows), calc(var(--px) * 32));
+  column-gap: calc(var(--px) * 14);
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-entry {
+  line-height: calc(var(--px) * 31);
+}
+
+/* ---------- 右页与结果页：三线表，一场一栏，一方一行；还没揭晓的就是空行 ---------- */
+.cee-drawcast-board {
+  grid-area: board;
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--px) * 26) calc(var(--px) * 52) calc(var(--px) * 24);
+  border-inline-start: 1px solid var(--border);
+}
+
+.cee-drawcast-result .cee-drawcast-board {
+  flex: 1;
+  padding: calc(var(--px) * 18) calc(var(--px) * 64) calc(var(--px) * 24);
+  border: 0;
+}
+
+/* 行高按页里能分到的高度摊，名字的字号由脚本照同一份版心算好。 */
+.cee-drawcast-blocks {
+  flex: 1;
+  min-block-size: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  gap: calc(var(--px) * var(--gap)) calc(var(--px) * 48);
+}
+
+.cee-drawcast-block {
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cee-drawcast-title {
+  --title-rule: color-mix(in oklab, var(--foreground) 70%, transparent);
+
+  flex: none;
+  block-size: calc(var(--px) * var(--title));
+  overflow: hidden;
+  border-block-end: max(1px, var(--px) * 3) solid var(--title-rule);
+  font-size: calc(var(--px) * var(--title) * 0.58);
+  line-height: calc(var(--px) * var(--title) - var(--px) * 4);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cee-drawcast-lines {
+  flex: 1;
+  min-block-size: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: repeat(var(--inner), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--lines), minmax(0, calc(var(--px) * var(--line))));
+  column-gap: calc(var(--px) * 24);
+}
+
+.cee-drawcast-line {
+  position: relative;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 16);
+  padding-inline: calc(var(--px) * 14);
+  border-block-end: 1px solid var(--border);
+  transition: background-color var(--motion-duration-base) var(--motion-ease-out);
+}
+
+/* 下一签要落进去的那一格描出虚线；刚落位的铺底，左边立一道竖线，一直留到下一签落下来。 */
+.cee-drawcast-line::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: calc(var(--px) * 6);
+  background-color: var(--primary);
+  transform: scaleY(0);
+  transition: transform var(--motion-spring-settle-duration) var(--motion-spring-settle);
+}
+
+.cee-drawcast-line[data-mark="next"] {
+  outline: max(1px, var(--px) * 2) dashed color-mix(in oklab, var(--primary) 70%, transparent);
+  outline-offset: calc(var(--px) * -4);
+  background-color: color-mix(in oklab, var(--primary) 6%, transparent);
+}
+
+.cee-drawcast-line[data-mark="fresh"] {
+  background-color: color-mix(in oklab, var(--primary) 14%, transparent);
+}
+
+.cee-drawcast-line[data-mark="fresh"]::before {
+  transform: none;
+}
+
+.cee-drawcast-index {
+  flex: none;
+  inline-size: calc(var(--px) * 44);
+  font-size: calc(var(--px) * var(--name) * 0.64);
+  text-align: end;
+}
+
+.cee-drawcast-name {
+  font-size: round(var(--px) * var(--name), var(--device-pixel));
+  line-height: 1.25;
+}
+
+/* 名字从左页飞过来时压在沿途的内容之上。 */
+.cee-drawcast-line[data-mark="fresh"] .cee-drawcast-name {
+  position: relative;
+  z-index: var(--z-index-panel);
+}
+
+.cee-drawcast-folio {
+  flex: none;
+  padding-block-start: calc(var(--px) * 12);
+  text-align: center;
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-board {
+  padding: calc(var(--px) * 8) calc(var(--px) * 14) calc(var(--px) * 16);
+  border: 0;
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-blocks {
+  grid-template-rows: none;
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-lines {
+  grid-template-rows: repeat(var(--lines), calc(var(--px) * 40));
+  column-gap: calc(var(--px) * 14);
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-line {
+  gap: calc(var(--px) * 10);
+  padding-inline: calc(var(--px) * 8);
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-line::before {
+  inline-size: calc(var(--px) * 3);
+}
+
+.cee-drawcast-frame[data-narrow] .cee-drawcast-index {
+  inline-size: calc(var(--px) * 20);
+}

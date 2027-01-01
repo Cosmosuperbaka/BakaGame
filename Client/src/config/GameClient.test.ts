@@ -36,6 +36,7 @@ describe("玩法客户端登记表", () => {
       "tournament",
       "tournament/:tournamentId/match/:matchId",
       "tournament/:tournamentId/match/:matchId/screen",
+      "tournament/:tournamentId/screen",
       "tournament/:tournamentId/:tab?/:part?",
     ]);
   });

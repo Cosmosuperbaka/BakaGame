@@ -97,7 +97,7 @@ export function isTournamentPagePath(pathname: string, tournamentId: string): bo
   if (pathname === base) return true;
   if (!pathname.startsWith(`${base}/`)) return false;
   const rest = pathname.slice(base.length + 1);
-  return rest !== "match" && !rest.startsWith("match/");
+  return rest !== "screen" && rest !== "match" && !rest.startsWith("match/");
 }
 export const tournamentManagePath = (tournamentId: string, part: TournamentManagePart) =>
   `${tournamentPath(tournamentId, "manage")}/${part}`;
@@ -118,6 +118,7 @@ export const tournamentInviteUrl = (tournamentId: string, code: string) =>
 export const tournamentWatchPath = (tournamentId: string, matchId: string) =>
   `${tournamentPath(tournamentId, "watch")}?match=${matchId}`;
 /** 直播画面：整屏、没有对局操作，拿去投屏或采集。 */
+export const tournamentStudioPath = (id: string) => tournamentPath(id) + "/screen";
 export const tournamentScreenPath = (tournamentId: string, matchId: string) =>
   `${tournamentMatchPath(tournamentId, matchId)}/screen`;
 

@@ -5,7 +5,11 @@ import { Button } from "@/components/ui/Button";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
 import { useTabShown } from "@/hooks/UseTabShown";
-import { TOURNAMENT_MATCH_STATUS_TEXT, tournamentMatchPath } from "@/lib/tournament/Labels";
+import {
+  TOURNAMENT_MATCH_STATUS_TEXT,
+  tournamentMatchPath,
+  tournamentStudioPath,
+} from "@/lib/tournament/Labels";
 import { locateMatch } from "@/lib/tournament/Locate";
 import { awardText, matchDetailLines, matchup } from "@/lib/tournament/Matchup";
 import { ownMatches } from "@/lib/tournament/OwnMatches";
@@ -115,6 +119,7 @@ function EntryCard({ match, playing }: { match: CEETournamentMatchEntry; playing
 /** 观战：上面选一场，下面看它的比分与作答。看的是哪一场写在地址里，可以直接分享。 */
 export function CEETournamentWatchTab() {
   const { view, self, own } = useCEETournamentScope();
+  const navigate = usePageNavigate();
   const shown = useTabShown();
   const [params, setParams] = useTabSearchParams();
   const { live, next, past } = spotlightMatches(view.matches);
@@ -129,10 +134,25 @@ export function CEETournamentWatchTab() {
     if (asked !== null) useCEEStore.getState().showToast("这一场已经删掉了，换到别的场次", "info");
     setParams({ match: settled }, { replace: true });
   }, [settled, asked, setParams]);
-  if (!selected) return <CEETournamentEmpty icon={Tv}>还没有安排对局。</CEETournamentEmpty>;
+  const studio = (
+    <div className="flex justify-end">
+      <Button variant="outline" onClick={() => void navigate(tournamentStudioPath(view.id))}>
+        <Tv aria-hidden="true" />
+        全局导播
+      </Button>
+    </div>
+  );
+  if (!selected)
+    return (
+      <>
+        {studio}
+        <CEETournamentEmpty icon={Tv}>还没有安排对局。</CEETournamentEmpty>
+      </>
+    );
   const duty = ownMatches(view.matches, self, own).find(({ match }) => match.id === selected.id);
   return (
     <div className="space-y-5">
+      {studio}
       {/* 只有一场时没得选，下面的比分板已经写了同样的内容。 */}
       {matches.length > 1 ? (
         <CEETournamentWatchStrip
