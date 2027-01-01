@@ -28,6 +28,28 @@ describe("规则复制", () => {
     expect(filtered.some((source) => source.key === `match:${match.id}`)).toBe(false);
   });
 
+  it("预览按赛事、阶段、单场逐级取题目设置，单场与通用值相同也保留来源", () => {
+    const match = view.matches.find(({ nodeId }) => nodeId !== null)!;
+    const stage = view.stages.find(({ nodes }) => nodes.some(({ id }) => id === match.nodeId))!;
+    const off = { ...view.rules.settings, nonstopMode: false };
+    const sources = ruleCopySources({
+      rules: { ...view.rules, settings: off },
+      stages: [{ ...stage, rules: { settings: { ...off, nonstopMode: true } } }],
+      matches: [
+        { ...match, id: "inherited", overrides: {} },
+        { ...match, id: "own", overrides: { settings: off } },
+      ],
+    });
+    expect(
+      sources.map(({ key, settingsFrom, rules }) => [key, settingsFrom, rules.settings.nonstopMode])
+    ).toEqual([
+      ["tournament", "赛事通用", false],
+      [`stage:${stage.id}`, "阶段单独规定", true],
+      ["match:inherited", "阶段单独规定", true],
+      ["match:own", "本场单独规定", false],
+    ]);
+  });
+
   it("按单段深拷贝覆盖项，不牵连其它段，且强制关闭同步模式", () => {
     const source = ruleCopySources(view).find((item) => item.kind === "stage")!;
     const withSync = {

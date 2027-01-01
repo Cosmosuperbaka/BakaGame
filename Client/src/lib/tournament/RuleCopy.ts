@@ -11,14 +11,15 @@ import { applyRules, RULE_SECTIONS, type RuleSection } from "./Rules";
 
 export type RuleCopyScope = "all" | RuleSection;
 
-export interface RuleCopySource {
+export type RuleCopySource = {
   key: string;
-  kind: "tournament" | "stage" | "match";
   label: string;
   group: string;
   rules: CEETournamentMatchRules;
+  /** 题目设置整段继承，数值相同也可能是单独规定的。 */
+  settingsFrom: "赛事通用" | "阶段单独规定" | "本场单独规定";
   bestOf?: CEETournamentBestOf;
-}
+} & ({ kind: "stage"; stageId: string } | { kind: "tournament" | "match" });
 
 export interface RuleCopyExclude {
   excludeStageId?: string;
@@ -37,6 +38,7 @@ export function ruleCopySources(
       label: "赛事通用规则",
       group: "赛事",
       rules: view.rules,
+      settingsFrom: "赛事通用",
     },
   ];
   for (const stage of view.stages) {
@@ -44,9 +46,11 @@ export function ruleCopySources(
     sources.push({
       key: `stage:${stage.id}`,
       kind: "stage",
+      stageId: stage.id,
       label: stage.name,
       group: "阶段",
       rules: applyRules(view.rules, stage.rules),
+      settingsFrom: stage.rules.settings ? "阶段单独规定" : "赛事通用",
     });
   }
   for (const match of view.matches) {
@@ -63,6 +67,11 @@ export function ruleCopySources(
       label: `${prefix}${match.title}`,
       group: "对局",
       rules: applyRules(view.rules, stage?.rules ?? {}, overrides),
+      settingsFrom: overrides.settings
+        ? "本场单独规定"
+        : stage?.rules.settings
+          ? "阶段单独规定"
+          : "赛事通用",
       ...(bestOf ? { bestOf } : {}),
     });
   }

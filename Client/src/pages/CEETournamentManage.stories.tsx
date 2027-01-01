@@ -78,6 +78,41 @@ export const 人员上百人: Story = manage("signup", "people", {
 export const 信息: Story = manage("signup", "info");
 export const 信息已开打: Story = manage("playoffs", "info");
 
+/** 赛事已经关掉血战，淘汰赛仍单独规定为开。选择来源只看预览，不改通用草稿。 */
+export const 管理规则阶段预览: Story = {
+  ...manage("signup", "rules", {
+    alter: ({ view, self }) => ({
+      self,
+      view: {
+        ...view,
+        rules: { ...view.rules, settings: { ...view.rules.settings, nonstopMode: false } },
+        stages: view.stages.map((stage) =>
+          stage.name === "淘汰赛"
+            ? {
+                ...stage,
+                rules: {
+                  ...stage.rules,
+                  settings: { ...view.rules.settings, nonstopMode: true },
+                },
+              }
+            : stage
+        ),
+      },
+    }),
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const source = await canvas.findByRole("combobox", { name: "复制来源" }, { timeout: 10_000 });
+    await userEvent.click(source);
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await page.findByRole("option", { name: "阶段 · 淘汰赛" }));
+    await expect(await canvas.findByText(/阶段单独规定 · 血战开启/)).toBeVisible();
+    await expect(canvas.getByRole("switch", { name: "血战模式" })).not.toBeChecked();
+    await expect(canvas.getByRole("button", { name: "保存规则" })).toBeDisabled();
+    dropFocus();
+  },
+};
+
 export const 对局: Story = manage("playoffs", "matches");
 export const 对局与训练房入口: Story = {
   ...对局,

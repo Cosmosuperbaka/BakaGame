@@ -12,7 +12,7 @@ export function CEETournamentRuleExceptions({
   stagePath,
 }: {
   exceptions: readonly RuleException[];
-  stagePath: (stageId: string) => string;
+  stagePath: (stageId: string) => string | null;
 }) {
   const { openMatch } = useCEETournamentScope();
   const navigate = useNavigate();
@@ -37,16 +37,21 @@ export function CEETournamentRuleExceptions({
                   {match.title}
                 </button>
               ) : null}
-              {stages.map(({ id, name }) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={LINK}
-                  onClick={() => void navigate(stagePath(id), { replace: true })}
-                >
-                  {name}
-                </button>
-              ))}
+              {stages.map(({ id, name }) => {
+                const path = stagePath(id);
+                return path ? (
+                  <button
+                    key={id}
+                    type="button"
+                    className={LINK}
+                    onClick={() => void navigate(path, { replace: true })}
+                  >
+                    {name}
+                  </button>
+                ) : (
+                  <span key={id}>{name}</span>
+                );
+              })}
             </p>
             <ul className="space-y-1 text-xs leading-relaxed text-muted-foreground">
               {bestOf ? <CEETournamentRuleNote icon={Layers} text={`改打 ${bestOf}`} /> : null}

@@ -3,10 +3,11 @@ import { Layers, Swords } from "lucide-react";
 import type { CEETournamentMatchRules } from "@bakagame/shared";
 import { FormAlert } from "@/components/account/FormAlert";
 import type { CEETournamentDraft } from "@/hooks/UseCEETournamentDraft";
-import { tournamentManagePath } from "@/lib/tournament/Labels";
+import { RULES_FOCUS, tournamentManagePath } from "@/lib/tournament/Labels";
 import { tournamentRuleExceptions } from "@/lib/tournament/RuleExceptions";
 import { copyFullRules } from "@/lib/tournament/RuleCopy";
 import { RULE_SECTION_TEXT, RULE_SECTIONS, rulesProblem } from "@/lib/tournament/Rules";
+import type { StageDraft } from "@/lib/tournament/StageDraft";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentDraftBar } from "./CEETournamentDraftBar";
 import { CEETournamentFieldSection } from "./CEETournamentFieldSection";
@@ -23,17 +24,20 @@ const TIPS: readonly CEETournamentTip[] = [
 ];
 
 /** 哪些阶段、哪些对局另有规定；点阶段名直接去改。 */
-function Specials({ rules }: { rules: CEETournamentMatchRules }) {
+function Specials({
+  rules,
+  stagePath,
+}: {
+  rules: CEETournamentMatchRules;
+  stagePath: (stageId: string) => string | null;
+}) {
   const { view } = useCEETournamentScope();
   const special = tournamentRuleExceptions(view, rules);
   return (
     <aside aria-label="另有规定的地方" className="cee-panel border-l">
       <h3 className="text-xs font-semibold text-muted-foreground">另有规定的地方</h3>
       {special.length ? (
-        <CEETournamentRuleExceptions
-          exceptions={special}
-          stagePath={(stageId) => `${tournamentManagePath(view.id, "format")}?stage=${stageId}`}
-        />
+        <CEETournamentRuleExceptions exceptions={special} stagePath={stagePath} />
       ) : (
         <div className="space-y-3 pt-3 text-sm text-muted-foreground">
           <p>还没有，都照这份规则打。</p>
@@ -47,13 +51,20 @@ function Specials({ rules }: { rules: CEETournamentMatchRules }) {
 /** 整个赛事通用的规则；阶段与单场没有单独规定的都照它。 */
 export function CEETournamentRulesPanel({
   draft,
+  stages,
 }: {
   draft: CEETournamentDraft<CEETournamentMatchRules>;
+  stages: StageDraft;
 }) {
   const { view } = useCEETournamentScope();
   const { value: rules, change, form, revision } = draft;
   const problem = rulesProblem(rules);
   const wrong = useRef<HTMLElement>(null);
+  // 已保存的来源仍能复制，但赛制草稿里已删掉或改成只分组的阶段不能再去改规则。
+  const stagePath = (stageId: string) =>
+    stages.some(({ id, format }) => id === stageId && format.kind !== "split")
+      ? `${tournamentManagePath(view.id, "format")}?stage=${encodeURIComponent(stageId)}&${RULES_FOCUS}`
+      : null;
   const save = async () => {
     const done = await form.submit("cee.tournament.rules", {
       tournamentId: view.id,
@@ -72,14 +83,16 @@ export function CEETournamentRulesPanel({
         onSave={() => void save()}
       >
         <p className="cee-toolbar-note px-2 text-sm text-muted-foreground">
-          还没开打的对局都跟着改，已经开打的不变。
+          <strong className="font-semibold text-foreground">正在编辑赛事通用规则</strong>
+          <span className="ml-2">单独规定的部分和已开打的对局不变。</span>
         </p>
       </CEETournamentDraftBar>
       <div className="cee-editor">
         <div className="min-w-0 divide-y">
           <div className="py-4">
             <CEETournamentRuleCopyBar
-              includeTournament={false}
+              target="通用规则"
+              stagePath={stagePath}
               onCopy={(source, scope) =>
                 change(copyFullRules(source, scope, rules), scope === "all" ? undefined : scope)
               }
@@ -100,7 +113,7 @@ export function CEETournamentRulesPanel({
             </CEETournamentFieldSection>
           ))}
         </div>
-        <Specials rules={rules} />
+        <Specials rules={rules} stagePath={stagePath} />
       </div>
     </div>
   );

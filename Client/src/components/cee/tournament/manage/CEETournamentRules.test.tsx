@@ -124,6 +124,28 @@ describe("线索与赛场", () => {
 });
 
 describe("另有规定", () => {
+  /** 通用规则关血战，淘汰赛沿用旧的题目设置，仍然开着。 */
+  const withStageRules = () =>
+    manage("signup", "rules", (view) => ({
+      ...view,
+      rules: { ...view.rules, settings: { ...view.rules.settings, nonstopMode: false } },
+      stages: view.stages.map((stage) =>
+        stage.name === "淘汰赛"
+          ? {
+              ...stage,
+              rules: {
+                ...stage.rules,
+                settings: { ...view.rules.settings, nonstopMode: true },
+              },
+            }
+          : stage
+      ),
+    }));
+  const select = async (name: string, option: string) => {
+    await userEvent.click(screen.getByRole("combobox", { name }));
+    await userEvent.click(await screen.findByRole("option", { name: option }));
+  };
+
   /** 赛制图上正在改的阶段存下来的规则。 */
   async function saveStage(name: string): Promise<CEETournamentRuleOverrides> {
     await press("保存赛制");
@@ -152,5 +174,46 @@ describe("另有规定", () => {
     await userEvent.click(special.getByRole("button", { name: "淘汰赛" }));
     expect(await screen.findByDisplayValue("淘汰赛")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "得分与胜负" })).toBeChecked();
+  });
+
+  it("选来源只预览已存的血战状态，进入该阶段单独修改，通用草稿保留", async () => {
+    const view = await withStageRules();
+    expect(screen.getByText("正在编辑赛事通用规则")).toBeInTheDocument();
+    await select("复制来源", "阶段 · 小组赛 A");
+    expect(screen.getByText(/赛事通用 · 血战关闭/)).toBeInTheDocument();
+    await select("复制来源", "阶段 · 淘汰赛");
+    expect(screen.getByText(/阶段单独规定 · 血战开启/)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "血战模式" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "保存规则" })).toBeDisabled();
+    await press("增加猜中答案");
+    await userEvent.click(screen.getByRole("link", { name: "编辑此阶段" }));
+    expect(await screen.findByDisplayValue("淘汰赛")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "血战模式" })).toBeChecked();
+    await flip("血战模式");
+    expect((await saveStage("淘汰赛")).settings?.nonstopMode).toBe(false);
+    expect(sent("cee.tournament.rules")).toHaveLength(0);
+    await userEvent.click(screen.getByRole("tab", { name: /^规则/ }));
+    const saved = await save();
+    expect(saved.scoring.exactPoints).toBe(view.rules.scoring.exactPoints + 1);
+    expect(saved.settings.nonstopMode).toBe(false);
+  });
+
+  it("复制前需要明确范围，切换来源清掉旧范围，只覆盖指定的一段", async () => {
+    const view = await withStageRules();
+    const copy = () => screen.getByRole("button", { name: "复制到通用规则" });
+    expect(copy()).toBeDisabled();
+    await select("复制来源", "阶段 · 小组赛 A");
+    await select("复制范围", "全部规则");
+    await select("复制来源", "阶段 · 淘汰赛");
+    expect(copy()).toBeDisabled();
+    await press("增加猜中答案");
+    await select("复制范围", "题目");
+    await userEvent.click(copy());
+    expect(screen.getByRole("switch", { name: "血战模式" })).toBeChecked();
+    expect(sent("cee.tournament.rules")).toHaveLength(0);
+    const saved = await save();
+    expect(saved.settings.nonstopMode).toBe(true);
+    expect(saved.scoring.exactPoints).toBe(view.rules.scoring.exactPoints + 1);
+    expect(sent("cee.tournament.stages")).toHaveLength(0);
   });
 });

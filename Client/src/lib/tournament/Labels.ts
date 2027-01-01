@@ -101,9 +101,10 @@ export function isTournamentPagePath(pathname: string, tournamentId: string): bo
 }
 export const tournamentManagePath = (tournamentId: string, part: TournamentManagePart) =>
   `${tournamentPath(tournamentId, "manage")}/${part}`;
-/** 赛制页的地址带上它：打开就把「参赛方」滚到眼前。 */
+/** 从别处跳到赛制页时，直接展开并定位到要改的那一节。 */
 export const FOCUS_PARAM = "focus";
 export const SEEDS_FOCUS = `${FOCUS_PARAM}=seeds`;
+export const RULES_FOCUS = `${FOCUS_PARAM}=rules`;
 export const tournamentMatchPath = (tournamentId: string, matchId: string) =>
   `${tournamentPath(tournamentId)}/match/${matchId}`;
 /** 对局页的地址带上它就直接打开回放，停在这一题。 */

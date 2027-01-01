@@ -24,7 +24,7 @@ import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
 import { optionTappable } from "@/lib/motion/Feedback";
 import { fadeSwap } from "@/lib/motion/NamedMoves";
-import { SEEDS_FOCUS } from "@/lib/tournament/Labels";
+import { RULES_FOCUS, SEEDS_FOCUS } from "@/lib/tournament/Labels";
 import { draftCards, freeSeatsText, stageNotes, type StageCard } from "@/lib/tournament/StageCards";
 import {
   addStage,
@@ -171,9 +171,9 @@ export function CEETournamentStageEditor({ draft }: { draft: CEETournamentDraft<
     if (params.get("stage") !== stageId) setParams({ stage: stageId }, { replace: true });
   };
   const [sheet, setSheet] = useState(false);
-  // 从「还差什么」点过来补名额的，窄屏要先拉开这个阶段的面板；每点一次都算，所以认的是这一次导航。
+  // 从别处点过来补名额或改规则时，窄屏先拉开阶段面板；每点一次都算，所以认的是这一次导航。
   const { key, search } = useLocation();
-  const seeking = search.includes(SEEDS_FOCUS) ? key : null;
+  const seeking = search.includes(SEEDS_FOCUS) || search.includes(RULES_FOCUS) ? key : null;
   const [sought, setSought] = useState<string | null>(null);
   if (seeking && seeking !== sought) {
     setSought(seeking);

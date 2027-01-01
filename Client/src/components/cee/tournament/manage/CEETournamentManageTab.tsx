@@ -100,7 +100,7 @@ function Parts() {
         <CEETournamentStageEditor draft={stages} />
       </TabsKeepAlive>
       <TabsKeepAlive value="rules">
-        <CEETournamentRulesPanel draft={rules} />
+        <CEETournamentRulesPanel draft={rules} stages={stages.value} />
       </TabsKeepAlive>
       <TabsKeepAlive value="people">
         <CEETournamentPeoplePanel teams={teams} />

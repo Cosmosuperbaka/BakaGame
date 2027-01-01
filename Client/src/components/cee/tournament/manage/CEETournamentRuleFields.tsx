@@ -473,6 +473,7 @@ export function CEETournamentRuleOverrideFields({
   return (
     <SettingsFields>
       <CEETournamentRuleCopyBar
+        target={excludeStageId ? "本阶段" : "本场"}
         excludeStageId={excludeStageId}
         excludeMatchId={excludeMatchId}
         onCopy={(source, scope) =>

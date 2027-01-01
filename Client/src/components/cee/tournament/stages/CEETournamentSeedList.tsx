@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 import type { CEETournamentEntry, CEETournamentUnit } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
@@ -6,10 +6,10 @@ import { SettingsReadOnly } from "@/components/common/room/settings/Layout";
 import { SettingStepper } from "@/components/common/room/settings/NumberFields";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
-import { FOCUS_PARAM, TOURNAMENT_UNIT_TEXT } from "@/lib/tournament/Labels";
+import { TOURNAMENT_UNIT_TEXT } from "@/lib/tournament/Labels";
 import { seedsFromRanking, shuffled } from "@/lib/tournament/StageDraft";
 import { CEETournamentAddChip } from "./CEETournamentAddChip";
+import { useStageFocus } from "./UseStageFocus";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentSortableList } from "../CEETournamentSortableList";
 
@@ -116,25 +116,6 @@ function SeedTools({
   ) : null;
 }
 
-/** 从「还差什么」点过来专门补名额的，滚到眼前。记号用过就从地址里拿掉：切走再回来不会又滚一次。 */
-function useSeedsFocus() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [params, setParams] = useTabSearchParams();
-  const seeking = params.has(FOCUS_PARAM);
-  useEffect(() => {
-    if (!seeking) return;
-    ref.current?.scrollIntoView?.({ block: "start" });
-    setParams(
-      (current) => {
-        current.delete(FOCUS_PARAM);
-        return current;
-      },
-      { replace: true }
-    );
-  }, [seeking, setParams]);
-  return ref;
-}
-
 /** 直接参赛的名额与种子次序。名单还没齐时可以先只定名额，开打前填满。 */
 export function CEETournamentSeedList({
   entry,
@@ -161,7 +142,7 @@ export function CEETournamentSeedList({
   const { count, entrantIds } = entry;
   const nameOf = (id: string) => entrants.get(id)?.name ?? "已离开";
   const free = count - entrantIds.length;
-  const ref = useSeedsFocus();
+  const ref = useStageFocus("seeds");
   const put = (next: string[], size = count) =>
     onChange({ ...entry, count: Math.max(size, next.length), entrantIds: next });
   return (

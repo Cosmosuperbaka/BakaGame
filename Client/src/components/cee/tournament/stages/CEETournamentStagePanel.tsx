@@ -34,6 +34,7 @@ import { CEETournamentRankPicker } from "./CEETournamentRankPicker";
 import { CEETournamentRuleOverrideFields } from "../manage/CEETournamentRuleFields";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentSeedList } from "./CEETournamentSeedList";
+import { useStageFocus } from "./UseStageFocus";
 
 type RanksEntry = Extract<CEETournamentEntry, { kind: "ranks" }>;
 
@@ -243,6 +244,7 @@ export function CEETournamentStagePanel(props: StagePanelProps) {
   const { stages, stage, frozen, problems, remarks, onChange } = props;
   const { view } = useCEETournamentScope();
   const { id, name } = stage;
+  const rulesRef = useStageFocus("rules", id);
   const full = stages.length >= LIMITS.stages;
   const idle = idleGroups(stages, stage).length;
   const put = (next: CEETournamentStage, merge?: string) =>
@@ -306,18 +308,23 @@ export function CEETournamentStagePanel(props: StagePanelProps) {
           <EntryFields {...props} />
         </SettingsSection>
         {/* 只分组的阶段不比赛，没有规则可言。 */}
-        <SettingsSection title="规则" open={stage.format.kind !== "split"}>
-          <CEETournamentRuleOverrideFields
-            base={view.rules}
-            from="赛事规则"
-            contest={stageContest(stage)}
-            overrides={stage.rules}
-            excludeStageId={id}
-            onChange={(rules, editing) =>
-              put({ ...stage, rules }, editing && `rules:${id}:${editing}`)
-            }
-          />
-        </SettingsSection>
+        <div ref={rulesRef} className="scroll-mt-16">
+          <SettingsSection
+            title={name ? `${name}的规则` : "本阶段的规则"}
+            open={stage.format.kind !== "split"}
+          >
+            <CEETournamentRuleOverrideFields
+              base={view.rules}
+              from="赛事规则"
+              contest={stageContest(stage)}
+              overrides={stage.rules}
+              excludeStageId={id}
+              onChange={(rules, editing) =>
+                put({ ...stage, rules }, editing && `rules:${id}:${editing}`)
+              }
+            />
+          </SettingsSection>
+        </div>
       </div>
       {frozen ? null : (
         <div className="flex gap-2 border-t pt-4">
