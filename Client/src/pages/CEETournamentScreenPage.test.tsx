@@ -71,6 +71,7 @@ it("裁判兼任导播时，投屏不渲染操作台的私有答案", () => {
       return watched({
         ...match,
         duties: ["referee", "director"],
+        staffRole: "referee",
         xray: false,
         question: { ...match.question!, phase: "guessing", answer: null, refereeAnswer: answer },
       });
@@ -78,6 +79,7 @@ it("裁判兼任导播时，投屏不渲染操作台的私有答案", () => {
   });
   expect(screen.getByRole("region", { name: "比分" })).toBeInTheDocument();
   expect(document.body.innerHTML).not.toContain(answer.nameCn);
+  expect(screen.queryByRole("radiogroup", { name: "本页身份" })).toBeNull();
   expect(screen.queryByRole("region", { name: "裁判核题" })).toBeNull();
 });
 

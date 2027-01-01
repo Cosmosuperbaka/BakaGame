@@ -1,23 +1,68 @@
-import { ScanEye } from "lucide-react";
+import { EyeOff, ScanEye } from "lucide-react";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { CollapsibleRegion } from "@/components/ui/Collapsible";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import {
+  useCEETournamentAction,
+  useCEETournamentWriteProblem,
+} from "@/hooks/UseCEETournamentAction";
+import { cn } from "@/lib/Utils";
 import type { DirectorGuessView } from "@/lib/tournament/CompactGuesses";
 import { CEETournamentRefereeAnswer } from "./CEETournamentAnswer";
 import { CEETournamentDirectorDesk } from "./CEETournamentDirectorDesk";
 import { CEETournamentMotionCard } from "./CEETournamentMotionCard";
 import { CEETournamentRefereeDesk } from "./CEETournamentRefereeDesk";
 
-/** X 光一直开着，直到导播关掉：裁判开题之前、导播忙别的时候，都要一眼看得见它还开着。 */
+/** 两种状态共用一个位置，切换时不会短暂保留上一条提示。 */
 function XrayState({ on }: { on: boolean }) {
+  const Icon = on ? ScanEye : EyeOff;
   return (
-    <CollapsibleRegion open={on}>
-      <p
-        role="status"
-        className="flex items-center gap-2 bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-      >
-        <ScanEye aria-hidden="true" className="size-4 shrink-0" />X 光开着，观众正看着答案
-      </p>
-    </CollapsibleRegion>
+    <p
+      role="status"
+      className={cn(
+        "flex items-center gap-2 px-4 py-2 text-sm font-semibold",
+        on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+      )}
+    >
+      <Icon aria-hidden="true" className="size-4 shrink-0" />
+      {on ? "X 光开着，观众正看着答案" : "X 光关闭"}
+    </p>
+  );
+}
+
+type StaffRole = NonNullable<CEETournamentMatchView["staffRole"]>;
+
+const roleNotes = {
+  standby: "本页正在监看。选裁判参与合议，选导播只负责转播。",
+  referee: "本页已参与合议。切到导播后，本页退出执裁。",
+  director: "本页只负责转播，不参与合议。",
+} satisfies Record<StaffRole, string>;
+
+/** 选择只作用于当前页面。等服务端确认后再展示相应操作，不在本地预先切换权限。 */
+function MatchRole({ matchId, role }: { matchId: string; role: StaffRole }) {
+  const { run, busy } = useCEETournamentAction();
+  const problem = useCEETournamentWriteProblem();
+  const disabled = busy || problem !== null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="font-semibold">选择本页身份</p>
+        <p className="text-sm text-muted-foreground">{problem ?? roleNotes[role]}</p>
+      </div>
+      <SegmentedControl<StaffRole>
+        aria-label="本页身份"
+        value={role}
+        options={[
+          { value: "referee", label: "裁判", disabled },
+          { value: "director", label: "导播", disabled },
+        ]}
+        className="max-sm:w-full"
+        onValueChange={(next) => {
+          if (next !== "standby" && next !== role)
+            void run("cee.tournament.matchRole", { matchId, role: next });
+        }}
+      />
+    </div>
   );
 }
 
@@ -35,24 +80,32 @@ export function CEETournamentDesk({
   onGuessViewChange?: (next: DirectorGuessView) => void;
 }) {
   const { duties, result, crew } = match;
+  const role = !match.practice && !result && match.seatId === null ? match.staffRole : undefined;
+  const canJudge = !directorOnly && (role === undefined || role === "referee");
   // 能换人或安排替补的管理员没在执裁，也要有裁判台；出了赛果或仅当导播时不再显示裁判台。
   const judging =
-    !directorOnly &&
+    canJudge &&
     !result &&
     (duties.includes("referee") || crew !== null || Boolean(match.actions.substitute));
-  const directing = directorOnly || duties.includes("director") || crew !== null;
+  const directing =
+    role !== "standby" && (directorOnly || duties.includes("director") || crew !== null);
   return (
     <div className="cee-desk space-y-3">
-      <CollapsibleRegion open={!directorOnly}>
-        <CEETournamentMotionCard match={match} />
-      </CollapsibleRegion>
-      {judging || directing ? (
+      {role ? (
+        <div className="rounded-md border bg-panel">
+          <MatchRole matchId={match.id} role={role} />
+        </div>
+      ) : null}
+      {canJudge ? <CEETournamentMotionCard match={match} /> : null}
+      {judging || directing || role ? (
         <div className="overflow-hidden rounded-md border bg-panel">
-          <XrayState on={match.xray && !result} />
+          {!result ? <XrayState on={match.xray} /> : null}
           {judging ? <CEETournamentRefereeAnswer match={match} /> : null}
-          <CollapsibleRegion open={judging}>
-            <CEETournamentRefereeDesk match={match} />
-          </CollapsibleRegion>
+          {canJudge ? (
+            <CollapsibleRegion open={judging}>
+              <CEETournamentRefereeDesk match={match} />
+            </CollapsibleRegion>
+          ) : null}
           {directing ? (
             <div className={judging ? "border-t" : undefined}>
               <CEETournamentDirectorDesk

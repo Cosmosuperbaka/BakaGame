@@ -141,7 +141,19 @@ export const 裁判答题中: Story = playing("referee", (match) => ({
 export const 管理员监看中: Story = playing("referee", (match) => ({
   ...match,
   duties: ["admin", "referee", "director"],
-  refereeStandby: true,
+  staffRole: "standby",
+  xray: false,
+  question: { ...match.question!, answer: null },
+}));
+export const 管理员选择导播: Story = playing("director", (match) => ({
+  ...match,
+  duties: ["admin", "director"],
+  staffRole: "director",
+}));
+export const 管理员选择裁判: Story = playing("referee", (match) => ({
+  ...match,
+  duties: ["admin", "referee", "director"],
+  staffRole: "referee",
   xray: false,
   question: {
     ...match.question!,

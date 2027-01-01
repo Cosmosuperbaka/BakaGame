@@ -212,7 +212,9 @@ export function CEETournamentRefereeDesk({ match }: { match: CEETournamentMatchV
         <MoreSteps match={match} />
       </div>
       {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
-      {match.refereeStandby !== undefined && match.duties.includes("referee") ? (
+      {match.staffRole === undefined &&
+      match.refereeStandby !== undefined &&
+      match.duties.includes("referee") ? (
         <p className="text-sm text-muted-foreground">
           {match.refereeStandby
             ? "监看时无需表态。提出裁决或表态后加入合议。"

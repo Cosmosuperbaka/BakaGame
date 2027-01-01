@@ -238,6 +238,58 @@ it("兼任导播的裁判能私下核题，切为仅导播立即移除，监看�
   expect(sent()).toEqual([]);
 });
 
+it("正式对局每页先监看，收到身份推送才执裁，切到导播立即收起核题和合议", async () => {
+  const source = matchScene("motion");
+  const answer = { ...matchScene("xray").question!.answer!, nameCn: "核题专用角色" };
+  const match: CEETournamentMatchView = {
+    ...source,
+    duties: ["admin", "referee", "director"],
+    xray: false,
+    refereeStandby: true,
+    question: {
+      ...matchScene("referee").question!,
+      phase: "guessing",
+      answer: null,
+      refereeAnswer: answer,
+    },
+  };
+  const page = (staffRole: NonNullable<CEETournamentMatchView["staffRole"]>) =>
+    desk({ ...match, staffRole });
+  const { rerender } = render(page("standby"));
+  const role = (name: string) => screen.getByRole("radio", { name });
+  const closed = () => {
+    expect(screen.queryByRole("region", { name: "裁判操作" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "等裁判表态" })).toBeNull();
+    expect(screen.queryByText(answer.nameCn)).toBeNull();
+  };
+  expect(role("裁判")).not.toBeChecked();
+  expect(role("导播")).not.toBeChecked();
+  expect(screen.getByText("X 光关闭")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "导播操作" })).toBeNull();
+  expect(sent()).toEqual([]);
+  closed();
+  await userEvent.click(role("裁判"));
+  expect(sent()).toEqual([["cee.tournament.matchRole", { matchId: match.id, role: "referee" }]]);
+  closed();
+  rerender(page("referee"));
+  expect(role("裁判")).toBeChecked();
+  expect(screen.getByText(answer.nameCn)).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "等裁判表态" })).toBeInTheDocument();
+  expect(screen.queryByText(/监看时无需表态/)).toBeNull();
+  await userEvent.click(role("导播"));
+  expect(sent().at(-1)).toEqual([
+    "cee.tournament.matchRole",
+    { matchId: match.id, role: "director" },
+  ]);
+  rerender(page("director"));
+  expect(role("导播")).toBeChecked();
+  closed();
+  expect(screen.getByRole("region", { name: "导播操作" })).toBeInTheDocument();
+  rerender(desk({ ...match, xray: true, staffRole: "director" }));
+  expect(screen.getByText("X 光开着，观众正看着答案")).toBeInTheDocument();
+  expect(screen.queryByText("X 光关闭")).toBeNull();
+});
+
 it("本场另行指定裁判时未获指派的管理员能换裁判，不能开题", () => {
   render(desk(ready({ duties: ["admin"] })));
   expect(screen.getByRole("button", { name: "换裁判与导播" })).toBeInTheDocument();

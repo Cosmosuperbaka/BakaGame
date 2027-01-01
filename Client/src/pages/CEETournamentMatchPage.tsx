@@ -65,7 +65,7 @@ function MatchBody({
       loss={loss}
       guessView={directing ? guessView : "classic"}
       desk={
-        match.duties.length ? (
+        match.duties.length || match.staffRole ? (
           <CEETournamentDesk
             match={match}
             directorOnly={directorOnly}
@@ -99,24 +99,28 @@ function MatchBadge({ match }: { match: CEETournamentMatchView | null }) {
     Boolean(match.practice?.actions.switchRole) &&
     !match.duties.includes("referee") &&
     match.duties.includes("director");
-  const dutyText = directorOnly
-    ? "仅导播"
-    : match.duties.map((duty) => TOURNAMENT_DUTY_TEXT[duty]).join("、");
-  const dutyBadge = match.duties.length ? (
-    <Badge variant="subtle" className="shrink-0 font-ui max-sm:hidden">
-      <AnimatePresence initial={false} mode="wait">
-        <motion.span
-          key={dutyText}
-          variants={fadeSwap}
-          initial="initial"
-          animate="animate"
-          exit="exit"
-        >
-          {dutyText}
-        </motion.span>
-      </AnimatePresence>
-    </Badge>
-  ) : null;
+  const dutyText =
+    match.staffRole === "standby"
+      ? "监看中"
+      : directorOnly
+        ? "仅导播"
+        : match.duties.map((duty) => TOURNAMENT_DUTY_TEXT[duty]).join("、");
+  const dutyBadge =
+    match.duties.length || match.staffRole ? (
+      <Badge variant="subtle" className="shrink-0 font-ui max-sm:hidden">
+        <AnimatePresence initial={false} mode="wait">
+          <motion.span
+            key={dutyText}
+            variants={fadeSwap}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            {dutyText}
+          </motion.span>
+        </AnimatePresence>
+      </Badge>
+    ) : null;
   if (!match.practice) return dutyBadge;
   return (
     <span className="flex shrink-0 items-center gap-1.5">

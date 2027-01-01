@@ -140,6 +140,20 @@ describe("按身份给不同的正文", () => {
     expect(secure).toHaveBeenLastCalledWith(false);
   });
 
+  it("监看的管理员可选本页身份，不因兼有裁判资格直接进入操作台，重连时不能切换", () => {
+    const match = open("referee", (view) => ({
+      ...view,
+      duties: ["referee", "director"],
+      staffRole: "standby",
+    }));
+    expect(screen.getByRole("banner")).toHaveTextContent("监看中");
+    expect(screen.queryByRole("region", { name: "裁判操作" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "裁判" })).toBeEnabled();
+    act(() => useCEETournamentStore.setState({ match: watched(match, { live: false }) }));
+    expect(screen.getByRole("radio", { name: "裁判" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "导播" })).toBeDisabled();
+  });
+
   it("观众只看，没有操作台与作答区", () => {
     open("live");
     expect(screen.queryByRole("region", { name: "裁判操作" })).toBeNull();
