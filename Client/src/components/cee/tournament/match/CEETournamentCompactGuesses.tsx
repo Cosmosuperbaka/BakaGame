@@ -24,7 +24,6 @@ import {
   clueFlipName,
   clueFlipRow,
   clueHammer,
-  clueHammerBar,
   statusGlyphSwap,
 } from "@/lib/motion/NamedMoves";
 import { spring } from "@/lib/motion/Transitions";
@@ -224,18 +223,10 @@ function CompactGuessCard({
       animate="animate"
       custom={guess.correct}
       className={cn(
-        "relative overflow-hidden rounded-md border bg-card p-2 text-xs",
-        guess.correct && "border-success/50"
+        "relative overflow-hidden rounded-md bg-card p-2 text-xs",
+        guess.correct ? "border-[max(2px,0.125rem)] border-success" : "border"
       )}
     >
-      {guess.correct ? (
-        <motion.span
-          aria-hidden="true"
-          {...(fresh ? clueHammerBar : {})}
-          style={{ originY: 0 }}
-          className="absolute inset-y-0 left-0 w-[3px] bg-success"
-        />
-      ) : null}
       <motion.div variants={fresh ? clueFlipName : undefined} className="flex items-start gap-2">
         <CompactGuessPortrait character={character} />
         <div className="min-w-0 flex-1 space-y-0.5">
