@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { TOURNAMENT_UNIT_TEXT } from "@/lib/tournament/Labels";
 import { seedsFromRanking, shuffled } from "@/lib/tournament/StageDraft";
 import { CEETournamentAddChip } from "./CEETournamentAddChip";
-import { useStageFocus } from "./UseStageFocus";
+import { useCEETournamentStageFocus } from "./UseCEETournamentStageFocus";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentSortableList } from "../CEETournamentSortableList";
 
@@ -142,7 +142,7 @@ export function CEETournamentSeedList({
   const { count, entrantIds } = entry;
   const nameOf = (id: string) => entrants.get(id)?.name ?? "已离开";
   const free = count - entrantIds.length;
-  const ref = useStageFocus("seeds");
+  const ref = useCEETournamentStageFocus("seeds");
   const put = (next: string[], size = count) =>
     onChange({ ...entry, count: Math.max(size, next.length), entrantIds: next });
   return (

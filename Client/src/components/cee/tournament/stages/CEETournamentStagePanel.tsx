@@ -34,7 +34,7 @@ import { CEETournamentRankPicker } from "./CEETournamentRankPicker";
 import { CEETournamentRuleOverrideFields } from "../manage/CEETournamentRuleFields";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentSeedList } from "./CEETournamentSeedList";
-import { useStageFocus } from "./UseStageFocus";
+import { useCEETournamentStageFocus } from "./UseCEETournamentStageFocus";
 
 type RanksEntry = Extract<CEETournamentEntry, { kind: "ranks" }>;
 
@@ -244,7 +244,7 @@ export function CEETournamentStagePanel(props: StagePanelProps) {
   const { stages, stage, frozen, problems, remarks, onChange } = props;
   const { view } = useCEETournamentScope();
   const { id, name } = stage;
-  const rulesRef = useStageFocus("rules", id);
+  const rulesRef = useCEETournamentStageFocus("rules", id);
   const full = stages.length >= LIMITS.stages;
   const idle = idleGroups(stages, stage).length;
   const put = (next: CEETournamentStage, merge?: string) =>
