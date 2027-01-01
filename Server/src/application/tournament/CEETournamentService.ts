@@ -106,7 +106,6 @@ import {
   type CEETournamentRuntime,
 } from "./CEETournamentRuntime";
 import { sendCEETournamentChat } from "./CEETournamentChat";
-import { tellCEENamesakesApart } from "./CEETournamentSearch";
 import type { CEETournamentStore } from "./CEETournamentStore";
 
 /** 报名、入场与撤回每次都要整份落库、推给所有人，按账号限次。 */
@@ -723,8 +722,7 @@ export class CEETournamentService {
     // ---------- 资料检索 ----------
     "cee.tournament.characterSearch": async (watch, payload) => {
       this.requireSearching(watch);
-      const { results } = await runCEEDataCommand(this.data, "cee.character.search", payload);
-      return { results: await tellCEENamesakesApart(this.data, results) };
+      return runCEEDataCommand(this.data, "cee.character.search", payload);
     },
     "cee.tournament.subjectSearch": async (watch, payload) => {
       if (

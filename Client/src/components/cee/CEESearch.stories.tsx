@@ -1,14 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn, screen, userEvent, within } from "storybook/test";
-import type { CEECharacterSummary, CEESubjectSummary } from "@bakagame/shared";
+import type { CEECharacterMatch, CEESubjectSummary } from "@bakagame/shared";
 import { presetCEE } from "@/stories/StorePresets";
 import { CEE_CHARACTERS } from "@/stories/fixtures/CEE";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEESearch, CEESubjectSearch } from "./CEESearch";
 
 const { nijika, hitori, ryo, ikuyo, kikuri } = CEE_CHARACTERS;
-const CHARACTERS: CEECharacterSummary[] = [hitori, nijika, ryo, ikuyo, kikuri].map(
-  ({ id, name, nameCn, imageUrl }) => ({ id, name, nameCn, imageUrl })
+const CHARACTERS: CEECharacterMatch[] = [hitori, nijika, ryo, ikuyo, kikuri].map(
+  ({ id, name, nameCn, imageUrl }) => ({ id, name, nameCn, imageUrl, work: "孤独摇滚！" })
 );
 /** 封面留空：作品行退回条目类型图标，搜索下拉里两种媒体都看得到。 */
 const subject = (id: number, name: string, nameCn: string, type: number, year: number) =>
@@ -37,7 +37,7 @@ const meta = {
     useCEEStore.setState({
       searchCharacters: async () => CHARACTERS,
       searchSubjects: async () => SUBJECTS,
-      loadSubjectCharacters: async () => CHARACTERS.slice(0, 3),
+      loadSubjectCharacters: async () => [hitori, nijika, ryo],
     });
   },
   decorators: [

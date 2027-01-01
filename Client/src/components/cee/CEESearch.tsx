@@ -4,6 +4,7 @@ import type { CEECharacterMatch, CEECharacterSummary, CEESubjectSummary } from "
 import { SearchCombobox } from "@/components/common/SearchCombobox";
 import { SearchOptionContent, type SearchStatus } from "@/components/common/search/SearchPanel";
 import { Button } from "@/components/ui/Button";
+import { Hint } from "@/components/ui/Tooltip";
 import { useIdleSearch } from "@/hooks/UseIdleSearch";
 import { useCEEDataSource } from "./CEEDataSource";
 import { ceeErrorMessage, useCEEStore } from "@/stores/UseCEEStore";
@@ -39,19 +40,29 @@ function SubjectMedia({ subject }: { subject: CEESubjectSummary }) {
   );
 }
 
-/** 副名下面的出处只在几行名字一模一样时才有，由服务端决定带不带。 */
+/** 名字和出处各自截断，等待确认或已选时仍能核对出处。 */
 function CharacterOption({ character, note }: { character: CEECharacterMatch; note?: string }) {
   return (
-    <SearchOptionContent
-      media={<CEECharacterImage character={character} className="size-9" />}
-      title={character.name}
-      subtitle={
-        [secondName(character), character.work && `出自《${character.work}》`]
-          .filter(Boolean)
-          .join(" · ") || undefined
-      }
-      trailing={note}
-    />
+    <>
+      <SearchOptionContent
+        media={<CEECharacterImage character={character} className="size-9" />}
+        title={character.name}
+        subtitle={secondName(character)}
+      />
+      {character.work || note ? (
+        <span className="min-w-0 max-w-[43%] shrink-0 text-right text-xs text-muted-foreground">
+          {character.work ? (
+            <Hint label={character.work}>
+              <span className="block truncate">
+                <span className="sr-only">出自</span>
+                {character.work}
+              </span>
+            </Hint>
+          ) : null}
+          {note ? <span className="block">{note}</span> : null}
+        </span>
+      ) : null}
+    </>
   );
 }
 

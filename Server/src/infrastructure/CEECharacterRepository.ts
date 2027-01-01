@@ -8,6 +8,7 @@ import {
 import { AppError } from "../domain/Errors";
 import type { CEERankedCandidate } from "../domain/CEERankedSolver";
 import type {
+  CEECharacterMatch,
   CEECharacterSummary,
   CEECharacterView,
   CEEDirectoryResult,
@@ -79,7 +80,7 @@ export class CEECharacterRepository implements CEEDataProvider {
     await this.ready;
   }
 
-  async searchCharacters(keyword: string, limit = 20): Promise<CEECharacterSummary[]> {
+  async searchCharacters(keyword: string, limit = 20): Promise<CEECharacterMatch[]> {
     this.assertOpen();
     await this.ready;
     return this.searcher.searchCharacters(keyword, limit);

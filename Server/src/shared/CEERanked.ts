@@ -4,6 +4,7 @@ import { Type as t, type Static } from "@sinclair/typebox";
 import type { CEERankedTierId } from "./CEERankedValues";
 import type { CEERankedSeason } from "./CEERankedSeasons";
 import type {
+  CEECharacterMatch,
   CEECharacterSummary,
   CEECharacterView,
   CEEComparison,
@@ -233,10 +234,12 @@ export type CEERankedResponse<T extends CEERankedCommand> = T extends "cee.ranke
       ? CEERankedHistoryPage
       : T extends "cee.ranked.leaderboard"
         ? CEERankedLeaderboard
-        : T extends "cee.ranked.characterSearch" | "cee.ranked.subjectCharacters"
-          ? { results: CEECharacterSummary[] }
-          : T extends "cee.ranked.subjectSearch"
-            ? { results: CEESubjectSummary[] }
-            : T extends "cee.ranked.characterImage"
-              ? { imageUrl?: string }
-              : Record<string, never>;
+        : T extends "cee.ranked.characterSearch"
+          ? { results: CEECharacterMatch[] }
+          : T extends "cee.ranked.subjectCharacters"
+            ? { results: CEECharacterSummary[] }
+            : T extends "cee.ranked.subjectSearch"
+              ? { results: CEESubjectSummary[] }
+              : T extends "cee.ranked.characterImage"
+                ? { imageUrl?: string }
+                : Record<string, never>;

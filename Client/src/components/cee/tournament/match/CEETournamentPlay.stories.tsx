@@ -8,7 +8,7 @@ import { CEEDataSourceContext, type CEEDataSource } from "@/components/cee/CEEDa
 import { CEETournamentPlay } from "./CEETournamentPlay";
 
 const { ikuyo, hitori, ryo, nijika, kikuri } = CEE_CHARACTERS;
-/** 前两行名字一模一样，靠出处分清；其余分得清的不带。 */
+/** 重名和普通结果都带出处。长标题与角色名分别截断。 */
 const FOUND: CEECharacterMatch[] = [
   { id: 9001, name: "喜多", nameCn: "喜多", work: "孤独摇滚！" },
   { id: 9002, name: "喜多", nameCn: "喜多", work: "轻音少女" },
@@ -17,6 +17,7 @@ const FOUND: CEECharacterMatch[] = [
     name,
     nameCn,
     imageUrl,
+    work: id === hitori.id ? "剧场总集篇 孤独摇滚！ Re:Re:" : "孤独摇滚！",
   })),
 ];
 const source: CEEDataSource = {

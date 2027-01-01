@@ -89,24 +89,30 @@ describe("CEE 角色搜索", () => {
     expect(input).toHaveValue("");
   });
 
-  it("带了出处的同名角色在名字下写明，其余的不写", async () => {
+  it("普通和同名角色均显示出处，已选提示不覆盖作品，缺资料仍能选", async () => {
     stubSearch();
     const same = { ...NIJIKA, name: "喜多", nameCn: "喜多" };
     useCEEStore.setState({
       searchCharacters: async () => [
         { ...same, id: 11, work: "孤独摇滚！" },
         { ...same, id: 12, work: "轻音少女" },
-        BOCCHI,
+        { ...BOCCHI, work: "剧场总集篇 孤独摇滚！ Re:Re:" },
+        NIJIKA,
       ],
     });
-    render(<CEESearch allowSubjects={false} onSelect={() => true} />);
+    const onSelect = vi.fn(() => true);
+    render(<CEESearch allowSubjects={false} bannedIds={[12]} onSelect={onSelect} />);
     await userEvent.type(screen.getByRole("combobox"), "喜多");
     const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual([
-      expect.stringContaining("出自《孤独摇滚！》"),
-      expect.stringContaining("出自《轻音少女》"),
+      expect.stringContaining("出自孤独摇滚！"),
+      expect.stringContaining("出自轻音少女已被选择"),
+      expect.stringContaining("出自剧场总集篇 孤独摇滚！ Re:Re:"),
       expect.not.stringContaining("出自"),
     ]);
+    expect(options[1]).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(options[3]!);
+    expect(onSelect).toHaveBeenCalledWith(NIJIKA);
   });
 
   it("提交失败时保留结果，可以换一个再选", async () => {

@@ -232,6 +232,52 @@ describe("CEE 本地角色资料", () => {
     expect(available[284157][0].tags).toEqual(["风"]);
   });
 
+  test("角色搜索从公开主配角关系批量挑代表作，同热度按编号，缺中文名用原名", async () => {
+    const { repository, dbPath } = create();
+    const db = new Database(dbPath);
+    try {
+      recordSubjectAccess(db, 14, "locked");
+      db.run("UPDATE subjects SET name='Original',name_cn='  ' WHERE id=10");
+      db.run("UPDATE subjects SET name_cn='游戏译名',heat=1000 WHERE id=11");
+      db.run("UPDATE subjects SET name_cn='',name='' WHERE id=18");
+      db.run("INSERT INTO character_subject_relations VALUES (5,10,3,0)");
+      const found = await repository.searchCharacters("");
+      expect(found.find(({ id }) => id === 1)?.work).toBe("Original");
+      expect(found.find(({ id }) => id === 2)?.work).toBe("Original");
+      expect(found.find(({ id }) => id === 3)?.work).toBe("游戏译名");
+      expect(found.find(({ id }) => id === 5)).not.toHaveProperty("work");
+      recordSubjectAccess(db, 10, "missing");
+      expect((await repository.searchCharacters("Christina"))[0]?.work).toBe("游戏译名");
+      expect((await repository.searchCharacters("LL"))[0]).not.toHaveProperty("work");
+      expect((await repository.searchCharacters("3"))[0]?.work).toBe("游戏译名");
+      expect((await repository.getSubjectCharacters(11))[0]).not.toHaveProperty("work");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("索引检索保留命中顺序，跳过失效编号，代表作与本地检索一致", async () => {
+    const initialize = spyOn(BangumiSearchIndex.prototype, "initialize").mockResolvedValue(
+      undefined
+    );
+    const search = spyOn(BangumiSearchIndex.prototype, "searchCharacters").mockResolvedValue({
+      ids: [3, 9999, 2],
+      estimatedTotalHits: 3,
+    });
+    try {
+      const { repository } = create({ meilisearch: { client: { index: () => ({}) } as never } });
+      expect(await repository.searchCharacters("主角")).toMatchObject([
+        { id: 3, work: "游戏作品" },
+        { id: 2, work: "动画作品" },
+      ]);
+      search.mockResolvedValue({ ids: [], estimatedTotalHits: 0 });
+      expect(await repository.searchCharacters("不存在")).toEqual([]);
+    } finally {
+      initialize.mockRestore();
+      search.mockRestore();
+    }
+  });
+
   test("短中文、短别名和长别名均可检索，通配符作为普通字符且结果有界", async () => {
     const { repository } = create();
     expect((await repository.searchCharacters("牧濑")).map((row) => row.id)).toEqual([1]);

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../../domain/Errors";
-import type { CEECharacterSummary, CEESubjectSummary } from "../../shared/CEE";
+import type { CEECharacterMatch, CEECharacterSummary, CEESubjectSummary } from "../../shared/CEE";
 import type { BangumiSearchIndex } from "../BangumiSearchIndex";
 import type { CEEEnrichment } from "../CEEEnrichment";
 import { ftsPhrase } from "../db/FtsQuery";
@@ -46,15 +46,38 @@ export class CEESearch {
     this.search = ctx.search;
   }
 
-  async searchCharacters(keyword: string, limit = 20): Promise<CEECharacterSummary[]> {
+  async searchCharacters(keyword: string, limit = 20): Promise<CEECharacterMatch[]> {
     const query = keyword.trim().slice(0, 80);
     const count = boundedLimit(limit);
-    if (this.search) return this.searchCharactersViaIndex(this.search, query, count);
+    if (this.search)
+      return this.withWorks(await this.searchCharactersViaIndex(this.search, query, count));
 
     const rows = this.queryLocalCharacterRows(query, count);
     this.appendEnrichedCharacterRows(rows, query, count);
     // 每个候选只读一次补充资料；比较器不执行 SQLite I/O。
-    return this.rankCharacterRows(rows, query, count);
+    return this.withWorks(this.rankCharacterRows(rows, query, count));
+  }
+
+  /** 只为最终候选批量取一部公开代表作。独立于本局题库和答案，不多读角色详情。 */
+  private withWorks(characters: CEECharacterSummary[]): CEECharacterMatch[] {
+    if (!characters.length) return [];
+    const ids = characters.map(({ id }) => id);
+    const rows = this.db
+      .query<{ character_id: number; work: string }, number[]>(
+        `SELECT character_id, work FROM (
+          SELECT r.character_id, COALESCE(NULLIF(TRIM(s.name_cn), ''), TRIM(s.name)) AS work,
+                 ROW_NUMBER() OVER (PARTITION BY r.character_id ORDER BY s.heat DESC, s.id) AS rank
+          FROM character_subject_relations r CROSS JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id
+          WHERE r.character_id IN (${ids.map(() => "?").join(",")}) AND r.relation_type IN (1,2)
+            AND (TRIM(s.name_cn)<>'' OR TRIM(s.name)<>'')
+        ) WHERE rank=1`
+      )
+      .all(...ids);
+    const works = new Map(rows.map(({ character_id, work }) => [character_id, work]));
+    return characters.map((character) => {
+      const work = works.get(character.id);
+      return work ? { ...character, work } : character;
+    });
   }
 
   private async searchCharactersViaIndex(

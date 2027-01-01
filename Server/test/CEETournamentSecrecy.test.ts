@@ -548,28 +548,21 @@ describe("赛事保密：线索与检索", () => {
     ]);
   });
 
-  test("检索结果里名字一模一样的才带代表作品，分得清的一律不带", async () => {
+  test("普通与同名角色都沿用公开检索的出处，不在对局里逐条再取角色详情", async () => {
     const { a } = await playing();
     const kita = (id: number, nameCn = "喜多") => ({ id, name: "喜多", nameCn });
-    arena.data.searchCharacters = async () => [kita(1), kita(2), kita(3, "喜多川"), kita(4, "")];
-    const asked: number[] = [];
-    arena.data.getRawCharacter = async (id) => {
-      asked.push(id);
-      const work = (nameCn: string, heat: number) => ({ name: "", nameCn, heat });
-      const appearances = [work(`冷门作品${id}`, 1), work(`热门作品${id}`, 9)];
-      return { ...kita(id), appearances: id === 4 ? [] : appearances } as unknown as Awaited<
-        ReturnType<typeof arena.data.getRawCharacter>
-      >;
-    };
-    const { results } = await a.send("cee.tournament.characterSearch", { keyword: "喜多" });
-    expect(results).toEqual([
+    const candidates = [
       { ...kita(1), work: "热门作品1" },
       { ...kita(2), work: "热门作品2" },
-      kita(3, "喜多川"),
-      // 没写中文名的看着也是「喜多」；查不到作品就照旧。
+      { ...kita(3, "喜多川"), work: "热门作品3" },
       kita(4, ""),
-    ]);
-    expect(asked).toEqual([1, 2, 4]);
+    ];
+    arena.data.searchCharacters = async () => candidates;
+    arena.data.getRawCharacter = async () => {
+      throw new Error("不应逐个读取角色详情");
+    };
+    const { results } = await a.send("cee.tournament.characterSearch", { keyword: "喜多" });
+    expect(results).toEqual(candidates);
   });
 
   test("检索只给此刻轮到作答的选手", async () => {

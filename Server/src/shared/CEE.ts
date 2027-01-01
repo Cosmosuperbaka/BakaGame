@@ -46,7 +46,7 @@ export interface CEECharacterSummary {
 }
 /** 检索到的一条角色。 */
 export interface CEECharacterMatch extends CEECharacterSummary {
-  /** 代表作品：只在结果里有几条看着一模一样时带上，用来分清是谁。 */
+  /** 公开登场作品中热度最高的一部，不随本局题目变化。没有可展示的作品时省略。 */
   work?: string;
 }
 export interface CEEAppearance {
@@ -391,17 +391,19 @@ export type CEEResponse<TCommand extends CEECommand> = TCommand extends CEERanke
       ? { originalAvailable: boolean }
       : TCommand extends "cee.room.create" | "cee.room.join" | "cee.room.reconnect"
         ? CEERoomEnterResult
-        : TCommand extends "cee.character.search" | "cee.subject.characters"
-          ? { results: CEECharacterSummary[] }
-          : TCommand extends "cee.subject.search" | "cee.subject.lookup"
-            ? { results: CEESubjectSummary[] }
-            : TCommand extends "cee.directory.import"
-              ? CEEDirectoryResult
-              : TCommand extends "cee.character.image" | "cee.subject.image"
-                ? { imageUrl?: string }
-                : TCommand extends "cee.game.imageHint"
-                  ? { dataUrl: string }
-                  : Record<string, unknown>;
+        : TCommand extends "cee.character.search"
+          ? { results: CEECharacterMatch[] }
+          : TCommand extends "cee.subject.characters"
+            ? { results: CEECharacterSummary[] }
+            : TCommand extends "cee.subject.search" | "cee.subject.lookup"
+              ? { results: CEESubjectSummary[] }
+              : TCommand extends "cee.directory.import"
+                ? CEEDirectoryResult
+                : TCommand extends "cee.character.image" | "cee.subject.image"
+                  ? { imageUrl?: string }
+                  : TCommand extends "cee.game.imageHint"
+                    ? { dataUrl: string }
+                    : Record<string, unknown>;
 
 export function normalizeCEEEnvelope(input: CEEClientWireMessage): CEEClientMessage {
   const message = { ...input };

@@ -1,4 +1,5 @@
 import type {
+  CEECharacterMatch,
   CEECharacterSummary,
   CEECharacterView,
   CEEDirectoryResult,
@@ -46,10 +47,10 @@ export class CEECharacterWorkerProvider
     private readonly ready: Promise<unknown>
   ) {}
 
-  async searchCharacters(keyword: string, limit = 20): Promise<CEECharacterSummary[]> {
+  async searchCharacters(keyword: string, limit = 20): Promise<CEECharacterMatch[]> {
     await this.ready;
     return this.client.request({ method: "cee.searchCharacters", keyword, limit }) as Promise<
-      CEECharacterSummary[]
+      CEECharacterMatch[]
     >;
   }
   async searchSubjects(

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type {
+  CEECharacterMatch,
   CEECharacterSummary,
   CEEImageSize,
   CEERankedCommand,
@@ -79,7 +80,7 @@ export interface CEERankedStore {
   /** 接着 profile.recent 的最后一条往前翻一页，拼到 recent 后面。 */
   loadMoreHistory: () => Promise<void>;
   loadLeaderboard: () => Promise<void>;
-  searchCharacters: (keyword: string) => Promise<CEECharacterSummary[]>;
+  searchCharacters: (keyword: string) => Promise<CEECharacterMatch[]>;
   searchSubjects: (keyword: string) => Promise<CEESubjectSummary[]>;
   loadSubjectCharacters: (subjectId: number) => Promise<CEECharacterSummary[]>;
   characterImage: (characterId: number, size: CEEImageSize) => Promise<string | undefined>;

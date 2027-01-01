@@ -1,4 +1,5 @@
 import type {
+  CEECharacterMatch,
   CEECharacterSummary,
   CEECharacterView,
   CEEDirectoryResult,
@@ -44,7 +45,7 @@ export interface CEERawCharacter extends CEECharacterSummary {
 }
 
 export interface CEEDataProvider {
-  searchCharacters(keyword: string, limit?: number): Promise<CEECharacterSummary[]>;
+  searchCharacters(keyword: string, limit?: number): Promise<CEECharacterMatch[]>;
   searchSubjects(keyword: string, limit?: number, types?: number[]): Promise<CEESubjectSummary[]>;
   getSubjectCharacters(subjectId: number, limit?: number): Promise<CEECharacterSummary[]>;
   /** 按编号取作品摘要，顺序随输入、本地没有的编号跳过；不含 NSFW 过滤以外的筛选。 */
