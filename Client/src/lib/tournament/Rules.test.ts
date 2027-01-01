@@ -18,6 +18,15 @@ const { view } = tournamentScene("playoffs");
 const { rules, stages, matches } = view;
 
 describe("规则的说法", () => {
+  it("作答是否实时公开不影响观众看到答案的时机", () => {
+    for (const spectate of ["live", "settled"] as const) {
+      const flow = { ...rules.flow, spectate };
+      expect(ruleFacts("flow", { ...rules, flow }, "duel")).toContain(
+        "本题结束后公布答案，开 X 光时仅本场裁判和导播可提前查看"
+      );
+    }
+  });
+
   it("平时不写没有特别之处的几句，和上一级不一样时才说", () => {
     expect(ruleFacts("scoring", rules, "duel")).toContain("猜到同系列 1 分");
     const plain = { ...rules.scoring, franchisePoints: 0 };

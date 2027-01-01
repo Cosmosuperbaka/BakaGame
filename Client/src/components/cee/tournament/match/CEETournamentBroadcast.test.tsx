@@ -139,10 +139,11 @@ it("裁过什么收在「裁判记录」里：原因谁都看得到，是谁裁�
 
 it("X 光开着时裁判区与导播区都写明，关着或打完了不写", () => {
   const match = matchScene("xray");
-  const on = () => screen.queryByText("X 光开着，观众正看着答案");
+  const on = () => screen.queryByText("X 光开启，仅本场裁判和导播可提前看答案");
   for (const duty of ["referee", "director"] as const) {
     const { unmount } = show({ ...match, duties: [duty] }, true);
     expect(on()).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "X 光看到的答案" })).toBeInTheDocument();
     unmount();
   }
   show({ ...match, duties: ["director"], xray: false }, true);
@@ -176,7 +177,7 @@ it("切换为按队伍或按个人精简视角时渲染竖排猜测列", async (
   );
 });
 
-it("观众在答案原位看到 X 光关闭，开灯或结题就换成答案，猜测表始终保留", () => {
+it("观众能分清 X 光开关，结题才看到答案，实时猜测表始终保留", () => {
   const open = matchScene("xray");
   const closed = {
     ...open,
@@ -194,9 +195,24 @@ it("观众在答案原位看到 X 光关闭，开灯或结题就换成答案，�
   expect(screen.getByText("X 光关闭")).toBeInTheDocument();
   expect(screen.getByText("本题结束后公布答案")).toBeInTheDocument();
   expect(screen.getAllByRole("table").length).toBeGreaterThan(0);
-  rerender(view(open));
+  rerender(view({ ...closed, xray: true }));
   expect(screen.queryByText("X 光关闭")).toBeNull();
-  expect(screen.getByRole("region", { name: "X 光看到的答案" })).toBeInTheDocument();
-  rerender(view(matchScene("settled")));
-  expect(screen.queryByText("X 光关闭")).toBeNull();
+  expect(screen.getByText("X 光开启")).toBeInTheDocument();
+  expect(screen.getByText("仅裁判和导播可提前查看")).toBeInTheDocument();
+  expect(screen.getByText("本题结束后公布答案")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "X 光看到的答案" })).toBeNull();
+  expect(screen.getAllByRole("table").length).toBeGreaterThan(0);
+  const settled = matchScene("settled");
+  rerender(view({ ...settled, xray: true, seatId: null, duties: [] }));
+  expect(screen.queryByText("本题结束后公布答案")).toBeNull();
+  expect(
+    screen.getByRole("region", { name: `第 ${settled.question!.number} 题的答案` })
+  ).toBeInTheDocument();
+});
+
+it("开 X 光不改变观众延迟查看作答的设置", () => {
+  show({ ...matchScene("overtime"), xray: true, seatId: null, duties: [] }, false);
+  expect(screen.getByText("X 光开启")).toBeInTheDocument();
+  expect(screen.getByText(/作答在这一题结束后公开/)).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "猜测反馈" })).toBeNull();
 });

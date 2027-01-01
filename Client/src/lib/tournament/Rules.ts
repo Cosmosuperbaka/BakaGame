@@ -226,7 +226,7 @@ function ruleLines(
       const auto = autoStart && rules.settings.answerMode === "random";
       return [
         line("watch")(spectate === "live" ? "观众实时看到作答" : "观众在本题结束后看到作答"),
-        line("reveal")("本题结束公布答案，导播开 X 光可提前公布"),
+        line("reveal")("本题结束后公布答案，开 X 光时仅本场裁判和导播可提前查看"),
         either("start", auto, "人齐自动开题", "由裁判逐题开题"),
         either("pause", pauseOnDisconnect, "选手掉线时暂停", "选手掉线不暂停"),
       ];

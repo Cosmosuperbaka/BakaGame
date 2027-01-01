@@ -25,7 +25,7 @@ function XrayState({ on }: { on: boolean }) {
       )}
     >
       <Icon aria-hidden="true" className="size-4 shrink-0" />
-      {on ? "X 光开着，观众正看着答案" : "X 光关闭"}
+      {on ? "X 光开启，仅本场裁判和导播可提前看答案" : "X 光关闭"}
     </p>
   );
 }

@@ -14,19 +14,22 @@ import { tournamentScreenPath } from "@/lib/tournament/Labels";
 import { CEETournamentTips, type CEETournamentTip } from "../CEETournamentTips";
 
 /** X 光关着时先写观众此刻看不看得到答案，再写打开会怎样。 */
-function closedTips({ question, entrants }: CEETournamentMatchView): CEETournamentTip[] {
+function closedTips({ question }: CEETournamentMatchView): CEETournamentTip[] {
   const known = question && question.phase !== "guessing";
-  const guesses = `答案和${entrants.length > 2 ? "各方" : "双方"}作答`;
   return [
     known
       ? { icon: Eye, lead: "现在", text: "这一题的答案已经公开" }
       : { icon: EyeOff, lead: "现在", text: "观众看不到答案" },
-    { icon: ScanEye, lead: "打开后", text: `${known ? "下一题一开始" : ""}${guesses}都公开` },
-    { icon: TriangleAlert, lead: "留意", text: "选手另开没登录的页面也看得到" },
+    {
+      icon: ScanEye,
+      lead: "打开后",
+      text: `${known ? "从下一题起，" : ""}仅本场裁判和导播可提前看答案`,
+    },
+    { icon: TriangleAlert, lead: "留意", text: "导播的直播画面也会显示答案" },
   ];
 }
 
-/** 导播的两样东西：给观众开关 X 光，与切换视角/投出去的那一整屏画面。 */
+/** 导播开关 X 光、切换猜测视角和打开直播画面。 */
 export function CEETournamentDirectorDesk({
   match,
   guessView,
@@ -65,7 +68,11 @@ export function CEETournamentDirectorDesk({
             <ScanEye aria-hidden="true" className="size-4" />X 光
           </label>
           <div id={`${id}-note`} className="text-sm text-muted-foreground">
-            {xray ? "换题不会自己关。" : <CEETournamentTips inline tips={closedTips(match)} />}
+            {xray ? (
+              "直播画面会显示答案，换题不会自动关闭。观众在本题结束后看到答案。"
+            ) : (
+              <CEETournamentTips inline tips={closedTips(match)} />
+            )}
           </div>
         </div>
       </div>

@@ -286,7 +286,7 @@ it("正式对局每页先监看，收到身份推送才执裁，切到导播立�
   closed();
   expect(screen.getByRole("region", { name: "导播操作" })).toBeInTheDocument();
   rerender(desk({ ...match, xray: true, staffRole: "director" }));
-  expect(screen.getByText("X 光开着，观众正看着答案")).toBeInTheDocument();
+  expect(screen.getByText("X 光开启，仅本场裁判和导播可提前看答案")).toBeInTheDocument();
   expect(screen.queryByText("X 光关闭")).toBeNull();
 });
 
@@ -300,11 +300,17 @@ it("X 光关着时先写观众此刻看不看得到答案，再写打开会怎�
   const match = matchScene("director");
   const { rerender } = render(desk(match));
   const note = () => screen.getByRole("switch", { name: /X 光/ });
-  expect(note()).toHaveAccessibleDescription(/^现在 ?观众看不到答案 ?打开后 ?答案和双方作答都公开/);
+  expect(note()).toHaveAccessibleDescription(
+    /^现在 ?观众看不到答案 ?打开后 ?仅本场裁判和导播可提前看答案/
+  );
+  rerender(desk({ ...match, xray: true }));
+  expect(note()).toHaveAccessibleDescription(/直播画面会显示答案.*观众在本题结束后看到答案/);
   // 即使旧规则里指定过导播公布，题目结束后也已经公开。
   const over = { ...match, question: { ...match.question!, phase: "settled" as const } };
   rerender(desk(over));
-  expect(note()).toHaveAccessibleDescription(/^现在 ?这一题的答案已经公开 ?打开后 ?下一题一开始/);
+  expect(note()).toHaveAccessibleDescription(
+    /^现在 ?这一题的答案已经公开 ?打开后 ?从下一题起，仅本场裁判和导播可提前看答案/
+  );
   const flow = { ...match.rules.flow, reveal: "director" as const };
   rerender(desk({ ...over, rules: { ...match.rules, flow } }));
   expect(note()).toHaveAccessibleDescription(/^现在 ?这一题的答案已经公开/);

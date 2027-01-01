@@ -56,7 +56,15 @@ function StripBody({
 const STRIP = "flex items-center gap-4 px-4 py-3";
 
 /** 在公开答案的原位说明隐藏原因，不读取裁判的核题资料。 */
-export function CEETournamentXrayOff({ screen = false }: { screen?: boolean }) {
+export function CEETournamentXrayOff({
+  screen = false,
+  limited = false,
+}: {
+  screen?: boolean;
+  /** X 光开着，但当前身份不能提前看答案。 */
+  limited?: boolean;
+}) {
+  const Icon = limited ? ScanEye : EyeOff;
   return (
     <div
       role="status"
@@ -65,9 +73,14 @@ export function CEETournamentXrayOff({ screen = false }: { screen?: boolean }) {
         screen ? "min-h-18 py-3 text-xl" : "py-3 text-sm"
       )}
     >
-      <EyeOff aria-hidden="true" className={cn("shrink-0", screen ? "size-6" : "size-4")} />
-      <span className="font-semibold text-foreground">X 光关闭</span>
-      <span>本题结束后公布答案</span>
+      <Icon aria-hidden="true" className={cn("shrink-0", screen ? "size-6" : "size-4")} />
+      <span className="shrink-0 font-semibold text-foreground">
+        {limited ? "X 光开启" : "X 光关闭"}
+      </span>
+      <span className="flex flex-wrap gap-x-3">
+        {limited ? <span>仅裁判和导播可提前查看</span> : null}
+        <span>本题结束后公布答案</span>
+      </span>
     </div>
   );
 }
@@ -106,11 +119,7 @@ export function CEETournamentAnswerStrip({
       className="relative overflow-hidden rounded-md border border-primary/50 bg-primary/5"
     >
       <motion.div {...xrayScan.content} className={STRIP}>
-        <StripBody
-          answer={answer}
-          label={screen ? "X 光" : staff ? "答案" : "导播公开了答案"}
-          screen={screen}
-        />
+        <StripBody answer={answer} label={staff && !screen ? "答案" : "X 光"} screen={screen} />
         <ScanEye
           aria-hidden="true"
           className={cn("shrink-0 text-primary opacity-60", screen ? "size-10" : "size-8")}
@@ -143,7 +152,7 @@ export function CEETournamentRefereeAnswer({ match }: { match: CEETournamentMatc
   );
 }
 
-/** 公开答案只认服务端的公开字段。裁判兼任导播时也不能把核题内容送上投屏。 */
+/** 仅展示服务端发给当前身份的答案，不从裁判私有核题资料补齐。 */
 export function CEETournamentAnswer({
   match,
   showClosed = false,
@@ -153,10 +162,10 @@ export function CEETournamentAnswer({
 }) {
   const { question, duties } = match;
   const answer = question?.answer ?? null;
-  if (showClosed && !match.xray && !answer && question?.phase === "guessing" && !match.result)
+  if (showClosed && !answer && question?.phase === "guessing" && !match.result)
     return (
       <div className="pb-4">
-        <CEETournamentXrayOff />
+        <CEETournamentXrayOff limited={match.xray} />
       </div>
     );
   return (
