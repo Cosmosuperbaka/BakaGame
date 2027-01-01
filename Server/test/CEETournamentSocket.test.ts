@@ -209,6 +209,24 @@ async function arrangedMatch(secondIp?: string) {
   return { connect, owner, first, second, target, originalId: sides[0]!.memberIds[0]! };
 }
 
+test("正式对局切换身份有回执和推送，选手不能切换，导播不能执裁", async () => {
+  const { owner, first, second, target } = await arrangedMatch();
+  for (const client of [owner, first, second])
+    expect((await client.send("cee.tournament.matchOpen", target)).payload).toEqual({});
+  await owner.event(CEE_TOURNAMENT_MATCH_EVENT, /"staffRole":"standby"/);
+  const choose = (client: Client, role: "director" | "referee") =>
+    client.send("cee.tournament.matchRole", { matchId: target.matchId, role });
+  const start = () =>
+    owner.send("cee.tournament.ruling", { ruling: { kind: "start", number: 1, force: false } });
+  expect((await choose(first, "referee")).error?.code).toBe("FORBIDDEN");
+  expect((await choose(owner, "director")).payload).toEqual({});
+  await owner.event(CEE_TOURNAMENT_MATCH_EVENT, /"\/staffRole","value":"director"/);
+  expect((await start()).error?.code).toBe("FORBIDDEN");
+  expect((await choose(owner, "referee")).payload).toEqual({});
+  await owner.event(CEE_TOURNAMENT_MATCH_EVENT, /"\/staffRole","value":"referee"/);
+  expect((await start()).payload).toEqual({ pending: false });
+});
+
 test("替补真实回执严格区分成员和临时账号，换入后只给实际出场者席位", async () => {
   const { connect, owner, first, target, originalId } = await arrangedMatch();
   const sub = await connect("reserve", { app: true });

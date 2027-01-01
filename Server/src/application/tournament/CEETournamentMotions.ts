@@ -59,13 +59,13 @@ export class CEETournamentMotions {
     matchId: string,
     authorId: string,
     ruling: CEETournamentRuling,
-    officiate: () => void
+    officiate: () => boolean
   ): Promise<boolean> {
     let scene = ceeTournamentSceneOf(this.ctx, runtime, matchId);
     requireNoMotion(scene);
     this.matches.requireRuling(scene, ruling);
     // 通过裁决校验就已开始执裁。查题期间另一位裁判提出的裁决也要等他表态。
-    officiate();
+    if (!officiate()) throw new AppError("FORBIDDEN", "当前页面已不在本场执裁");
     if (ceeTournamentPresentReferees(scene).every(({ id }) => id === authorId)) {
       scene.state.motion = null;
       const by = signersOf(scene, { authorId, approved: new Set() });
@@ -80,6 +80,7 @@ export class CEETournamentMotions {
       scene = ceeTournamentSceneOf(this.ctx, runtime, matchId);
       requireNoMotion(scene);
       requireCEETournamentReferee(scene, authorId);
+      if (!officiate()) throw new AppError("FORBIDDEN", "当前页面已不在本场执裁");
       this.matches.requireRuling(scene, ruling);
     }
     scene.state.motion = {

@@ -1104,7 +1104,7 @@ export class CEETournamentService {
   }
   private refereeSeat(
     watch: CEETournamentWatch
-  ): Seat & { readonly refereeId: string; readonly officiated: () => void } {
+  ): Seat & { readonly refereeId: string; readonly officiated: () => boolean } {
     const seat = this.seatOf(watch);
     const { memberId, referee } = seat.role;
     if (!referee || memberId === null)
@@ -1112,15 +1112,20 @@ export class CEETournamentService {
     const page = watch.match;
     const { runtime, match, role } = seat;
     const officiated = () => {
-      if (!page || page.practice || watch.match !== page || !role.manage) return;
+      if (!page || watch.match !== page) return false;
+      if (page.practice || !role.manage) return true;
       const { ctx } = this.engine;
       if (
         ctx.runtimes.get(runtime.record.id) !== runtime ||
         !runtime.record.matches.some(({ id }) => id === match.id)
       )
-        return;
+        return false;
+      // 查题或表决返回时，同一账号的这个页面可能已改为只做导播。
+      const current = this.seatOf(watch).role;
+      if (!current.referee || current.memberId !== memberId) return false;
       const { officials } = ceeTournamentMatchState(runtime, match.id);
       if (officials.join(page, memberId)) ctx.changed(runtime, match.id);
+      return true;
     };
     return { ...seat, refereeId: memberId, officiated };
   }

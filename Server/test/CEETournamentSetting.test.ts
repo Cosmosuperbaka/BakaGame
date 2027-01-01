@@ -121,6 +121,22 @@ describe("裁判出题", () => {
     expect(owner.match!.motion).toMatchObject({ by: "裁判1", pick: { id: 502 } });
   });
 
+  test("查角色资料时切到导播，原页面的选题不能再发起合议", async () => {
+    const { owner, matchId } = await setup(1);
+    const gate = Promise.withResolvers<void>();
+    const read = arena.data.getCharacter.bind(arena.data);
+    arena.data.getCharacter = async (id, settings) => {
+      await gate.promise;
+      return read(id, settings);
+    };
+    const pending = pickCode(owner, 501);
+    await arena.advance(0);
+    await owner.send("cee.tournament.matchRole", { matchId, role: "director" });
+    gate.resolve();
+    expect(await pending).toBe("FORBIDDEN");
+    expect(owner.match).toMatchObject({ staffRole: "director", motion: null, question: null });
+  });
+
   test("查角色资料时提案人被调离本场，不能再发起合议", async () => {
     const { owner, cup, matchId, referees } = await setup(1);
     const gate = Promise.withResolvers<void>();
