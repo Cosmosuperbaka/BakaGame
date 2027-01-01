@@ -10,10 +10,10 @@ import { originOfEvent } from "@/hooks/UseOriginTracker";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
 import { listItem, listItemExit } from "@/lib/motion/Choreography";
 import type { OriginPoint } from "@/lib/motion/Origin";
-import { TOURNAMENT_MANAGE_STATUS_TEXT, tournamentManagePath } from "@/lib/tournament/Labels";
+import { tournamentManagePath } from "@/lib/tournament/Labels";
 import {
-  laterText,
   PROGRAM_STATES,
+  PROGRAM_STATUS_TEXT,
   programRows,
   programSections,
   tournamentProgram,
@@ -82,7 +82,6 @@ export function CEETournamentMatchesPanel() {
   const usual: ProgramFilter = open || !rows.length ? "open" : "done";
   const show = PROGRAM_STATES.find((state) => state === params.get("show")) ?? usual;
   const shown = programSections(program, show);
-  const later = show === "open" || show === "ready" ? laterText(program) : null;
   // 排好了赛制却没锁定：赛程里的对局一场都还不能安排。
   const unlocked = !view.locked && view.stages.length > 0 && show !== "done";
   useActiveTabIntoView(scroller, show);
@@ -119,7 +118,7 @@ export function CEETournamentMatchesPanel() {
                   ...PROGRAM_STATES.filter((state) => counts.has(state) || state === show).map(
                     (state) => ({
                       value: state,
-                      label: label(TOURNAMENT_MANAGE_STATUS_TEXT[state], counts.get(state) ?? 0),
+                      label: label(PROGRAM_STATUS_TEXT[state], counts.get(state) ?? 0),
                     })
                   ),
                 ]}
@@ -142,7 +141,7 @@ export function CEETournamentMatchesPanel() {
       {shown.map(({ state, count, groups }) => (
         <CEETournamentSection
           key={state}
-          title={TOURNAMENT_MANAGE_STATUS_TEXT[state]}
+          title={PROGRAM_STATUS_TEXT[state]}
           hint={`${count} 场`}
           action={
             state === "ready" && groups.length > 1 ? (
@@ -174,7 +173,7 @@ export function CEETournamentMatchesPanel() {
           </div>
         </CEETournamentSection>
       ))}
-      {shown.length || later || unlocked ? null : (
+      {shown.length || unlocked ? null : (
         <CEETournamentEmpty
           icon={CalendarClock}
           action={
@@ -187,7 +186,7 @@ export function CEETournamentMatchesPanel() {
         >
           {show === "open"
             ? "排好赛制后才能安排对局。"
-            : `没有${TOURNAMENT_MANAGE_STATUS_TEXT[show]}的对局。`}
+            : `没有${PROGRAM_STATUS_TEXT[show]}的对局。`}
         </CEETournamentEmpty>
       )}
       {unlocked ? (
@@ -201,9 +200,6 @@ export function CEETournamentMatchesPanel() {
         >
           整个赛制锁定之后，才能安排赛程里的对局。
         </CEETournamentEmpty>
-      ) : null}
-      {later && !unlocked ? (
-        <p className="text-sm text-muted-foreground tabular-nums">{later}</p>
       ) : null}
       <ChosenBar
         count={chosen.size}

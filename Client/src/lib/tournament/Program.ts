@@ -4,16 +4,18 @@ import type {
   CEETournamentStageView,
   CEETournamentView,
 } from "@bakagame/shared";
+import { canArrangeNode } from "./Arrange";
 import type { TournamentEntrants } from "./Entrants";
-import { roundTitle } from "./Labels";
+import { roundTitle, TOURNAMENT_MANAGE_STATUS_TEXT } from "./Labels";
 import { matchTitle } from "./Locate";
 import { matchup, nodeMatchup, type Matchup } from "./Matchup";
 
 // ==================== 管理页的对局列表 ====================
-// 按「要不要处理」分成几段，段里按阶段与轮次归组；还凑不齐人的只记一个数。
+// 按「要不要处理」分成几段，段里按阶段与轮次归组。
 
-export const PROGRAM_STATES = ["expired", "live", "ready", "waiting", "done"] as const;
+export const PROGRAM_STATES = ["expired", "live", "ready", "planned", "waiting", "done"] as const;
 export type ProgramState = (typeof PROGRAM_STATES)[number];
+export const PROGRAM_STATUS_TEXT = { ...TOURNAMENT_MANAGE_STATUS_TEXT, planned: "已预排" };
 
 export interface ProgramRow {
   key: string;
@@ -35,8 +37,6 @@ interface ProgramStage {
   id: string | null;
   name: string;
   rounds: ProgramRound[];
-  /** 还凑不齐人、或在等抽签，现在排不了的有几场。 */
-  later: number;
 }
 
 type View = Pick<CEETournamentView, "locked" | "stages" | "matches">;
@@ -49,15 +49,14 @@ function nodeRow(
   now: number
 ): ProgramRow[] {
   const match = view.matches.find(({ nodeId }) => nodeId === node.id);
-  // 赛制没锁定之前一场也排不了，人齐了也还不算「待安排」。
-  if (!match && !(view.locked && node.status === "ready")) return [];
+  if (!match && !node.plan && !canArrangeNode(node, view.locked)) return [];
   return [
     {
       key: node.id,
       nodeId: node.id,
       match,
       title: matchTitle(node, stage, match),
-      state: match?.status ?? "ready",
+      state: match?.status ?? (node.plan ? "planned" : "ready"),
       matchup: nodeMatchup(node, match, stage, view.stages, entrants, now),
     },
   ];
@@ -70,19 +69,15 @@ function stageProgram(
   now: number
 ): ProgramStage {
   const rounds = new Map<string, ProgramRound>();
-  let later = 0;
   for (const node of stage.nodes) {
     const rows = nodeRow(node, stage, view, entrants, now);
-    if (!rows.length) {
-      if (["pending", "undrawn", "ready"].includes(node.status)) later += 1;
-      continue;
-    }
+    if (!rows.length) continue;
     const key = `${node.lane} ${node.round}`;
     const round = rounds.get(key) ?? { key, title: roundTitle(node, stage), rows: [] };
     round.rows.push(...rows);
     rounds.set(key, round);
   }
-  return { id: stage.id, name: stage.name, rounds: [...rounds.values()], later };
+  return { id: stage.id, name: stage.name, rounds: [...rounds.values()] };
 }
 
 export function tournamentProgram(
@@ -100,7 +95,6 @@ export function tournamentProgram(
           {
             id: null,
             name: "表演赛",
-            later: 0,
             rounds: exhibitions.map((match) => ({
               key: match.id,
               title: match.title,
@@ -151,15 +145,3 @@ export const programSections = (
     const count = groups.reduce((sum, { rows }) => sum + rows.length, 0);
     return count ? [{ state, count, groups }] : [];
   });
-
-/** 还排不了的有几场，分别在哪个阶段；都排得了为 null。 */
-export function laterText(stages: readonly ProgramStage[]): string | null {
-  const waiting = stages.filter(({ later }) => later > 0);
-  const total = waiting.reduce((sum, { later }) => sum + later, 0);
-  if (!total) return null;
-  const where =
-    waiting.length > 1
-      ? `：${waiting.map(({ name, later }) => `${name} ${later} 场`).join("、")}`
-      : "";
-  return `${waiting.length > 1 ? "还" : `${waiting[0]!.name}还`}有 ${total} 场要等前面打完、定下对阵才能安排${where}`;
-}

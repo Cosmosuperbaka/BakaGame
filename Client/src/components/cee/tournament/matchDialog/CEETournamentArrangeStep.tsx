@@ -6,6 +6,7 @@ import {
   lineupSides,
   nodeDraft,
   OPEN_CREW,
+  PLAN_NOTICE,
   refundNotice,
 } from "@/lib/tournament/Arrange";
 import { formatTournamentTime } from "@/lib/tournament/Time";
@@ -33,24 +34,31 @@ export function CEETournamentArrangeStep({
   const { view, entrants } = useCEETournamentScope();
   const form = useCEETournamentForm(onDone);
   const [now] = useState(serverNow);
-  const [draft, setDraft] = useState<CEETournamentMatchDraft | null>(() => {
-    if (match) return match.draft;
+  const existing = match ?? node?.plan;
+  const planning = !match && !!node && (!!node.plan || node.status !== "ready");
+  const [editing, setDraft] = useState<CEETournamentMatchDraft | null>(() => {
+    if (existing) return existing.draft;
     const startAt = nextStart(now, view.info.startAt);
     return node && stage
       ? nodeDraft(node, stage, { startAt, endAt: startAt + DEFAULT_LENGTH_MS })
       : null;
   });
-  const [crew, setCrew] = useState(match?.crew ?? OPEN_CREW);
-  if (!draft) return null;
-  const sides = node ? lineupSides(node, view) : [];
+  const [crew, setCrew] = useState(existing?.crew ?? OPEN_CREW);
+  if (!editing) return null;
+  // 打开后对阵也可能变化。预排不接受任何选手名单，包括此前选过的。
+  const draft =
+    planning && editing.contest.mode === "node"
+      ? { ...editing, contest: { ...editing.contest, memberIds: null } }
+      : editing;
+  const sides = node && !planning ? lineupSides(node, view) : [];
   const names = node?.slots.map(({ entrantId }) => entrants.get(entrantId ?? "")?.name ?? "待定");
   const size = draft.contest.mode === "exhibition" ? draft.contest.sides.length : names?.length;
   const usualBestOf = node?.bestOf ?? 1;
   const submit = async () => {
-    const done = match
+    const done = existing
       ? await form.submit("cee.tournament.matchUpdate", {
           tournamentId: view.id,
-          matchId: match.id,
+          matchId: existing.id,
           match: draft,
         })
       : await form.submit("cee.tournament.matchCreate", {
@@ -66,13 +74,13 @@ export function CEETournamentArrangeStep({
   const notice = match?.draft ? refundNotice(match.draft, draft, usualBestOf) : null;
   return (
     <CEETournamentStepFrame
-      title={match ? `修改「${title}」` : `安排「${title}」`}
+      title={`${existing ? "修改" : planning ? "预排" : "安排"}「${title}」`}
       description={names?.join(names.length > 2 ? "、" : " 对 ")}
       problem={problem}
-      notice={notice}
+      notice={planning ? PLAN_NOTICE : notice}
       error={form.error}
       busy={form.busy}
-      submitLabel={match ? "保存" : "安排这一场"}
+      submitLabel={existing ? "保存" : planning ? "预排这一场" : "安排这一场"}
       onBack={onBack}
       onSubmit={submit}
     >
@@ -80,10 +88,10 @@ export function CEETournamentArrangeStep({
         draft={draft}
         sides={sides}
         usualBestOf={size === 2 ? usualBestOf : null}
-        excludeMatchId={match?.id}
+        excludeMatchId={existing?.id}
         onChange={(patch) => setDraft({ ...draft, ...patch })}
       >
-        {match ? null : (
+        {existing ? null : (
           <CEETournamentCrewFields staff={view.staff} crew={crew} onChange={setCrew} />
         )}
       </CEETournamentMatchForm>

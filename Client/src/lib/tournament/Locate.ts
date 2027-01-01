@@ -14,7 +14,7 @@ export const matchTitle = (
   node: CEETournamentNode,
   stage: Pick<CEETournamentStageView, "format" | "nodes">,
   match: Pick<CEETournamentMatchEntry, "title"> | undefined
-): string => match?.title ?? nodeTitle(node, stage);
+): string => match?.title ?? node.plan?.title ?? nodeTitle(node, stage);
 
 /** 有几个真正比赛的阶段，只分组的不算。 */
 export const contestedStageCount = (stages: readonly Pick<CEETournamentStageView, "format">[]) =>

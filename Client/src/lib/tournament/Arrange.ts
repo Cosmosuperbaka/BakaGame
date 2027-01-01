@@ -27,6 +27,15 @@ export const OPEN_CREW: CEETournamentCrew = {
   pauseWithoutDirector: false,
 };
 
+/** 赛制锁定后，对阵尚未确定的场次也能先定时间。已有预排只能改，不能再建。 */
+export const canArrangeNode = (node: CEETournamentNode, locked: boolean): boolean =>
+  locked &&
+  !node.matchId &&
+  !node.plan &&
+  (node.status === "ready" || node.status === "pending" || node.status === "undrawn");
+
+export const PLAN_NOTICE = "名单确定后，预排会自动转为正式对局。";
+
 export const nodeDraft = (
   node: CEETournamentNode,
   stage: Pick<CEETournamentStageView, "format" | "nodes">,

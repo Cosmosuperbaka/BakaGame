@@ -9,6 +9,7 @@ import type {
 } from "@bakagame/shared";
 import { toLocalDateTimeInput } from "@/lib/DateTimeInput";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
+import { nodeDraft, OPEN_CREW, PLAN_NOTICE } from "@/lib/tournament/Arrange";
 import { locateMatch } from "@/lib/tournament/Locate";
 import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
 import { tournamentScene, type TournamentMoment } from "@/stories/fixtures/CEETournament";
@@ -135,6 +136,120 @@ describe("安排待安排的一场", () => {
     await press("安排这一场");
     expect(created().match.bestOf).toBe(5);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("对阵待定时先预排", () => {
+  const planned = (view: CEETournamentView) => {
+    const stage = view.stages.find(({ id }) => id === "p")!;
+    const node = stage.nodes.find(({ id }) => id === "p-f1-0")!;
+    const draft = nodeDraft(node, stage, {
+      startAt: Date.now() - 3 * HOUR,
+      endAt: Date.now() - HOUR,
+    });
+    node.plan = {
+      id: "reserved",
+      title: "预排决赛",
+      startAt: draft.startAt,
+      endAt: draft.endAt,
+      draft: { ...draft, title: "预排决赛", bestOf: 5 },
+      crew: { ...OPEN_CREW, pauseWithoutDirector: true },
+    };
+    return view;
+  };
+  it("单场预排保留局数和指派，即使已知一方也不挑人", async () => {
+    await manage("playoffs", "matches", (view) => {
+      const node = view.stages.flatMap(({ nodes }) => nodes).find(({ id }) => id === "p-f1-0")!;
+      node.slots[0]!.entrantId = view.teams[0]!.id;
+      return view;
+    });
+    await openRow(/^总决赛：.*可预排/);
+    await step("预排「总决赛」");
+    expect(dialog().queryByText("出场选手")).toBeNull();
+    expect(dialog().getByText(PLAN_NOTICE)).toBeInTheDocument();
+    await pick("打几局", "BO3，先赢 2 局");
+    await userEvent.click(dialog().getByRole("switch", { name: "没有导播在场就暂停" }));
+    await press("预排这一场");
+    expect(sent("cee.tournament.matchCreate").at(-1)!.matches).toMatchObject([
+      {
+        match: { contest: { mode: "node", nodeId: "p-f1-0", memberIds: null }, bestOf: 3 },
+        crew: { pauseWithoutDirector: true },
+      },
+    ]);
+  });
+  it("待抽签和待晋级都能批量预排，名单始终留空", async () => {
+    await manage("unplaced", "matches");
+    await userEvent.click(screen.getByRole("button", { name: "选上全部 10 场" }));
+    await userEvent.click(screen.getByRole("button", { name: "一起安排" }));
+    await step("一起安排 10 场");
+    expect(screen.getByRole("dialog")).toHaveTextContent(PLAN_NOTICE);
+    await press("安排这 10 场");
+    const { matches } = sent("cee.tournament.matchCreate").at(-1)!;
+    expect(matches).toHaveLength(10);
+    for (const { match } of matches)
+      expect(match.contest).toMatchObject({ mode: "node", memberIds: null });
+  });
+  it("过期预排可改期，沿用原局数和指派，没有进场、替补、裁定或重复创建", async () => {
+    const view = await manage("playoffs", "matches", planned);
+    expect(screen.queryByRole("checkbox", { name: "选上「预排决赛」" })).toBeNull();
+    await openRow(/^预排决赛：.*已预排/);
+    expect(dialog().getByText("预排时间")).toBeInTheDocument();
+    expect(dialog().getByText(/不在场就暂停/)).toBeInTheDocument();
+    expect(dialog().queryByRole("button", { name: /进场|裁定|替补|延长/ })).toBeNull();
+    await press("修改安排");
+    await step("修改「预排决赛」");
+    expect(dialog().getByText("结束时间已经过了")).toBeInTheDocument();
+    expect(dialog().queryByText("出场选手")).toBeNull();
+    const startAt = Math.floor(Date.now() / MINUTE) * MINUTE + 2 * HOUR;
+    setTime(/^开打/, startAt);
+    await press("保存");
+    expect(sent("cee.tournament.matchUpdate")).toEqual([
+      {
+        tournamentId: view.id,
+        matchId: "reserved",
+        match: expect.objectContaining({
+          startAt,
+          endAt: startAt + 2 * HOUR,
+          bestOf: 5,
+          contest: { mode: "node", nodeId: "p-f1-0", memberIds: null },
+        }),
+      },
+    ]);
+    expect(sent("cee.tournament.matchCreate")).toHaveLength(0);
+    expect(sent("cee.tournament.matchCrew")).toHaveLength(0);
+  });
+  it("可按预排编号重新指派和撤销，撤销前确认", async () => {
+    const view = await manage("playoffs", "matches", planned);
+    await openRow(/^预排决赛：/);
+    await press("裁判与导播");
+    await step("裁判与导播");
+    const pause = dialog().getByRole("switch", { name: "没有导播在场就暂停" });
+    expect(pause).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(pause);
+    await press("保存");
+    expect(sent("cee.tournament.matchCrew")).toEqual([
+      { tournamentId: view.id, matchId: "reserved", crew: OPEN_CREW },
+    ]);
+    await screen.findByRole("group", { name: "管理这一场" });
+    await press("撤销预排");
+    const confirm = within(await screen.findByRole("dialog", { name: "撤销「预排决赛」的预排？" }));
+    expect(sent("cee.tournament.matchRemove")).toHaveLength(0);
+    await userEvent.click(confirm.getByRole("button", { name: "撤销预排" }));
+    expect(sent("cee.tournament.matchRemove")).toEqual([
+      { tournamentId: view.id, matchId: "reserved" },
+    ]);
+  });
+  it("确认撤销期间自动生成正式对局，旧确认失效并切换到正式详情", async () => {
+    await manage("playoffs", "matches", planned);
+    await openRow(/^预排决赛：/);
+    await press("撤销预排");
+    const confirmation = { name: "撤销「预排决赛」的预排？" };
+    await screen.findByRole("dialog", confirmation);
+    const { view } = tournamentScene("finished", "manager");
+    act(() => useCEETournamentStore.setState({ tournament: watched(view) }));
+    await waitFor(() => expect(screen.queryByRole("dialog", confirmation)).toBeNull());
+    expect(await screen.findByRole("button", { name: "改判" })).toBeInTheDocument();
+    expect(sent("cee.tournament.matchRemove")).toHaveLength(0);
   });
 });
 
@@ -385,17 +500,17 @@ describe("表演赛", () => {
 describe("对局列表", () => {
   it("能一次选上全部，也能逐场去掉；都不选时底下那条收起来", async () => {
     await manage("signup", "matches", locked);
-    await userEvent.click(screen.getByRole("button", { name: "选上全部 6 场" }));
-    expect(screen.getByText("选了 6 场")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "选上全部 21 场" }));
+    expect(screen.getByText("选了 21 场")).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("checkbox", { name: "选上「第 1 轮第 1 场」" })[0]!);
-    expect(screen.getByText("选了 5 场")).toBeInTheDocument();
+    expect(screen.getByText("选了 20 场")).toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "不选「小组赛 B · 第 1 轮」的 2 场" })
     );
-    expect(screen.getByText("选了 3 场")).toBeInTheDocument();
+    expect(screen.getByText("选了 18 场")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "不选了" }));
     await waitFor(() => expect(screen.queryByText(/^选了/)).toBeNull());
-    await userEvent.click(screen.getByRole("button", { name: "选上全部 6 场" }));
+    await userEvent.click(screen.getByRole("button", { name: "选上全部 21 场" }));
     await userEvent.click(screen.getByRole("button", { name: "都不选" }));
     await waitFor(() => expect(screen.queryByText(/^选了/)).toBeNull());
   });

@@ -7,7 +7,7 @@ import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
 import { useOriginTracker } from "@/hooks/UseOriginTracker";
 import { phaseSwap } from "@/lib/motion/Choreography";
 import type { OriginPoint } from "@/lib/motion/Origin";
-import type { MatchAction } from "@/lib/tournament/Arrange";
+import { canArrangeNode, type MatchAction } from "@/lib/tournament/Arrange";
 import { locateMatch, type MatchPlace } from "@/lib/tournament/Locate";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentArrangeStep } from "./CEETournamentArrangeStep";
@@ -41,6 +41,22 @@ function StepBody({ focus, children }: { focus: boolean; children: ReactNode }) 
   );
 }
 
+/** 预排没有正式对局，只开放改期、规则与人员指派。 */
+function editStep(step: Step | null, found: MatchPlace, back: () => void) {
+  if (!step) return null;
+  const { match, node, title } = found;
+  if (match) {
+    const Form = STEPS[step];
+    return <Form {...found} match={match} onBack={back} onDone={back} />;
+  }
+  if (!node?.plan) return null;
+  if (step === "arrange")
+    return <CEETournamentArrangeStep {...found} onBack={back} onDone={back} />;
+  if (step === "crew")
+    return <CEETournamentCrewStep match={node.plan} title={title} onBack={back} onDone={back} />;
+  return null;
+}
+
 /** 详情与各项管理操作是同一个弹窗里的几步，做完或返回都回到详情。 */
 function MatchSteps({
   target,
@@ -56,19 +72,21 @@ function MatchSteps({
   const [step, setStep] = useState<Step | null>(null);
   const [moved, setMoved] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const { match, node, title } = found;
+  const plan = match ? undefined : node?.plan;
   const removal = useCEETournamentForm(() => {
-    useCEEStore.getState().showToast("已删除", "success");
+    useCEEStore.getState().showToast(plan ? "已撤销预排" : "已删除", "success");
     onClose();
   });
-  const { match, node, stage, title } = found;
   const manage = self?.manage ?? false;
-  if (manage && view.locked && node?.status === "ready" && !match)
+  if (manage && !match && node && canArrangeNode(node, view.locked))
     return <CEETournamentArrangeStep {...found} onBack={null} onDone={onClose} />;
   const remove = async (force?: true) => {
-    if (!match) return;
+    const existing = match ?? plan;
+    if (!existing) return;
     await removal.submit("cee.tournament.matchRemove", {
       tournamentId: view.id,
-      matchId: match.id,
+      matchId: existing.id,
       force,
     });
   };
@@ -85,8 +103,7 @@ function MatchSteps({
     setMoved(true);
     setStep(action);
   };
-  const Form = step && STEPS[step];
-  const back = () => setStep(null);
+  const form = editStep(step, found, () => setStep(null));
   return (
     <>
       <AnimatePresence initial={false} mode="popLayout">
@@ -99,16 +116,7 @@ function MatchSteps({
           className="flex min-h-0 min-w-0 flex-col"
         >
           <StepBody focus={moved}>
-            {Form && match ? (
-              <Form
-                match={match}
-                node={node}
-                stage={stage}
-                title={title}
-                onBack={back}
-                onDone={back}
-              />
-            ) : (
+            {form ?? (
               <CEETournamentMatchDetail
                 target={target}
                 onClose={onClose}
@@ -124,9 +132,13 @@ function MatchSteps({
         open={removing && !removal.loss}
         onOpenChange={setRemoving}
         origin={origin}
-        title={`删除「${title}」？`}
-        description={`${node ? "这一场会回到待安排，可以重新定时间。" : "这场表演赛会从赛程里去掉。"}${refund}`}
-        confirmLabel="删除"
+        title={plan ? `撤销「${title}」的预排？` : `删除「${title}」？`}
+        description={
+          plan
+            ? "这一场会回到待安排，原定的时间、规则和人员指派会一起撤销。"
+            : `${node ? "这一场会回到待安排，可以重新定时间。" : "这场表演赛会从赛程里去掉。"}${refund}`
+        }
+        confirmLabel={plan ? "撤销预排" : "删除"}
         busy={removal.busy}
         onConfirm={() => void remove()}
       >
@@ -171,6 +183,7 @@ export function CEETournamentMatchDialog({
     view.id,
     target?.nodeId,
     found?.match?.id,
+    found?.node?.plan?.id,
     self?.manage,
     self?.admin,
   ]);

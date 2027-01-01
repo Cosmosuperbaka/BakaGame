@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
-import { matchActions, type MatchAction } from "@/lib/tournament/Arrange";
+import { matchActions, PLAN_NOTICE, type MatchAction } from "@/lib/tournament/Arrange";
 import {
   heatNote,
   TOURNAMENT_MATCH_STATUS_TEXT,
@@ -24,7 +24,15 @@ import {
   nodeMatchup,
   type Matchup,
 } from "@/lib/tournament/Matchup";
-import { matchRules, matchRuleVariants, splitWinRule, winText } from "@/lib/tournament/Rules";
+import {
+  applyRules,
+  matchRules,
+  matchRuleVariants,
+  ruleVariants,
+  splitWinRule,
+  stageContest,
+  winText,
+} from "@/lib/tournament/Rules";
 import { formatSubstitutionPair } from "@/lib/tournament/Substitutions";
 import { tournamentTimeZone } from "@/lib/tournament/Time";
 import { cn } from "@/lib/Utils";
@@ -48,22 +56,37 @@ function useMatchDetail(target: TournamentMatchTarget) {
       ? nodeMatchup(node, match, stage, view.stages, entrants, now)
       : match && matchup(match, entrants, now);
   if (!shown) return null;
+  const plan = match ? undefined : node?.plan;
+  const draft = plan?.draft;
+  const base = matchRules(view.rules, stage?.rules, match);
+  const variants = match
+    ? matchRuleVariants(match, view.rules, view.stages)
+    : draft && stage
+      ? {
+          bestOf: draft.bestOf ? `BO${draft.bestOf}` : null,
+          variants: ruleVariants(base, draft.rules, stageContest(stage)),
+        }
+      : null;
   return {
     ...found,
+    plan,
     matchup: shown,
-    rules: matchRules(view.rules, stage?.rules, match),
+    rules: draft ? applyRules(base, draft.rules) : base,
+    variants,
   };
 }
 
 /** 几局几胜、怎么算赢，与这一场单独改过的规则；没改过的不写。 */
-function RuleFacts({ match, node, matchup: { bestOf }, rules }: Detail) {
-  const { view } = useCEETournamentScope();
+function RuleFacts({ match, node, plan, matchup: { bestOf }, rules, variants }: Detail) {
   const { win } = rules.scoring;
-  const special = match && splitWinRule(matchRuleVariants(match, view.rules, view.stages), win);
+  const special = variants && splitWinRule(variants, win);
+  const heat = node
+    ? heatNote({ ...node, bestOf: plan?.draft?.bestOf ?? match?.bestOf ?? node.bestOf })
+    : `BO${bestOf}`;
   return (
     <>
       <Fact term="胜负">
-        {[node ? heatNote(node) : `BO${bestOf}`, winText(win)].filter(Boolean).join("，")}
+        {[heat, winText(win)].filter(Boolean).join("，")}
         {match?.begun ? (
           <span className="whitespace-nowrap text-muted-foreground">（开赛时规则）</span>
         ) : special?.winning ? (
@@ -130,14 +153,15 @@ function ManageActions({
   error,
   onAction,
 }: {
-  match: CEETournamentMatchEntry;
+  match: CEETournamentMatchEntry | undefined;
   busy: boolean;
   error: string | null;
   onAction: MatchActionHandler;
 }) {
   const { view, self, openMatch } = useCEETournamentScope();
   const admin = self?.admin ?? false;
-  const next = match.result && match.nodeId ? begunAfter(view, match.nodeId) : null;
+  const next = match?.result && match.nodeId ? begunAfter(view, match.nodeId) : null;
+  const actions: MatchAction[] = match ? matchActions(match, admin) : ["arrange", "crew", "remove"];
   if (next && !admin)
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-4">
@@ -155,7 +179,7 @@ function ManageActions({
     );
   return (
     <div role="group" aria-label="管理这一场" className="flex flex-wrap gap-2 border-t pt-4">
-      {matchActions(match, admin).map((action) => (
+      {actions.map((action) => (
         <Button
           key={action}
           size="sm"
@@ -163,14 +187,18 @@ function ManageActions({
           variant={
             action === "remove"
               ? "ghost"
-              : action === "award" && match.status === "expired"
+              : action === "award" && match?.status === "expired"
                 ? "default"
                 : "outline"
           }
           className={action === "remove" ? "text-destructive hover:text-destructive" : undefined}
           onClick={(event) => onAction(action, event)}
         >
-          {action === "award" && match.result ? "改判" : ACTION_TEXT[action]}
+          {!match && action === "remove"
+            ? "撤销预排"
+            : action === "award" && match?.result
+              ? "改判"
+              : ACTION_TEXT[action]}
         </Button>
       ))}
       {error ? <FormAlert className="w-full text-sm">{error}</FormAlert> : null}
@@ -276,9 +304,10 @@ export function CEETournamentMatchDetail({
   const { entrants } = useCEETournamentScope();
   const detail = useMatchDetail(target);
   if (!detail) return <DialogTitle>这场对局已经被删除</DialogTitle>;
-  const { match, matchup: shown } = detail;
+  const { match, plan, matchup: shown } = detail;
+  const scheduled = match ?? plan;
   const lines = matchDetailLines(match, shown, entrants);
-  const zone = match ? tournamentTimeZone(match.startAt) : null;
+  const zone = scheduled ? tournamentTimeZone(scheduled.startAt) : null;
   const subs = match?.substitutions ?? [];
   return (
     <>
@@ -286,9 +315,9 @@ export function CEETournamentMatchDetail({
       <DialogBody>
         <CEETournamentMatchScore matchup={shown} lines={lines} games={match?.result?.games ?? []} />
         <dl className="space-y-2 border-t pt-4 font-ui text-sm">
-          {match && zone ? (
-            <Fact term="时间">
-              <CEETournamentSpan startAt={match.startAt} endAt={match.endAt} />
+          {scheduled && zone ? (
+            <Fact term={plan ? "预排时间" : "时间"}>
+              <CEETournamentSpan startAt={scheduled.startAt} endAt={scheduled.endAt} />
               <span className="ml-1.5 text-xs text-muted-foreground">{zone.offset}</span>
             </Fact>
           ) : null}
@@ -304,10 +333,13 @@ export function CEETournamentMatchDetail({
           {match?.result?.reason === "awarded" ? (
             <Fact term="裁定">{awardText(shown, match.result.note)}</Fact>
           ) : null}
-          {onAction && match?.crew && !match.result ? <CrewFacts crew={match.crew} /> : null}
+          {onAction && scheduled?.crew && !match?.result ? (
+            <CrewFacts crew={scheduled.crew} />
+          ) : null}
         </dl>
+        {plan ? <p className="text-sm text-muted-foreground">{PLAN_NOTICE}</p> : null}
         {match?.result && match.begun ? <CEETournamentFinishedStats match={match} /> : null}
-        {match && onAction ? (
+        {(match || plan?.draft) && onAction ? (
           <ManageActions match={match} busy={busy} error={error} onAction={onAction} />
         ) : null}
       </DialogBody>

@@ -14,7 +14,7 @@ export function CEETournamentCrewStep({
   onBack,
   onDone,
 }: {
-  match: CEETournamentMatchEntry;
+  match: Pick<CEETournamentMatchEntry, "id" | "crew">;
   title: string;
   onBack: () => void;
   onDone: () => void;

@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/Utils";
-import { TOURNAMENT_MANAGE_STATUS_TEXT } from "@/lib/tournament/Labels";
 import { matchupLabel, type Matchup, type MatchupRow } from "@/lib/tournament/Matchup";
-import type { ProgramRow, ProgramState } from "@/lib/tournament/Program";
+import { PROGRAM_STATUS_TEXT, type ProgramRow, type ProgramState } from "@/lib/tournament/Program";
 import { CEETournamentLiveDot } from "../CEETournamentMatchCard";
 import { CEETournamentPips } from "../CEETournamentPips";
 import { CEETournamentSpecialMark } from "../CEETournamentSpecialMark";
@@ -98,13 +97,14 @@ export function CEETournamentProgramRow({
 }) {
   const { state, matchup, title } = row;
   const { caption, special, awarded } = matchup;
-  const due = DUE_TEXT[state];
+  const pending = state === "ready" && matchup.status !== "ready";
+  const due = pending ? "预排" : DUE_TEXT[state];
   const marked = special && !awarded;
-  const status = TOURNAMENT_MANAGE_STATUS_TEXT[state];
+  const status = PROGRAM_STATUS_TEXT[state];
   // 要主办方动手的两种没有别的可写；其余先念打到哪了或什么时候打。
   const label = matchupLabel(title, {
     ...matchup,
-    caption: due ? status : `${caption}，${status}`,
+    caption: pending ? "名单待定，可预排" : due ? status : `${caption}，${status}`,
     special: marked,
   });
   return (

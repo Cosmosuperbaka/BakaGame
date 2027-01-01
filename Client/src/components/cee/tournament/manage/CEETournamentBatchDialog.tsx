@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/Dialog";
 import { useCEETournamentForm } from "@/hooks/UseCEETournamentForm";
 import type { OriginPoint } from "@/lib/motion/Origin";
-import { nodeDraft, OPEN_CREW } from "@/lib/tournament/Arrange";
+import { canArrangeNode, nodeDraft, OPEN_CREW, PLAN_NOTICE } from "@/lib/tournament/Arrange";
 import { locateMatch } from "@/lib/tournament/Locate";
 import type { ProgramRow } from "@/lib/tournament/Program";
 import { applyRules, paceText } from "@/lib/tournament/Rules";
@@ -57,7 +57,7 @@ function BatchForm({
     paces.set(pace, (paces.get(pace) ?? new Set()).add(stage.name));
   }
   const matches = places.flatMap((found, index) => {
-    return found?.node && found.stage
+    return found?.node && found.stage && !found.match && canArrangeNode(found.node, view.locked)
       ? [{ match: nodeDraft(found.node, found.stage, windows[index]!), crew }]
       : [];
   });
@@ -91,7 +91,11 @@ function BatchForm({
   return (
     <CEETournamentStepFrame
       title={`一起安排 ${rows.length} 场`}
-      description="依次开打，排好后每一场还能单独改。"
+      description={
+        rows.some(({ matchup }) => matchup.status !== "ready")
+          ? `名单未定的场次先预排。${PLAN_NOTICE}`
+          : "依次开打，排好后每一场还能单独改。"
+      }
       problem={problem}
       error={form.error}
       busy={form.busy}
@@ -139,6 +143,9 @@ function BatchForm({
               {formatTournamentTime(windows[index]!.startAt, now)}
             </span>
             <span className="min-w-0 flex-1">
+              {matchup.status !== "ready" ? (
+                <span className="mr-2 text-muted-foreground">预排</span>
+              ) : null}
               {matchup.rows.map(({ name }) => name).join(matchup.rows.length > 2 ? "、" : " 对 ")}
             </span>
             <span className="hidden max-w-36 shrink-0 truncate text-xs text-muted-foreground sm:block">
