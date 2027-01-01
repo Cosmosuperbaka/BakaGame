@@ -5,6 +5,7 @@ import {
   MISS,
   openCup,
   openMatch,
+  ORGANIZER,
   QUICK,
   SITE_ADMIN,
   withScoring,
@@ -12,7 +13,7 @@ import {
   type ArenaCup,
   type ArenaCupOptions,
 } from "./support/CEETournamentArena";
-import { ANY_CREW, matchDraft, nodeContest } from "./support/CEETournamentRecords";
+import { ANY_CREW, HOUR, matchDraft, nodeContest } from "./support/CEETournamentRecords";
 import { ranksOf, seedsOf, stageOf } from "./support/CEETournamentSimulator";
 import type { AppError } from "../src/domain/Errors";
 import type { CEETournamentStage } from "../src/shared/CEETournament";
@@ -100,6 +101,95 @@ describe("锁定赛制", () => {
     const again = await visit(cup, arena.client("观众"));
     expect(again.tournament!.locked).toBe(true);
     expect(stageIn(again).pairing).toBe("seeded");
+  });
+});
+
+describe("预排场次", () => {
+  test("等签时先约时间，重启后仍在，公开端没有名单和管理字段，最后一签揭晓时才生成正式比赛", async () => {
+    const cup = await paired("draw", { directors: 1 });
+    const { owner } = cup;
+    const target = { tournamentId: cup.id };
+    const nodeId = cup.nodes()[0]!.id;
+    const fan = await visit(cup, arena.web());
+    const draft = matchDraft(nodeContest(nodeId), { title: "首轮", startAt: arena.now + HOUR });
+    const matches = [{ match: draft, crew: ANY_CREW }];
+    expect(await fan.code("cee.tournament.matchCreate", { ...target, matches })).not.toBeNull();
+    const {
+      matchIds: [id],
+    } = await owner.send("cee.tournament.matchCreate", { ...target, matches });
+    const ref = { ...target, matchId: id! };
+    expect(await owner.code("cee.tournament.matchOpen", ref)).toBe("MATCH_NOT_FOUND");
+    expect(
+      await owner.code("cee.tournament.lock", {
+        ...target,
+        revision: owner.tournament!.revision,
+        locked: false,
+      })
+    ).toBe("TOURNAMENT_SCHEDULE_LOCKED");
+    const crew = { ...ANY_CREW, directorIds: [cup.memberId("导播1")] };
+    await owner.send("cee.tournament.matchCrew", { ...ref, crew });
+    const updated = { ...draft, startAt: draft.startAt + 30_000 };
+    await owner.send("cee.tournament.matchUpdate", { ...ref, match: updated });
+    expect(stageIn(fan).nodes[0]).toMatchObject({
+      matchId: null,
+      plan: { title: "首轮", startAt: updated.startAt, draft: null, crew: null },
+    });
+    const spot = { ...target, ...U1 };
+    await owner.send("cee.tournament.drawPlan", {
+      ...spot,
+      live: { reveal: "manual", at: arena.now + HOUR },
+    });
+    await arena.advance(0);
+    await arena.restart();
+    const again = await visit(cup, arena.client(ORGANIZER));
+    expect(stageIn(again).nodes[0]!.plan).toMatchObject({ id, draft: updated, crew });
+    await arena.advance(HOUR);
+    for (let revealed = 0; revealed < 4; revealed++) {
+      expect(again.tournament!.matches).toHaveLength(0);
+      expect(openingOf(again).flat()).toEqual([null, null, null, null]);
+      await again.send("cee.tournament.drawReveal", { ...spot, revealed });
+    }
+    const [actual] = again.tournament!.matches;
+    expect(again.tournament!.matches).toHaveLength(1);
+    expect(actual).toMatchObject({
+      draft: updated,
+      crew,
+      nodeId,
+      entrantIds: openingOf(again)[0],
+      status: "waiting",
+    });
+    expect(actual!.id).not.toBe(id);
+    expect(stageIn(again).nodes[0]!.plan).toBeUndefined();
+    expect(await again.code("cee.tournament.matchRemove", ref)).toBe("MATCH_NOT_FOUND");
+    await again.enter(cup, actual!.id);
+    expect(again.match!.id).toBe(actual!.id);
+  });
+
+  test("批量混排回执按请求顺序，先排决赛再打两场半决赛会自动接上", async () => {
+    const cup = await paired("seeded");
+    const { owner } = cup;
+    const [one, two, final] = cup.nodes();
+    const target = { tournamentId: cup.id };
+    const matches = [final!, one!, two!].map(({ id }) => ({
+      match: matchDraft(nodeContest(id)),
+      crew: ANY_CREW,
+    }));
+    const { matchIds } = await owner.send("cee.tournament.matchCreate", { ...target, matches });
+    expect(matchIds).toEqual([
+      cup.nodes()[2]!.plan!.id,
+      ...owner.tournament!.matches.map((match) => match.id),
+    ]);
+    for (const id of matchIds.slice(1)) {
+      for (const client of [owner, ...cup.teams.flat()]) await client.enter(cup, id);
+      await sweep(cup);
+    }
+    const ready = cup.nodes()[2]!;
+    expect(ready.plan).toBeUndefined();
+    expect(ready.status).toBe("scheduled");
+    const actual = owner.tournament!.matches.find((match) => match.id === ready.matchId)!;
+    expect(actual.entrantIds).toEqual([cup.entrantIds[0], cup.entrantIds[1]]);
+    expect(actual.startAt).toBe(matches[0]!.match.startAt);
+    expect(actual.begun).toBe(false);
   });
 });
 

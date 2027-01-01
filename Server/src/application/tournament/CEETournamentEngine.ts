@@ -1,5 +1,6 @@
 // ==================== 赛事：运行 ====================
 // 内存里的赛事从哪来、改了之后推给谁、到点由谁叫醒，都只在这里；谁能做什么由赛事服务判断。
+import { resolveCEETournamentPlans } from "../../domain/tournament/CEETournamentArrangement";
 import {
   advanceCEETournamentDraws,
   nextCEETournamentDrawAt,
@@ -186,6 +187,12 @@ export class CEETournamentEngine {
         ...stage,
         rules: cleanCEETournamentRules(stage.rules),
       })),
+      ...(record.plans && {
+        plans: record.plans.map((plan) => ({
+          ...plan,
+          draft: { ...plan.draft, rules: cleanCEETournamentRules(plan.draft.rules) },
+        })),
+      }),
       matches: record.matches.map((match) =>
         match.frozen
           ? match
@@ -370,7 +377,7 @@ export class CEETournamentEngine {
     requireCEETournamentAlive(this.ctx, runtime);
     const now = this.ctx.now();
     // 先推导赛程、核对存盘格式：对不上时在这里抛错，什么都不换。
-    const checked = checkCEETournamentSubstitutions(next);
+    const checked = checkCEETournamentSubstitutions(resolveCEETournamentPlans(next, createId));
     ceeTournamentScheduleOf(checked);
     const record = syncCEETournamentPredictions(runtime.record, checked, now, (id) =>
       isCEETournamentPredictionJoined(runtime.wallets, id)

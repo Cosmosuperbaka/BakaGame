@@ -12,6 +12,7 @@ import {
   freezeCEETournamentMatch,
   rearrangeCEETournamentMatch,
   removeCEETournamentMatch,
+  resolveCEETournamentPlans,
 } from "../src/domain/tournament/CEETournamentArrangement";
 import {
   ceeTournamentScheduleOf,
@@ -74,11 +75,14 @@ const slotsOf = (record: CEETournamentRecord, nodeId: string) =>
     .slots.map((slot) => slot.entrantId);
 
 describe("安排对局", () => {
-  test("各方由赛程给出；定不下来的场次与重复安排的场次都不能排", () => {
+  test("参赛方确定才创建正式对局，重复安排和不存在的场次都拦下", () => {
     const record = node(bracket(), "m1", "a-u1-0");
     expect(matchOf(record, "m1").entrantIds).toEqual(["team1", "team4"]);
     expect(codeOf(() => node(record, "m2", "a-u1-0"))).toBe("NODE_NOT_READY");
-    expect(codeOf(() => node(record, "m2", "a-u2-0"))).toBe("NODE_NOT_READY");
+    const planned = node(record, "p1", "a-u2-0");
+    expect(planned.matches).toEqual(record.matches);
+    expect(planned.plans?.[0]?.id).toBe("p1");
+    expect(codeOf(() => node(planned, "m2", "a-u2-0"))).toBe("NODE_NOT_READY");
     expect(codeOf(() => node(record, "m2", "a-u9-0"))).toBe("NODE_NOT_FOUND");
     // 同一批里占两次同一个场次，整批不生效。
     const twice = ["a-u1-1", "a-u1-1"].map((nodeId) => ({
@@ -88,6 +92,58 @@ describe("安排对局", () => {
     expect(codeOf(() => arrangeCEETournamentMatches(record, twice, NOW, sequence("m")))).toBe(
       "NODE_NOT_READY"
     );
+  });
+
+  test("预排可改期、撤销，未定对阵不能指定选手、开场、改排到别处或用过期时间", () => {
+    const contest = nodeContest("a-u2-0");
+    const before = bracket();
+    const planned = place(before, "p", contest);
+    expect(codeOf(() => freezeCEETournamentMatch(planned, "p"))).toBe("MATCH_NOT_FOUND");
+    expect(codeOf(() => place(before, "p", { ...contest, memberIds: ["team1-1"] }))).toBe(
+      "INVALID_LINEUP"
+    );
+    expect(codeOf(() => place(before, "p", contest, { endAt: NOW }))).toBe("INVALID_TIME");
+    expect(
+      codeOf(() =>
+        rearrangeCEETournamentMatch(planned, "p", matchDraft(nodeContest("a-u1-0")), NOW)
+      )
+    ).toBe("MATCH_CHANGED");
+    const moved = matchDraft(contest, { startAt: NOW + HOUR, title: "  决赛  " });
+    const changed = rearrangeCEETournamentMatch(planned, "p", moved, NOW);
+    expect(changed.plans?.[0]?.draft).toMatchObject({ title: "决赛", startAt: NOW + HOUR });
+    expect(removeCEETournamentMatch(changed, "p")).toEqual(before);
+    expect(
+      codeOf(() => place(before, "p", contest, {}, { ...ANY_CREW, directorIds: ["no"] }))
+    ).toBe("MEMBER_NOT_FOUND");
+  });
+
+  test("预排不影响上游赛果，两方都晋级后才按原时间落位，重复推进不生成第二场", () => {
+    const draft = matchDraft(nodeContest("a-u2-0"), {
+      title: "决赛",
+      startAt: NOW + HOUR,
+      bestOf: 3,
+    });
+    const planned = place(bracket(), "p", draft.contest, draft);
+    const first = finish(node(planned, "m1", "a-u1-0"), "m1", "team4", "team1");
+    const materialize = (record: CEETournamentRecord) =>
+      resolveCEETournamentPlans(record, () => "final");
+    expect(materialize(first)).toBe(first);
+    const second = finish(node(first, "m2", "a-u1-1"), "m2", "team2", "team3");
+    const ready = materialize(second);
+    expect(ready.plans).toBeUndefined();
+    expect(ready.matches).toHaveLength(3);
+    expect(matchOf(ready, "final")).toMatchObject({
+      draft,
+      crew: ANY_CREW,
+      entrantIds: ["team4", "team2"],
+      frozen: null,
+      result: null,
+    });
+    expect(materialize(ready)).toBe(ready);
+    expect(codeOf(() => removeCEETournamentMatch(ready, "p"))).toBe("MATCH_NOT_FOUND");
+    expect(
+      ceeTournamentLineupOf(ready, matchOf(ready, "final")).map((seat) => seat.memberId)
+    ).toEqual(["team4-1", "team2-1"]);
   });
 
   test("时间写反、已经过去、开放太久都拦下", () => {

@@ -268,6 +268,8 @@ export function lockCEETournament(
       throw new AppError("INVALID_STAGES", "还没有任何阶段，先把赛制排好再锁定");
     return replaceCEETournament(record, revision, { lockedAt: now });
   }
+  if (record.plans?.length)
+    throw new AppError("TOURNAMENT_SCHEDULE_LOCKED", "请先撤销预排的对局时间，再解锁赛制");
   if (ceeTournamentLockedStages(record).size > 0)
     throw new AppError(
       "TOURNAMENT_SCHEDULE_LOCKED",

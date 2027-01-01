@@ -122,6 +122,21 @@ const AwardSchema = t.Object(
   { at: timestamp, by: t.Array(text), ranking: CEETournamentRankingSchema, note: text },
   strict
 );
+/** 参赛方未定，只约场次，不占正式对局或写入任何选手身份。 */
+const PlanSchema = t.Object(
+  {
+    id,
+    draft: t.Object(
+      {
+        ...CEETournamentMatchDraftSchema.properties,
+        contest: t.Object({ mode: t.Literal("node"), nodeId: id, memberIds: t.Null() }, strict),
+      },
+      strict
+    ),
+    crew: CEETournamentCrewSchema,
+  },
+  strict
+);
 const MatchSchema = t.Object(
   {
     id,
@@ -171,6 +186,7 @@ export const CEETournamentRecordSchema = t.Object(
     lockedAt: t.Optional(timestamp),
     draws: t.Array(DrawSchema),
     matches: t.Array(MatchSchema),
+    plans: t.Optional(t.Array(PlanSchema)),
     predictions: t.Array(PredictionSchema),
     /** 赛事通行证的升级线，写法见契约；没有这一项就是没开。各阶段在 predictions 里。 */
     coin: t.Optional(t.Object({ tiers: t.Array(count, { minItems: 1 }) }, strict)),
@@ -185,6 +201,7 @@ export const CEETournamentRecordSchema = t.Object(
 export type CEETournamentRecord = Static<typeof CEETournamentRecordSchema>;
 export type CEETournamentMemberRecord = Static<typeof MemberSchema>;
 export type CEETournamentDrawRecord = Static<typeof DrawSchema>;
+export type CEETournamentMatchPlanRecord = Static<typeof PlanSchema>;
 export type CEETournamentMatchRecord = Static<typeof MatchSchema>;
 export type CEETournamentFrozen = Static<typeof FrozenSchema>;
 export type CEETournamentPredictionRecord = Static<typeof PredictionSchema>;
@@ -256,8 +273,10 @@ export const isCEETournamentLocked = ({
   lockedAt,
   draws,
   matches,
-}: Pick<CEETournamentRecord, "lockedAt" | "draws" | "matches">): boolean =>
+  plans,
+}: Pick<CEETournamentRecord, "lockedAt" | "draws" | "matches" | "plans">): boolean =>
   lockedAt !== undefined ||
+  Boolean(plans?.length) ||
   draws.length > 0 ||
   matches.some(({ draft }) => draft.contest.mode === "node");
 export function requireCEETournamentLocked(record: CEETournamentRecord, action: string): void {

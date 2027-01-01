@@ -23,6 +23,7 @@ import {
   ceeTournamentStageOf,
   requireCEETournamentLocked,
   type CEETournamentFrozen,
+  type CEETournamentMatchPlanRecord,
   type CEETournamentMatchRecord,
   type CEETournamentRecord,
 } from "./CEETournamentRecord";
@@ -147,7 +148,10 @@ function placeNode(
 ): Contested {
   requireCEETournamentLocked(record, "安排对局");
   const node = requireNode(record, contest.nodeId);
-  if (node.status !== "ready")
+  if (
+    node.status !== "ready" ||
+    record.plans?.some((plan) => plan.draft.contest.nodeId === node.id)
+  )
     throw new AppError("NODE_NOT_READY", `「${title}」对应的场次还没定下各方，或已经安排过`);
   const entrantIds = node.slots.map((slot) => slot.entrantId!);
   const eligible = new Set(
@@ -195,17 +199,21 @@ function placeExhibition(
 export const cleanCEETournamentMatchTitle = (title: string): string =>
   cleanCEETournamentText(title, "对局标题", LIMITS.titleLength);
 
-function checkDraft(
-  record: CEETournamentRecord,
-  draft: CEETournamentMatchDraft,
-  now: number
-): Pick<CEETournamentMatchRecord, "draft" | "entrantIds"> {
+function cleanDraft(draft: CEETournamentMatchDraft, now: number): CEETournamentMatchDraft {
   const title = cleanCEETournamentMatchTitle(draft.title);
   const { startAt, endAt } = draft;
   if (startAt >= endAt || endAt <= now)
     throw new AppError("INVALID_TIME", `「${title}」的结束时间要晚于开始时间和现在`);
   if (endAt - startAt > LIMITS.matchWindowMs)
     throw new AppError("INVALID_TIME", `「${title}」的开放时间太长`);
+  return { ...draft, title, rules: cleanCEETournamentRules(draft.rules) };
+}
+
+function checkDraft(
+  record: CEETournamentRecord,
+  draft: CEETournamentMatchDraft
+): Pick<CEETournamentMatchRecord, "draft" | "entrantIds"> {
+  const { title } = draft;
   const { entrantIds, contest } =
     draft.contest.mode === "node"
       ? placeNode(record, draft.contest, title)
@@ -218,7 +226,6 @@ function checkDraft(
       contest,
       // 实际上场的有三方以上，单场指定的局数不起作用。
       bestOf: entrantIds.length > 2 ? null : draft.bestOf,
-      rules: cleanCEETournamentRules(draft.rules),
     },
   };
 }
@@ -240,30 +247,100 @@ function checkCrew(record: CEETournamentRecord, crew: CEETournamentCrew): CEETou
   };
 }
 
+/** 预排只关联赛程位置。名单由赛果或抽签给出，不能先替未知的参赛方选人。 */
+function plannedDraft(
+  draft: CEETournamentMatchDraft,
+  node: CEETournamentNode
+): CEETournamentMatchPlanRecord["draft"] {
+  if (draft.contest.mode !== "node" || draft.contest.nodeId !== node.id)
+    throw new AppError("MATCH_CHANGED", "预排的场次已经变化，请重新打开");
+  if (draft.contest.memberIds !== null)
+    throw new AppError("INVALID_LINEUP", "参赛方确定后才能指定出场名单");
+  return {
+    ...draft,
+    contest: { mode: "node", nodeId: node.id, memberIds: null },
+    bestOf: node.slots.length > 2 ? null : draft.bestOf,
+  };
+}
+
+function withPlans(
+  record: CEETournamentRecord,
+  plans: CEETournamentMatchPlanRecord[]
+): CEETournamentRecord {
+  if (plans.length) return { ...record, plans };
+  const { plans: _removed, ...rest } = record;
+  return rest;
+}
+
 export function arrangeCEETournamentMatches(
   record: CEETournamentRecord,
   entries: ReadonlyArray<{ match: CEETournamentMatchDraft; crew: CEETournamentCrew }>,
   now: number,
   createId: () => string
 ): CEETournamentRecord {
-  // 逐场加入再查下一场：同一批里重复占用同一个场次会在这里被拦下。
-  return entries.reduce(
-    (current, { match, crew }) => ({
-      ...current,
-      matches: [
-        ...current.matches,
-        {
-          id: createId(),
-          ...checkDraft(current, match, now),
-          crew: checkCrew(current, crew),
-          frozen: null,
-          result: null,
-          awards: [],
-        },
-      ],
-    }),
-    record
+  // 逐场核对，同一批不能重复占用已排或预排的位置。未全部通过就不提交。
+  return entries.reduce((current, entry) => {
+    const draft = cleanDraft(entry.match, now);
+    const crew = checkCrew(current, entry.crew);
+    if (draft.contest.mode === "node") {
+      requireCEETournamentLocked(current, "安排对局");
+      const node = requireNode(current, draft.contest.nodeId);
+      if (node.status === "pending" || node.status === "undrawn") {
+        const plans = current.plans ?? [];
+        if (plans.some((plan) => plan.draft.contest.nodeId === node.id))
+          throw new AppError("NODE_NOT_READY", "这一场已经预排过，请直接修改时间");
+        const plan = { id: createId(), draft: plannedDraft(draft, node), crew };
+        return withPlans(current, [...plans, plan]);
+      }
+    }
+    const match = {
+      id: createId(),
+      ...checkDraft(current, draft),
+      crew,
+      frozen: null,
+      result: null,
+      awards: [],
+    };
+    return { ...current, matches: [...current.matches, match] };
+  }, record);
+}
+
+/**
+ * 与定下对阵的改动一起生效。只认公开赛程，不读正在揭晓的签；过期照样保留原时间供主办方改期。
+ * 正式对局另取编号，预排页滞后的撤销命令不能误删已经落位的比赛。
+ */
+export function resolveCEETournamentPlans(
+  record: CEETournamentRecord,
+  createId: () => string
+): CEETournamentRecord {
+  if (!record.plans?.length) return record;
+  const nodes = new Map(
+    ceeTournamentScheduleOf(record).stages.flatMap(({ run }) =>
+      run.nodes.map((node) => [node.id, node] as const)
+    )
   );
+  const added: CEETournamentMatchRecord[] = [];
+  const pending = record.plans.filter(({ draft, crew }) => {
+    const node = nodes.get(draft.contest.nodeId);
+    if (!node) return false;
+    if (node.status === "pending" || node.status === "undrawn") return true;
+    // 轮空、无需重置的决赛等不再有这一场。
+    if (node.status === "ready") {
+      const entrantIds = node.slots.map(({ entrantId }) => entrantId!);
+      added.push({
+        id: createId(),
+        entrantIds,
+        draft: { ...draft, bestOf: entrantIds.length > 2 ? null : draft.bestOf },
+        crew,
+        frozen: null,
+        result: null,
+        awards: [],
+      });
+    }
+    return false;
+  });
+  if (pending.length === record.plans.length) return record;
+  return withPlans({ ...record, matches: [...record.matches, ...added] }, pending);
 }
 
 /** 开打之前可以整份重排；换到别的场次时原来的场次随之让出。 */
@@ -273,11 +350,20 @@ export function rearrangeCEETournamentMatch(
   draft: CEETournamentMatchDraft,
   now: number
 ): CEETournamentRecord {
+  const plan = record.plans?.find((item) => item.id === matchId);
+  if (plan) {
+    const node = requireNode(record, plan.draft.contest.nodeId);
+    const update = plannedDraft(cleanDraft(draft, now), node);
+    return withPlans(
+      record,
+      record.plans!.map((item) => (item === plan ? { ...item, draft: update } : item))
+    );
+  }
   const match = requireCEETournamentMatch(record, matchId);
   if (match.frozen || match.result)
     throw new AppError("MATCH_STARTED", "开打后不能再改安排，可以延长时间或裁定赛果");
   const others = { ...record, matches: record.matches.filter((entry) => entry !== match) };
-  return patchMatch(record, matchId, checkDraft(others, draft, now));
+  return patchMatch(record, matchId, checkDraft(others, cleanDraft(draft, now)));
 }
 
 /** 赛事管理员只能删没开打的；站点管理员连开打过的也删得掉，后面按它排的随之作废。 */
@@ -286,6 +372,11 @@ export function removeCEETournamentMatch(
   matchId: string,
   authority: CEETournamentAuthority = "manager"
 ): CEETournamentRecord {
+  if (record.plans?.some((plan) => plan.id === matchId))
+    return withPlans(
+      record,
+      record.plans.filter((plan) => plan.id !== matchId)
+    );
   const match = requireCEETournamentMatch(record, matchId);
   const next = { ...record, matches: record.matches.filter((entry) => entry !== match) };
   if (authority !== "manager") return overrideCEETournament(next, authority, match.frozen !== null);
@@ -311,6 +402,13 @@ export function assignCEETournamentCrew(
   matchId: string,
   crew: CEETournamentCrew
 ): CEETournamentRecord {
+  if (record.plans?.some((plan) => plan.id === matchId))
+    return withPlans(
+      record,
+      record.plans.map((plan) =>
+        plan.id === matchId ? { ...plan, crew: checkCrew(record, crew) } : plan
+      )
+    );
   if (requireCEETournamentMatch(record, matchId).result)
     throw new AppError("MATCH_FINISHED", "这场对局已经有了赛果");
   return patchMatch(record, matchId, { crew: checkCrew(record, crew) });

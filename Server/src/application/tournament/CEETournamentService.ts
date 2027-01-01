@@ -523,11 +523,16 @@ export class CEETournamentService {
     // ---------- 安排对局 ----------
     "cee.tournament.matchCreate": async (watch, { tournamentId, matches }) => {
       const runtime = await this.managed(watch, tournamentId);
-      const known = runtime.record.matches.length;
+      // 预排与正式场可以混排，回执按提交顺序逐一对应。
+      const matchIds: string[] = [];
       this.commitManaged(watch, runtime, (record) =>
-        arrangeCEETournamentMatches(record, matches, this.now(), createId)
+        arrangeCEETournamentMatches(record, matches, this.now(), () => {
+          const id = createId();
+          matchIds.push(id);
+          return id;
+        })
       );
-      return { matchIds: runtime.record.matches.slice(known).map((match) => match.id) };
+      return { matchIds };
     },
     "cee.tournament.matchUpdate": (watch, { tournamentId, matchId, match }) =>
       this.manage(watch, tournamentId, (record) =>

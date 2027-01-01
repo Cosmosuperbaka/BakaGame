@@ -195,7 +195,27 @@ const manualRounds = ({ run }: CEETournamentStageState): CEETournamentManualRoun
     placed: groups !== null,
   }));
 
-function stageViews(record: CEETournamentRecord, now: number): CEETournamentStageView[] {
+function stageViews(
+  record: CEETournamentRecord,
+  now: number,
+  manage: boolean
+): CEETournamentStageView[] {
+  const plans = new Map(
+    record.plans?.map(
+      ({ id, draft, crew }) =>
+        [
+          draft.contest.nodeId,
+          {
+            id,
+            title: draft.title,
+            startAt: draft.startAt,
+            endAt: draft.endAt,
+            draft: manage ? draft : null,
+            crew: manage ? crew : null,
+          },
+        ] as const
+    )
+  );
   const locked = ceeTournamentLockedStages(record);
   return ceeTournamentScheduleOf(record).stages.map((state) => {
     const { stage, layer, status, seats, buckets, run } = state;
@@ -208,7 +228,12 @@ function stageViews(record: CEETournamentRecord, now: number): CEETournamentStag
       locked: locked.has(stage.id),
       layer,
       seats: [...seats],
-      nodes: run.nodes,
+      nodes: plans.size
+        ? run.nodes.map((node) => {
+            const plan = plans.get(node.id);
+            return plan ? { ...node, plan } : node;
+          })
+        : run.nodes,
       table: run.table,
       buckets,
       // 约好之后才发现不用打的轮次，阶段打完就不再列出来。
@@ -287,7 +312,7 @@ export function ceeTournamentView(
     members: manage ? members.map((member) => memberView(record, member)) : [],
     invites: manage ? record.invites : [],
     matches: open ? record.matches.map((match) => matchEntry(runtime, match, manage, now)) : [],
-    stages: open ? stageViews(record, now) : [],
+    stages: open ? stageViews(record, now, manage) : [],
     boards: open ? ceeTournamentScheduleOf(record).boards : [],
     stars: open ? settleCEETournamentStars(record, countedCEETournamentStats(runtime), now) : [],
     starRules: manage ? ceeTournamentStarRulesOf(record) : null,

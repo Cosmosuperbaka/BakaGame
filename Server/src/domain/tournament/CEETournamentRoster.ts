@@ -110,25 +110,27 @@ function unseed(
 }
 
 /** 收回身份的人同时从还没结束的对局上撤下；指定的人都走了，就改回名单上的都可以。 */
-function trimCrews(record: CEETournamentRecord): CEETournamentMatchRecord[] {
+function trimCrews(record: CEETournamentRecord): CEETournamentRecord {
   const keep = (ids: string[] | null, role: "referee" | "director") => {
     const kept = ids?.filter((memberId) =>
       record.members.some((member) => member.id === memberId && member.staff.includes(role))
     );
     return kept && kept.length > 0 ? kept : null;
   };
-  return record.matches.map((match) =>
-    match.result
-      ? match
-      : {
-          ...match,
-          crew: {
-            ...match.crew,
-            refereeIds: keep(match.crew.refereeIds, "referee"),
-            directorIds: keep(match.crew.directorIds, "director"),
-          },
-        }
-  );
+  const trim = (crew: CEETournamentMatchRecord["crew"]) => ({
+    ...crew,
+    refereeIds: keep(crew.refereeIds, "referee"),
+    directorIds: keep(crew.directorIds, "director"),
+  });
+  return {
+    ...record,
+    matches: record.matches.map((match) =>
+      match.result ? match : { ...match, crew: trim(match.crew) }
+    ),
+    ...(record.plans && {
+      plans: record.plans.map((plan) => ({ ...plan, crew: trim(plan.crew) })),
+    }),
+  };
 }
 
 // ---------- 名单的增改删 ----------
@@ -183,7 +185,7 @@ function updateMember(
     stages: leaving ? unseed(record, member.id, member.label) : record.stages,
     members,
   };
-  return { ...updated, matches: trimCrews(updated) };
+  return trimCrews(updated);
 }
 
 /** 从名单上去掉一个人；他用掉的邀请码一起作废，不能再用一次。 */

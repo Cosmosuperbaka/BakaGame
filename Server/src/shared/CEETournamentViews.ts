@@ -263,6 +263,8 @@ export interface CEETournamentNode {
    */
   status: "pending" | "undrawn" | "ready" | "scheduled" | "done" | "bye" | "skipped";
   matchId: string | null;
+  /** 对阵未定时的预排。未生成正式对局，完整安排和人员指派只给管理员。 */
+  plan?: Pick<CEETournamentMatchEntry, "id" | "title" | "startAt" | "endAt" | "draft" | "crew">;
 }
 /** 瑞士轮与循环赛的榜，已按名次排好。 */
 export interface CEETournamentTableRow {
