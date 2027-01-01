@@ -10,7 +10,6 @@ import {
 } from "@/components/ui/Dialog";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { matchActions, type MatchAction } from "@/lib/tournament/Arrange";
-import { matchEntrants } from "@/lib/tournament/Entrants";
 import {
   heatNote,
   TOURNAMENT_MATCH_STATUS_TEXT,
@@ -18,7 +17,13 @@ import {
   tournamentWatchPath,
 } from "@/lib/tournament/Labels";
 import { begunAfter, locateMatch } from "@/lib/tournament/Locate";
-import { awardText, matchup, nodeMatchup, type Matchup } from "@/lib/tournament/Matchup";
+import {
+  awardText,
+  matchDetailLines,
+  matchup,
+  nodeMatchup,
+  type Matchup,
+} from "@/lib/tournament/Matchup";
 import { matchRules, matchRuleVariants, splitWinRule, winText } from "@/lib/tournament/Rules";
 import { formatSubstitutionPair } from "@/lib/tournament/Substitutions";
 import { tournamentTimeZone } from "@/lib/tournament/Time";
@@ -248,35 +253,6 @@ function Doors({
     <DialogFooter>
       <OfficialDoors match={match} enter={enter} onGo={go} />
     </DialogFooter>
-  );
-}
-
-function matchDetailLines(
-  match: CEETournamentMatchEntry | undefined,
-  shown: Matchup,
-  entrants: ReturnType<typeof useCEETournamentScope>["entrants"]
-) {
-  const subs = match?.substitutions ?? [];
-  const entries = match
-    ? matchEntrants(match, entrants)
-    : shown.rows.flatMap(({ entrantId }) => (entrantId && entrants.get(entrantId)) || []);
-  return new Map(
-    entries.map(({ id, members }) => {
-      const sideSubs = subs.filter((sub) => sub.entrantId === id);
-      if (!sideSubs.length) return [id, { text: members.join("、") }] as const;
-      if (!members.length) {
-        const text = sideSubs.map((sub) => `${sub.label} 替补出场`).join("、");
-        return [id, { text, tag: "替补" }] as const;
-      }
-      const byOriginal = new Map(sideSubs.map((sub) => [sub.originalLabel, sub]));
-      const text = members
-        .map((name) => {
-          const sub = byOriginal.get(name);
-          return sub ? `${sub.label}（代 ${sub.originalLabel}）` : name;
-        })
-        .join("、");
-      return [id, { text, tag: "有替补" }] as const;
-    })
   );
 }
 

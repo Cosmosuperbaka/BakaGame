@@ -20,6 +20,7 @@ import { TooltipProvider } from "@/components/ui/Tooltip";
 import { rejectedProtocol } from "@/lib/ProtocolFailure";
 import {
   TOURNAMENT_LOBBY_PATH,
+  tournamentMatchPath,
   tournamentPath,
   tournamentWatchPath,
   type TournamentTab,
@@ -31,13 +32,14 @@ import { stubMatchMedia } from "@/test/MatchMedia";
 import { deferred } from "@/test/Deferred";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { useCEETournamentDraftStore } from "@/stores/UseCEETournamentDraftStore";
-import { useCEETournamentStore } from "@/stores/UseCEETournamentStore";
+import { useCEETournamentStore, type CEETournamentStore } from "@/stores/UseCEETournamentStore";
 import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
 import {
   panelScene,
   tournamentScene,
   type PanelMoment,
   type TournamentMoment,
+  type TournamentRole,
 } from "@/stories/fixtures/CEETournament";
 import { presetCEE, presetCEETournament, watched } from "@/stories/StorePresets";
 import CEETournamentPage from "./CEETournamentPage";
@@ -76,15 +78,19 @@ function open(
   wallet: (own: CEETournamentWalletView) => CEETournamentWalletView | null = (own) => own,
   {
     query = "",
+    role,
+    watchMatch,
     predictions = (own) => own,
     stats = (own) => own,
   }: {
     query?: string;
+    role?: TournamentRole;
+    watchMatch?: CEETournamentStore["watchMatch"];
     predictions?: (own: CEETournamentPredictionsView) => CEETournamentPredictionsView;
     stats?: (own: CEETournamentStatsView) => CEETournamentStatsView;
   } = {}
 ) {
-  const { view, self } = tournamentScene(moment);
+  const { view, self } = tournamentScene(moment, role);
   const scene = panelScene(panel);
   presetCEE({ connected: true });
   useCEEStore.setState({ showToast });
@@ -96,11 +102,16 @@ function open(
     stats: scene.stats && stats(scene.stats),
     wallet: wallet(scene.wallet!),
   });
+  if (watchMatch) useCEETournamentStore.setState({ watchMatch });
   render(
     <TooltipProvider>
       <MemoryRouter initialEntries={[`${tournamentPath(view.id, tab)}${query}`]}>
         <Address />
         <Routes>
+          <Route
+            path={tournamentMatchPath(":tournamentId", ":matchId")}
+            element={<p>已到达对局页</p>}
+          />
           <Route
             path={`${TOURNAMENT_LOBBY_PATH}/:tournamentId/:tab?/:part?`}
             element={<CEETournamentPage />}
@@ -588,6 +599,113 @@ describe("打不开的地方说明原因", () => {
     const { view } = open("playoffs", "playoffs", "manage");
     await waitFor(() => expect(address()).toBe(tournamentPath(view.id)));
     expect(showToast.mock.calls).toEqual([[text, "info"]]);
+  });
+
+  it("导播在进场前能看公开比分、题号和出场队员，赛事变动直接更新，不订阅对局", async () => {
+    const watchMatch = vi.fn(() => () => {});
+    const { view } = open("playoffs", "playoffs", "watch", undefined, {
+      role: "director",
+      watchMatch,
+    });
+    const match = view.matches.find(({ status }) => status === "live")!;
+    const preview = () => screen.getByRole("region", { name: "场外赛况" });
+    await waitFor(() => expect(address()).toBe(tournamentWatchPath(view.id, match.id)));
+    expect(preview()).toHaveTextContent(match.title);
+    expect(preview()).toHaveTextContent(`第 ${match.live!.question} 题`);
+    for (const id of match.entrantIds) {
+      const team = tournamentEntrants(view).get(id)!;
+      expect(preview()).toHaveTextContent(team.name);
+      for (const name of team.members) expect(preview()).toHaveTextContent(name);
+    }
+    expect(within(preview()).getByRole("button", { name: "进场" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "裁判操作" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "猜测反馈" })).toBeNull();
+    const live = { ...match.live!, question: 23, scores: [21, 18] };
+    act(() =>
+      useCEETournamentStore.setState({
+        tournament: watched({ ...view, matches: [{ ...match, live }] }),
+      })
+    );
+    expect(preview()).toHaveTextContent("第 23 题");
+    await waitFor(() => expect(preview()).toHaveTextContent(/21\s*:\s*18/));
+    await userEvent.click(within(preview()).getByRole("button", { name: "对局详情" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(match.title);
+    expect(watchMatch).not.toHaveBeenCalled();
+  });
+
+  it("场外预览只有主动进场才跳转到选中的对局页", async () => {
+    const waiting = tournamentScene("playoffs").view.matches.find(
+      ({ status }) => status === "waiting"
+    )!;
+    const watchMatch = vi.fn(() => () => {});
+    const { view } = open("playoffs", "playoffs", "watch", undefined, {
+      role: "director",
+      watchMatch,
+      query: `?match=${waiting.id}`,
+    });
+    const preview = screen.getByRole("region", { name: "场外赛况" });
+    expect(watchMatch).not.toHaveBeenCalled();
+    await userEvent.click(within(preview).getByRole("button", { name: "进场" }));
+    expect(await screen.findByText("已到达对局页")).toBeInTheDocument();
+    expect(address()).toBe(tournamentMatchPath(view.id, waiting.id));
+    expect(watchMatch).not.toHaveBeenCalled();
+  });
+
+  it("无名单的管理员在场外看混战全部三方，完赛仍保留赛果，不自动进场", async () => {
+    const watchMatch = vi.fn(() => () => {});
+    const { view } = open("placed", "playoffs", "watch", undefined, {
+      role: "manager",
+      watchMatch,
+    });
+    const match = view.matches.find(({ status }) => status === "live")!;
+    const self = { ...tournamentScene("placed", "manager").self, member: null, enter: [match.id] };
+    act(() =>
+      useCEETournamentStore.setState({ self, tournament: watched({ ...view, matches: [match] }) })
+    );
+    const preview = () => screen.getByRole("region", { name: "场外赛况" });
+    expect(within(preview()).getAllByRole("listitem")).toHaveLength(3);
+    for (const id of match.entrantIds)
+      expect(preview()).toHaveTextContent(tournamentEntrants(view).get(id)!.name);
+    const result = {
+      reason: "played" as const,
+      completed: true,
+      games: [{ scores: [30, 6, 4], extra: null }],
+      endedAt: Date.now(),
+      wins: [1, 0, 0],
+      ranking: match.entrantIds.map((id) => [id]),
+      note: null,
+    };
+    act(() =>
+      useCEETournamentStore.setState({
+        tournament: watched({
+          ...view,
+          matches: [{ ...match, live: null, status: "done", result }],
+        }),
+      })
+    );
+    expect(preview()).toHaveTextContent("已打完");
+    expect(within(preview()).getByRole("button", { name: "打开对局页" })).toBeInTheDocument();
+    expect(watchMatch).not.toHaveBeenCalled();
+  });
+
+  it("一场还没开始的表演赛也能在场外看对阵，普通观众仍按原流程订阅", async () => {
+    const watchMatch = vi.fn(() => () => {});
+    const waiting = tournamentScene("playoffs").view.matches.find(
+      ({ status }) => status === "waiting"
+    )!;
+    const { view } = open("playoffs", "playoffs", "watch", undefined, {
+      role: "director",
+      watchMatch,
+      query: `?match=${waiting.id}`,
+    });
+    const preview = screen.getByRole("region", { name: "场外赛况" });
+    expect(preview).toHaveTextContent("未开始");
+    for (const side of waiting.exhibition!.sides) expect(preview).toHaveTextContent(side.name);
+    expect(watchMatch).not.toHaveBeenCalled();
+    act(() => useCEETournamentStore.setState({ self: tournamentScene("playoffs", "guest").self }));
+    await waitFor(() =>
+      expect(watchMatch).toHaveBeenCalledWith({ tournamentId: view.id, matchId: waiting.id })
+    );
   });
 
   it("观战链接的对局删掉了：换到别的场次，地址也跟着换", async () => {

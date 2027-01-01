@@ -71,6 +71,19 @@ export const 主页对手已定: Story = scene("playoffs", paired);
 export const 主页过点没开: Story = scene("playoffs", { alter: overdue });
 export const 对阵图过点没开: Story = scene("playoffs", { tab: "bracket", alter: overdue });
 export const 观战过点没开: Story = scene("major", { tab: "watch", alter: overdue });
+export const 导播场外看比分: Story = scene("playoffs", { tab: "watch", role: "director" });
+export const 场外看混战: Story = scene("placed", { tab: "watch", role: "manager" });
+export const 导播场外等开赛: Story = scene("playoffs", {
+  tab: "watch",
+  role: "director",
+  alter: (shown) => ({
+    ...shown,
+    view: {
+      ...shown.view,
+      matches: shown.view.matches.filter((match) => match.status === "waiting").slice(0, 1),
+    },
+  }),
+});
 export const 主页小组赛选手: Story = scene("groups", { role: "player" });
 export const 主页淘汰赛: Story = scene("playoffs");
 export const 主页轮到选手: Story = scene("playoffs", { role: "player" });

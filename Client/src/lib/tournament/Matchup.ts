@@ -73,6 +73,36 @@ export interface Matchup {
   awarded: boolean;
 }
 
+/** 详情与场外预览共用的出场名单，替补按本场安排写入，保留原选手。 */
+export function matchDetailLines(
+  match: CEETournamentMatchEntry | undefined,
+  shown: Matchup,
+  entrants: TournamentEntrants
+) {
+  const subs = match?.substitutions ?? [];
+  const entries = match
+    ? matchEntrants(match, entrants)
+    : shown.rows.flatMap(({ entrantId }) => (entrantId && entrants.get(entrantId)) || []);
+  return new Map(
+    entries.map(({ id, members }) => {
+      const sideSubs = subs.filter((sub) => sub.entrantId === id);
+      if (!sideSubs.length) return [id, { text: members.join("、") }] as const;
+      if (!members.length) {
+        const text = sideSubs.map((sub) => `${sub.label} 替补出场`).join("、");
+        return [id, { text, tag: "替补" }] as const;
+      }
+      const byOriginal = new Map(sideSubs.map((sub) => [sub.originalLabel, sub]));
+      const text = members
+        .map((name) => {
+          const sub = byOriginal.get(name);
+          return sub ? `${sub.label}（代 ${sub.originalLabel}）` : name;
+        })
+        .join("、");
+      return [id, { text, tag: "有替补" }] as const;
+    })
+  );
+}
+
 /** 还没有比分与结果的一方。 */
 const BLANK = {
   score: null,

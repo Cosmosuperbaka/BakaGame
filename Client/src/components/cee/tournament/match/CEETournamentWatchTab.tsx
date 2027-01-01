@@ -1,20 +1,25 @@
 import { useEffect } from "react";
-import { LogIn, Swords, Tv } from "lucide-react";
+import { LogIn, Tv } from "lucide-react";
 import type { CEETournamentMatchEntry } from "@bakagame/shared";
 import { Button } from "@/components/ui/Button";
 import { usePageNavigate } from "@/hooks/UsePageTransition";
 import { useTabSearchParams } from "@/hooks/UseTabSearchParams";
 import { useTabShown } from "@/hooks/UseTabShown";
-import { tournamentMatchPath } from "@/lib/tournament/Labels";
+import { TOURNAMENT_MATCH_STATUS_TEXT, tournamentMatchPath } from "@/lib/tournament/Labels";
 import { locateMatch } from "@/lib/tournament/Locate";
+import { awardText, matchDetailLines, matchup } from "@/lib/tournament/Matchup";
 import { ownMatches } from "@/lib/tournament/OwnMatches";
 import { spotlightMatches } from "@/lib/tournament/Spotlight";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentBroadcast } from "./CEETournamentBroadcast";
 import { CEETournamentMatchChat } from "./CEETournamentMatchChat";
+import { CEETournamentLiveDot } from "../CEETournamentMatchCard";
+import { CEETournamentMatchName } from "../CEETournamentMatchName";
 import { useCEETournamentScope } from "../CEETournamentScope";
 import { CEETournamentEmpty } from "../CEETournamentShell";
+import { CEETournamentSpan } from "../CEETournamentSpan";
 import { CEETournamentSync } from "../CEETournamentSync";
+import { CEETournamentMatchScore } from "../matchDialog/CEETournamentMatchScore";
 import { CEETournamentWatchStrip } from "./CEETournamentWatchStrip";
 import { useCEETournamentMatch } from "../UseCEETournamentSync";
 
@@ -42,22 +47,68 @@ function Broadcast({ match: { id, title: fallback, nodeId } }: { match: CEETourn
   );
 }
 
-/** 自己要上场、执裁或转播的那一场从这里进去：进去才算到场，在这里看不算。 */
-function EntryCard({ matchId, playing }: { matchId: string; playing: boolean }) {
-  const { view } = useCEETournamentScope();
+/** 只看赛事页已推来的公开比分。订阅正式对局会把选手或工作人员算作到场。 */
+function EntryCard({ match, playing }: { match: CEETournamentMatchEntry; playing: boolean }) {
+  const { view, entrants, now, openMatch } = useCEETournamentScope();
   const navigate = usePageNavigate();
+  const target = { nodeId: match.nodeId, matchId: match.id };
+  const found = locateMatch(view, target);
+  const shown = matchup(match, entrants, now, found?.node?.up);
+  const live = match.status === "live";
+  const finished = match.result !== null;
+  const delayed = match.status === "waiting" && now > match.startAt;
   return (
-    <CEETournamentEmpty
-      icon={Swords}
-      action={
-        <Button size="lg" onClick={() => void navigate(tournamentMatchPath(view.id, matchId))}>
-          <LogIn aria-hidden="true" />
-          进场
-        </Button>
-      }
-    >
-      {playing ? "这一场你要上场，进去才算到场。" : "这一场你能执裁或转播，进去才算到场。"}
-    </CEETournamentEmpty>
+    <section aria-label="场外赛况" className="rounded-md border bg-panel">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-3">
+        <CEETournamentMatchName name={found?.name ?? { tag: null, title: match.title }} />
+        <span className="flex items-center gap-1.5 text-sm tabular-nums">
+          {live ? <CEETournamentLiveDot /> : null}
+          {live && match.live ? shown.caption : TOURNAMENT_MATCH_STATUS_TEXT[match.status]}
+        </span>
+      </header>
+      <div className="space-y-3 px-4 py-4">
+        <CEETournamentMatchScore
+          matchup={shown}
+          lines={matchDetailLines(match, shown, entrants)}
+          games={match.result?.games ?? []}
+        />
+        {match.result?.reason === "awarded" ? (
+          <p className="text-sm">{awardText(shown, match.result.note)}</p>
+        ) : null}
+        <p className="text-center text-sm text-muted-foreground tabular-nums">
+          {delayed ? (
+            shown.caption
+          ) : (
+            <CEETournamentSpan startAt={match.startAt} endAt={match.endAt} />
+          )}
+        </p>
+      </div>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
+        <p className="text-sm text-muted-foreground">
+          {finished
+            ? "本场已结束，可查看完整赛果。"
+            : playing
+              ? "这一场你要上场，进去才算到场。"
+              : "这里仅看公开赛况，不计入到场。"}
+        </p>
+        <div className="flex gap-2 max-sm:w-full">
+          <Button
+            variant="outline"
+            className="max-sm:flex-1"
+            onClick={(event) => openMatch(target, event)}
+          >
+            对局详情
+          </Button>
+          <Button
+            className="max-sm:flex-1"
+            onClick={() => void navigate(tournamentMatchPath(view.id, match.id))}
+          >
+            <LogIn aria-hidden="true" />
+            {finished ? "打开对局页" : "进场"}
+          </Button>
+        </div>
+      </footer>
+    </section>
   );
 }
 
@@ -89,8 +140,8 @@ export function CEETournamentWatchTab() {
           onSelect={(match) => setParams({ match }, { replace: true })}
         />
       ) : null}
-      {duty ? (
-        <EntryCard matchId={selected.id} playing={duty.playing} />
+      {self?.enter.includes(selected.id) ? (
+        <EntryCard match={selected} playing={duty?.playing ?? false} />
       ) : (
         <Broadcast key={selected.id} match={selected} />
       )}
