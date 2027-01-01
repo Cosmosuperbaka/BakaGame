@@ -28,6 +28,7 @@ export interface SubjectRow {
   name: string;
   name_cn: string;
   date: string;
+  tags?: string;
   raw_tags: string;
   meta_tags: string;
   score: number;

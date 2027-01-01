@@ -401,7 +401,7 @@ async function visitCharacter(
   return added;
 }
 
-/** 库里已有的作品补上新加的角色与（动画的）关联音乐：只增不删，与更新器核对关联同一套。 */
+/** 库里已有的作品补新角色、核对身份，动画还补关联音乐。 */
 async function syncRelations(
   context: FetchContext,
   db: Database,
@@ -573,7 +573,7 @@ async function importSubject(
   const subject = await getJson<ApiSubject>(`/v0/subjects/${subjectId}`);
   const type = Number(subject?.type ?? 0);
   // 合规：匿名拿到的条目 nsfw 恒为 false，这里再挡一道，防止上游行为变化。
-  if (!subject || subject.nsfw || !hasRelationMaterial(lists, type)) {
+  if (!subject || subject.nsfw || subject.locked || !hasRelationMaterial(lists, type)) {
     checks.pruned(subjectId);
     return null;
   }

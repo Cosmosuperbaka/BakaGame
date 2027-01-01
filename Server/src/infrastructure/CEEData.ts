@@ -22,7 +22,11 @@ export interface CEERawAppearance {
   rating: number;
   ratingCount: number;
   heat: number;
+  /** 数字形式的标签在对象枚举中会被提前，另存接口给出的顺序用于平票。 */
+  tagOrder?: string[];
   rawTags: Record<string, number>;
+  locked?: boolean;
+  nsfw?: boolean;
   metaTags: string[];
 }
 
@@ -32,6 +36,8 @@ export interface CEERawCharacter extends CEECharacterSummary {
   popularity: number;
   summary: string;
   appearances: CEERawAppearance[];
+  /** 关系接口确认的主配角作品类别。详情缺失、未上映时也不应改选别的类别。 */
+  principalTypes?: number[];
   characterTags: string[];
   voiceActors: string[];
   extraTagsBySubject: Record<number, CEEExtraTagSection[]>;

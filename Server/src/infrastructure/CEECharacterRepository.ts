@@ -24,6 +24,7 @@ import { CEEQuestionPicker } from "./cee/CEEQuestionPicker";
 import { CEERawCharacterReader } from "./cee/CEERawCharacterReader";
 import { CEETagStore, type TagSnapshot } from "./cee/CEETagStore";
 import { positiveId, type CEEContext } from "./cee/Rows";
+import { ceeSubjects } from "./cee/CEESubjectAccess";
 
 /**
  * 生产环境由数据线程独占：SQLite 同步查询不会占用游戏主循环。
@@ -209,7 +210,9 @@ export class CEECharacterRepository implements CEEDataProvider {
     const available = new Set<number>();
     if (ids.length) {
       const rows = this.db
-        .query(`SELECT id FROM subjects WHERE nsfw=0 AND id IN (${ids.map(() => "?").join(",")})`)
+        .query(
+          `SELECT id FROM ${ceeSubjects(this.db)} WHERE id IN (${ids.map(() => "?").join(",")})`
+        )
         .all(...ids) as { id: number }[];
       for (const row of rows) available.add(row.id);
     }
@@ -245,7 +248,9 @@ export class CEECharacterRepository implements CEEDataProvider {
     await this.ready;
     if (!positiveId(id)) return undefined;
     const row = this.db
-      .query<{ image: string | null }, [number]>("SELECT image FROM subjects WHERE id=? AND nsfw=0")
+      .query<{ image: string | null }, [number]>(
+        `SELECT image FROM ${ceeSubjects(this.db)} WHERE id=?`
+      )
       .get(id);
     if (!row) return undefined;
     return this.enrichment.imageUrl(row.image) ?? this.enrichment.resolveSubjectImage(id, size);

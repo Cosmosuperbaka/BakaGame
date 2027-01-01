@@ -18,6 +18,7 @@ export interface ApiSubject {
   infobox?: ApiInfobox;
   summary?: string;
   nsfw?: boolean;
+  locked?: boolean;
   tags?: Array<{ name?: string; count?: number }>;
   meta_tags?: string[];
   images?: { large?: string };
@@ -43,6 +44,7 @@ export interface ApiCharacter {
 export interface ApiCharacterSubject {
   id?: number;
   type?: number;
+  staff?: string;
 }
 
 /** 作品的关联条目（`/v0/subjects/{id}/subjects`）。 */
@@ -113,6 +115,11 @@ export interface SubjectColumns {
 
 export const subjectColumnsFromApi = (subject: ApiSubject): SubjectColumns => {
   const tags = Array.isArray(subject.tags) ? subject.tags : [];
+  const votes = new Map<string, number>();
+  for (const { name, count } of tags) {
+    if (!name) continue;
+    votes.set(name, (votes.get(name) ?? 0) + Number(count ?? 0));
+  }
   const rating = subject.rating ?? {};
   return {
     name: String(subject.name ?? ""),
@@ -120,10 +127,8 @@ export const subjectColumnsFromApi = (subject: ApiSubject): SubjectColumns => {
     infobox: infoboxToWikitext(subject.infobox),
     summary: String(subject.summary ?? ""),
     date: String(subject.date ?? ""),
-    tagNames: tags.map((tag) => String(tag.name ?? "")).filter(Boolean),
-    rawTags: Object.fromEntries(
-      tags.filter((tag) => tag.name).map((tag) => [String(tag.name), Number(tag.count ?? 0)])
-    ),
+    tagNames: [...votes.keys()],
+    rawTags: Object.fromEntries(votes),
     metaTags: subject.meta_tags ?? [],
     score: Number(rating.score ?? 0),
     ratingCount: Number(rating.total ?? 0),

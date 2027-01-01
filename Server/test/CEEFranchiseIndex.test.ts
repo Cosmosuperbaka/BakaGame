@@ -18,9 +18,9 @@ const HOUR = 60 * 60_000;
 function fill(db: Database): void {
   db.exec(`
     CREATE TABLE subjects (id INTEGER PRIMARY KEY, type INTEGER, name TEXT, name_cn TEXT,
-      aliases TEXT, raw_tags TEXT, meta_tags TEXT, heat INTEGER);
+      aliases TEXT, raw_tags TEXT, meta_tags TEXT, heat INTEGER, nsfw INTEGER DEFAULT 0);
     CREATE TABLE character_subject_relations (character_id INTEGER, subject_id INTEGER, relation_type INTEGER);
-    INSERT INTO subjects VALUES
+    INSERT INTO subjects(id,type,name,name_cn,aliases,raw_tags,meta_tags,heat) VALUES
       (1, 2, 'けいおん!', '轻音少女', '[]', '{"轻音":90}', '["TV"]', 900),
       (2, 2, 'けいおん!!', '轻音少女 第二季', '["K-ON!!"]', '{"轻音":80}', '["TV"]', 800),
       (3, 2, 'CLANNAD', '', '[]', '{"key":50}', '["TV"]', 700),

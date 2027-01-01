@@ -4,6 +4,7 @@ import type { CEECharacterSummary, CEESubjectSummary } from "../../shared/CEE";
 import type { BangumiSearchIndex } from "../BangumiSearchIndex";
 import type { CEEEnrichment } from "../CEEEnrichment";
 import { ftsPhrase } from "../db/FtsQuery";
+import { ceeSubjects } from "./CEESubjectAccess";
 import {
   boundedLimit,
   like,
@@ -160,7 +161,7 @@ export class CEESearch {
       if (!result.ids.length) return [];
       const placeholders = result.ids.map(() => "?").join(",");
       const rows = this.db
-        .query(`SELECT * FROM subjects WHERE id IN (${placeholders})`)
+        .query(`SELECT * FROM ${ceeSubjects(this.db)} WHERE id IN (${placeholders})`)
         .all(...result.ids) as SubjectRow[];
       const byId = new Map(rows.map((row) => [row.id, row]));
       return result.ids.flatMap((id) => {
@@ -171,7 +172,7 @@ export class CEESearch {
     const pattern = like(query);
     const rows = this.db
       .query(
-        `SELECT * FROM subjects WHERE nsfw=0 AND type IN (${selected.map(() => "?").join(",")})
+        `SELECT * FROM ${ceeSubjects(this.db)} WHERE type IN (${selected.map(() => "?").join(",")})
       AND (name LIKE ? ESCAPE '\\' OR name_cn LIKE ? ESCAPE '\\' OR id=?)
       ORDER BY CASE WHEN name=? OR name_cn=? THEN 0 ELSE 1 END,heat DESC,id LIMIT ?`
       )
@@ -191,7 +192,7 @@ export class CEESearch {
     const ids = [...new Set(subjectIds.filter(positiveId))].slice(0, 500);
     if (!ids.length) return [];
     const rows = this.db
-      .query(`SELECT * FROM subjects WHERE nsfw=0 AND id IN (${ids.map(() => "?").join(",")})`)
+      .query(`SELECT * FROM ${ceeSubjects(this.db)} WHERE id IN (${ids.map(() => "?").join(",")})`)
       .all(...ids) as SubjectRow[];
     const byId = new Map(rows.map((row) => [row.id, row]));
     return ids.flatMap((id) => {
@@ -205,7 +206,7 @@ export class CEESearch {
     const rows = this.db
       .query(
         `SELECT c.* FROM character_subject_relations r JOIN characters c ON c.id=r.character_id
-      JOIN subjects s ON s.id=r.subject_id WHERE r.subject_id=? AND r.relation_type IN (1,2) AND s.nsfw=0
+      JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id WHERE r.subject_id=? AND r.relation_type IN (1,2)
       ORDER BY r.relation_order,c.id LIMIT ?`
       )
       .all(subjectId, boundedLimit(limit, 100)) as CharacterRow[];

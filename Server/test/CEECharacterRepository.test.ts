@@ -7,7 +7,12 @@ import { createCEECharacterFixture } from "./CEECharacterFixtures";
 import type { CEEDataOptions } from "../src/infrastructure/CEEData";
 import { BangumiSearchIndex } from "../src/infrastructure/BangumiSearchIndex";
 import { EnrichmentStore } from "../src/infrastructure/EnrichmentStore";
-import { selectCEEExtraTags } from "../src/infrastructure/CEECharacterDerivation";
+import {
+  deriveCEECharacter,
+  selectCEEExtraTags,
+} from "../src/infrastructure/CEECharacterDerivation";
+import { recordSubjectAccess } from "../src/infrastructure/cee/CEESubjectAccess";
+import { subjectColumnsFromApi } from "../src/infrastructure/BangumiApiTypes";
 import { requestUrlText } from "./RequestFixtures";
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -39,6 +44,58 @@ afterEach(async () => {
 });
 
 describe("CEE 本地角色资料", () => {
+  test("锁定后从公开查询、抽题与反馈移除，保留分类优先级，恢复后原连接也能读到", async () => {
+    const { repository, dbPath } = create({ readonly: true });
+    using db = new Database(dbPath);
+    expect((await repository.getSubjects([10]))[0]?.id).toBe(10);
+    recordSubjectAccess(db, 10, "locked");
+    expect(await repository.getSubjects([10])).toEqual([]);
+    expect(await repository.getSubjectCharacters(10)).toEqual([]);
+    expect(await repository.resolveSubjectImage(10)).toBeUndefined();
+    expect((await repository.searchSubjects("10")).map((item) => item.id)).not.toContain(10);
+    expect((await repository.getCharacter(2, settings())).appearances).toEqual([]);
+    expect((await repository.getCharacter(1, settings())).subjectTags).toEqual([]);
+    const onlyLocked = { ...settings(), startYear: 2000, endYear: 2000, addedSubjects: [10] };
+    await expect(repository.chooseRandomCharacter(onlyLocked, () => 0)).rejects.toBeDefined();
+    recordSubjectAccess(db, 10, null);
+    expect((await repository.getCharacter(2, settings())).appearances[0]?.id).toBe(10);
+  });
+
+  test("同票按接口顺序，重复票累加，锁定或闲角不产生作品词，没有主配角也没有声优", async () => {
+    const { repository } = create();
+    const raw = await repository.getRawCharacter(1);
+    const columns = subjectColumnsFromApi({
+      tags: [
+        { name: "中文", count: 1 },
+        { name: "86", count: 3 },
+        { name: "中文", count: 2 },
+      ],
+    });
+    const item = { ...raw.appearances[0]!, rawTags: columns.rawTags, tagOrder: columns.tagNames };
+    const character = { ...raw, appearances: [item] };
+    expect(deriveCEECharacter(character, settings(), now).subjectTags).toEqual(["中文", "86"]);
+    const locked = deriveCEECharacter(
+      { ...raw, appearances: [{ ...item, locked: true }] },
+      settings(),
+      now
+    );
+    expect(locked.subjectTags).toEqual([]);
+    expect(locked.voiceActors).toEqual(["声優甲"]);
+    const guest = deriveCEECharacter(
+      { ...raw, id: 17529, appearances: [{ ...item, relationType: 4 }] },
+      settings(),
+      now
+    );
+    expect(guest.subjectTags).toEqual([]);
+    expect(guest.voiceActors).toEqual([]);
+    expect(guest.metaTags).toEqual([]);
+    const unavailable = deriveCEECharacter(
+      { ...raw, appearances: [], principalTypes: [2] },
+      settings(),
+      now
+    );
+    expect(unavailable.voiceActors).toEqual(["声優甲"]);
+  });
   test("整表重建标签：替换旧内容，失败时整体回滚", async () => {
     const { repository, dbPath } = create();
     const read = () => {

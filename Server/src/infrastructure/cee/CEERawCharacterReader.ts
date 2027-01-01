@@ -3,6 +3,7 @@ import { AppError } from "../../domain/Errors";
 import type { CEECharacterView, CEEExtraTagSection, CEESettings } from "../../shared/CEE";
 import type { CEEEnrichment } from "../CEEEnrichment";
 import { deriveCEECharacter } from "../CEECharacterDerivation";
+import { ceeSubjects, unavailablePrincipalTypes } from "./CEESubjectAccess";
 import type { CEERawAppearance, CEERawCharacter } from "../CEEData";
 import {
   positiveId,
@@ -31,8 +32,8 @@ export class CEERawCharacterReader {
     const supplement = this.enrichment.readCharacter(id);
     const appearances = this.db
       .query(
-        `SELECT s.*,r.relation_type FROM character_subject_relations r JOIN subjects s ON s.id=r.subject_id
-      WHERE r.character_id=? AND r.relation_type IN (1,2) AND s.nsfw=0 ORDER BY r.subject_id LIMIT 2001`
+        `SELECT s.*,r.relation_type FROM character_subject_relations r JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id
+      WHERE r.character_id=? AND r.relation_type IN (1,2) ORDER BY r.subject_id LIMIT 2001`
       )
       .all(id) as SubjectRow[];
     if (appearances.length > 2000)
@@ -69,6 +70,7 @@ export class CEERawCharacterReader {
         supplement.gender ?? (row.gender === "male" || row.gender === "female" ? row.gender : "?"),
       popularity: supplement.popularity ?? row.collects + row.comments,
       summary: supplement.summary ?? row.summary,
+      principalTypes: unavailablePrincipalTypes(this.db, id),
       appearances: appearances.map((item): CEERawAppearance => ({
         id: item.id,
         type: item.type,
@@ -79,6 +81,7 @@ export class CEERawCharacterReader {
         rating: item.score,
         ratingCount: item.rating_count,
         heat: item.heat,
+        tagOrder: item.tags ? (JSON.parse(item.tags) as string[]) : undefined,
         rawTags: JSON.parse(item.raw_tags) as Record<string, number>,
         metaTags: JSON.parse(item.meta_tags) as string[],
       })),

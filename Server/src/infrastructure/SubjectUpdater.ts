@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { isAppError } from "../domain/Errors";
 import type { BangumiSearchIndex } from "./BangumiSearchIndex";
 import { BangumiUpstream } from "./BangumiUpstream";
+import { recordSubjectAccess } from "./cee/CEESubjectAccess";
 
 /**
  * 作品在线更新器：让数据集自己保持新鲜，不再依赖「下次构建」。
@@ -367,14 +368,17 @@ export class SubjectUpdater {
       // 上游已无此条目（删除或合并）：不是瞬时故障，按长周期再问，不走小时级退避。
       if (!subject) {
         this.report.count("gone");
+        recordSubjectAccess(this.db, subjectId, "missing");
         this.planner.markFailed(subjectId, tier, 0, now + LONG_RETRY_MS);
         return false;
       }
       // nsfw 守卫：数据集构建期就剔除了 nsfw 条目，上游一旦把某条翻成 nsfw，
       // 这里绝不把它写进来 —— 只记状态、长期不再尝试。
-      if (subject.nsfw) {
-        this.report.count("nsfw");
-        this.planner.markFailed(subjectId, tier, 0, now + LONG_RETRY_MS);
+      if (subject.id !== undefined && subject.id !== subjectId) throw new Error("作品编号不匹配");
+      if (subject.nsfw || subject.locked) {
+        if (subject.nsfw) this.report.count("nsfw");
+        recordSubjectAccess(this.db, subjectId, subject.nsfw ? "nsfw" : "locked");
+        this.planner.markFailed(subjectId, tier, 0, now + (subject.nsfw ? LONG_RETRY_MS : DAY_MS));
         return false;
       }
       const syncType = this.relationSyncType(subjectId, subject, now);
@@ -382,6 +386,8 @@ export class SubjectUpdater {
         syncType === null ? undefined : await this.fetchRelations(subjectId, syncType);
       this.db.transaction(() => {
         const exists = this.applySubject(subjectId, subject, now);
+        if (exists && subject.name && subject.locked === false && subject.nsfw === false)
+          recordSubjectAccess(this.db, subjectId, null);
         if (exists && relations) this.applyRelations(subjectId, relations, now);
       })();
       ok = true;
@@ -449,7 +455,7 @@ export class SubjectUpdater {
     return { lists, details };
   }
 
-  /** 补上入库之后上游新加的角色与主题曲（只增不删），新角色排进角色索引。 */
+  /** 补新角色与主题曲、纠正明确的角色关系变更，新角色排进角色索引。 */
   private applyRelations(
     subjectId: number,
     relations: { lists: RelationLists; details: RelationDetails },
@@ -491,9 +497,9 @@ export class SubjectUpdater {
           string,
           string,
           string,
-          string,
-          string,
-          string,
+          string | null,
+          string | null,
+          string | null,
           number,
           number,
           number,
@@ -502,7 +508,7 @@ export class SubjectUpdater {
           number,
         ]
       >(
-        "UPDATE subjects SET name=?, name_cn=?, infobox=?, summary=?, date=?, tags=?, raw_tags=?, meta_tags=?," +
+        "UPDATE subjects SET name=?, name_cn=?, infobox=?, summary=?, date=?, tags=COALESCE(?,tags), raw_tags=COALESCE(?,raw_tags), meta_tags=COALESCE(?,meta_tags)," +
           " score=?, rating_count=?, heat=?, rank=?, image=? WHERE id=?"
       )
       .run(
@@ -511,9 +517,9 @@ export class SubjectUpdater {
         columns.infobox,
         columns.summary,
         columns.date,
-        JSON.stringify(columns.tagNames),
-        JSON.stringify(columns.rawTags),
-        JSON.stringify(columns.metaTags),
+        Array.isArray(subject.tags) ? JSON.stringify(columns.tagNames) : null,
+        Array.isArray(subject.tags) ? JSON.stringify(columns.rawTags) : null,
+        Array.isArray(subject.meta_tags) ? JSON.stringify(columns.metaTags) : null,
         columns.score,
         columns.ratingCount,
         columns.heat || Number(current?.heat ?? 0),

@@ -15,21 +15,23 @@ import {
  * 发现给新作品整部入库；更新器给近期作品补上入库之后上游新加的角色与主题曲（当季番往往先建条目、
  * 开播前后才陆续补角色与 OP/ED）。两处各写一套的话，关系码、角色归一与曲目口径迟早分叉。
  *
- * 写库只增不删：上游删掉的关联留在库里，构建期的 infobox 合成曲目行也不能被接口结果覆盖。
+ * 明确的角色身份变更要纠正。单侧列表缺项不表示删除，音乐只增不删，保留合成曲目。
  */
 
 /** 按路径取上游 JSON：404 返回 null，其余失败抛出（不能把限流当成「没有角色」）。 */
 export type FetchJson = <T>(path: string) => Promise<T | null>;
 
 /** 角色关联：接口只给中文关系名，`type` 是角色类型（人物 / 机体 / 组织…），不能当关系码。 */
-const CHARACTER_RELATIONS: Record<string, number> = {
-  主角: 1,
-  配角: 2,
-  客串: 3,
-  闲角: 4,
-  旁白: 5,
-  声库: 6,
-};
+const CHARACTER_RELATIONS = new Map<string, number>([
+  ["主角", 1],
+  ["配角", 2],
+  ["客串", 3],
+  ["闲角", 4],
+  ["旁白", 5],
+  ["声库", 6],
+]);
+export const characterRelationType = (relation: string | undefined): number =>
+  CHARACTER_RELATIONS.get(relation ?? "") ?? 0;
 /** 音乐关联：与 dump 的关系码同义，运行时据此区分片头、片尾与插曲。 */
 const MUSIC_RELATIONS: Record<string, number> = {
   原声集: 3001,
@@ -174,7 +176,7 @@ export async function fetchRelationDetails(
   return { characterDetails, musicDetails };
 }
 
-/** 写库（须在调用方的事务内）：补角色、角色关联与音乐关联，已有的一律不动。 */
+/** 写库（须在调用方的事务内）：补角色、核对角色身份并补音乐关联。 */
 export function writeRelations(
   db: Database,
   subjectId: number,
@@ -219,13 +221,13 @@ function writeCharacters(
       continue;
     }
     characterLinks += db
-      .query("INSERT OR IGNORE INTO character_subject_relations VALUES (?,?,?,?)")
-      .run(
-        characterId,
-        subjectId,
-        CHARACTER_RELATIONS[String(row.relation ?? "")] ?? 0,
-        order
-      ).changes;
+      .query(
+        `INSERT INTO character_subject_relations VALUES (?,?,?,?)
+        ON CONFLICT(character_id,subject_id) DO UPDATE SET
+          relation_type=excluded.relation_type, relation_order=excluded.relation_order
+        WHERE excluded.relation_type<>0 AND (relation_type<>excluded.relation_type OR relation_order<>excluded.relation_order)`
+      )
+      .run(characterId, subjectId, characterRelationType(row.relation), order).changes;
   }
   return { insertedCharacterIds, characterLinks };
 }

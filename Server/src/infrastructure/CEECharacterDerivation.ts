@@ -4,7 +4,7 @@ import type {
   CEEExtraTagSection,
   CEESettings,
 } from "../shared/CEE";
-import type { CEERawCharacter } from "./CEEData";
+import type { CEERawAppearance, CEERawCharacter } from "./CEEData";
 import extraSubjectIds from "../shared/CEEExtraSubjects.json";
 
 const SOURCE_NAMES = new Map([
@@ -46,24 +46,18 @@ export function resolveCEESubjectTypes(tags: string[]): number[] {
   return [2];
 }
 
-export function deriveCEECharacter(
-  raw: CEERawCharacter,
-  settings: CEESettings,
-  now: number
-): CEECharacterView {
-  const types = resolveCEESubjectTypes(settings.metaTags);
-  const preferred = raw.appearances.filter((item) => types.includes(item.type));
-  const selected = (preferred.length ? preferred : raw.appearances).filter((item) => {
-    const year = Number(item.date.slice(0, 4));
-    const date = Date.parse(item.date);
-    return Number.isInteger(year) && year > 0 && Number.isFinite(date) && date <= now;
-  });
+function commonSubjectTags(selected: CEERawAppearance[], limit: number): string[] {
   // 标签池固定走原版「常见标签」口径：作品标签按票数累积，来源标签归并后并入同一池。
   const sources = new Map<string, number>();
   const rawTags = new Map<string, number>();
   for (const appearance of selected) {
     const factor = appearance.relationType === 1 ? 3 : 1;
-    for (const [tag, votes] of Object.entries(appearance.rawTags)) {
+    const order = appearance.tagOrder?.length
+      ? new Set([...appearance.tagOrder, ...Object.keys(appearance.rawTags)])
+      : Object.keys(appearance.rawTags);
+    for (const tag of order) {
+      if (!Object.hasOwn(appearance.rawTags, tag)) continue;
+      const votes = appearance.rawTags[tag]!;
       if (SOURCES.has(tag)) add(sources, tag, votes * factor);
       else if (SOURCE_NAMES.has(tag)) add(sources, SOURCE_NAMES.get(tag)!, votes * factor);
       else add(rawTags, tag, votes * factor);
@@ -75,12 +69,33 @@ export function deriveCEECharacter(
   const threshold = (entries[0]?.[1] ?? 0) * 0.1;
   const cutoff = entries.findIndex(([, weight]) => weight < threshold);
   // 保留原版的截断语义：无低于阈值项时，仅保留设置要求的数量。
-  const subjectTags = entries
-    .slice(0, Math.max(cutoff, settings.subjectTagNum))
-    .map(([tag]) => tag);
-  const metaTags = new Set<string>();
-  const voiceActors = EXPANDED_CHARACTERS.has(raw.id) ? ["展开"] : raw.voiceActors;
-  for (const voiceActor of voiceActors) metaTags.add(voiceActor);
+  return entries.slice(0, Math.max(cutoff, limit)).map(([tag]) => tag);
+}
+
+export function deriveCEECharacter(
+  raw: CEERawCharacter,
+  settings: CEESettings,
+  now: number
+): CEECharacterView {
+  const types = resolveCEESubjectTypes(settings.metaTags);
+  const principal = raw.appearances.filter(
+    (item) => item.relationType === 1 || item.relationType === 2
+  );
+  const preferred = principal.filter((item) => types.includes(item.type));
+  const hasPreferred =
+    preferred.length > 0 || raw.principalTypes?.some((type) => types.includes(type));
+  const selected = (hasPreferred ? preferred : principal).filter((item) => {
+    if (item.locked || item.nsfw) return false;
+    const year = Number(item.date.slice(0, 4));
+    const date = Date.parse(item.date);
+    return Number.isInteger(year) && year > 0 && Number.isFinite(date) && date <= now;
+  });
+  const hasPrincipal = principal.length > 0 || Boolean(raw.principalTypes?.length);
+  const voiceActors = !hasPrincipal
+    ? []
+    : EXPANDED_CHARACTERS.has(raw.id)
+      ? ["展开"]
+      : [...new Set(raw.voiceActors)];
   const appearances = selected
     .map((item) => ({
       id: item.id,
@@ -93,7 +108,8 @@ export function deriveCEECharacter(
     .sort((a, b) => b.ratingCount - a.ratingCount);
   const comparisonAppearances = appearances.map(({ id, name, nameCn }) => ({ id, name, nameCn }));
   const comparisonIds = new Set(comparisonAppearances.map((item) => item.id));
-  for (const item of raw.appearances) {
+  for (const item of principal) {
+    if (item.locked || item.nsfw) continue;
     if (!EXTRA_SUBJECTS.has(item.id) || comparisonIds.has(item.id)) continue;
     comparisonAppearances.push({ id: item.id, name: item.name, nameCn: item.nameCn });
     comparisonIds.add(item.id);
@@ -110,10 +126,10 @@ export function deriveCEECharacter(
     highestRating: appearances.length ? Math.max(...appearances.map((item) => item.rating)) : -1,
     earliestAppearance: appearances.length ? Math.min(...appearances.map((item) => item.year)) : -1,
     latestAppearance: appearances.length ? Math.max(...appearances.map((item) => item.year)) : -1,
-    subjectTags,
+    subjectTags: commonSubjectTags(selected, settings.subjectTagNum),
     characterTags: [...raw.characterTags],
-    voiceActors: [...voiceActors],
-    metaTags: [...metaTags],
+    voiceActors,
+    metaTags: [...voiceActors],
     comparisonAppearances,
     extraTags: selectCEEExtraTags(comparisonAppearances, raw.extraTagsBySubject),
   };

@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SubjectUpdater } from "../src/infrastructure/SubjectUpdater";
+import { ceeSubjects } from "../src/infrastructure/cee/CEESubjectAccess";
 import { EnrichmentStore } from "../src/infrastructure/EnrichmentStore";
 import { DEFAULT_REFRESH_TIERS } from "../src/infrastructure/updater/RefreshPlanner";
 import type {
@@ -775,6 +776,49 @@ const seedAiring = (db: Database) => {
   db.query("INSERT INTO characters VALUES (701, 1, '主角', '', '?', '[]', '', 0, 0)").run();
   db.query("INSERT INTO character_subject_relations VALUES (701, 61, 1, 0)").run();
 };
+
+test("明确改级纠正已有身份，缺行、未知身份和锁定详情不可抹掉旧关系与词表", async () => {
+  await withTemp(async (directory) => {
+    using db = withRelationTables(dataset(directory, [{ id: 61, heat: 99 }]));
+    seedAiring(db);
+    db.run(`UPDATE subjects SET raw_tags='{"旧词":7}' WHERE id=61`);
+    let rows: unknown[] = [{ id: 701, relation: "闲角" }];
+    let locked = false;
+    const { fetcher } = upstream((url) => ({
+      body: url.endsWith("/characters")
+        ? rows
+        : url.endsWith("/subjects")
+          ? []
+          : { id: 61, name: "作品", type: 2, date: "2026-10-04", locked, nsfw: false },
+    }));
+    const updater = new SubjectUpdater({
+      db,
+      base: API,
+      fetcher,
+      now: () => NOW_2026,
+      sleep: async () => {},
+    });
+    const relation = () =>
+      db.query("SELECT relation_type FROM character_subject_relations").values();
+    expect(await updater.refresh(61)).toBe(true);
+    expect(relation()).toEqual([[4]]);
+    rows = [{ id: 701, relation: "未知" }];
+    await updater.refresh(61);
+    rows = [];
+    await updater.refresh(61);
+    expect(relation()).toEqual([[4]]);
+    expect(db.query("SELECT raw_tags FROM subjects").values()).toEqual([['{"旧词":7}']]);
+    locked = true;
+    expect(await updater.refresh(61)).toBe(false);
+    expect(db.query(`SELECT id FROM ${ceeSubjects(db)}`).values()).toEqual([]);
+    expect(relation()).toEqual([[4]]);
+    rows = [{ id: 701, relation: "配角" }];
+    locked = false;
+    expect(await updater.refresh(61)).toBe(true);
+    expect(db.query(`SELECT id FROM ${ceeSubjects(db)}`).values()).toEqual([[61]]);
+    expect(relation()).toEqual([[2]]);
+  });
+});
 
 test("角色图片地址：核对关联时顺手记下，其余作品在每轮末尾成批补上，都不逐个角色去问", async () => {
   await withTemp(async (directory) => {

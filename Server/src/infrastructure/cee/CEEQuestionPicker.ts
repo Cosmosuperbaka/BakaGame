@@ -9,6 +9,7 @@ import type { CEEEnrichment } from "../CEEEnrichment";
 import { resolveCEESubjectTypes } from "../CEECharacterDerivation";
 import type { CEEContext } from "./Rows";
 import type { CEERawCharacterReader } from "./CEERawCharacterReader";
+import { ceeSubjects } from "./CEESubjectAccess";
 
 /** 铺开排位题库时每处理这么多角色让出一次事件循环。 */
 const RANKED_YIELD_EVERY = 50;
@@ -87,8 +88,8 @@ export class CEEQuestionPicker {
     if (!ids.length) return [];
     const rows = this.db
       .query<{ id: number }, [string]>(
-        `SELECT s.id FROM json_each(?) j JOIN subjects s ON s.id=j.value
-         WHERE s.nsfw=0 ORDER BY j.key`
+        `SELECT s.id FROM json_each(?) j JOIN ${ceeSubjects(this.db)} s ON s.id=j.value
+         ORDER BY j.key`
       )
       .all(JSON.stringify(ids));
     if (rows.length < ids.length) rejected.unavailable = true;
@@ -160,7 +161,7 @@ export class CEEQuestionPicker {
     const endDate = `${settings.useSubjectPerYear ? year + 1 : endYear + 1}-01-01`;
     const rows = this.db
       .query(
-        `SELECT s.id FROM subjects s WHERE s.nsfw=0 AND s.type IN (${types.map(() => "?").join(",")})
+        `SELECT s.id FROM ${ceeSubjects(this.db)} s WHERE s.type IN (${types.map(() => "?").join(",")})
       AND s.date>=? AND s.date<? AND s.date<=?
       ${tags.map(() => "AND EXISTS(SELECT 1 FROM json_each(s.meta_tags) WHERE value=?)").join(" ")}
       ORDER BY s.heat DESC,s.id LIMIT ?`

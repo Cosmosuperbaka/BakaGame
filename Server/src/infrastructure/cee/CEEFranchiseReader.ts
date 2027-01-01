@@ -5,6 +5,7 @@ import {
   type CEEFranchiseSubject,
 } from "../../domain/CEEFranchises";
 import type { SubjectRow } from "./Rows";
+import { ceeSubjects } from "./CEESubjectAccess";
 
 /** 每个角色属于哪个作品系列。编号用整型数组存，跨线程移交时不用复制。 */
 export interface CEEFranchiseTable {
@@ -34,7 +35,7 @@ type FranchiseSubjectRow = Pick<
 function* readSubjects(db: Database): Generator<CEEFranchiseSubject> {
   // 角色歌、原声集之类的音乐条目人人都有，不能说明系列。
   const query = db.query<FranchiseSubjectRow, [number, number]>(
-    `SELECT id, name, name_cn, aliases, raw_tags, meta_tags, heat FROM subjects
+    `SELECT id, name, name_cn, aliases, raw_tags, meta_tags, heat FROM ${ceeSubjects(db)}
      WHERE type <> 3 AND id > ? ORDER BY id LIMIT ?`
   );
   for (let rows = query.all(0, PAGE); rows.length > 0; rows = query.all(rows.at(-1)!.id, PAGE))
@@ -56,7 +57,7 @@ function* readRoles(db: Database): Generator<CEEFranchiseRole> {
     .get()!;
   const query = db.query<RoleRow, [number, number]>(
     `SELECT r.character_id, r.subject_id, r.relation_type
-     FROM character_subject_relations r JOIN subjects s ON s.id = r.subject_id
+     FROM character_subject_relations r JOIN ${ceeSubjects(db)} s ON s.id = r.subject_id
      WHERE s.type <> 3 AND r.character_id BETWEEN ? AND ?
      ORDER BY r.relation_type > ${SUPPORT_ROLE}`
   );
