@@ -70,6 +70,17 @@ import type { AdminRoomControl } from "../domain/AdminRoom";
 import { skipTestRooms, type RecordedGame } from "../domain/GameRecord";
 import type { TestRoomPolicy } from "../domain/TestRooms";
 
+function tagSource(env: AppEnv) {
+  if (env.bangumiDatasetWriter === false) return undefined;
+  if (env.bangumiCcbTreeUrl) return { treeUrl: env.bangumiCcbTreeUrl };
+  if (!env.bangumiTagDiffUrl) return undefined;
+  return {
+    diffUrl: env.bangumiTagDiffUrl,
+    fullUrl: env.bangumiTagFullUrl,
+    statePath: `${env.bangumiDbPath}.tagdiff.json`,
+  };
+}
+
 /** 生产资源的唯一装配入口；文档与隔离路由测试不调用它。 */
 export function createServer(
   options: Omit<AppDependencies, "games" | "disposeResources"> & {
@@ -111,13 +122,7 @@ export function createServer(
         ? { apiKey: env.meilisearchKey, host: env.meilisearchUrl }
         : undefined,
     },
-    tagDiff: env.bangumiTagDiffUrl
-      ? {
-          diffUrl: env.bangumiTagDiffUrl,
-          fullUrl: env.bangumiTagFullUrl,
-          statePath: `${env.bangumiDbPath}.tagdiff.json`,
-        }
-      : undefined,
+    tagDiff: tagSource(env),
     // 更新器只在显式开启（生产默认）、有上游地址、且本进程是数据集写者时装配：
     // E2E 与本地开发不该打线上 API；非写者片装了就会去写只读连接，必然报 SQLITE_READONLY。
     updater:

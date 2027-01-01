@@ -33,8 +33,10 @@ export interface EnvBangumi {
   bangumiUpdaterMinRate?: number;
   bangumiUpdaterMaxRate?: number;
   bangumiUpdaterPlayerScale?: number;
+  /** 原版 CCB 的 Git 树接口。配置后以同一棵树更新普通和游戏专属标签。 */
+  bangumiCcbTreeUrl?: string;
   /**
-   * CCB-TagsCI 的角色标签增量地址；**不给就不跑增量同步**（不配 = 不拉）。
+   * 未配置原版清单时使用的 CCB-TagsCI 角色标签增量地址。
    *
    * 上游并不保证这条产物长期存在（仓库 `outputs/` 下只稳定发布 `id_tags.js` /
    * `id_tags.json`，diff 产物会随 CI 调整消失），写死默认地址只会在每次启动后
@@ -95,6 +97,7 @@ export const readBangumiEnv = (deploymentEnvironment: string): EnvBangumi => ({
   ),
   // 不配就不跑：上游 diff 产物并不长期存在（仓库只稳定发布 id_tags.js / id_tags.json），
   // 写死默认地址只会让每次启动都报「连不上」。
+  bangumiCcbTreeUrl: Bun.env.BANGUMI_CCB_TREE_URL?.trim() || undefined,
   bangumiTagDiffUrl: Bun.env.BANGUMI_TAG_DIFF_URL?.trim() || undefined,
   bangumiTagFullUrl: Bun.env.BANGUMI_TAG_FULL_URL?.trim() || undefined,
   bangumiEnrichmentPath: resolveDefaultBangumiEnrichmentPath(),

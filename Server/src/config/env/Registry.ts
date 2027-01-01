@@ -419,6 +419,13 @@ export const ENV_ENTRIES: EnvEntry[] = [
     note: ["达到该在线人数即按上限跑；区间内线性插值（SubjectUpdater.currentRate）。"],
   },
   {
+    name: "BANGUMI_CCB_TREE_URL",
+    layer: "T2",
+    documented: true,
+    sample: "",
+    note: ["原版 CCB 的 Git 树 API 地址，用同一版本的角色与专属标签。配置后优先于增量源。"],
+  },
+  {
     name: "BANGUMI_TAG_DIFF_URL",
     layer: "T2",
     documented: true,

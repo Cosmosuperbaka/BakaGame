@@ -22,7 +22,7 @@ import { CEESearch } from "./cee/CEECharacterSearch";
 import { CEEIndexSync } from "./cee/CEEIndexSync";
 import { CEEQuestionPicker } from "./cee/CEEQuestionPicker";
 import { CEERawCharacterReader } from "./cee/CEERawCharacterReader";
-import { CEETagStore } from "./cee/CEETagStore";
+import { CEETagStore, type TagSnapshot } from "./cee/CEETagStore";
 import { positiveId, type CEEContext } from "./cee/Rows";
 
 /**
@@ -106,15 +106,29 @@ export class CEECharacterRepository implements CEEDataProvider {
   }
 
   /** 应用角色标签增量；细则见标签存取模块。 */
-  async applyTagChanges(replaced: Array<[number, string[]]>, removed: number[]): Promise<void> {
+  async applyTagChanges(
+    replaced: Array<[number, string[]]>,
+    removed: number[],
+    version?: string
+  ): Promise<void> {
     this.assertOpen();
-    this.tags.applyTagChanges(replaced, removed);
+    this.tags.applyTagChanges(replaced, removed, version);
   }
 
   /** 用全量产物整表重建角色标签。 */
-  async replaceAllTags(entries: Array<[number, string[]]>): Promise<void> {
+  async replaceAllTags(entries: Array<[number, string[]]>, version?: string): Promise<void> {
     this.assertOpen();
-    this.tags.replaceAllTags(entries);
+    this.tags.replaceAllTags(entries, version);
+  }
+
+  readTagVersion(subjectId: number): string | undefined {
+    this.assertOpen();
+    return this.tags.readTagVersion(subjectId);
+  }
+
+  applyTagSnapshot(snapshot: TagSnapshot) {
+    this.assertOpen();
+    return this.tags.applyTagSnapshot(snapshot);
   }
 
   /**

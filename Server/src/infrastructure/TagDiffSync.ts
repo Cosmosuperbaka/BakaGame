@@ -28,11 +28,13 @@ export interface TagDiffState {
 }
 
 /** 全量重建需要的仓库能力：整表替换，与增量的逐角色替换分开。 */
-export type TagSyncRepository = Pick<CEECharacterRepository, "applyTagChanges" | "replaceAllTags">;
+export type TagSyncRepository = Pick<CEECharacterRepository, "applyTagChanges" | "replaceAllTags"> &
+  Partial<Pick<CEECharacterRepository, "readTagVersion">>;
 
 export interface TagDiffResult {
   applied: boolean;
   reason?: string;
+  summary?: string;
   replaced: number;
   removed: number;
   targetSha256?: string;
@@ -47,39 +49,49 @@ export interface TagDiffResult {
  */
 const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1_000;
 /** 未应用的正常原因：只有它算成功，其余未应用（如基线不匹配）都需要有人处理。 */
-const TAG_DIFF_UP_TO_DATE = "已是最新版本";
+export const TAG_DIFF_UP_TO_DATE = "已是最新版本";
 const FIRST_DELAY_MS = 60_000;
 
-export function scheduleTagDiffSync(options: {
-  /** 取仓库的回调：初始化可能失败或尚未完成，用时再取。 */
-  repository: () => TagSyncRepository;
-  diffUrl: string;
-  /** 基线对不上时回退全量重建的产物地址；缺省由 `diffUrl` 同目录推导。 */
-  fullUrl?: string;
-  statePath: string;
-  fetcher?: typeof fetch;
-  logger?: { warn?: (message: string) => void; info?: (message: string) => void };
-  /** 每轮结束回报结果，供状态页留痕。 */
-  onResult?: (result: { ok: boolean; summary: string; error: string | null }) => void;
-}): () => void {
+export function scheduleTagDiffSync(
+  options: (
+    | {
+        /** 取仓库的回调：初始化可能失败或尚未完成，用时再取。 */
+        repository: () => TagSyncRepository;
+        diffUrl: string;
+        /** 基线对不上时回退全量重建的产物地址；缺省由 `diffUrl` 同目录推导。 */
+        fullUrl?: string;
+        statePath: string;
+        fetcher?: typeof fetch;
+      }
+    | { synchronize: () => Promise<TagDiffResult> }
+  ) & {
+    logger?: { warn?: (message: string) => void; info?: (message: string) => void };
+    /** 每轮结束回报结果，供状态页留痕。 */
+    onResult?: (result: { ok: boolean; summary: string; error: string | null }) => void;
+  }
+): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const run = async (): Promise<void> => {
     try {
-      const result = await syncTagDiff({
-        repository: options.repository(),
-        diffUrl: options.diffUrl,
-        fullUrl: options.fullUrl,
-        statePath: options.statePath,
-        fetcher: options.fetcher,
-      });
+      const result =
+        "synchronize" in options
+          ? await options.synchronize()
+          : await syncTagDiff({
+              repository: options.repository(),
+              diffUrl: options.diffUrl,
+              fullUrl: options.fullUrl,
+              statePath: options.statePath,
+              fetcher: options.fetcher,
+            });
       if (result.applied) {
         if (result.reason) options.logger?.info?.(`角色标签增量：${result.reason}`);
-        const summary = `${result.replaced} 条变更 / ${result.removed} 条移除`;
+        const summary = result.summary ?? `${result.replaced} 条变更 / ${result.removed} 条移除`;
         options.logger?.info?.(`角色标签增量已应用：${summary}`);
         options.onResult?.({
           ok: true,
-          summary: `${result.replaced} 个角色换了新标签，${result.removed} 个去掉了标签`,
+          summary:
+            result.summary ?? `${result.replaced} 个角色换了新标签，${result.removed} 个去掉了标签`,
           error: null,
         });
       } else if (result.reason) {
@@ -214,9 +226,12 @@ export async function syncTagDiff(options: {
   if (!payload?.targetSha256)
     throw new AppError("BANGUMI_DATA_INVALID", "标签增量缺少 targetSha256");
 
-  const state = readTagDiffState(options.statePath);
-  const plan = planTagDiff(payload, state.appliedSha256);
-  if (state.appliedSha256 === payload.targetSha256) {
+  // 可写数据集的版本必须与实际内容绑定。仅没有库内位点能力的旧适配器沿用外部文件。
+  const applied = options.repository.readTagVersion
+    ? options.repository.readTagVersion(0)
+    : readTagDiffState(options.statePath).appliedSha256;
+  const plan = planTagDiff(payload, applied);
+  if (applied === payload.targetSha256) {
     return {
       applied: false,
       reason: TAG_DIFF_UP_TO_DATE,
@@ -225,7 +240,7 @@ export async function syncTagDiff(options: {
       targetSha256: payload.targetSha256,
     };
   }
-  if (plan.stale) {
+  if (plan.stale || (options.repository.readTagVersion && payload.baseSha256 === null)) {
     if (!payload.fullSha256 || !/^[0-9a-f]{64}$/.test(payload.fullSha256))
       throw new AppError("BANGUMI_DATA_INVALID", "标签增量缺少有效的全量标签 SHA-256");
     const response = await request(
@@ -239,7 +254,7 @@ export async function syncTagDiff(options: {
     const entries = parseFullTags(JSON.parse(body.toString("utf8")) as unknown);
     if (payload.counts?.total !== undefined && entries.length !== payload.counts.total)
       throw new AppError("BANGUMI_DATA_INVALID", "全量标签角色数与增量声明不一致");
-    await options.repository.replaceAllTags(entries);
+    await options.repository.replaceAllTags(entries, payload.targetSha256);
     writeTagDiffState(options.statePath, {
       appliedSha256: payload.targetSha256,
       generatedAt: payload.generatedAt,
@@ -254,7 +269,7 @@ export async function syncTagDiff(options: {
     };
   }
 
-  await options.repository.applyTagChanges(plan.replaced, plan.removed);
+  await options.repository.applyTagChanges(plan.replaced, plan.removed, payload.targetSha256);
   writeTagDiffState(options.statePath, {
     appliedSha256: payload.targetSha256,
     generatedAt: payload.generatedAt,

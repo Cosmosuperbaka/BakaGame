@@ -9,7 +9,8 @@ import { LocalBangumiProvider } from "./LocalBangumiProvider";
 import { readDatasetStatus } from "./BangumiMirrorStatus";
 import { DailyTaskRetry } from "./DailyTaskRetry";
 import { nextDailyRunAt, scheduleDatasetBackup } from "./DatasetBackup";
-import { scheduleTagDiffSync, syncTagDiff } from "./TagDiffSync";
+import { scheduleTagDiffSync, syncTagDiff, type TagDiffResult } from "./TagDiffSync";
+import { syncCCBTags } from "./CCBTagSync";
 import { BangumiSearchIndex } from "./BangumiSearchIndex";
 import { EnrichmentStore } from "./EnrichmentStore";
 import { BangumiUpstream } from "./BangumiUpstream";
@@ -104,12 +105,14 @@ export type BangumiDataFrame =
   BangumiDataReply | BangumiDataLogFrame | ({ type: "imageLookup" } & CEEImageLookupMetric);
 
 /** 角色标签增量的来源与已应用版本的记录位置。 */
-export interface TagDiffOptions {
-  diffUrl: string;
-  /** 基线对不上时回退的全量产物地址；缺省由 diffUrl 同目录推导。 */
-  fullUrl?: string;
-  statePath: string;
-}
+export type TagDiffOptions =
+  | { treeUrl: string }
+  | {
+      diffUrl: string;
+      /** 基线对不上时回退的全量产物地址；缺省由 diffUrl 同目录推导。 */
+      fullUrl?: string;
+      statePath: string;
+    };
 
 /** 一个 Worker 进程里同时持有两条数据链路；各自的初始化失败互不影响。 */
 let song: LocalBangumiProvider | undefined;
@@ -123,6 +126,22 @@ let discovery: DailyTaskRetry | undefined;
 /** 标签增量定时的停止函数。 */
 let stopTagDiff: (() => void) | undefined;
 let tagDiff: TagDiffOptions | undefined;
+let syncingTags: Promise<TagDiffResult> | undefined;
+
+/** 手工和定时触发合并，防止慢一轮覆盖刚更新的版本。 */
+function synchronizeTags(): Promise<TagDiffResult> {
+  if (syncingTags) return syncingTags;
+  if (!tagDiff) throw new AppError("CEE_DATA_UNAVAILABLE", "标签同步未配置");
+  const repository = requireCee();
+  syncingTags = (
+    "treeUrl" in tagDiff
+      ? syncCCBTags(repository, tagDiff.treeUrl)
+      : syncTagDiff({ repository, ...tagDiff })
+  ).finally(() => {
+    syncingTags = undefined;
+  });
+  return syncingTags;
+}
 let updater: SubjectUpdater | undefined;
 let searchIndex: BangumiSearchIndex | undefined;
 /** 两条链路共用的回填缓存：同一个文件只开一条连接，建表与合并写入只有一份。 */
@@ -357,13 +376,10 @@ const scheduleRuntimeMaintenance = (request: InitRequest): void => {
     onBackup: { pause: () => updater?.pause(), resume: () => updater?.resume() },
     onDailyTask: () => daily.runDaily(),
   });
-  // 角色标签增量（CCB-TagsCI 产出）：定时拉取，不依赖任何外部触发。
+  // 原版清单和增量只选其一，不能交替把角色词表写回不同版本。
   stopTagDiff = tagDiff
     ? scheduleTagDiffSync({
-        repository: () => requireCee(),
-        diffUrl: tagDiff!.diffUrl,
-        fullUrl: tagDiff!.fullUrl,
-        statePath: tagDiff!.statePath,
+        synchronize: synchronizeTags,
         logger: bridgedLogger("maintenance.tagDiff"),
         onResult: (run) => updater?.recordMaintenanceRun({ task: "tagDiff", ...run }),
       })
@@ -433,7 +449,7 @@ const initRuntime = async (request: InitRequest): Promise<true> => {
   // 并发只会让两边互相拖慢。
   await initSongLink(request);
   await initCeeLink(request);
-  tagDiff = request.tagDiff;
+  tagDiff = request.dataset.readonly ? undefined : request.tagDiff;
   createUpdater(request);
   scheduleRuntimeMaintenance(request);
   return true;
@@ -542,15 +558,8 @@ const dispatchCeeRequest = async (
       return repository.resolveCharacterImage(request.characterId, request.size);
     case "cee.resolveSubjectImage":
       return repository.resolveSubjectImage(request.subjectId, request.size);
-    case "cee.syncTagDiff": {
-      if (!tagDiff) throw new AppError("CEE_DATA_UNAVAILABLE", "标签增量未配置");
-      return syncTagDiff({
-        repository,
-        diffUrl: tagDiff.diffUrl,
-        fullUrl: tagDiff.fullUrl,
-        statePath: tagDiff.statePath,
-      });
-    }
+    case "cee.syncTagDiff":
+      return synchronizeTags();
   }
   return undefined;
 };
