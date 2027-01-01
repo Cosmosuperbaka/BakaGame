@@ -1,5 +1,5 @@
-// ==================== 赛事：跨题作品 BP ====================
-// 每个参赛方各记一本：一题正常结算后，本方这题猜过的作品系列才锁上；作废的题不锁。
+// ==================== 赛事：作品 BP ====================
+// 各方独立。每题清空时当题即锁，其余模式在正常结算后跨题锁定。
 // 已锁系列之后再猜仍算一次机会，但不给线索也不计同系列分；答案本身随时可以猜中。
 
 export interface CEETournamentBans {
@@ -18,6 +18,18 @@ export const isCEETournamentBanned = (
   entrantId: string,
   franchise: string | null
 ): boolean => franchise !== null && Boolean(bans.locked[entrantId]?.includes(franchise));
+
+/** 独立题里首次猜错该系列后才锁，预演中的猜测不能改到正在进行的题。 */
+export function lockCEETournamentFranchise(
+  bans: CEETournamentBans,
+  entrantId: string,
+  franchise: string
+): CEETournamentBans {
+  return {
+    ...bans,
+    locked: { ...bans.locked, [entrantId]: [...bans.locked[entrantId]!, franchise] },
+  };
+}
 
 /**
  * 一题结算后的账。`reset` 是进加时触发的清空，与到数自动清空同时发生只算一次；

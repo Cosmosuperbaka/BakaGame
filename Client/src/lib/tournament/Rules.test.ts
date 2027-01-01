@@ -108,6 +108,14 @@ describe("规则的说法", () => {
     expect(ruleVariants(rules, { scoring }, "brawl")).toEqual([]);
   });
 
+  it("每题清空时说明系列仅在本题内锁定", () => {
+    const bans = { every: 1, onOvertime: true, betweenGames: true };
+    const scoring = { ...rules.scoring, bans };
+    expect(ruleFacts("scoring", { ...rules, scoring }, "duel").at(-1)).toBe(
+      "每题独立，本方猜错的系列在本题内锁定，下一题清空"
+    );
+  });
+
   it("什么时候清空锁住的系列也照打法写：混战没有加时，也不换局", () => {
     const bans = { every: null, onOvertime: true, betweenGames: true };
     const text = (contest: RuleContest) =>

@@ -52,6 +52,18 @@ describe("赛事回放", () => {
     return { reading: entered.promise, release: gate.resolve };
   }
 
+  test("每题独立 BP 的回放逐步显示锁，首猜即命中不提前列出答案系列", async () => {
+    const bans = { every: 1, onOvertime: false, betweenGames: true };
+    const { target } = await finished({ rules: withScoring({ ...QUICK, bans }) });
+    const read = question(arena.client(), target);
+    expect((await read(1)).steps[0]!.entrants[0]!.bans).toEqual([]);
+    const second = await read(2);
+    expect(second.before.entrants[0]!.bans).toEqual([]);
+    expect(second.steps[0]!.entrants[0]!.bans).toEqual(["系列2"]);
+    expect(second.steps[1]!.entrants[0]!.bans).toEqual(["系列2"]);
+    expect(second.after.entrants[0]!.bans).toEqual([]);
+  });
+
   test("赛后现场仍能聊天，首次回放和缓存回放都不带现场消息", async () => {
     const { target, owner, a } = await finished();
     await owner.send("cee.tournament.chat", {

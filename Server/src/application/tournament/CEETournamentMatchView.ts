@@ -316,7 +316,11 @@ function entrantView(
     };
   const secret = play.question?.phase === "guessing" && !seesOutcome(viewpoint, id);
   const unit = secret ? undefined : ceeTournamentUnitOf(play, id);
-  const locked = (play.question?.shownBans ?? play.bans).locked[id]!;
+  const { question } = play;
+  // 题内新增的锁也是作答记录，延迟公开和没有出场凭证的网页不能借它旁观。
+  const hideLocks =
+    question?.independentBans && question.phase === "guessing" && !seesGuesses(viewpoint);
+  const locked = (hideLocks ? play.bans : (question?.shownBans ?? play.bans)).locked[id]!;
   return {
     id,
     name,

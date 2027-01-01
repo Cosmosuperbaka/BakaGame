@@ -198,9 +198,10 @@ function PlayArea({
         <section aria-label="我方已锁的系列" className="space-y-2">
           <h3 className="text-sm font-semibold">我方已锁的系列</h3>
           <CEETournamentBans bans={own.bans} />
-          {own.bans?.length ? (
+          {rules.scoring.bans?.every === 1 || own.bans?.length ? (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              再猜这些系列不给线索，也不得分，次数照扣。
+              {rules.scoring.bans?.every === 1 && "本题猜错的系列立即锁定，下一题清空。"}
+              再猜已锁系列仍扣次数，不给线索和同系列分。猜中答案仍计分。
             </p>
           ) : null}
         </section>

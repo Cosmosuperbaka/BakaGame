@@ -56,7 +56,7 @@ const CEETournamentScoringSchema = t.Object(
       t.Object({ mode: t.Literal("race"), target: integer(1, LIMITS.overtimeTarget) }, strict),
       t.Object({ mode: t.Literal("mr3") }, strict),
     ]),
-    /** 作品 BP：一方猜到过的系列对它锁住。null 为不用 BP；every 是每结算几题自动清空一次。 */
+    /** 作品 BP 各方独立。null 为关闭；every 为 1 时仅当题锁定，其余按结算题数清空跨题锁。 */
     bans: nullable(
       t.Object(
         {

@@ -126,6 +126,7 @@ const TIE_BREAK_TEXT: Record<RuleContest, string> = {
 };
 function bansText(bans: CEETournamentScoring["bans"], contest: RuleContest): string {
   if (!bans) return "不锁系列";
+  if (bans.every === 1) return "每题独立，本方猜错的系列在本题内锁定，下一题清空";
   const cleared = [
     ...(bans.every ? [`每 ${bans.every} 题`] : []),
     ...(bans.onOvertime ? [TIE_BREAK_TEXT[contest]] : []),

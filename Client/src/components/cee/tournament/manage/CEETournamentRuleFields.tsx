@@ -199,7 +199,11 @@ function BanFields({
     <SettingsSection>
       <SettingSwitchRow
         label="作品 BP"
-        description="一方猜过的系列，下一题起对它锁上：再猜里面的角色看不到线索，猜中答案仍算。"
+        description={
+          shown.every === 1
+            ? "每题独立。本方第一次猜错某个系列后，本题再猜该系列不给线索。猜中答案仍计分，下一题清空。"
+            : "本方猜过的系列从下一题起锁定。再猜该系列不给线索，猜中答案仍计分。"
+        }
         checked={bans !== null}
         onCheckedChange={(on) => {
           setLast(shown);

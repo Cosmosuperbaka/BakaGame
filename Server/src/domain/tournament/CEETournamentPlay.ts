@@ -35,10 +35,9 @@ export interface CEETournamentQuestion {
   /** 答案所属的系列；查不到为 null，本题就没有同系列分。 */
   readonly franchise: string | null;
   readonly marks: Map<string, CEETournamentMark>;
-  /**
-   * 开题时的作品 BP，也是下一题开题前对外显示的那一份：猜中者的答案系列在结算时就会锁上，
-   * 立刻显示出来等于提前公布答案。
-   */
+  /** 本题独立锁系列，重放时以开题记录为准。 */
+  readonly independentBans: boolean;
+  /** 本题生效的锁。跨题模式只显示开题时的锁，避免在结算时提前报出答案系列。 */
   shownBans: CEETournamentBans;
   /** 开始答题的时刻与其间暂停掉的时间：总计时制只算答题中的时间。 */
   readonly startedAt: number;

@@ -83,7 +83,14 @@ const event = <T extends string, P extends Parameters<typeof t.Object>[0]>(type:
   t.Object({ type: t.Literal(type), at, ...fields }, strict);
 
 export const CEETournamentEventSchema = t.Union([
-  event("started", { answer: AnswerSchema, franchise, by, waived }),
+  event("started", {
+    answer: AnswerSchema,
+    franchise,
+    by,
+    waived,
+    // 旧题即使设置每题清空，也没有在题中锁系列。重放时保留当时实际给出的线索。
+    independentBans: t.Optional(t.Literal(true)),
+  }),
   event("guessed", {
     seatId: id,
     character: t.Object(summary, strict),

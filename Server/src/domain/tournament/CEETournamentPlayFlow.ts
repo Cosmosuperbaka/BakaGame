@@ -13,6 +13,7 @@ import {
 import {
   createCEETournamentBans,
   isCEETournamentBanned,
+  lockCEETournamentFranchise,
   settleCEETournamentBans,
 } from "./CEETournamentBans";
 import type { CEETournamentEvent, CEETournamentFranchise } from "./CEETournamentEvents";
@@ -170,6 +171,7 @@ function startQuestion(play: CEETournamentPlay, event: EventOf<"started">): void
     phase: "guessing",
     franchise: noteFranchise(play, event.franchise),
     marks: new Map(),
+    independentBans: event.independentBans === true && play.frozen.rules.scoring.bans?.every === 1,
     shownBans: play.bans,
     startedAt: event.at,
     pausedMs: 0,
@@ -191,13 +193,17 @@ function takeGuess(play: CEETournamentPlay, event: EventOf<"guessed">): void {
   const verdict = { character, correct, partial, feedback };
   const guess = { id, playerId: seatId, playerName: player.name, ...verdict };
   recordCEEGuess(room, player, { ...guess, syncRound, createdAt: at }, at);
+  const banned = !correct && isCEETournamentBanned(question.shownBans, entrantId, franchise);
   question.marks.set(id, {
     entrantId,
     franchise,
-    banned: !correct && isCEETournamentBanned(play.bans, entrantId, franchise),
+    banned,
     attempt: ceeTournamentUnitOf(play, entrantId)!.attempts,
     elapsedMs: at - question.startedAt - question.pausedMs,
   });
+  // 先判本次，再锁下一次。命中本身不能把答案系列写进题中的公开列表。
+  if (question.independentBans && !correct && !banned && franchise !== null)
+    question.shownBans = lockCEETournamentFranchise(question.shownBans, entrantId, franchise);
   settleIfDone(play);
 }
 
@@ -236,6 +242,7 @@ function resume(play: CEETournamentPlay, at: number): void {
 function voidQuestion(play: CEETournamentPlay, note: string): void {
   play.question!.phase = "voided";
   play.question!.voidNote = note;
+  if (play.question!.independentBans) play.question!.shownBans = play.bans;
   play.pause = null;
   play.room.phase = "settled";
   for (const unit of play.room.round!.units.values()) unit.deadlineAt = null;
@@ -338,6 +345,10 @@ function settleIfDone(play: CEETournamentPlay): void {
   question.outcomes = outcomesOf(play, question, hits);
   const spentMs = play.lastAt - question.startedAt - question.pausedMs;
   play.series = settleCEETournamentSeries(play.series, { scoring, cuts }, hits, spentMs);
+  if (question.independentBans) {
+    question.shownBans = play.bans;
+    return;
+  }
   if (!scoring.bans) return;
   const guessed = new Map<string, string[]>();
   for (const { entrantId, franchise } of question.marks.values())

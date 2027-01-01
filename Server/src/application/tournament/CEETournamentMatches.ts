@@ -270,7 +270,14 @@ export class CEETournamentMatches {
       this.emit(
         runtime,
         matchId,
-        { type: "started", answer, franchise, by, waived: waived ?? ceeTournamentHold(scene) },
+        {
+          type: "started",
+          answer,
+          franchise,
+          by,
+          waived: waived ?? ceeTournamentHold(scene),
+          ...(current.scoring.bans?.every === 1 && { independentBans: true as const }),
+        },
         change
       );
     } catch (error) {

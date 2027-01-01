@@ -120,7 +120,12 @@ export function projectCEETournamentReplay(
       draft.steps.push({
         type,
         at: event.at,
-        entrants: changed.map(({ id, status, attempts }) => ({ id, status, attempts })),
+        entrants: changed.map(({ id, status, attempts, bans }) => ({
+          id,
+          status,
+          attempts,
+          ...(play.question!.independentBans && { bans }),
+        })),
       });
       draft.entrants = entrants;
     }

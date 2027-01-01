@@ -56,6 +56,7 @@ describe("得分与胜负", () => {
   it("关掉作品 BP 再打开，原来定的清空时机照旧", async () => {
     await open();
     await press("增加每隔几题清空");
+    expect(screen.getByText(/每题独立。本方第一次猜错/)).toBeInTheDocument();
     await flip("进加时就清空");
     await flip("换局就清空");
     const bans = { every: 1, onOvertime: false, betweenGames: true };
@@ -65,6 +66,7 @@ describe("得分与胜负", () => {
     await flip("作品 BP");
     expect((await save()).scoring.bans).toEqual(bans);
     await press("减少每隔几题清空");
+    expect(screen.getByText(/本方猜过的系列从下一题起锁定/)).toBeInTheDocument();
     expect((await save()).scoring.bans).toEqual({ ...bans, every: null });
   });
 

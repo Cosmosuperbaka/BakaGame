@@ -72,6 +72,7 @@ class Match {
       franchise: franchiseOf(answerId),
       by: JUDGES,
       waived,
+      ...(this.play.frozen.rules.scoring.bans?.every === 1 && { independentBans: true as const }),
     });
   }
   guess(seatId: string, characterId: number) {
@@ -340,6 +341,75 @@ describe("赛事对局：作答", () => {
     expect(scoresOf(match)).toEqual([0, 3]);
     match.question(106, { [A]: [106], [B]: MISS });
     expect(scoresOf(match)).toEqual([3, 3]);
+  });
+
+  test("每题独立 BP 只锁本方，本题内队友共用，猜中始终计分，下题重新给线索", () => {
+    const bans = { every: 1, onOvertime: false, betweenGames: false };
+    const match = new Match(2, 2, { bans });
+    match.start(101);
+    match.guess(A, 102);
+    expect(match.play.question!.shownBans.locked).toEqual({ team1: ["f1"], team2: [] });
+    match.guess("team1-2", 103);
+    match.guess(B, 103);
+    match.guess(A, 101);
+    match.guess(B, 901);
+    match.guess(B, 902);
+    const { shots } = match.play.tally[0]!;
+    expect(shots[0]).toMatchObject({ franchise: true, attempt: 1 });
+    expect(shots[1]).toMatchObject({ franchise: false, closeness: 0, attempt: 2 });
+    expect(shots[2]).toMatchObject({ franchise: true, attempt: 1 });
+    expect(shots[3]).toMatchObject({ correct: true, attempt: 3 });
+    expect(scoresOf(match)).toEqual([3, 1]);
+    expect(match.play.question!.shownBans.locked.team1).toEqual([]);
+    match.start(104);
+    match.guess(A, 102);
+    expect([...match.play.question!.marks.values()][0]!.banned).toBe(false);
+    match.emit({ type: "voided", note: "作废", by: JUDGES, at: match.now });
+    expect(match.play.question!.shownBans.locked.team1).toEqual([]);
+    match.start(105);
+    match.guess(A, 103);
+    expect([...match.play.question!.marks.values()][0]!.banned).toBe(false);
+  });
+
+  test("每题独立 BP 在暂停和日志恢复后照旧，旧版开题不追溯屏蔽", () => {
+    const bans = { every: 1, onOvertime: false, betweenGames: true };
+    const match = new Match(2, 1, { bans });
+    match.start(101);
+    match.guess(A, 201);
+    match.emit({ type: "paused", at: match.now });
+    match.emit({ type: "resumed", at: match.now, by: JUDGES, waived: null });
+    const restored = new Match(2, 1, { bans });
+    const legacy = new Match(2, 1, { bans });
+    for (const event of match.events) {
+      expect(Value.Check(CEETournamentEventSchema, event)).toBe(true);
+      restored.emit(structuredClone(event));
+      const old = structuredClone(event);
+      if (old.type === "started") delete old.independentBans;
+      expect(Value.Check(CEETournamentEventSchema, old)).toBe(true);
+      legacy.emit(old);
+    }
+    for (const game of [restored, legacy]) {
+      game.guess(A, 202);
+      game.guess(B, 901);
+      game.guess(B, 902);
+      expect(game.play.question!.shownBans.locked.team2).toEqual([]);
+      expect([...game.play.question!.marks.values()].map((mark) => mark.banned)).toEqual([
+        false,
+        game === restored,
+        false,
+        false,
+      ]);
+    }
+  });
+
+  test("每两题清空仍在结题后锁系列，第二题结束时清空", () => {
+    const bans = { every: 2, onOvertime: false, betweenGames: false };
+    const match = new Match(2, 1, { bans });
+    for (const id of [101, 102, 103]) {
+      match.question(id, { [A]: [201, 202, id], [B]: MISS });
+      const banned = [...match.play.question!.marks.values()].map((mark) => mark.banned);
+      expect(banned.slice(0, 2)).toEqual([id === 102, id === 102]);
+    }
   });
 
   test("对外显示的作品 BP 停在开题那一刻，下一题开题才更新；手动清空立即生效", () => {

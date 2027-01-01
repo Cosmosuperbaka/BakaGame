@@ -130,6 +130,35 @@ describe("赛事保密：对手", () => {
     expect(b.match!.question!.answer!.id).toBe(101);
   });
 
+  test("每题独立 BP 即时推给本方，锁住的反馈、对手和延迟观众都不泄露线索", async () => {
+    const bans = { every: 1, onOvertime: false, betweenGames: true };
+    const { cup, matchId, a, b, viewer, referee } = await audience(
+      withScoring({ bans }, { spectate: "settled" })
+    );
+    const web = arena.web(a.userId);
+    await web.enter(cup, matchId);
+    await a.guess(102, 103);
+    expect(a.match!.entrants[0]).toMatchObject({ attempts: 2, bans: ["系列1"] });
+    const [first, second] = a.match!.question!.guesses;
+    expect(first!.feedback).not.toBeNull();
+    expect(second).toMatchObject({ banned: true, feedback: null, partial: false, franchise: null });
+    expect(referee.match!.entrants[0]!.bans).toEqual(["系列1"]);
+    expect(b.match!.entrants[0]!.bans).toBeNull();
+    for (const client of [web, viewer]) {
+      expect(client.match!.question!.guesses).toEqual([]);
+      expect(client.match!.entrants[0]!.bans).toEqual([]);
+    }
+    await a.guess(101);
+    expect(a.match!.question!.guesses[2]).toMatchObject({ correct: true, banned: false });
+    await b.guess(...MISS);
+    expect(a.scores()).toEqual([3, 0]);
+    expect(viewer.match!.question!.guesses[1]!.feedback).toBeNull();
+    await referee.start();
+    expect(a.match!.entrants[0]!.bans).toEqual([]);
+    await a.guess(102);
+    expect(a.match!.question!.guesses[0]!.banned).toBe(false);
+  });
+
   test("对手锁了哪些系列一直不给看；自己刚锁上的等下一题开题才显示", async () => {
     const { owner, a, b } = await playing();
     await a.guess(101);

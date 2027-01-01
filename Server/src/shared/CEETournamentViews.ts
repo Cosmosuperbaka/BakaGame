@@ -721,8 +721,9 @@ export interface CEETournamentMatchView {
 export interface CEETournamentLogStep {
   type: "guess" | "elapsed" | "paused" | "resumed";
   at: number;
-  /** 这一步之后状态或次数变了的各方。 */
-  entrants: Pick<CEETournamentEntrantView, "id" | "status" | "attempts">[];
+  /** 这一步之后状态或次数变了的各方。每题独立 BP 时附当时已锁的系列。 */
+  entrants: (Pick<CEETournamentEntrantView, "id" | "status" | "attempts"> &
+    Partial<Pick<CEETournamentEntrantView, "bans">>)[];
 }
 interface CEETournamentLogMoment {
   board: CEETournamentScoreboard;
