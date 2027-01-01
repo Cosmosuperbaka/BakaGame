@@ -1,0 +1,314 @@
+/* 与直播画面相同的 16:9 基准，窄屏改成上下排。整页只用主题纸色、文字与主色。 */
+.cee-interval {
+  --interval-line: color-mix(in oklab, var(--foreground) 19%, transparent);
+  --interval-paper: color-mix(in oklab, var(--background) 98%, var(--primary));
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+  padding: 2.1em 3.75em 1.55em;
+  color: var(--foreground);
+  background: var(--paper-grain, none), var(--interval-paper);
+  font-family: var(--font-ui);
+  font-size: min(1.25vw, 2.2222vh);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.cee-interval::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    radial-gradient(
+      circle at 8% 84%,
+      color-mix(in oklab, var(--primary) 5%, transparent),
+      transparent 43%
+    ),
+    repeating-radial-gradient(
+      circle at 105% 112%,
+      transparent 0 3.9em,
+      color-mix(in oklab, var(--primary) 6%, transparent) 3.9em 3.96em
+    );
+  mask-image: linear-gradient(20deg, currentColor, transparent 80%);
+  content: "";
+}
+
+.cee-interval > header,
+.cee-interval > footer,
+.cee-interval > header p,
+.cee-interval > footer p,
+.cee-interval-kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+}
+
+.cee-interval > header {
+  gap: 1.1em;
+  border-block-end: 0.09em solid var(--interval-line);
+  padding-block-end: 1.35em;
+}
+
+.cee-interval svg {
+  inline-size: 1.25em;
+  block-size: 1.25em;
+  flex: none;
+  stroke-width: 1.65;
+}
+
+.cee-interval > header > svg {
+  inline-size: 2em;
+  block-size: 2em;
+  color: var(--primary);
+}
+
+.cee-interval h1,
+.cee-interval h2,
+.cee-interval-name {
+  font-family: var(--font-serif);
+  font-weight: 650;
+}
+
+.cee-interval h1,
+.cee-interval-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cee-interval h1 {
+  font-size: 1.72em;
+}
+
+.cee-interval > header p {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 1.05em;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+}
+
+.cee-interval > header p[data-live],
+.cee-interval-kicker,
+.cee-interval-result li[data-winner] :is(.cee-interval-place, b) {
+  color: var(--primary);
+}
+
+.cee-interval-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 3.1em;
+  min-block-size: 0;
+}
+
+.cee-interval-main[data-solo] {
+  grid-template-columns: minmax(0, 1fr);
+  text-align: center;
+}
+
+.cee-interval-main[data-solo] .cee-interval-kicker {
+  justify-content: center;
+}
+
+.cee-interval-kicker {
+  font-size: 1.08em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.cee-interval-focus .cee-interval-kicker::before {
+  inline-size: 2.2em;
+  block-size: 0.15em;
+  background: currentColor;
+  content: "";
+}
+
+.cee-interval h2,
+.cee-interval-pairing {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.cee-interval-focus h2 {
+  margin-block: 0.38em 0.35em;
+  font-size: 3.15em;
+  line-height: 1.23;
+  text-wrap: balance;
+}
+
+.cee-interval-pairing {
+  font-family: var(--font-serif);
+  font-size: 1.64em;
+  line-height: 1.55;
+  -webkit-line-clamp: 3;
+}
+
+.cee-interval-pairing span {
+  display: inline-block;
+  margin-inline-end: 0.8em;
+}
+
+.cee-interval-focus strong {
+  display: block;
+  margin-block-start: 0.8em;
+  font-size: 2.55em;
+  font-weight: 600;
+}
+
+.cee-interval-countdown {
+  margin-block-start: 2.8em;
+}
+
+.cee-interval-countdown p {
+  color: var(--muted-foreground);
+  font-size: 1.2em;
+}
+
+.cee-interval-countdown strong {
+  margin-block-start: 0.14em;
+}
+
+.cee-interval-countdown .cee-interval-time {
+  font-family: var(--font-sans);
+  font-size: 6.5em;
+  font-weight: 550;
+  letter-spacing: -0.045em;
+  line-height: 1.1;
+}
+
+.cee-interval-time[data-long] {
+  font-size: 4.25em;
+}
+
+.cee-interval-time small {
+  font-size: 0.52em;
+}
+
+.cee-interval-result {
+  border-inline-start: 0.08em solid var(--interval-line);
+  padding-inline-start: 3em;
+}
+
+.cee-interval-result .cee-interval-kicker span {
+  margin-inline-start: auto;
+  color: var(--muted-foreground);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.cee-interval-result h2 {
+  margin-block: 0.58em 0.75em;
+  font-size: 1.78em;
+  line-height: 1.3;
+}
+
+.cee-interval-result li {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  min-inline-size: 0;
+  border-block-start: 0.06em solid var(--interval-line);
+  padding-block: 0.66em;
+  font-size: 1.42em;
+}
+
+.cee-interval-result [data-dense] li {
+  padding-block: 0.32em;
+  font-size: 1.12em;
+}
+
+.cee-interval-place {
+  flex: none;
+  inline-size: 1.3em;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.cee-interval-name {
+  flex: 1;
+}
+
+.cee-interval-result li small,
+.cee-interval-result > p {
+  color: var(--muted-foreground);
+}
+
+.cee-interval-result li b {
+  font-size: 1.22em;
+  font-weight: 600;
+}
+
+.cee-interval > footer {
+  justify-content: space-between;
+  border-block-start: 0.08em solid var(--interval-line);
+  padding-block-start: 1.05em;
+  color: var(--muted-foreground);
+}
+
+.cee-interval > footer span {
+  font-size: 0.85em;
+}
+
+@media (aspect-ratio < 6/5) {
+  .cee-interval {
+    padding: 1.6em;
+    font-size: min(3.25vw, 1.52vh);
+  }
+
+  .cee-interval h1 {
+    font-size: 1.42em;
+  }
+
+  .cee-interval-main:not([data-solo]) {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 1.8em;
+  }
+
+  .cee-interval-focus h2 {
+    font-size: 2.1em;
+  }
+
+  .cee-interval-pairing {
+    font-size: 1.25em;
+  }
+
+  .cee-interval-countdown {
+    margin-block-start: 1.3em;
+  }
+
+  .cee-interval-countdown .cee-interval-time {
+    font-size: 4.65em;
+  }
+
+  .cee-interval-countdown .cee-interval-time[data-long] {
+    font-size: 3.4em;
+  }
+
+  .cee-interval-result {
+    border-block-start: 0.08em solid var(--interval-line);
+    border-inline: 0;
+    padding-block-start: 1.4em;
+    padding-inline: 0;
+  }
+
+  .cee-interval-result h2 {
+    font-size: 1.45em;
+  }
+
+  .cee-interval-result li {
+    font-size: 1.16em;
+  }
+}
