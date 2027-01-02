@@ -130,6 +130,28 @@ export const SubjectCast: Story = {
   },
 };
 
+export const LongSubjectCast: Story = {
+  name: "作品里的角色 · 长名单末位",
+  args: { defaultMode: "subject" },
+  beforeEach: () => {
+    const cast = Array.from({ length: 300 }, (_, i) => ({
+      id: 1000000 + i,
+      name: `乐队成员 ${i + 1}`,
+      nameCn: "",
+      imageUrl: ryo.imageUrl,
+    }));
+    useCEEStore.setState({ loadSubjectCharacters: async () => [...cast, hitori] });
+  },
+  play: async ({ canvasElement }) => {
+    await search(canvasElement, "孤独摇滚", "搜作品");
+    const listbox = await screen.findByRole("listbox");
+    await userEvent.click(within(listbox).getAllByRole("option")[0]!);
+    await screen.findByText("返回作品");
+    await userEvent.click(within(canvasElement).getByRole("combobox"));
+    await userEvent.keyboard("{ArrowUp}");
+  },
+};
+
 /** 设置里的追加作品搜索：已加入的作品原地置灰并标「已添加」。 */
 export const SubjectAdd: StoryObj<typeof CEESubjectSearch> = {
   name: "追加作品 · 已添加",

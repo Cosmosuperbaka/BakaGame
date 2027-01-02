@@ -6,6 +6,7 @@ import { Hint } from "@/components/ui/Tooltip";
 import { useMeasuredHeight } from "@/hooks/UseMeasuredHeight";
 import { listContainer, listItem } from "@/lib/motion/Choreography";
 import { optionTappable } from "@/lib/motion/Feedback";
+import { searchResultBatch } from "@/lib/motion/NamedMoves";
 import { spring } from "@/lib/motion/Transitions";
 import { cn } from "@/lib/Utils";
 
@@ -64,6 +65,8 @@ export function SearchPanel<T>({
   const scrollRef = useRef<HTMLDivElement>(null);
   const height = useMeasuredHeight(scrollRef);
   const backRows = items[0]?.kind === "back" ? 1 : 0;
+  // 长二级列表能用方向键直接跳到末位，逐项错峰会让已选中的行长时间不可见。
+  const grouped = backRows > 0 && items.length > 24;
 
   return (
     <motion.div
@@ -101,7 +104,7 @@ export function SearchPanel<T>({
               id={listId}
               role="listbox"
               aria-label={`${label}结果`}
-              variants={listContainer(items.length)}
+              variants={grouped ? searchResultBatch : listContainer(items.length)}
               initial="initial"
               animate="animate"
               exit="exit"
@@ -127,7 +130,7 @@ export function SearchPanel<T>({
                           : `${agentControlPrefix}.result.${optionIndex}`
                         : undefined
                     }
-                    variants={listItem}
+                    variants={grouped ? undefined : listItem}
                     style={{ originX: 0 }}
                     {...(blocked ? undefined : optionTappable)}
                     onMouseMove={() => onHighlight(index)}

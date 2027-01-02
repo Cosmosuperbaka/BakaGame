@@ -53,6 +53,12 @@ export const fadeSwap: Variants = {
   exit: { opacity: 0, transition: { duration: duration.instant } },
 };
 
+/** 长名册整体显影，最后一项和第一项同时可见。旧列表退场时不能挡住新候选。 */
+export const searchResultBatch: Variants = {
+  ...fadeSwap,
+  exit: { ...fadeSwap.exit, ...exitInert },
+};
+
 /**
  * 猜歌歌词揭开：本机音频能播之前歌词先排好版但不露面，能播了原地淡入。
  * 只动透明度、不带位移，框高不跳；占位文字的退场走 `skeletonFade`。

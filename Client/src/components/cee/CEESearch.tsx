@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BookOpen, Clapperboard, Disc3, Gamepad2, Tv, type LucideIcon } from "lucide-react";
 import type { CEECharacterMatch, CEECharacterSummary, CEESubjectSummary } from "@bakagame/shared";
 import { SearchCombobox } from "@/components/common/SearchCombobox";
@@ -40,8 +40,14 @@ function SubjectMedia({ subject }: { subject: CEESubjectSummary }) {
   );
 }
 
-/** 名字和出处各自截断，等待确认或已选时仍能核对出处。 */
-function CharacterOption({ character, note }: { character: CEECharacterMatch; note?: string }) {
+/** 高亮在长名册间移动时，复用未变的角色图、名字和出处。 */
+const CharacterOption = memo(function CharacterOption({
+  character,
+  note,
+}: {
+  character: CEECharacterMatch;
+  note?: string;
+}) {
   return (
     <>
       <SearchOptionContent
@@ -64,7 +70,7 @@ function CharacterOption({ character, note }: { character: CEECharacterMatch; no
       ) : null}
     </>
   );
-}
+});
 
 function SubjectOption({ subject, trailing }: { subject: CEESubjectSummary; trailing?: string }) {
   return (

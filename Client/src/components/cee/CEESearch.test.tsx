@@ -187,6 +187,24 @@ describe("CEE 角色搜索", () => {
     );
   });
 
+  it("长名册从输入框向上直达末位，回车提交列表末尾的角色", async () => {
+    const user = userEvent.setup();
+    const { loadSubjectCharacters } = stubSearch();
+    const cast = Array.from({ length: 101 }, (_, i) => ({ ...NIJIKA, id: 100 + i }));
+    loadSubjectCharacters.mockResolvedValue([...cast, BOCCHI]);
+    const onSelect = vi.fn(async () => true);
+    render(<CEESearch allowSubjects defaultMode="subject" onSelect={onSelect} />);
+    const input = screen.getByRole("combobox", { name: "搜索角色" });
+    await user.type(input, "孤独摇滚{Enter}");
+    await user.click(await screen.findByRole("option", { name: /ぼっち・ざ・ろっく！/ }));
+    const last = await screen.findByText(BOCCHI.name);
+    await user.click(input);
+    await user.keyboard("{ArrowUp}");
+    expect(last.closest('[role="option"]')).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith(BOCCHI);
+  });
+
   it("默认搜作品：点作品进入角色列表，返回行回到作品结果；切到角色用同一关键词立即重查", async () => {
     const user = userEvent.setup();
     const { searchCharacters, searchSubjects, loadSubjectCharacters } = stubSearch();
