@@ -7,6 +7,9 @@ export const CEE_ORIGINAL_ACK_TIMEOUT_MS = 8_000;
 export const CEE_ORIGINAL_ENTER_WINDOW_MS = 60_000;
 export const CEE_ORIGINAL_ENTER_MAX_PER_WINDOW = 10;
 
+/** 作品名册直接供玩家选人。单次响应保留有界的候选，按有效身份和上游顺序截取。 */
+export const CEE_SUBJECT_CAST_LIMIT = 100;
+
 /** 房间无活动清理超时时间（10分钟） */
 export const ROOM_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 

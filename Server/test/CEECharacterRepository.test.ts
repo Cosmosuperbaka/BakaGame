@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { rm } from "node:fs/promises";
 import { CEECharacterRepository } from "../src/infrastructure/CEECharacterRepository";
+import { runCEEDataCommand } from "../src/application/CEEDataCommands";
 import { createDefaultCEESettings } from "../src/shared/CEE";
 import { createCEECharacterFixture } from "./CEECharacterFixtures";
 import type { CEEDataOptions } from "../src/infrastructure/CEEData";
@@ -49,6 +50,36 @@ afterEach(async () => {
 });
 
 describe("CEE 本地角色资料", () => {
+  test("作品角色命令按有效顺序返回较后的合并目标，旧号不占名额", async () => {
+    const { repository, dbPath } = create({ readonly: true });
+    using db = new Database(dbPath);
+    ensureCharacterRelations(db);
+    db.transaction(() => {
+      // 旧号在首位。新号排在第七十一位，去掉旧号后应当留在第七十位。
+      db.run(
+        "UPDATE character_subject_relations SET relation_order=0 WHERE subject_id=10 AND character_id=1"
+      );
+      db.run(
+        "UPDATE character_subject_relations SET relation_order=70 WHERE subject_id=10 AND character_id=2"
+      );
+      for (let i = 1; i <= 100; i++) {
+        if (i === 70) continue;
+        db.run("INSERT INTO characters VALUES (?,1,?,'','?','[]','',0,0)", [100 + i, `配角${i}`]);
+        db.run("INSERT INTO character_subject_relations VALUES (?,10,2,?)", [100 + i, i]);
+      }
+      db.run("INSERT INTO cee_appearance_reviews VALUES (1,10,'redirect',2,0,1)");
+    })();
+    const { results } = await runCEEDataCommand(repository, "cee.subject.characters", {
+      subjectId: 10,
+    });
+    const ids = results.map((row) => row.id);
+    expect(ids).toHaveLength(100);
+    expect(ids).not.toContain(1);
+    expect(ids.slice(68, 71)).toEqual([169, 2, 171]);
+    expect(ids.at(-1)).toBe(200);
+    expect(await repository.getSubjectCharacters(10, 2)).toEqual(results.slice(0, 2));
+  });
+
   test("已打开的只读片同步排除合并旧号，搜索、代表作、主配角抽题和判定使用同一口径", async () => {
     const { repository, dbPath } = create({ readonly: true });
     using db = new Database(dbPath);

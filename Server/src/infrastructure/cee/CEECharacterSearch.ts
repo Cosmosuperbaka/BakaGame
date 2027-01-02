@@ -1,6 +1,7 @@
 import { ceeCharacters, ceeRelations } from "./CEEAppearanceAccess";
 import type { Database } from "bun:sqlite";
 import { AppError } from "../../domain/Errors";
+import { CEE_SUBJECT_CAST_LIMIT } from "../../config/Constants";
 import type { CEECharacterMatch, CEECharacterSummary, CEESubjectSummary } from "../../shared/CEE";
 import type { BangumiSearchIndex } from "../BangumiSearchIndex";
 import type { CEEEnrichment } from "../CEEEnrichment";
@@ -235,7 +236,7 @@ export class CEESearch {
       JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id WHERE r.subject_id=? AND r.relation_type IN (1,2)
       ORDER BY r.relation_order,c.id LIMIT ?`
       )
-      .all(subjectId, boundedLimit(limit, 100)) as CharacterRow[];
+      .all(subjectId, boundedLimit(limit, CEE_SUBJECT_CAST_LIMIT)) as CharacterRow[];
     return rows.map((row) => toCharacterSummary(this.enrichment, row));
   }
 }
