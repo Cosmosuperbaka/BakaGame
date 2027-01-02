@@ -5,6 +5,7 @@ import type {
   CEETournamentLobbyView,
   CEETournamentMatchLog,
   CEETournamentMatchView,
+  CEETournamentPackedLine,
   CEETournamentPackedStats,
   CEETournamentPracticeEntry,
   CEETournamentPracticeView,
@@ -15,6 +16,11 @@ import type {
   CEETournamentView,
   CEETournamentWalletView,
 } from "@bakagame/shared";
+import {
+  packCEETournamentLines,
+  rateCEETournament,
+  unpackCEETournamentLines,
+} from "@bakagame/shared/values";
 import { locateMatch } from "@/lib/tournament/Locate";
 import cupJson from "./tournament/cup.json?raw";
 import formatsJson from "./tournament/formats.json?raw";
@@ -375,6 +381,44 @@ export const panelScene = (moment: PanelMoment, now = Date.now()): PanelScene =>
 /** 主角赛事里打完的各场数据，按对局编号。 */
 export const finishedStats = () =>
   JSON.parse(sheetsJson) as Record<string, CEETournamentPackedStats>;
+/**
+ * 把一份数据换成 Rating1.1 的：四项按各人的次序错开高低，Rating 用共享的算法跟着重算。
+ * 没有队友的不会有协作的机会，团队协作按平均算。
+ */
+export const rating11Lines = (
+  lines: readonly CEETournamentPackedLine[]
+): CEETournamentPackedLine[] =>
+  packCEETournamentLines(
+    unpackCEETournamentLines(lines).map((line, place, all) => {
+      const { questions, hits, memberId, entrantId } = line;
+      const paired = all.some(
+        (other) => other.entrantId === entrantId && other.memberId !== memberId
+      );
+      const disciplineQuestions = paired ? Math.floor(questions / 2) : 0;
+      const rated = {
+        ...line,
+        rating11: {
+          resultUnits: questions * (1.3 - 0.2 * (place % 4)),
+          progressUnits: questions * (0.85 + 0.1 * (place % 4)),
+          speedUnits: questions * (1.1 - 0.1 * (place % 3)),
+          setupUnits: questions * (paired ? 0.95 + 0.05 * (place % 3) : 1),
+          opportunities: paired ? Math.floor((questions - hits) / 2) : 0,
+          disciplineQuestions,
+          conflicts: Math.min(place % 3, disciplineQuestions),
+        },
+      };
+      return { ...rated, rating: rateCEETournament(rated) };
+    })
+  );
+export const rating11Stats = (stats: CEETournamentPackedStats): CEETournamentPackedStats => ({
+  ...stats,
+  lines: rating11Lines(stats.lines),
+  games: stats.games.map((game) => ({ ...game, lines: rating11Lines(game.lines) })),
+});
+export const rating11View = (view: CEETournamentStatsView): CEETournamentStatsView => ({
+  ...view,
+  matches: view.matches.map((match) => ({ ...match, lines: rating11Lines(match.lines) })),
+});
 interface ReplayScene {
   log: CEETournamentMatchLog;
   questions: CEETournamentQuestionLog[];

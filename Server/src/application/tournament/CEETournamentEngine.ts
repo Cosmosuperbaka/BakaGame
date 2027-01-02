@@ -1,5 +1,6 @@
 // ==================== 赛事：运行 ====================
 // 内存里的赛事从哪来、改了之后推给谁、到点由谁叫醒，都只在这里；谁能做什么由赛事服务判断。
+import type { CEETournamentRatingWindow } from "../../config/env/Tournament";
 import { resolveCEETournamentPlans } from "../../domain/tournament/CEETournamentArrangement";
 import {
   advanceCEETournamentDraws,
@@ -35,7 +36,7 @@ import { ceeTournamentGamblerOf } from "./CEETournamentAccess";
 import { createId } from "./CEETournamentIds";
 import { CEETournamentJournal, type CEETournamentTimer } from "./CEETournamentJournal";
 import { ceeTournamentRowOf } from "./CEETournamentListing";
-import { CEETournamentMatches } from "./CEETournamentMatches";
+import { CEETournamentMatches, replayCEETournamentPlay } from "./CEETournamentMatches";
 import { CEETournamentMotions } from "./CEETournamentMotions";
 import { CEETournamentPresence } from "./CEETournamentPresence";
 import { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
@@ -53,6 +54,11 @@ import {
   type CEETournamentSaved,
   type CEETournamentStore,
 } from "./CEETournamentStore";
+import {
+  predictionStatsOf,
+  withCEETournamentRating11,
+  type CEETournamentRatings,
+} from "./CEETournamentRatings";
 import { CEETournamentTimeline } from "./CEETournamentTimeline";
 import { ceeTournamentLiveScore } from "./CEETournamentViews";
 
@@ -70,6 +76,7 @@ const IDLE_MS = 5 * 60_000;
 const DRAIN_MS = 3_000;
 
 export interface CEETournamentEngineOptions {
+  readonly rating11?: CEETournamentRatingWindow;
   readonly store: CEETournamentStore;
   readonly data: CEEDataProvider;
   readonly franchiseOf: (characterId: number) => Promise<CEETournamentFranchise | null>;
@@ -89,6 +96,7 @@ export class CEETournamentEngine {
   private readonly practices = new Map<string, CEETournamentPracticeRoom>();
   private readonly timeline: CEETournamentTimeline;
   private readonly setTimer: CEETournamentTimer;
+  private readonly rating11?: CEETournamentRatingWindow;
   private loaded = false;
   private loading: Promise<void> | null = null;
   /** 正在从库里读回来的赛事：几个人同时打开只读一次。 */
@@ -102,8 +110,9 @@ export class CEETournamentEngine {
   /** 等着合并推送的几处，值是取消函数。 */
   private readonly merging = new Map<string, () => void>();
 
-  constructor({ setTimer, ...options }: CEETournamentEngineOptions) {
+  constructor({ setTimer, rating11, ...options }: CEETournamentEngineOptions) {
     this.setTimer = setTimer;
+    this.rating11 = rating11;
     const { store, now, logger } = options;
     this.ctx = {
       ...options,
@@ -151,7 +160,7 @@ export class CEETournamentEngine {
     const unreadable = [...broken];
     for (const entry of saved) {
       try {
-        this.adopt(entry, false);
+        await this.restore(entry, false);
       } catch (error) {
         unreadable.push({ id: entry.record.id, reason: String(error) });
       }
@@ -174,10 +183,29 @@ export class CEETournamentEngine {
     if (!this.loaded) throw new AppError("TOURNAMENT_UNAVAILABLE", "赛事数据还在读取，请稍后再试");
   }
 
+  /** 先把原始日志逐场读完、逐人核对，再一次性发布整届结果。重算失败时不改库、不混发两套评分。 */
+  private async restore(saved: CEETournamentSaved, archived: boolean) {
+    const window = this.rating11;
+    if (!window || window.tournamentId !== saved.record.id) return this.adopt(saved, archived);
+    const rating11: CEETournamentRatings = { window, matches: new Map() };
+    for (const stats of saved.stats) {
+      const match = saved.record.matches.find(({ id }) => id === stats.matchId);
+      // 被管理员移除的场次只从赛程摘下，历史存盘仍在，不能据此复活该场。
+      if (!match) continue;
+      if (!match.frozen || !match.result)
+        throw new CEETournamentUnreadable("评分重放缺少已结束的冻结对局");
+      const events = await this.ctx.store.events(match.id);
+      const play = replayCEETournamentPlay(match, events, true);
+      rating11.matches.set(match.id, withCEETournamentRating11(stats, play));
+    }
+    return this.adopt(saved, archived, rating11);
+  }
+
   /** `archived` 是库里此刻记的状态。赛程推不出来的在这里抛错，不进内存。 */
   private adopt(
     { record, stats, wallets }: CEETournamentSaved,
-    archived: boolean
+    archived: boolean,
+    rating11?: CEETournamentRatings
   ): CEETournamentRuntime {
     // 存量赛事的可编辑规则同样服从新开局限制，已开打的对局只读自己的冻结规则。
     record = {
@@ -207,6 +235,7 @@ export class CEETournamentEngine {
       record,
       matches: new Map(),
       stats: new Map(stats.map((entry) => [entry.matchId, entry])),
+      rating11,
       wallets: new Map(wallets),
       stale: false,
       archived,
@@ -240,7 +269,7 @@ export class CEETournamentEngine {
     if (!reading) {
       reading = this.ctx.store
         .load(tournamentId)
-        .then((saved) => saved && this.adopt(saved, true))
+        .then((saved) => saved && this.restore(saved, true))
         .finally(() => this.fetching.delete(tournamentId));
       this.fetching.set(tournamentId, reading);
     }
@@ -385,7 +414,7 @@ export class CEETournamentEngine {
     const wallets = reconcileCEETournamentBets(
       runtime.record,
       record,
-      runtime.stats,
+      predictionStatsOf(runtime),
       runtime.wallets,
       (accountId) => ceeTournamentGamblerOf(record, { accountId, admin: false }),
       now
@@ -397,8 +426,10 @@ export class CEETournamentEngine {
     this.ctx.journal.save(record);
     for (const [accountId, wallet] of wallets) this.setWallet(runtime, accountId, wallet);
     const kept = new Set(record.matches.map(({ id }) => id));
-    for (const matches of [runtime.matches, runtime.stats])
+    for (const matches of [runtime.matches, runtime.stats, runtime.rating11?.matches]) {
+      if (!matches) continue;
       for (const matchId of matches.keys()) if (!kept.has(matchId)) matches.delete(matchId);
+    }
   }
 
   /** 换上一个人改过的钱包。 */

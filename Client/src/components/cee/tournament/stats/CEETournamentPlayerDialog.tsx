@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { ChevronRight } from "lucide-react";
 import type { CEETournamentStarTitle } from "@bakagame/shared";
@@ -13,10 +13,15 @@ import {
   metricValue,
   PLAYER_METRICS,
   playerMatches,
+  RATING_INDICES,
   RATING_PARTS,
+  ratingName,
   ratingParts,
   rivalRating,
+  teamworkCounts,
   type StatMatch,
+  weightText,
+  type RatingIndices,
   type StatRow,
 } from "@/lib/tournament/Stats";
 import { useCEETournamentScope } from "../CEETournamentScope";
@@ -41,36 +46,103 @@ function Bar({ ratio }: { ratio: number }) {
   );
 }
 
-/** 五项各写两个数：他自己打出来的，和折进 Rating 的倍数；倍数和 Rating 一样补过几题平均。 */
-function Parts({ row }: { row: StatRow }) {
+function Breakdown({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  /** 写在各项下面的补充。 */
+  note?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <section aria-label="Rating 的五项构成" className="space-y-2">
+    <section aria-label={title} className="space-y-2">
       <h3 className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-semibold">
-        Rating 的五项构成
+        {title}
         <span className="font-ui text-xs font-normal text-muted-foreground">
           竖线是平均 1.00，题少时往它靠
         </span>
       </h3>
-      <dl className="space-y-1.5 font-ui text-sm tabular-nums">
-        {ratingParts(row).map(({ part, ratio }) => {
-          const { name, metric } = RATING_PARTS[part];
-          return (
-            <div key={part} className="cee-part items-center">
-              <dt className="text-muted-foreground">{name}</dt>
-              <dd className="contents">
-                <span className="text-right font-semibold">
-                  <CEETournamentMetricValue metric={metric} value={metricOf(row, metric)} />
-                </span>
-                <Bar ratio={ratio} />
-                <span className="text-right">
-                  <CEETournamentMetricValue metric="rating" value={ratio} />
-                </span>
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
+      <dl className="space-y-1.5 font-ui text-sm tabular-nums">{children}</dl>
+      {note}
     </section>
+  );
+}
+
+/** 旧版五项各写两个数：他自己打出来的，和折进 Rating 的倍数；倍数和 Rating 一样补过几题平均。 */
+function Parts({ row }: { row: StatRow }) {
+  return (
+    <Breakdown title="Rating 的五项构成">
+      {ratingParts(row).map(({ part, ratio }) => {
+        const { name, metric } = RATING_PARTS[part];
+        return (
+          <div key={part} className="cee-part items-center">
+            <dt className="text-muted-foreground">{name}</dt>
+            <dd className="contents">
+              <span className="text-right font-semibold">
+                <CEETournamentMetricValue metric={metric} value={metricOf(row, metric)} />
+              </span>
+              <Bar ratio={ratio} />
+              <span className="text-right">
+                <CEETournamentMetricValue metric="rating" value={ratio} />
+              </span>
+            </dd>
+          </div>
+        );
+      })}
+    </Breakdown>
+  );
+}
+
+/** 团队协作凭哪些题算的：只写合计题数，不点出是哪一手。没记录和没机会分开说。 */
+function Teamwork({ stats }: { stats: StatRow["stats"] }) {
+  const counts = teamworkCounts(stats);
+  return (
+    <div className="space-y-1 border-t pt-2 font-ui text-xs text-muted-foreground tabular-nums">
+      {counts ? (
+        <>
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-foreground">
+            <span>
+              {counts.opportunities ? `可铺垫 ${counts.opportunities} 题` : "没有可铺垫的题"}
+            </span>
+            <span>
+              {counts.comparable
+                ? `无新增线索的范围冲突 ${counts.conflicts} / ${counts.comparable} 题`
+                : "没有可比范围的题"}
+            </span>
+          </p>
+          <p>
+            可铺垫的是队友猜中、猜中前本队已有可用线索的题，不等于助攻数。范围冲突只和来得及参考的队友明确范围比。
+          </p>
+        </>
+      ) : (
+        <p>这份数据没有记录可铺垫和范围冲突的题数。</p>
+      )}
+    </div>
+  );
+}
+
+/** 新版四项各写比重与指数，按比重加起来就是上面的 Rating1.1。 */
+function Indices({ indices, stats }: { indices: RatingIndices; stats: StatRow["stats"] }) {
+  return (
+    <Breakdown title={`${ratingName(true)} 的四项构成`} note={<Teamwork stats={stats} />}>
+      {RATING_INDICES.map(({ index, name, weight }) => (
+        <div key={index} className="cee-part cee-part-index items-center">
+          <dt className="text-muted-foreground">{name}</dt>
+          <dd className="contents">
+            <span className="text-right text-xs text-muted-foreground">
+              <span className="sr-only">比重 </span>
+              {weightText(weight)}%
+            </span>
+            <Bar ratio={indices[index]} />
+            <span className="text-right font-semibold">
+              <CEETournamentMetricValue metric="rating" value={indices[index]} />
+            </span>
+          </dd>
+        </div>
+      ))}
+    </Breakdown>
   );
 }
 
@@ -149,7 +221,7 @@ function Counts({ row }: { row: StatRow }) {
   );
 }
 
-/** 一名选手的详细数据：综合表现、累计次数、五项构成与打过的每一场。 */
+/** 一名选手的详细数据：综合表现、累计次数、Rating 的构成与打过的每一场。 */
 export function CEETournamentPlayerDialog({
   open,
   row,
@@ -173,6 +245,7 @@ export function CEETournamentPlayerDialog({
   onMatch: (matchId: string) => void;
 }) {
   const rivals = row ? rivalRating(row.id, matches, rows) : null;
+  const rating = ratingName(Boolean(row?.indices));
   const facts = row
     ? [
         row.note,
@@ -192,7 +265,7 @@ export function CEETournamentPlayerDialog({
               </DialogTitle>
               <p className="pr-8 text-right font-ui sm:row-span-2">
                 <span className="block text-xs text-muted-foreground">
-                  {rank === null ? "Rating，题数还少" : `Rating 第 ${rank} 名`}
+                  {rank === null ? `${rating}，题数还少` : `${rating} 第 ${rank} 名`}
                 </span>
                 <span className="block font-serif text-4xl leading-none font-semibold tabular-nums">
                   <CEETournamentMetricValue metric="rating" value={row.rating} />
@@ -207,7 +280,11 @@ export function CEETournamentPlayerDialog({
                 ))}
               </DialogDescription>
             </div>
-            <Parts row={row} />
+            {row.indices ? (
+              <Indices indices={row.indices} stats={row.stats} />
+            ) : (
+              <Parts row={row} />
+            )}
             <Counts row={row} />
             <Played memberId={row.id} matches={matches} onMatch={onMatch} />
           </div>

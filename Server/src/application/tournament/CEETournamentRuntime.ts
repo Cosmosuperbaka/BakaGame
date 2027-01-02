@@ -42,6 +42,11 @@ import type { CEETournamentJournal } from "./CEETournamentJournal";
 import { CEETournamentOfficials } from "./CEETournamentOfficials";
 import type { CEETournamentPresence } from "./CEETournamentPresence";
 import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
+import {
+  publishedStatsOf,
+  withCEETournamentRating11,
+  type CEETournamentRatings,
+} from "./CEETournamentRatings";
 import type { CEETournamentStore } from "./CEETournamentStore";
 
 /** 断线后等这么久才算离场：刷新页面、切换网络不该打断全场，也不该让合议少一票。 */
@@ -104,6 +109,7 @@ export interface CEETournamentRuntime {
   readonly matches: Map<string, CEETournamentMatchRuntime>;
   /** 打完的各场数据，键是对局编号；第一次有赛果时定下来，之后改判也不变。 */
   readonly stats: Map<string, CEETournamentTalliedStats>;
+  readonly rating11?: CEETournamentRatings;
   /** 「立刻捡钱」里各人的钱包，键是账号编号。 */
   readonly wallets: Map<string, CEETournamentWallet>;
   /** 记录刚改过：名单、规则与赛果会影响别的对局，下次推送要全部推一遍。 */
@@ -208,15 +214,29 @@ export function ceeTournamentMatchState(
 // ---------- 选手数据 ----------
 
 /** 算进赛事数据的各场，次序同对局列表；表演赛不算。 */
-export const countedCEETournamentStats = ({
-  record,
-  stats,
-}: CEETournamentRuntime): CEETournamentTalliedStats[] =>
-  record.matches.flatMap(({ id, draft }) =>
+export const countedCEETournamentStats = (
+  runtime: CEETournamentRuntime,
+  stats = publishedStatsOf(runtime)
+): CEETournamentTalliedStats[] =>
+  runtime.record.matches.flatMap(({ id, draft }) =>
     draft.contest.mode === "node" ? (stats.get(id) ?? []) : []
   );
 /** 一场对局到上一题为止的数据：打完的是定下来的那一份，没打完的现算；一题都没结算过为 null。 */
 export function ceeTournamentStatsOf(
+  runtime: CEETournamentRuntime,
+  match: CEETournamentMatchRecord,
+  play: CEETournamentPlay | null
+): CEETournamentTalliedStats | null {
+  const known = publishedStatsOf(runtime).get(match.id);
+  if (known) return known;
+  const raw = ceeTournamentOriginalStatsOf(runtime, match, play);
+  return raw && play && runtime.rating11 && runtime.rating11.window.until === undefined
+    ? withCEETournamentRating11(raw, play)
+    : raw;
+}
+
+/** 唯一可落库的统计，给未切换的赛事与历史已决预测保留原口径。 */
+export function ceeTournamentOriginalStatsOf(
   runtime: CEETournamentRuntime,
   { id, draft }: CEETournamentMatchRecord,
   play: CEETournamentPlay | null

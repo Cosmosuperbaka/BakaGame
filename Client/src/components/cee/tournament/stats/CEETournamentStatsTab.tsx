@@ -1,7 +1,6 @@
 import { useMemo, useState, type MouseEvent } from "react";
 import { ChartColumn } from "lucide-react";
-import type { CEETournamentMetric, CEETournamentStatsView } from "@bakagame/shared";
-import { CEE_TOURNAMENT_METRICS } from "@bakagame/shared/values";
+import type { CEETournamentStatsView } from "@bakagame/shared";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import {
   Select,
@@ -18,12 +17,17 @@ import { tournamentWatchPath } from "@/lib/tournament/Labels";
 import { starTitles } from "@/lib/tournament/Stars";
 import {
   PLAYER_METRICS,
+  PLAYER_METRICS_11,
   playerRows,
   rankRows,
+  STAT_METRICS,
   statLeaders,
   statMatches,
   TEAM_METRICS,
+  TEAM_METRICS_11,
   teamRows,
+  usesRating11,
+  type StatMetric,
   type StatRow,
 } from "@/lib/tournament/Stats";
 import { CEETournamentMatchBests } from "./CEETournamentMatchBests";
@@ -37,6 +41,14 @@ import { CEETournamentStatTable } from "./CEETournamentStatTable";
 
 const EVERY = "all";
 const LEADERS = ["rating", "hitRate", "swing", "speed", "firsts", "soles"] as const;
+const LEADERS_11 = [
+  "rating",
+  "resultIndex",
+  "progressIndex",
+  "speedIndex",
+  "setupIndex",
+  "firsts",
+] as const;
 
 function Stats({ data }: { data: CEETournamentStatsView }) {
   const { view, entrants, own } = useCEETournamentScope();
@@ -58,13 +70,15 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
   const players = useMemo(() => playerRows(matches, entrants, view), [matches, entrants, view]);
   const teams = useMemo(() => teamRows(matches, view), [matches, view]);
   const stars = useMemo(() => starTitles(view), [view]);
+  // 用哪一版只看数据里有没有四项总量，不看是哪一届、什么时候打的。
+  const modern = useMemo(() => usesRating11(matches.flatMap(({ lines }) => lines)), [matches]);
   if (!every.length)
     return (
       <CEETournamentEmpty icon={ChartColumn}>
         打完第一场对局，这里就有每名选手的数据。
       </CEETournamentEmpty>
     );
-  const sort = CEE_TOURNAMENT_METRICS.find((metric) => metric === params.get("sort")) ?? "rating";
+  const sort = STAT_METRICS.find((metric) => metric === params.get("sort")) ?? "rating";
   const board = teams.length > 1 && params.get("board") === "team" ? "team" : "player";
   const choose = (key: string, value: string | null) =>
     setParams(
@@ -75,15 +89,14 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
       },
       { replace: true }
     );
-  const chooseSort = (metric: CEETournamentMetric) =>
-    choose("sort", metric === "rating" ? null : metric);
+  const chooseSort = (metric: StatMetric) => choose("sort", metric === "rating" ? null : metric);
   const open = (row: StatRow, event: MouseEvent) =>
     setDetail({ open: true, id: row.id, origin: originOfEvent(event) });
   const watch = (matchId: string) => void navigate(tournamentWatchPath(view.id, matchId));
   const row = players.find(({ id }) => id === detail?.id) ?? null;
   return (
     <div className="space-y-8">
-      <CEETournamentStatFilters>
+      <CEETournamentStatFilters modern={modern}>
         {teams.length > 1 ? (
           <SegmentedControl
             aria-label="看选手还是队伍"
@@ -121,7 +134,8 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
       {board === "player" ? (
         <CEETournamentStatLeaders
           key={stage}
-          leaders={statLeaders(players, LEADERS, 3)}
+          leaders={statLeaders(players, modern ? LEADERS_11 : LEADERS, 3)}
+          modern={modern}
           onOpen={open}
         />
       ) : null}
@@ -130,7 +144,8 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
           key="team"
           rows={teams}
           unit="队伍"
-          boards={TEAM_METRICS}
+          modern={modern}
+          boards={modern ? TEAM_METRICS_11 : TEAM_METRICS}
           sort={sort}
           onSort={chooseSort}
           own={own}
@@ -140,7 +155,8 @@ function Stats({ data }: { data: CEETournamentStatsView }) {
           key="player"
           rows={players}
           unit="选手"
-          boards={PLAYER_METRICS}
+          modern={modern}
+          boards={modern ? PLAYER_METRICS_11 : PLAYER_METRICS}
           sort={sort}
           onSort={chooseSort}
           own={own}

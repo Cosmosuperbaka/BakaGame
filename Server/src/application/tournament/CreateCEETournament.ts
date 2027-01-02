@@ -21,7 +21,7 @@ export function createCEETournament({
   account,
   franchiseOf,
 }: {
-  env: Pick<AppEnv, "shardGames">;
+  env: Pick<AppEnv, "shardGames" | "tournamentRating11">;
   database: Database | undefined;
   /** 部署环境：开发与生产共用一个库，各读写各的赛事。 */
   environment: string;
@@ -32,6 +32,7 @@ export function createCEETournament({
   if (!database || (env.shardGames && !env.shardGames.includes("cee"))) return undefined;
   return {
     store: new CEETournamentRepository(database, environment),
+    rating11: env.tournamentRating11,
     accounts: {
       identify: async (accountId) => (await account()?.identityOf(accountId)) ?? null,
       findByQqNumbers: async (qqNumbers) =>

@@ -890,8 +890,17 @@
   inline-size: 3.75rem;
 }
 
-/* 窄处放不下五列：先收起推进，名字要写得全。 */
-.cee-line-push {
+/* 新版的四项指数都是两位小数，列可以窄一些；表头写着版本的那列要宽一些。 */
+.cee-line-index {
+  inline-size: 2.5rem;
+}
+
+.cee-line-version {
+  inline-size: 3.75rem;
+}
+
+/* 窄处放不下所有列：先收起靠后的，名字要写得全。 */
+.cee-line-spare {
   display: none;
 }
 
@@ -904,8 +913,18 @@
     inline-size: 4.5rem;
   }
 
-  .cee-line-push {
+  .cee-line-spare {
     display: table-cell;
+  }
+
+  /* 新版多两列，猜中那一列让出一些。 */
+  .cee-match-stats[data-rating-version] .cee-line-cell {
+    inline-size: 3rem;
+  }
+
+  /* 表头的版本名和左边的“协作”要隔开。 */
+  .cee-line-version {
+    inline-size: 4.75rem;
   }
 }
 
@@ -947,6 +966,15 @@
   gap: 0.75rem;
 }
 
+/* 新版的四项写全名，旁边是比重。名字那列要比四个字宽一些：字号会按设备像素取整，刚好四字宽会折行。 */
+.cee-part-index {
+  grid-template-columns: 4.5rem 2.25rem minmax(0, 1fr) 2.5rem;
+}
+
+.cee-part-index > dt {
+  white-space: nowrap;
+}
+
 /* 手机上对手与场次要紧，横条让位，数字还在。 */
 .cee-played {
   display: grid;
@@ -976,6 +1004,11 @@
   .cee-rating-parts,
   .cee-rating-weights {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* 正好四项时两两一排，不落下一项单独一行。 */
+  .cee-rating-weights:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .cee-bests {

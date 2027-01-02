@@ -2,6 +2,7 @@
 // 每次推送都重新判定身份：被移出名单、或赛事改为仅成员可见之后，已经开着的对局立刻收到 null。
 // 看到的内容相同的人共用同一个视图对象：差量同步按对象身份缓存，一次推送只算一遍。
 import type { ConnectionRecord } from "../../shared/Index";
+import { predictionStatsOf } from "./CEETournamentRatings";
 import {
   CEE_TOURNAMENT_LOBBY_EVENT,
   CEE_TOURNAMENT_MATCH_EVENT,
@@ -223,11 +224,11 @@ export class CEETournamentPublisher {
   }
   /** 预测与财富榜大家看到的都一样，钱包各看各的。 */
   predictions(runtime: CEETournamentRuntime, only?: CEETournamentWatch): void {
-    const { record, stats, wallets } = runtime;
+    const { record, wallets } = runtime;
     const watches = only ? [only] : this.ctx.presence.onPanel(record.id, "predictions");
     if (watches.length === 0) return;
     const now = this.ctx.now();
-    const market = openCEETournamentMarket(record, stats, wallets, now);
+    const market = openCEETournamentMarket(record, predictionStatsOf(runtime), wallets, now);
     const ranked = rankCEETournamentPurses(market, wallets);
     const view = ceeTournamentPredictionsView(record, market, ranked, now);
     const owns = new Map<string, CEETournamentWalletView>();

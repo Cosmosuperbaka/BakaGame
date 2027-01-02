@@ -1,7 +1,7 @@
 import type { MouseEvent } from "react";
 import { motion } from "framer-motion";
 import { listContainer, listItem } from "@/lib/motion/Choreography";
-import { METRIC_TEXT, type Ranked, type statLeaders } from "@/lib/tournament/Stats";
+import { METRIC_TEXT, ratingName, type Ranked, type statLeaders } from "@/lib/tournament/Stats";
 import { cn } from "@/lib/Utils";
 import { CEETournamentMetricValue } from "./CEETournamentMetricValue";
 import "../CEETournament.css";
@@ -70,9 +70,12 @@ function Tied({ metric, tied, top, onOpen }: Leader & { onOpen: OnOpen }) {
 /** 各项领跑：每项最突出的一个人放大；并列第一的写明几人并列。 */
 export function CEETournamentStatLeaders({
   leaders,
+  modern,
   onOpen,
 }: {
   leaders: readonly Leader[];
+  /** 用的是 Rating1.1。 */
+  modern: boolean;
   onOpen: OnOpen;
 }) {
   return (
@@ -84,7 +87,9 @@ export function CEETournamentStatLeaders({
     >
       {leaders.map((leader) => (
         <motion.li key={leader.metric} variants={listItem} className="cee-leader min-w-0 font-ui">
-          <h4 className="text-sm text-muted-foreground">{METRIC_TEXT[leader.metric]}</h4>
+          <h4 className="text-sm text-muted-foreground">
+            {leader.metric === "rating" ? ratingName(modern) : METRIC_TEXT[leader.metric]}
+          </h4>
           {leader.tied > 1 ? (
             <Tied {...leader} onOpen={onOpen} />
           ) : (

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { matchStatTeams } from "@/lib/tournament/Stats";
-import { matchScene } from "@/stories/fixtures/CEETournament";
+import { matchScene, rating11Stats } from "@/stories/fixtures/CEETournament";
 import { CEETournamentMatchStats } from "./CEETournamentMatchStats";
 
 const meta = {
@@ -40,6 +40,16 @@ export const 三队混战: Story = {
     }),
     nameOf: (id) => [...duel.seats, ...members].find((seat) => seat.id === id)?.label,
     subNoteOf: (id) => (id === members[0]!.id ? "代 水色信笺" : undefined),
+    finished: true,
+    exhibition: false,
+  },
+};
+
+export const 新版评分: Story = {
+  args: {
+    stats: rating11Stats(duel.stats!),
+    teams: matchStatTeams(duel.entrants, duel.result),
+    nameOf: (id) => duel.seats.find((seat) => seat.id === id)?.label,
     finished: true,
     exhibition: false,
   },

@@ -1,7 +1,7 @@
 import { Fragment, useState, type MouseEvent } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowDown } from "lucide-react";
-import type { CEETournamentMetric, CEETournamentStarTitle } from "@bakagame/shared";
+import type { CEETournamentStarTitle } from "@bakagame/shared";
 import { RankMark } from "@/components/common/RankMark";
 import { Button } from "@/components/ui/Button";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -22,9 +22,12 @@ import {
   metricOf,
   rankFloor,
   rankRows,
+  ratingName,
+  teamworkCounts,
   type MetricBoard,
   type MetricBoards,
   type Ranked,
+  type StatMetric,
   type StatRow,
 } from "@/lib/tournament/Stats";
 import { cn } from "@/lib/Utils";
@@ -36,6 +39,21 @@ import "../CEETournament.css";
 /** 先列这么多行，再多要点一下。 */
 const SHOWN = 30;
 
+/** 队员的范围冲突合计，按人题算，不点出是谁。没记录和没机会分开说；窄处在中间换行，数字不截断。 */
+function TeamConflicts({ stats }: { stats: StatRow["stats"] }) {
+  const counts = teamworkCounts(stats);
+  const text = !counts
+    ? "没有记录"
+    : counts.comparable
+      ? `${counts.conflicts} / ${counts.comparable} 人题`
+      : "没有可比的题";
+  return (
+    <span className="block text-xs text-muted-foreground">
+      <span className="inline-block">范围冲突</span> <span className="inline-block">{text}</span>
+    </span>
+  );
+}
+
 function Row({
   ranked: { row, rank },
   metrics,
@@ -43,14 +61,17 @@ function Row({
   nthOf,
   own,
   star,
+  conflicts,
   onOpen,
 }: {
   ranked: Ranked;
-  metrics: readonly CEETournamentMetric[];
-  sort: CEETournamentMetric;
-  nthOf: (metric: CEETournamentMetric) => number | undefined;
+  metrics: readonly StatMetric[];
+  sort: StatMetric;
+  nthOf: (metric: StatMetric) => number | undefined;
   own: boolean;
   star: CEETournamentStarTitle | undefined;
+  /** 名字下面写范围冲突的合计；只有新版的队伍榜写。 */
+  conflicts: boolean;
   onOpen?: (row: StatRow, event: MouseEvent) => void;
 }) {
   const name = (
@@ -98,6 +119,7 @@ function Row({
         {row.note ? (
           <span className="block truncate text-xs text-muted-foreground">{row.note}</span>
         ) : null}
+        {conflicts ? <TeamConflicts stats={row.stats} /> : null}
       </th>
       <td className="px-2 text-right text-muted-foreground max-sm:hidden">{row.matches}</td>
       <td className="px-2 text-right text-muted-foreground">{row.stats.questions}</td>
@@ -124,6 +146,7 @@ function Row({
 export function CEETournamentStatTable({
   rows,
   unit,
+  modern,
   boards,
   sort: wanted,
   onSort,
@@ -133,10 +156,12 @@ export function CEETournamentStatTable({
 }: {
   rows: readonly StatRow[];
   unit: "选手" | "队伍";
+  /** 用的是 Rating1.1：表上方与下拉里写明版本。 */
+  modern: boolean;
   boards: MetricBoards;
   /** 按哪一项排；两张表都没有的一项按 Rating 排。 */
-  sort: CEETournamentMetric;
-  onSort: (metric: CEETournamentMetric) => void;
+  sort: StatMetric;
+  onSort: (metric: StatMetric) => void;
   own: ReadonlySet<string>;
   /** 谁评上了 MVP 或 EVP；队伍榜不用。 */
   stars?: ReadonlyMap<string, CEETournamentStarTitle>;
@@ -154,22 +179,24 @@ export function CEETournamentStatTable({
   const shown = all ? ranked : ranked.slice(0, SHOWN);
   const beside = sort === "rating" ? metrics.find((metric) => metric !== "rating") : sort;
   /** 地方不够时第几个放出来；Rating 与正在看的一项总在。 */
-  const nthOf = (metric: CEETournamentMetric) => {
+  const nthOf = (metric: StatMetric) => {
     if (metric === "rating" || metric === beside) return undefined;
     return metrics.filter((each) => each !== "rating" && each !== beside).indexOf(metric) + 3;
   };
+  const textOf = (metric: StatMetric) =>
+    metric === "rating" ? ratingName(modern) : METRIC_TEXT[metric];
   return (
     <div className="cee-stat-board space-y-3 font-ui">
       <div className="cee-stat-picker flex items-center gap-3">
         <span className="text-sm text-muted-foreground">排名看</span>
-        <Select value={sort} onValueChange={(value) => onSort(value as CEETournamentMetric)}>
+        <Select value={sort} onValueChange={(value) => onSort(value as StatMetric)}>
           <SelectTrigger aria-label="按哪一项排名" className="w-40">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {[...new Set([...boards.average, ...boards.count])].map((metric) => (
               <SelectItem key={metric} value={metric}>
-                {METRIC_TEXT[metric]}
+                {textOf(metric)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -204,7 +231,7 @@ export function CEETournamentStatTable({
               <caption className="pb-3 text-left text-muted-foreground">
                 <AnimatePresence initial={false} mode="popLayout">
                   <motion.span key={sort} {...readoutSwap} className="block">
-                    <span className="font-semibold text-foreground">{METRIC_TEXT[sort]}</span>：
+                    <span className="font-semibold text-foreground">{textOf(sort)}</span>：
                     {METRIC_HINT[sort]}
                   </motion.span>
                 </AnimatePresence>
@@ -273,6 +300,7 @@ export function CEETournamentStatTable({
                       nthOf={nthOf}
                       own={own.has(entry.row.id)}
                       star={stars?.get(entry.row.id)}
+                      conflicts={modern && unit === "队伍"}
                       onOpen={onOpen}
                     />
                   </Fragment>

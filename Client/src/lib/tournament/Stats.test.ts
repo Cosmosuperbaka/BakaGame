@@ -1,23 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { panelScene, tournamentScene } from "@/stories/fixtures/CEETournament";
+import {
+  CEE_TOURNAMENT_RATING_11_WEIGHTS,
+  CEE_TOURNAMENT_RATING_SMOOTHING,
+  sumCEETournamentStats,
+} from "@bakagame/shared/values";
+import { panelScene, rating11View, tournamentScene } from "@/stories/fixtures/CEETournament";
 import { tournamentEntrants } from "./Entrants";
 import {
   bestLine,
   bestReasons,
   highlights,
   matchRows,
+  METRIC_HINT,
+  METRIC_SHORT,
+  METRIC_TEXT,
   metricOf,
   metricValue,
+  PLAYER_METRICS_11,
   playerMatches,
   playerRows,
   rankFloor,
   rankRows,
+  RATING_INDICES,
+  ratingIndices,
   ratingParts,
   metricTone,
   rivalRating,
   statLeaders,
   statMatches,
   teamRows,
+  teamworkCounts,
+  usesRating11,
+  weightText,
 } from "./Stats";
 
 const { view } = tournamentScene("finished");
@@ -229,5 +243,134 @@ describe("选手与队伍的数据", () => {
       "0.0%",
       "−3.0%",
     ]);
+  });
+});
+
+describe("Rating1.1", () => {
+  const modern = statMatches(view, rating11View(panelScene("finished").stats!));
+  const players = playerRows(modern, tournamentEntrants(view), view);
+  const unit = { resultUnits: 2, progressUnits: 2, speedUnits: 2, setupUnits: 2 };
+
+  it("每一行都带新版数据才算新版：空表、旧数据和混着的都不算", () => {
+    const lines = modern.flatMap((match) => match.lines);
+    const old = matches.flatMap((match) => match.lines);
+    expect(usesRating11(lines)).toBe(true);
+    expect(usesRating11(old)).toBe(false);
+    expect(usesRating11([...lines, old[0]!])).toBe(false);
+    expect(usesRating11([])).toBe(false);
+    expect(rows.every(({ indices }) => indices === null)).toBe(true);
+  });
+
+  it("四项指数按共享的比重加起来就是榜上的 Rating，选手与队伍都是", () => {
+    expect(RATING_INDICES.map(({ weight }) => weight)).toEqual(
+      Object.values(CEE_TOURNAMENT_RATING_11_WEIGHTS)
+    );
+    for (const row of [...players, ...teamRows(modern, view)]) {
+      const total = RATING_INDICES.reduce(
+        (sum, { index, weight }) => sum + weight * row.indices![index],
+        0
+      );
+      expect(Math.abs(total - row.rating)).toBeLessThanOrEqual(0.005 + 1e-9);
+    }
+  });
+
+  it("赛事的指数补过平均题，单场的不补", () => {
+    const stats = { questions: 2, rating11: { ...unit, resultUnits: 4 } };
+    expect(ratingIndices(stats, 0)!.resultIndex).toBe(2);
+    const padded = (4 + CEE_TOURNAMENT_RATING_SMOOTHING) / (2 + CEE_TOURNAMENT_RATING_SMOOTHING);
+    expect(ratingIndices(stats, CEE_TOURNAMENT_RATING_SMOOTHING)!.resultIndex).toBeCloseTo(padded);
+    expect(ratingIndices({ questions: 2 }, 0)).toBeNull();
+    const [line] = modern[0]!.lines;
+    const [row] = matchRows([line!], String, String);
+    expect(row!.indices!.resultIndex).toBeCloseTo(line!.rating11!.resultUnits / line!.questions);
+  });
+
+  it("指数写两位小数、不带百分号，也要打够题才排名次；榜上没有旧五项", () => {
+    expect(metricValue("progressIndex", 1.2)).toBe("1.20");
+    expect(rankFloor(players, "setupIndex")).toBe(rankFloor(players, "rating"));
+    for (const metric of ["swing", "speed", "push", "helpRate"] as const)
+      expect(PLAYER_METRICS_11.average).not.toContain(metric);
+    const values = rankRows(players, "resultIndex")
+      .filter(({ rank }) => rank !== null)
+      .map(({ value }) => value);
+    expect(values).toEqual(values.toSorted((left, right) => right - left));
+  });
+
+  it("第四项叫团队协作，旧版的助攻数照旧", () => {
+    expect(RATING_INDICES.at(-1)).toMatchObject({ index: "setupIndex", name: "团队协作" });
+    expect([METRIC_SHORT.setupIndex, METRIC_TEXT.setupIndex]).toEqual(["协作", "团队协作指数"]);
+    expect([METRIC_SHORT.assists, METRIC_TEXT.assists]).toEqual(["助攻", "助攻数"]);
+  });
+
+  it("协作的题数跨场相加；有一场没记录就是未知，不当成零", () => {
+    const line = modern[0]!.lines[0]!;
+    const seen = { ...unit, opportunities: 3, disciplineQuestions: 4, conflicts: 1 };
+    const total = (...ratings: NonNullable<(typeof line)["rating11"]>[]) =>
+      teamworkCounts(sumCEETournamentStats(ratings.map((rating11) => ({ ...line, rating11 }))));
+    expect(total(seen, seen)).toEqual({ opportunities: 6, comparable: 8, conflicts: 2 });
+    expect(total({ ...seen, opportunities: 0, disciplineQuestions: 0, conflicts: 0 })).toEqual({
+      opportunities: 0,
+      comparable: 0,
+      conflicts: 0,
+    });
+    expect(total(seen, unit)).toBeNull();
+    expect(teamworkCounts(rows[0]!.stats)).toBeNull();
+  });
+
+  it("队伍的协作题数是队员合计的人题，不是整场的题数", () => {
+    const [team] = view.teams;
+    const own = modern
+      .map(({ lines }) => lines.filter(({ entrantId }) => entrantId === team!.id))
+      .find(({ length }) => length === 2)!;
+    const lines = own.map((line, index) => ({
+      ...line,
+      questions: 10,
+      rating11: { ...unit, opportunities: 3, disciplineQuestions: 8, conflicts: index },
+    }));
+    const [row] = teamRows([{ questions: 10, lines }], view);
+    expect(row!.stats.questions).toBe(10);
+    expect(teamworkCounts(row!.stats)).toEqual({ opportunities: 6, comparable: 16, conflicts: 1 });
+  });
+
+  it("新版的命中效率和旧版的效率各说各的", () => {
+    expect(METRIC_TEXT.speedIndex).not.toBe(METRIC_TEXT.speed);
+    expect(METRIC_HINT.speedIndex).toMatch(/主要看本队，也看自己.*和用了几秒无关/);
+    expect(METRIC_HINT.speed).toMatch(/本方还剩几成机会/);
+  });
+
+  it("人人一样的指数不列领跑：个人赛的团队协作都按平均算", () => {
+    const level = modern.map((match) => ({
+      ...match,
+      lines: match.lines.map((line) => ({
+        ...line,
+        rating11: { ...line.rating11!, setupUnits: line.questions },
+      })),
+    }));
+    const shown = statLeaders(
+      playerRows(level, tournamentEntrants(view), view),
+      ["resultIndex", "setupIndex"],
+      3
+    );
+    expect(shown.map(({ metric }) => metric)).toEqual(["resultIndex"]);
+  });
+
+  it("Rating 与猜中几题都一样时比线索推进，不看旧的推进；一题没中的最佳也写线索", () => {
+    const line = (memberId: string, progressUnits: number, push: number) => ({
+      ...modern[0]!.lines[0]!,
+      memberId,
+      rating: 1,
+      questions: 2,
+      hits: 0,
+      push,
+      rating11: { ...unit, progressUnits },
+    });
+    const [plain, prober] = [line("甲", 2, 190), line("乙", 2.4, 0)];
+    expect(bestLine({ lines: [plain, prober] })).toBe(prober);
+    expect(bestLine({ lines: [plain, line("丙", 2, 0)] })).toBeNull();
+    expect(bestReasons(prober)).toEqual([{ name: "线索", value: "1.20" }]);
+  });
+
+  it("比重带零头时照实写", () => {
+    expect([0.5, 0.25, 0.125, 0.1].map(weightText)).toEqual(["50", "25", "12.5", "10"]);
   });
 });

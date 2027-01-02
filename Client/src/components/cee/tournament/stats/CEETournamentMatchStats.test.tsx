@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import type { CEETournamentMatchView } from "@bakagame/shared";
 import { unpackCEETournamentLines } from "@bakagame/shared/values";
 import { matchStatTeams } from "@/lib/tournament/Stats";
-import { matchScene } from "@/stories/fixtures/CEETournament";
+import { matchScene, rating11Stats } from "@/stories/fixtures/CEETournament";
 import { CEETournamentMatchStats } from "./CEETournamentMatchStats";
 
 type Stats = NonNullable<CEETournamentMatchView["stats"]>;
@@ -169,6 +169,42 @@ it("两人的数字全都一样时，谁都不标最佳", () => {
   show(match, { ...match.stats!, games: [], lines: [first!, twin!] });
   expect(ratings()[0]).toBe(ratings()[1]);
   expect(screen.queryByText("最佳")).toBeNull();
+});
+
+/** 转播凭容器上的这个属性认版本。 */
+const version = () =>
+  document.querySelector(".cee-match-stats")!.getAttribute("data-rating-version");
+const headers = () =>
+  within(screen.getAllByRole("table")[0]!)
+    .getAllByRole("columnheader")
+    .map(({ textContent }) => textContent);
+
+it("新版数据标上版本、换成四项指数，单看一局也一样；1.00 说的是这一场", async () => {
+  const match = matchScene("finished");
+  const stats = rating11Stats(match.stats!);
+  show(match, stats);
+  expect(version()).toBe("Rating1.1");
+  expect(headers()).toEqual(["选手", "猜中", "得分", "线索", "效率", "协作", "Rating1.1"]);
+  // 转播也采集这一块：不在这里点出谁有范围冲突。
+  expect(screen.queryByText(/冲突/)).toBeNull();
+  expect(ratings()).toEqual(expected(match, stats.lines));
+  expect(screen.getByText("Rating1.1 的 1.00 是这一场的平均水平。")).toBeInTheDocument();
+  await press("第 2 局");
+  await expect.poll(ratings).toEqual(expected(match, stats.games[1]!.lines));
+  expect(version()).toBe("Rating1.1");
+});
+
+it("旧数据、没人作答和新旧混着的都不标版本，照旧版的列写", () => {
+  const match = matchScene("finished");
+  const old = match.stats!;
+  const [first, ...rest] = rating11Stats(old).lines;
+  for (const lines of [old.lines, [], [old.lines[0]!, ...rest], [first!, ...old.lines.slice(1)]]) {
+    const { unmount } = show(match, { ...old, games: [], lines });
+    expect(version()).toBeNull();
+    expect(headers()).toEqual(["选手", "猜中", "摆动", "推进", "Rating"]);
+    expect(screen.queryByText(/Rating1\.1/)).toBeNull();
+    unmount();
+  }
 });
 
 it("Rating 打得好的绿、不好的红、平平的灰，摆动按正负，其余数字不上色", () => {

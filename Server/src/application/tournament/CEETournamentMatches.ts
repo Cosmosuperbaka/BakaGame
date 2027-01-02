@@ -42,7 +42,7 @@ import {
   ceeTournamentMatchState,
   ceeTournamentSceneOf,
   ceeTournamentStartProblem,
-  ceeTournamentStatsOf,
+  ceeTournamentOriginalStatsOf,
   ceeTournamentWindowOf,
   lacksCEETournamentDirector,
   requireCEETournamentAlive,
@@ -54,6 +54,7 @@ import {
   type CEETournamentRuntime,
   type CEETournamentScene,
 } from "./CEETournamentRuntime";
+import { withCEETournamentRating11 } from "./CEETournamentRatings";
 import { CEETournamentUnreadable } from "./CEETournamentStore";
 
 /** 点了继续之后的倒数，让双方都准备好。 */
@@ -100,7 +101,7 @@ export class CEETournamentMatches {
     // 在副本上应用，全部成功再换上：中途出错时这一场仍停在上一件事之后。
     const play = state.play
       ? copyCEETournamentPlay(state.play)
-      : createCEETournamentPlay(matchId, match.frozen!, now);
+      : createCEETournamentPlay(matchId, match.frozen!, now, Boolean(runtime.rating11));
     // 时钟回拨时沿用上一件事的时刻：日志里的时间只能往前走。
     const event = { ...draft, at: Math.max(now, play.lastAt) } as CEETournamentEvent;
     applyCEETournamentEvent(play, event);
@@ -130,10 +131,14 @@ export class CEETournamentMatches {
   ): void {
     const { ctx } = this;
     const known = requireCEETournamentMatch(runtime.record, matchId).result;
+    const match = requireCEETournamentMatch(record, matchId);
+    const stats =
+      match.result && !known ? ceeTournamentOriginalStatsOf(runtime, match, play) : null;
+    // 两份都算完再提交赛果，不能留下只有赛果却没有最后一手的半份存档。
+    const rated = stats && runtime.rating11 && play ? withCEETournamentRating11(stats, play) : null;
     ctx.replace(runtime, record);
-    const match = requireCEETournamentMatch(runtime.record, matchId);
-    const stats = match.result && !known ? ceeTournamentStatsOf(runtime, match, play) : null;
     if (!stats) return;
+    if (rated) runtime.rating11!.matches.set(matchId, rated);
     runtime.stats.set(matchId, stats);
     ctx.journal.saveStats(record.id, stats);
   }
@@ -500,7 +505,7 @@ export class CEETournamentMatches {
     let play: CEETournamentPlay;
     try {
       const events = await this.ctx.store.events(matchId);
-      play = replayCEETournamentPlay(current(), events);
+      play = replayCEETournamentPlay(current(), events, Boolean(runtime.rating11));
       state.seq = events.length;
     } catch (error) {
       if (!(error instanceof CEETournamentUnreadable)) throw error;
@@ -560,12 +565,13 @@ function autoStepOf(scene: CEETournamentScene): "start" | "nextGame" | null {
 /** 从日志重放出一场对局；内容对不上抛 `CEETournamentUnreadable`。 */
 export function replayCEETournamentPlay(
   { id, frozen }: CEETournamentMatchRecord,
-  events: readonly CEETournamentEvent[]
+  events: readonly CEETournamentEvent[],
+  collectRating11 = false
 ): CEETournamentPlay {
   const [first] = events;
   if (!first) throw new CEETournamentUnreadable("开打过的对局没有任何事件");
   try {
-    const play = createCEETournamentPlay(id, frozen!, first.at);
+    const play = createCEETournamentPlay(id, frozen!, first.at, collectRating11);
     for (const event of events) applyCEETournamentEvent(play, event);
     return play;
   } catch (error) {

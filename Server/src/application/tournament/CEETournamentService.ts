@@ -98,6 +98,7 @@ import { ceeTournamentListEntry, readCEETournamentCard } from "./CEETournamentLi
 import { isCEETournamentRefereePicking } from "./CEETournamentMatches";
 import type { CEETournamentPracticeRoom } from "./CEETournamentPracticeRoom";
 import { ceeTournamentVisitorOf, type CEETournamentWatch } from "./CEETournamentPresence";
+import { predictionStatsOf, publishedStatsOf } from "./CEETournamentRatings";
 import { CEETournamentReplays, type CEETournamentReplay } from "./CEETournamentReplay";
 import {
   ceeTournamentMatchState,
@@ -125,6 +126,7 @@ const IDENTITY_MAX_AGE_MS = 30_000;
 
 /** 由部署方决定的部分：赛事存在哪、账号怎么查、角色属于哪个系列。 */
 export interface CEETournamentWiring {
+  readonly rating11?: CEETournamentEngineOptions["rating11"];
   readonly store: CEETournamentStore;
   readonly accounts: CEETournamentAccounts;
   readonly franchiseOf: CEETournamentEngineOptions["franchiseOf"];
@@ -581,7 +583,7 @@ export class CEETournamentService {
     "cee.tournament.predictionRemove": async (watch, { tournamentId, predictionId }) => {
       const runtime = await this.managed(watch, tournamentId);
       return this.commitManaged(watch, runtime, (record) =>
-        removeCEETournamentPrediction(record, runtime.stats, predictionId)
+        removeCEETournamentPrediction(record, predictionStatsOf(runtime), predictionId)
       );
     },
     "cee.tournament.bet": (watch, { tournamentId, ...bet }) =>
@@ -680,7 +682,7 @@ export class CEETournamentService {
     },
     "cee.tournament.matchStats": async (watch, payload) => {
       const { runtime, match } = await this.finishedMatch(watch, payload);
-      const stats = runtime.stats.get(match.id);
+      const stats = publishedStatsOf(runtime).get(match.id);
       return { stats: stats ? packCEETournamentStats(stats) : null };
     },
     "cee.tournament.matchLog": async (watch, payload) =>
@@ -822,10 +824,10 @@ export class CEETournamentService {
     if (!this.purses.allow(accountId, this.now())) throw tooFrequent();
     const runtime = await this.acquire(watch, tournamentId);
     const { name } = requireIdentity(watch);
-    const { record, stats, wallets } = runtime;
+    const { record, wallets } = runtime;
     if (!accessCEETournament(record, ceeTournamentVisitorOf(watch)).open)
       throw new AppError("FORBIDDEN", "这个赛事只对名单上的人公开");
-    const market = openCEETournamentMarket(record, stats, wallets, this.now());
+    const market = openCEETournamentMarket(record, predictionStatsOf(runtime), wallets, this.now());
     const wallet = wallets.get(accountId) ?? blankCEETournamentWallet(name);
     this.engine.saveWallet(runtime, accountId, { ...change(wallet, market, record), name });
     if (watch.tournamentId === tournamentId) this.engine.publisher.panel(runtime, watch);

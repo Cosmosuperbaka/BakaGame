@@ -16,6 +16,7 @@ import {
   lockCEETournamentFranchise,
   settleCEETournamentBans,
 } from "./CEETournamentBans";
+import { withholdCEETournamentClues } from "./CEETournamentClues";
 import type { CEETournamentEvent, CEETournamentFranchise } from "./CEETournamentEvents";
 import {
   ceeTournamentEntrantOf,
@@ -308,6 +309,34 @@ function shotSheetOf(
   const { exactPoints, franchisePoints } = play.frozen.rules.scoring;
   return {
     game: play.series.number,
+    ...(play.collectRating11 && {
+      rating11: {
+        game: question.game,
+        number: question.number,
+        syncMode: settings.syncMode,
+        outcomes: question.outcomes,
+        guesses: guesses.map(
+          ({ id, character, playerId, correct, feedback, createdAt, syncRound }) => {
+            const mark = question.marks.get(id)!;
+            return {
+              playerId,
+              entrantId: mark.entrantId,
+              characterId: character.id,
+              createdAt,
+              syncRound,
+              correct,
+              banned: mark.banned,
+              // 同系列归属按当时的实际判分；推进只看选手拿到的反馈。
+              franchise: isFranchiseHit(question, mark),
+              feedback:
+                correct || mark.banned
+                  ? null
+                  : withholdCEETournamentClues(feedback, play.frozen.rules.clues),
+            };
+          }
+        ),
+      },
+    }),
     seats: participants.map((seatId) => ({
       seatId,
       entrantId: ceeTournamentEntrantOf(play, seatId),
@@ -338,11 +367,11 @@ function settleIfDone(play: CEETournamentPlay): void {
   const question = play.question!;
   if (play.room.phase !== "settled") return;
   question.phase = "settled";
-  play.tally = [...play.tally, shotSheetOf(play, question)];
   const { entrants, cuts, rules } = play.frozen;
   const { scoring } = rules;
   const hits = new Map(entrants.map(({ id }) => [id, hitOf(question, play, id)] as const));
   question.outcomes = outcomesOf(play, question, hits);
+  play.tally = [...play.tally, shotSheetOf(play, question)];
   const spentMs = play.lastAt - question.startedAt - question.pausedMs;
   play.series = settleCEETournamentSeries(play.series, { scoring, cuts }, hits, spentMs);
   if (question.independentBans) {

@@ -65,6 +65,7 @@ import {
   type CEETournamentVisitor,
   ceeTournamentStaffOf,
 } from "./CEETournamentAccess";
+import { awardStatsOf } from "./CEETournamentRatings";
 import {
   ceeTournamentWindowOf,
   countedCEETournamentStats,
@@ -314,7 +315,13 @@ export function ceeTournamentView(
     matches: open ? record.matches.map((match) => matchEntry(runtime, match, manage, now)) : [],
     stages: open ? stageViews(record, now, manage) : [],
     boards: open ? ceeTournamentScheduleOf(record).boards : [],
-    stars: open ? settleCEETournamentStars(record, countedCEETournamentStats(runtime), now) : [],
+    stars: open
+      ? settleCEETournamentStars(
+          record,
+          countedCEETournamentStats(runtime, awardStatsOf(runtime)),
+          now
+        )
+      : [],
     starRules: manage ? ceeTournamentStarRulesOf(record) : null,
     chronicle: open ? record.chronicle : null,
     predictions: open ? countOpenCEETournamentPredictions(record, now) : 0,

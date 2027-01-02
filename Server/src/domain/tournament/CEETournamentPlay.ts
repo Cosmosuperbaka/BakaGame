@@ -69,6 +69,7 @@ export interface CEETournamentPlay {
   bans: CEETournamentBans;
   /** 选手数据：结算一题添一笔。 */
   tally: CEETournamentTally;
+  readonly collectRating11: boolean;
   readonly rulings: CEETournamentPlayRuling[];
   /** 导播的 X 光开着。 */
   xray: boolean;
@@ -107,7 +108,8 @@ function createSeat(
 export function createCEETournamentPlay(
   matchId: string,
   frozen: CEETournamentFrozen,
-  at: number
+  at: number,
+  collectRating11 = false
 ): CEETournamentPlay {
   const entrantIds = frozen.entrants.map((entrant) => entrant.id);
   return {
@@ -142,6 +144,7 @@ export function createCEETournamentPlay(
     ),
     bans: createCEETournamentBans(entrantIds),
     tally: [],
+    collectRating11,
     rulings: [],
     xray: false,
     pause: null,

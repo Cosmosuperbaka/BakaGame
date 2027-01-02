@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { panelScene } from "@/stories/fixtures/CEETournament";
+import { panelScene, rating11View } from "@/stories/fixtures/CEETournament";
 import { tournamentPageScene } from "@/stories/CEETournamentPageScene";
 import CEETournamentPage from "./CEETournamentPage";
 
@@ -22,6 +22,15 @@ const finished = (query = ""): Story =>
 
 export const 选手榜: Story = finished();
 export const 队伍榜: Story = finished("?board=team");
+export const 新版评分: Story = tournamentPageScene("finished", {
+  tab: "stats",
+  more: () => ({ stats: rating11View(panelScene("finished").stats!) }),
+});
+export const 新版队伍榜: Story = tournamentPageScene("finished", {
+  tab: "stats",
+  query: "?board=team",
+  more: () => ({ stats: rating11View(panelScene("finished").stats!) }),
+});
 /** 有两个人只打过最短的一场，平均数不作准。 */
 export const 有人题数不够: Story = tournamentPageScene("finished", {
   tab: "stats",

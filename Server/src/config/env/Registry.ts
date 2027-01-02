@@ -309,6 +309,7 @@ export const ENV_ENTRIES: EnvEntry[] = [
   },
 
   // ==================== T2 部署期可调 ====================
+  { name: "CEE_TOURNAMENT_RATING_11", layer: "T2" },
   {
     name: "LOG_LEVEL",
     layer: "T2",

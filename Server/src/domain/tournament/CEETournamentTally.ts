@@ -2,6 +2,7 @@
 // 每结算一题就把这一题记下来，读的时候再算到人。它是对局状态的一部分，重放日志时跟着重算，结果与当时一致。
 import { Type as t } from "@sinclair/typebox";
 import type { CEEFeedback } from "../../shared/CEE";
+import type { CEETournamentQuestion11 } from "./CEETournamentRating11";
 import { mergeCEEFeedbackTags } from "../CEERules";
 import { CEETournamentIdSchema, tournamentStrict as strict } from "../../shared/CEETournament";
 import {
@@ -42,6 +43,8 @@ export interface CEETournamentShot {
   readonly syncRound: number;
 }
 export interface CEETournamentShotSheet {
+  /** 只在启用 Rating1.1 的赛事保留当时可见的反馈，不写入选手统计或推送。 */
+  readonly rating11?: CEETournamentQuestion11;
   /** 第几局。 */
   readonly game: number;
   /** 本题在场上的席位，按参赛方归好。 */

@@ -1,3 +1,4 @@
+import { readTournamentEnv, type CEETournamentRatingWindow } from "./env/Tournament";
 import { readAccountGroupEnv, type EnvAccount } from "./env/Account";
 import { readBootstrapEnv, type EnvBootstrap } from "./env/Bootstrap";
 import { readClientChannelEnv, type EnvClientChannel } from "./env/ClientChannel";
@@ -19,7 +20,9 @@ export type { AccountEnv, SmtpEnv } from "./env/Account";
  * `.env.example` 由它生成。判据见 `Agents/Conventions.md` §5。
  */
 export interface AppEnv
-  extends EnvBootstrap, EnvObservability, EnvAccount, EnvBangumi, EnvClientChannel {}
+  extends EnvBootstrap, EnvObservability, EnvAccount, EnvBangumi, EnvClientChannel {
+  tournamentRating11?: CEETournamentRatingWindow;
+}
 
 export const readEnv = (): AppEnv => {
   const bootstrap = readBootstrapEnv();
@@ -28,6 +31,7 @@ export const readEnv = (): AppEnv => {
 
   return {
     ...bootstrap,
+    ...readTournamentEnv(),
     ...observability,
     // 前端探测地址跟着 CLIENT_URL 兜底：放在装配这一层解析，直接构造 env 的单测不会因此去探本机端口。
     statusFrontendUrl: resolveStatusFrontendUrl(

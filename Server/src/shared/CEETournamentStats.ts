@@ -17,6 +17,52 @@ export type CEETournamentRatingPart = keyof typeof CEE_TOURNAMENT_RATING_WEIGHTS
 export type CEETournamentRatingParts = Record<CEETournamentRatingPart, number>;
 const PARTS = Object.keys(CEE_TOURNAMENT_RATING_WEIGHTS) as CEETournamentRatingPart[];
 
+/** 使用冻结反馈分布的 Rating1.1。旧赛事没有这四列，仍按原五项计分。 */
+export const CEE_TOURNAMENT_RATING_11_VERSION = "Rating1.1";
+export const CEE_TOURNAMENT_RATING_11_WEIGHTS = {
+  result: 0.45,
+  progress: 0.3,
+  speed: 0.1,
+  setup: 0.15,
+} as const;
+export type CEETournamentWeights11 = Record<keyof typeof CEE_TOURNAMENT_RATING_11_WEIGHTS, number>;
+export interface CEETournamentRating11 {
+  /** 四项都是按场归一后未舍入的总量。汇总时按题数相加，只在最终展示补平均。 */
+  resultUnits: number;
+  progressUnits: number;
+  speedUnits: number;
+  setupUnits: number;
+  /** 按题去重的团队协作观测次数。旧快照没有时不可当作观测为零。 */
+  opportunities?: number;
+  disciplineQuestions?: number;
+  conflicts?: number;
+}
+
+/** 试算和正式统计共用的未舍入结果。整届或阶段的平滑只在汇总后做一次。 */
+export function scoreCEETournament11(
+  units: CEETournamentRating11,
+  questions: number,
+  padding: number,
+  weights: CEETournamentWeights11 = CEE_TOURNAMENT_RATING_11_WEIGHTS
+) {
+  const index = (value: number) => (value + padding) / (questions + padding);
+  const resultIndex = index(units.resultUnits);
+  const progressIndex = index(units.progressUnits);
+  const speedIndex = index(units.speedUnits);
+  const setupIndex = index(units.setupUnits);
+  return {
+    resultIndex,
+    progressIndex,
+    speedIndex,
+    setupIndex,
+    rating:
+      weights.result * resultIndex +
+      weights.progress * progressIndex +
+      weights.speed * speedIndex +
+      weights.setup * setupIndex,
+  };
+}
+
 /** 算赛事 Rating 时另补这么多题的平均表现：只打过一两题的人不会冲到榜首。 */
 export const CEE_TOURNAMENT_RATING_SMOOTHING = 10;
 
@@ -55,9 +101,10 @@ export interface CEETournamentStats {
   hitMs: number;
   /** 五项构成：这些题里做到的，各抵得上平均水平的几题。 */
   parts: CEETournamentRatingParts;
+  rating11?: CEETournamentRating11;
 }
-/** 算 Rating 要的两样：打了几题，五项各做到多少。 */
-export type CEETournamentRatingSum = Pick<CEETournamentStats, "questions" | "parts">;
+/** 按题数累计的各项贡献，新版另有自己的四项总量。 */
+export type CEETournamentRatingSum = Pick<CEETournamentStats, "questions" | "parts" | "rating11">;
 /** 一名选手在一场对局里的数据；整场一次都没猜过的人不列。 */
 export interface CEETournamentStatLine extends CEETournamentStats {
   memberId: string;
@@ -82,7 +129,7 @@ export interface CEETournamentMatchStats extends CEETournamentStatSheet {
 }
 
 /**
- * 推送里一行一个数组：成员、参赛方、Rating，再依次是各项数据与五项构成。
+ * 推送里一行一个数组：成员、参赛方、Rating、各项数据与原五项构成，启用新版时再附四项未舍入总量。
  * 大赛有上千行，每行都带着键名要多占两倍多的流量；用 `unpackCEETournamentLines` 还原。
  */
 export type CEETournamentPackedLine = [memberId: string, entrantId: string, ...values: number[]];
@@ -122,8 +169,34 @@ export const blankCEETournamentStats = (): CEETournamentStats => ({
 });
 export function sumCEETournamentStats(rows: readonly CEETournamentStats[]): CEETournamentStats {
   const total = blankCEETournamentStats();
+  if (rows.some((row) => Boolean(row.rating11) !== Boolean(rows[0]?.rating11)))
+    throw new Error("同一份榜单不能混用两版 Rating");
+  const hasObservations = rows.every(
+    ({ rating11 }) =>
+      rating11?.opportunities !== undefined &&
+      rating11.disciplineQuestions !== undefined &&
+      rating11.conflicts !== undefined
+  );
   for (const row of rows) {
     for (const key of SUMMED) total[key] += row[key];
+    if (row.rating11) {
+      const sum = (total.rating11 ??= {
+        resultUnits: 0,
+        progressUnits: 0,
+        speedUnits: 0,
+        setupUnits: 0,
+      });
+      sum.resultUnits += row.rating11.resultUnits;
+      sum.progressUnits += row.rating11.progressUnits;
+      sum.speedUnits += row.rating11.speedUnits;
+      sum.setupUnits += row.rating11.setupUnits;
+      if (hasObservations) {
+        sum.opportunities = (sum.opportunities ?? 0) + row.rating11.opportunities!;
+        sum.disciplineQuestions =
+          (sum.disciplineQuestions ?? 0) + row.rating11.disciplineQuestions!;
+        sum.conflicts = (sum.conflicts ?? 0) + row.rating11.conflicts!;
+      }
+    }
     total.streak = Math.max(total.streak, row.streak);
     for (const part of PARTS) total.parts[part] += row.parts[part];
   }
@@ -156,6 +229,23 @@ export const packCEETournamentLines = (
     rating,
     ...COLUMNS.map((key) => line[key]),
     ...PARTS.map((part) => parts[part]),
+    ...(line.rating11
+      ? [
+          line.rating11.resultUnits,
+          line.rating11.progressUnits,
+          line.rating11.speedUnits,
+          line.rating11.setupUnits,
+          ...(line.rating11.opportunities !== undefined &&
+          line.rating11.disciplineQuestions !== undefined &&
+          line.rating11.conflicts !== undefined
+            ? [
+                line.rating11.opportunities,
+                line.rating11.disciplineQuestions,
+                line.rating11.conflicts,
+              ]
+            : []),
+        ]
+      : []),
   ]);
 export const packCEETournamentTotals = ({
   matchId,
@@ -187,19 +277,36 @@ export const unpackCEETournamentLines = (
     };
     COLUMNS.forEach((key, index) => (line[key] = values[index]!));
     PARTS.forEach((part, index) => (line.parts[part] = values[COLUMNS.length + index]!));
+    const offset = COLUMNS.length + PARTS.length;
+    if (values.length === offset + 4 || values.length === offset + 7)
+      line.rating11 = {
+        resultUnits: values[offset]!,
+        progressUnits: values[offset + 1]!,
+        speedUnits: values[offset + 2]!,
+        setupUnits: values[offset + 3]!,
+        ...(values.length === offset + 7 && {
+          opportunities: values[offset + 4]!,
+          disciplineQuestions: values[offset + 5]!,
+          conflicts: values[offset + 6]!,
+        }),
+      };
     return line;
   });
 
 /**
- * Rating：五项各抵平均水平的几题，按比重加起来再除以题数，1.00 即平均水平。
+ * Rating：各版按对应的贡献总量计算，1.00 即平均水平。
  * 几场合在一起算，得到的正是各场 Rating 按题数的平均。`smoothing` 是另补几题的平均表现。
  */
 export function rateCEETournament(
-  { questions, parts }: CEETournamentRatingSum,
+  { questions, parts, rating11 }: CEETournamentRatingSum,
   smoothing = 0
 ): number {
   const counted = questions + smoothing;
   if (counted === 0) return 0;
+  if (rating11) {
+    const { rating } = scoreCEETournament11(rating11, questions, smoothing);
+    return Math.round(rating * 100) / 100;
+  }
   const worth = PARTS.reduce(
     (sum, part) => sum + CEE_TOURNAMENT_RATING_WEIGHTS[part] * (parts[part] + smoothing),
     0

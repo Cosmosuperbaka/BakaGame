@@ -76,6 +76,27 @@ it("打完后名次下面公布 MVP 与 EVP，没打完时不提", () => {
   }
 });
 
+it("奖项按自己那份数据认版本：带新版数据的写 Rating1.1 与线索推进", () => {
+  const scene = tournamentScene("finished");
+  const stars = scene.view.stars.map((star) => {
+    const { total } = star;
+    if (!total) return star;
+    const { questions } = total.stats;
+    const units = {
+      resultUnits: questions,
+      progressUnits: questions,
+      speedUnits: questions,
+      setupUnits: questions,
+    };
+    return { ...star, total: { ...total, stats: { ...total.stats, rating11: units } } };
+  });
+  render(page({ ...scene, view: { ...scene.view, stars } }));
+  const mvp = within(screen.getByRole("list", { name: "MVP" }));
+  expect(mvp.getByText("Rating1.1")).toBeInTheDocument();
+  expect(mvp.getByText("线索推进指数")).toBeInTheDocument();
+  expect(mvp.queryByText("参与率")).toBeNull();
+});
+
 it("点邀请链接进来的，开打后也先看到报名", () => {
   show("major", "guest", "?invite=ABCD2345EFGH");
   expect(order().slice(0, 3)).toEqual(["凭邀请码参赛", "正在打", "接下来的对局"]);

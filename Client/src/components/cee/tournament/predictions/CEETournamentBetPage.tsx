@@ -4,6 +4,7 @@ import {
   Coins,
   Gavel,
   HandCoins,
+  History,
   Lock,
   Sword,
   Ticket,
@@ -53,6 +54,11 @@ const TIPS: readonly CEETournamentTip[] = [
     icon: Gavel,
     lead: "改判",
     text: "猜谁赢、猜名次按新赛果重算，比分和数据照打出来的。",
+  },
+  {
+    icon: History,
+    lead: "选手数据",
+    text: "照结算那时的数据定。之后数据榜换了算法，已有的结果也不改。",
   },
   {
     icon: ChartNoAxesColumn,

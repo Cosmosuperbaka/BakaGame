@@ -25,7 +25,13 @@ import {
   tournamentWatchPath,
   type TournamentTab,
 } from "@/lib/tournament/Labels";
-import { metricOf, playerRows, statMatches } from "@/lib/tournament/Stats";
+import {
+  metricOf,
+  playerRows,
+  RATING_INDICES,
+  statMatches,
+  weightText,
+} from "@/lib/tournament/Stats";
 import { tournamentEntrants } from "@/lib/tournament/Entrants";
 import { defaultPracticeSetup } from "@/lib/tournament/PracticeSetup";
 import { stubMatchMedia } from "@/test/MatchMedia";
@@ -36,6 +42,7 @@ import { useCEETournamentStore, type CEETournamentStore } from "@/stores/UseCEET
 import { presetAccount, STORY_PROFILE } from "@/stories/fixtures/Account";
 import {
   panelScene,
+  rating11View,
   tournamentScene,
   type PanelMoment,
   type TournamentMoment,
@@ -155,6 +162,98 @@ describe("数据", () => {
     const dialog = await screen.findByRole("dialog", { name: new RegExp(first!) });
     const played = rows.find(({ name }) => name === first)!.matches;
     expect(within(dialog).getAllByRole("listitem").length).toBeGreaterThanOrEqual(played);
+  });
+
+  it("带新版数据的整页换成 Rating1.1：领跑、榜、算法说明和选手弹窗都不再用旧五项", async () => {
+    open("finished", "finished", "stats", undefined, { query: "?sort=swing", stats: rating11View });
+    // 旧链接按摆动排，新版的榜上没有，落回 Rating。
+    expect(screen.getByRole("table", { name: /^Rating1\.1：/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Rating1.1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "线索" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "摆动" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "数据怎么算" }));
+    const weights = within(await screen.findByLabelText("Rating1.1 的比重"));
+    expect(weights.getAllByRole("term").map(({ textContent }) => textContent)).toEqual(
+      RATING_INDICES.map(({ name, weight }) => `${weightText(weight)}%${name}`)
+    );
+    expect(screen.queryByText(/五项/)).toBeNull();
+    expect(screen.getByText(/照结算那时的数据定/)).toBeInTheDocument();
+
+    const [first] = names();
+    await userEvent.click(screen.getAllByRole("button", { name: `${first}的详细数据` })[0]!);
+    const dialog = within(await screen.findByRole("dialog", { name: new RegExp(first!) }));
+    const parts = within(dialog.getByRole("region", { name: "Rating1.1 的四项构成" }));
+    expect(parts.getAllByRole("term").map(({ textContent }) => textContent)).toEqual(
+      RATING_INDICES.map(({ name }) => name)
+    );
+    expect(dialog.queryByText(/五项/)).toBeNull();
+  });
+
+  it.each([
+    ["有机会的写合计", [5, 8, 2], ["可铺垫 5 题", "无新增线索的范围冲突 2 / 8 题"]],
+    ["没机会的直说没有", [0, 0, 0], ["没有可铺垫的题", "没有可比范围的题"]],
+    ["旧快照写没有记录", [], ["这份数据没有记录可铺垫和范围冲突的题数。"]],
+  ])("选手弹窗的团队协作：%s", async (_, counts, texts) => {
+    open("finished", "finished", "stats", undefined, {
+      stats: (all) => {
+        const view = rating11View(all);
+        // 只留一场，合计就是这一场；末尾三个数是协作的题数。
+        const [match] = view.matches;
+        const lines = match!.lines.map((line): typeof line => {
+          const [memberId, entrantId, ...values] = line;
+          return [memberId, entrantId, ...values.slice(0, -3), ...counts];
+        });
+        return { ...view, matches: [{ ...match!, lines }] };
+      },
+    });
+    await userEvent.click(screen.getAllByRole("button", { name: /的详细数据$/ })[0]!);
+    const parts = within(await screen.findByRole("region", { name: "Rating1.1 的四项构成" }));
+    for (const text of texts) expect(parts.getByText(text)).toBeInTheDocument();
+    if (!counts[1]) expect(parts.queryByText(/范围冲突 \d/)).toBeNull();
+  });
+
+  it.each([
+    // 每人每场都是 8 题可比、2 题冲突，队伍按人次相加。
+    ["有机会的写合计人题", [5, 8, 2], (lines: number) => `${2 * lines} / ${8 * lines} 人题`],
+    ["没机会的直说没有", [0, 0, 0], () => "没有可比的题"],
+    ["旧快照写没有记录", [], () => "没有记录"],
+  ])("新版队伍榜在队名下写范围冲突：%s", (_, counts, textOf) => {
+    const { view, scene } = open("finished", "finished", "stats", undefined, {
+      query: "?board=team",
+      stats: (all) => {
+        const modern = rating11View(all);
+        const matches = modern.matches.map((match) => ({
+          ...match,
+          lines: match.lines.map((line): typeof line => {
+            const [memberId, entrantId, ...values] = line;
+            return [memberId, entrantId, ...values.slice(0, -3), ...counts];
+          }),
+        }));
+        return { ...modern, matches };
+      },
+    });
+    const table = within(screen.getByRole("table", { name: /^Rating1\.1：/ }));
+    expect(table.queryByRole("button", { name: "协作" })).toBeNull();
+    const lines = scene.stats!.matches.flatMap((match) => match.lines);
+    for (const { id, name } of view.teams) {
+      const own = lines.filter(([, entrantId]) => entrantId === id).length;
+      expect(table.getByText(name).closest("th")).toHaveTextContent(`范围冲突 ${textOf(own)}`);
+    }
+  });
+
+  it("旧版队伍榜不提范围冲突", () => {
+    open("finished", "finished", "stats", undefined, { query: "?board=team" });
+    expect(screen.getByRole("table", { name: /^Rating：/ })).toBeInTheDocument();
+    expect(screen.queryByText("范围冲突")).toBeNull();
+  });
+
+  it("旧数据照旧写五项，不提新版本", async () => {
+    open("finished", "finished", "stats");
+    await userEvent.click(screen.getByRole("button", { name: "数据怎么算" }));
+    const weights = within(await screen.findByLabelText("Rating 的比重"));
+    expect(weights.getAllByRole("term")).toHaveLength(5);
+    expect(screen.queryByText(/Rating1\.1/)).toBeNull();
   });
 
   it("只打了其中几局的，逐场里写的是他自己打的题数", async () => {

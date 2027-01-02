@@ -1,19 +1,19 @@
 /**
- * 离线试算。输入是同一份事先冻结的参考分布，不读取当局答案、未公开标签或实时题库。
+ * Rating1.1 的每手推进。输入是同一份事先冻结的参考分布，不读取当局答案、未公开标签或实时题库。
  * 每一方每一题新建一份状态。首末年份成对过滤，避免把同一条年份限制重复计算。
  */
-import type { CEEFeedback } from "../src/shared/CEE";
-import { compareCEENumericClue } from "../src/domain/CEERules";
+import type { CEEFeedback } from "../../shared/CEE";
+import { compareCEENumericClue } from "../CEERules";
 
 type Histogram<T> = readonly (readonly [value: T, count: number])[];
-export interface CEETrialReference {
+export interface CEETournamentReference11 {
   gender: Histogram<string>;
   popularity: Histogram<number>;
   rating: Histogram<number>;
   appearancesCount: Histogram<number>;
   years: Histogram<readonly [first: number, last: number]>;
 }
-export type TrialFeedback = Omit<CEEFeedback, "sharedAppearances"> & {
+export type CEETournamentFeedback11 = Omit<CEEFeedback, "sharedAppearances"> & {
   sharedAppearances: readonly { id: number }[];
 };
 
@@ -48,7 +48,7 @@ class Range<T> {
 }
 
 type NumericField = Parameters<typeof compareCEENumericClue>[0];
-function agrees(field: NumericField, feedback: TrialFeedback, answer: number) {
+function agrees(field: NumericField, feedback: CEETournamentFeedback11, answer: number) {
   const { comparison, value } = feedback[field];
   return (
     comparison === "?" ||
@@ -58,7 +58,7 @@ function agrees(field: NumericField, feedback: TrialFeedback, answer: number) {
   );
 }
 
-export class CEETrialKnowledge {
+export class CEETournamentKnowledge11 {
   private readonly gender: Range<string>;
   private readonly popularity: Range<number>;
   private readonly rating: Range<number>;
@@ -67,7 +67,7 @@ export class CEETrialKnowledge {
   private readonly tags = new Set<string>();
   private shared = false;
 
-  constructor(reference: CEETrialReference) {
+  constructor(reference: CEETournamentReference11) {
     this.gender = new Range(reference.gender, 2);
     this.popularity = new Range(reference.popularity, 5);
     this.rating = new Range(reference.rating, 5);
@@ -76,7 +76,7 @@ export class CEETrialKnowledge {
   }
 
   /** 标签没有可靠的反向索引。只奖首次点亮，按文本去重，越往后越少，合计不超过四分。 */
-  private readTags({ tags, extraTags }: TrialFeedback) {
+  private readTags({ tags, extraTags }: CEETournamentFeedback11) {
     const before = this.tags.size;
     for (const tag of tags) {
       if (tag.matched && !tag.hidden && tag.text) this.tags.add(tag.text);
@@ -90,7 +90,7 @@ export class CEETrialKnowledge {
     return value(this.tags.size) - value(before);
   }
 
-  observe(feedback: TrialFeedback) {
+  observe(feedback: CEETournamentFeedback11) {
     const {
       gender: { value, comparison },
     } = feedback;

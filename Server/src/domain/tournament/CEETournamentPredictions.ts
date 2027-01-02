@@ -46,7 +46,13 @@ type MatchSpec = Extract<Spec, { matchId: string }>;
 /** 看选手数据的几种，有单场的也有整个赛事的。 */
 type StatSpec = Extract<Spec, { metric: CEETournamentMetric }>;
 /** 打完的各场数据，键是对局编号。 */
-export type CEETournamentStatsByMatch = ReadonlyMap<string, CEETournamentMatchStats>;
+export type CEETournamentStatsByMatch = ReadonlyMap<
+  string,
+  CEETournamentMatchStats & {
+    /** 单场与整届预测可能在评分换版前后分别结算，前者保留当时采用的统计。 */
+    readonly settledMatch?: CEETournamentMatchStats;
+  }
+>;
 
 const isBegun = ({ frozen, result }: CEETournamentMatchRecord) =>
   frozen !== null || result !== null;
@@ -657,7 +663,8 @@ function matchOutcome(
       return settled([above < spec.top ? "over" : "under"], ranked);
     }
     default: {
-      const outcome = playedOutcome(spec, match, result, stats.get(match.id));
+      const played = stats.get(match.id);
+      const outcome = playedOutcome(spec, match, result, played?.settledMatch ?? played);
       return reruled && outcome.status === "settled" ? { ...outcome, note: RERULED } : outcome;
     }
   }
