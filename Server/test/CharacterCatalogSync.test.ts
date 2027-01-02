@@ -35,6 +35,54 @@ const get =
 const voice = (id: number, name: string, subject_type = 2) => ({ id, name, subject_type });
 const work = (id: number, staff: string, type = 2) => ({ id, staff, type });
 
+test("作品选人只在后台按作品核对名册，重复打开合并，暂停、近期成功和失败退避都不抢跑", async () => {
+  using db = database();
+  let time = 10 * DAY_MS;
+  let paused = true;
+  const casts: number[] = [];
+  const sync = new CharacterCatalogSync({
+    db,
+    now: () => time,
+    paused: () => paused,
+    report: new UpdaterReport(() => time),
+    getJson: get(() => {
+      throw new Error("不应逐人请求");
+    }),
+    acceptProfile: async () => {},
+    refreshSubject: async (id) => {
+      casts.push(id);
+      return true;
+    },
+  });
+  // 冷门角色已处理，观察打开作品名册本身产生的请求。
+  for (const kind of ["profile", "works", "voices"])
+    db.query("INSERT INTO cee_catalog_jobs(kind,id,due) VALUES (?,7,?)").run(
+      kind,
+      time + 30 * DAY_MS
+    );
+  sync.requestCast(1);
+  sync.requestCast(1);
+  sync.requestCast(-1);
+  await sync.runBatch();
+  expect(db.query("SELECT id FROM cee_catalog_jobs WHERE kind='subject'").values()).toEqual([]);
+  paused = false;
+  await sync.runBatch();
+  expect(casts).toEqual([1]);
+  sync.requestCast(1);
+  await sync.runBatch();
+  expect(casts).toEqual([1]);
+  time += 3 * DAY_MS;
+  sync.requestCast(1);
+  await sync.runBatch();
+  expect(casts).toEqual([1, 1]);
+  db.run("UPDATE cee_catalog_jobs SET outcome='error',failures=1 WHERE kind='subject'");
+  time += 3 * DAY_MS;
+  sync.requestCast(1);
+  await sync.runBatch();
+  expect(casts).toEqual([1, 1]);
+  expect(db.query("SELECT id FROM cee_catalog_jobs WHERE failures>0").values()).toEqual([[1]]);
+});
+
 test("玩家用过的编号可以越过存量积压，刚核对过的不重复，退避期间不插队", async () => {
   using db = database();
   let time = 10 * DAY_MS;

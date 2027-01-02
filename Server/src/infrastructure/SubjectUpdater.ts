@@ -415,6 +415,10 @@ export class SubjectUpdater {
     for (const item of appearances) this.requestRefresh(item.id);
   }
 
+  requestCast(subjectId: number): void {
+    this.catalog?.requestCast(subjectId);
+  }
+
   /** 角色侧发现的老作品也走完整的入库和索引流程，已有作品强制核对角色清单。 */
   private async checkCatalogSubject(id: number): Promise<boolean> {
     if (this.db.query("SELECT 1 FROM subjects WHERE id=?").get(id))

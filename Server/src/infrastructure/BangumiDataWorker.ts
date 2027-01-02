@@ -526,8 +526,12 @@ const dispatchCeeRequest = async (
       return repository.searchCharacters(request.keyword, request.limit);
     case "cee.searchSubjects":
       return repository.searchSubjects(request.keyword, request.limit, request.types);
-    case "cee.getSubjectCharacters":
-      return repository.getSubjectCharacters(request.subjectId, request.limit);
+    case "cee.getSubjectCharacters": {
+      const cast = await repository.getSubjectCharacters(request.subjectId, request.limit);
+      // 仅登记确实返回给玩家的公开名册。空结果、任意外部编号和练习机器人都不触发回源。
+      if (cast.length && request.limit === undefined) updater?.requestCast(request.subjectId);
+      return cast;
+    }
     case "cee.getSubjects":
       return repository.getSubjects(request.subjectIds);
     case "cee.getRawCharacter": {

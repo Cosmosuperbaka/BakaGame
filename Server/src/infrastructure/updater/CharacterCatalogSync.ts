@@ -18,6 +18,7 @@ const IDLE_MS = 60_000;
 const COLD_CHARACTERS = 8;
 const RECHECK_MS = 30 * DAY_MS;
 const HOT_RECHECK_MS = 2 * DAY_MS;
+const TOUCHED_LIMIT = 512;
 const CONFIRM_MS = 5 * 60_000;
 const KINDS = ["subject", "works", "voices", "profile"] as const;
 type Kind = (typeof KINDS)[number];
@@ -69,6 +70,7 @@ function checklist(path: string): { digest: string; jobs: [Kind, number][] } {
 export class CharacterCatalogSync {
   private readonly db: Database;
   private readonly touched = new Set<number>();
+  private readonly touchedCasts = new Set<number>();
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = true;
   private active?: Promise<void>;
@@ -128,19 +130,28 @@ export class CharacterCatalogSync {
   }
 
   requestCharacter(id: number): void {
-    if (Number.isSafeInteger(id) && id > 0 && this.touched.size < 512) this.touched.add(id);
+    if (Number.isSafeInteger(id) && id > 0 && this.touched.size < TOUCHED_LIMIT)
+      this.touched.add(id);
+  }
+
+  /** 老游戏等作品的常规刷新只取详情。打开名册后按作品核对一次，不逐人入队。 */
+  requestCast(subjectId: number): void {
+    if (Number.isSafeInteger(subjectId) && subjectId > 0 && this.touchedCasts.size < TOUCHED_LIMIT)
+      this.touchedCasts.add(subjectId);
   }
 
   private admitTouched(): void {
-    if (!this.touched.size) return;
+    if (!this.touched.size && !this.touchedCasts.size) return;
     this.db.transaction(() => {
       for (const id of this.touched) {
         this.enqueue("works", id, true);
         this.enqueue("voices", id, true);
         this.enqueue("profile", id, true);
       }
+      for (const id of this.touchedCasts) this.enqueue("subject", id, true);
     })();
     this.touched.clear();
+    this.touchedCasts.clear();
   }
 
   private admitCold(): void {
