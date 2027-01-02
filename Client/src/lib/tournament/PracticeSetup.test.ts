@@ -203,6 +203,25 @@ describe("PracticeSetup", () => {
     ).toBe(base.rules.flow.spectate !== "live");
   });
 
+  it("人气区间可单独复制，来源没有就去掉，填错时不能开房", () => {
+    const { view } = tournamentScene("playoffs", "referee");
+    const setup = defaultPracticeSetup(view);
+    const { answerPopularity: _range, ...rules } = setup.rules;
+    const free = { ...setup, rules };
+    const limited = { ...setup, rules: { ...rules, answerPopularity: { min: 0, max: 50 } } };
+    const copied = applyPracticeTemplate(free, limited, "answerPopularity");
+    expect(copied.rules.answerPopularity).toEqual({ min: 0, max: 50 });
+    expect(applyPracticeTemplate(limited, free, "answerPopularity").rules).not.toHaveProperty(
+      "answerPopularity"
+    );
+    const snapshot = capturePracticeScope(free, "answerPopularity");
+    expect(hasPracticeScopeChanged(snapshot, free, "answerPopularity")).toBe(false);
+    expect(hasPracticeScopeChanged(snapshot, limited, "answerPopularity")).toBe(true);
+    expect(validatePracticeSetup(limited)).toBeNull();
+    const reversed = { ...rules, answerPopularity: { min: 51, max: 50 } };
+    expect(validatePracticeSetup({ ...setup, rules: reversed })).toContain("人气");
+  });
+
   it("单项复制 exactPoints 若低于当前 franchisePoints 会钳制至不小于系列分且不改写系列分", () => {
     const { view } = tournamentScene("playoffs", "referee");
     const base = {

@@ -32,7 +32,9 @@ import {
   type RuleContest,
   type RuleSection,
 } from "@/lib/tournament/Rules";
+import { UNLIMITED_POPULARITY } from "@/lib/tournament/AnswerPopularity";
 import { copyRuleOverrides } from "@/lib/tournament/RuleCopy";
+import { CEETournamentPopularityFields } from "./CEETournamentPopularityFields";
 import { CEETournamentRuleCopyBar } from "./CEETournamentRuleCopyBar";
 import {
   CEEAttemptFields,
@@ -45,8 +47,8 @@ import { directorySyncNotice } from "@/components/cee/CEESettingsRules";
 import { useCEESubjectNames } from "@/components/cee/UseCEESubjectNames";
 import { useCEEStore } from "@/stores/UseCEEStore";
 
-// ==================== 对局规则的四段 ====================
-// 赛事、阶段与单场共用同一套字段：赛事写满四段，阶段与单场只写与上一级不同的那几段。
+// ==================== 对局规则的各段 ====================
+// 赛事、阶段与单场共用同一套字段：赛事写满各段，阶段与单场只写与上一级不同的那几段。
 
 interface FieldProps {
   rules: CEETournamentMatchRules;
@@ -438,6 +440,7 @@ function FlowFields({ rules: { settings, flow }, onChange }: FieldProps) {
 const FIELDS: Record<RuleSection, (props: FieldProps) => React.ReactNode> = {
   scoring: ScoringFields,
   settings: QuestionFields,
+  answerPopularity: CEETournamentPopularityFields,
   clues: ClueFields,
   flow: FlowFields,
 };
@@ -490,13 +493,20 @@ export function CEETournamentRuleOverrideFields({
           <div key={section}>
             <SettingSwitchRow
               label={RULE_SECTION_TEXT[section]}
+              // 沿用的一段起不起作用还要看这里改过的出题方式，所以照覆盖后的规则写。
               description={
-                own ? "单独规定" : `沿用${from}：${ruleFacts(section, base, contest).join("，")}`
+                own
+                  ? "单独规定"
+                  : `沿用${from}：${ruleFacts(section, rules, contest).join("，") || "不限"}`
               }
               checked={own}
               onCheckedChange={(on) => {
                 const { [section]: dropped, ...rest } = overrides;
-                onChange(on ? { ...rest, [section]: dropped ?? base[section] } : rest);
+                onChange(
+                  on
+                    ? { ...rest, [section]: dropped ?? base[section] ?? UNLIMITED_POPULARITY }
+                    : rest
+                );
               }}
             />
             <SettingReveal open={own}>

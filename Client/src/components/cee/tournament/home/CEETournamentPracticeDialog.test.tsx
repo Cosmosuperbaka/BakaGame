@@ -177,6 +177,22 @@ describe("CEETournamentPracticeDialog", () => {
     });
   });
 
+  it("「题目」分组里能填人气区间，填反了不能创建", async () => {
+    const { dialog } = await openCustomMode();
+    const groups = within(dialog.getByRole("radiogroup", { name: "训练房规则分组" }));
+    await userEvent.click(groups.getByRole("radio", { name: "题目" }));
+    await userEvent.type(await dialog.findByRole("textbox", { name: "最低角色人气" }), "20");
+    const max = dialog.getByRole("textbox", { name: "最高角色人气" });
+    await userEvent.type(max, "1");
+    const create = dialog.getByRole("button", { name: "创建训练房" });
+    expect(create).toBeDisabled();
+    await userEvent.type(max, "00");
+    await userEvent.click(create);
+    expect(await screen.findByText("已进入训练房")).toBeInTheDocument();
+    const [, payload] = send.mock.calls.find(([type]) => type === "cee.tournament.practiceCreate")!;
+    expect(payload.source.custom.rules.answerPopularity).toEqual({ min: 20, max: 100 });
+  });
+
   it("读模板时不能先提交旧设置，读取失败后可以用原草稿创建", async () => {
     const pending = deferred<undefined>();
     send.mockReturnValueOnce(pending.promise);

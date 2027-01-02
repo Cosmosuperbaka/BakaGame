@@ -93,6 +93,22 @@ describe("规则复制", () => {
     expect(onlySettings.settings?.syncMode).toBe(false);
   });
 
+  it("来源不限人气时，复制到阶段写成明确不限，复制到通用规则则去掉区间", () => {
+    const answerPopularity = { min: 100, max: null };
+    const unlimited = { min: null, max: null };
+    const { answerPopularity: _range, ...free } = view.rules;
+    const limited = { ...free, answerPopularity };
+    for (const scope of ["answerPopularity", "all"] as const) {
+      expect(copyRuleOverrides({ rules: free }, scope, { answerPopularity })).toMatchObject({
+        answerPopularity: unlimited,
+      });
+      expect(copyFullRules({ rules: free }, scope, limited)).not.toHaveProperty("answerPopularity");
+      expect(copyFullRules({ rules: limited }, scope, free).answerPopularity).toEqual(
+        answerPopularity
+      );
+    }
+  });
+
   it("赛事通用规则可单独或全部复制来源数值", () => {
     const source = ruleCopySources(view).find((item) => item.kind === "match")!;
     const patched = {

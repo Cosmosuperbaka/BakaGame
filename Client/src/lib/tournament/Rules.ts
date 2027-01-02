@@ -10,15 +10,22 @@ import type {
 } from "@bakagame/shared";
 import { CEE_TOURNAMENT_CLUES } from "@bakagame/shared/values";
 import { scopeSummary } from "@/components/cee/CEESettingsRules";
+import {
+  isUnlimitedPopularity,
+  popularityProblem,
+  popularityText,
+  UNLIMITED_POPULARITY,
+} from "./AnswerPopularity";
 
 // ==================== 对局规则的说法 ====================
-// 规则分四段，按段从赛事、阶段、单场逐级覆盖；说明里各级不一样的要分别列出。
+// 规则分段，按段从赛事、阶段、单场逐级覆盖；说明里各级不一样的要分别列出。
 
 export type RuleSection = keyof CEETournamentMatchRules;
-export const RULE_SECTIONS = ["scoring", "settings", "clues", "flow"] as const;
+export const RULE_SECTIONS = ["scoring", "settings", "answerPopularity", "clues", "flow"] as const;
 export const RULE_SECTION_TEXT: Record<RuleSection, string> = {
   scoring: "得分与胜负",
   settings: "题目",
+  answerPopularity: "题目人气",
   clues: "线索",
   flow: "赛场",
 };
@@ -151,6 +158,7 @@ export type RuleTopic =
   | "scope"
   | "cast"
   | "extra"
+  | "popularity"
   | "attempts"
   | "timer"
   | "sync"
@@ -219,6 +227,12 @@ function ruleLines(
         either("nonstop", !nonstopMode, "首位猜中即结算", "血战模式"),
       ];
     }
+    case "answerPopularity": {
+      // 裁判出题时区间不起作用，等同不限。
+      const text =
+        rules.settings.answerMode === "random" ? popularityText(rules.answerPopularity) : null;
+      return [text ? line("popularity")(text) : quiet("popularity", "角色人气不限")];
+    }
     case "clues":
       return cluesText(rules.clues).map(line("clues"));
     case "flow": {
@@ -250,6 +264,17 @@ export const applyRules = (
 ): CEETournamentMatchRules =>
   overrides.reduce<CEETournamentMatchRules>((rules, layer) => ({ ...rules, ...layer }), base);
 
+/** 改一份写满的规则。它没有上一级可取消，人气两头都不限时整段不写。 */
+export function patchFullRules(
+  rules: CEETournamentMatchRules,
+  patch: CEETournamentRuleOverrides
+): CEETournamentMatchRules {
+  const next = applyRules(rules, patch);
+  if (!isUnlimitedPopularity(next.answerPopularity)) return next;
+  const { answerPopularity: _unlimited, ...rest } = next;
+  return rest;
+}
+
 /** 对局展示与复制使用实际开赛规则。没有快照时按原有层级合成，保留原始安排供编辑。 */
 export function matchRules(
   base: CEETournamentMatchRules,
@@ -261,13 +286,27 @@ export function matchRules(
   return applyRules(base, stage ?? {}, overrides);
 }
 
-/** 还不能照着打的地方；没有问题为 null。分数与题数由控件限住，不会越界。 */
-export function rulesProblem({ settings }: CEETournamentRuleOverrides): string | null {
+function settingsProblem(settings: CEETournamentRuleOverrides["settings"]): string | null {
   if (!settings) return null;
   if (settings.startYear > settings.endYear) return "起始年份不能晚于结束年份";
   if (settings.useIndex && !settings.indexId) return "用目录出题，要先填好编号并同步";
   return null;
 }
+/** 哪几段还不能照着打，各是什么问题。分数与题数由控件限住，不会越界。 */
+export function ruleProblems({
+  settings,
+  answerPopularity,
+}: CEETournamentRuleOverrides): { section: RuleSection; text: string }[] {
+  const question = settingsProblem(settings);
+  const popularity = popularityProblem(answerPopularity);
+  return [
+    ...(question ? [{ section: "settings" as const, text: question }] : []),
+    ...(popularity ? [{ section: "answerPopularity" as const, text: popularity }] : []),
+  ];
+}
+/** 最先要改的一处；没有问题为 null。 */
+export const rulesProblem = (rules: CEETournamentRuleOverrides): string | null =>
+  ruleProblems(rules)[0]?.text ?? null;
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
@@ -334,7 +373,8 @@ export function matchRuleVariants(
     bestOf: bestOf ? `BO${bestOf}` : null,
     variants: ruleVariants(
       applyRules(rules, stage?.rules ?? {}),
-      matchRules(rules, stage?.rules, match),
+      // 实际规则是写满的一份，里面没有人气区间就是不限，不能再沿用上一级的。
+      { answerPopularity: UNLIMITED_POPULARITY, ...matchRules(rules, stage?.rules, match) },
       contest
     ),
   };

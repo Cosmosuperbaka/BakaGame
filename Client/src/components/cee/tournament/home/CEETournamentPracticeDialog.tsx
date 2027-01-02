@@ -81,10 +81,10 @@ function rulesSummary(
 ) {
   const rules = matchRules(view.rules, stage?.rules, match);
   const contest = stage ? stageContest(stage) : contestOf(entrantCount);
-  return RULE_SECTIONS.map((section) => ({
-    label: RULE_SECTION_TEXT[section],
-    text: ruleFacts(section, rules, contest).join("，"),
-  }));
+  return RULE_SECTIONS.flatMap((section) => {
+    const text = ruleFacts(section, rules, contest).join("，");
+    return text ? [{ label: RULE_SECTION_TEXT[section], text }] : [];
+  });
 }
 
 function matchPracticeOptions(

@@ -6,7 +6,12 @@ import type { CEETournamentDraft } from "@/hooks/UseCEETournamentDraft";
 import { RULES_FOCUS, tournamentManagePath } from "@/lib/tournament/Labels";
 import { tournamentRuleExceptions } from "@/lib/tournament/RuleExceptions";
 import { copyFullRules } from "@/lib/tournament/RuleCopy";
-import { RULE_SECTION_TEXT, RULE_SECTIONS, rulesProblem } from "@/lib/tournament/Rules";
+import {
+  patchFullRules,
+  RULE_SECTION_TEXT,
+  RULE_SECTIONS,
+  ruleProblems,
+} from "@/lib/tournament/Rules";
 import type { StageDraft } from "@/lib/tournament/StageDraft";
 import { useCEEStore } from "@/stores/UseCEEStore";
 import { CEETournamentDraftBar } from "./CEETournamentDraftBar";
@@ -58,7 +63,8 @@ export function CEETournamentRulesPanel({
 }) {
   const { view } = useCEETournamentScope();
   const { value: rules, change, form, revision } = draft;
-  const problem = rulesProblem(rules);
+  const problems = ruleProblems(rules);
+  const question = problems.find(({ section }) => section === "settings");
   const wrong = useRef<HTMLElement>(null);
   // 已保存的来源仍能复制，但赛制草稿里已删掉或改成只分组的阶段不能再去改规则。
   const stagePath = (stageId: string) =>
@@ -78,7 +84,7 @@ export function CEETournamentRulesPanel({
       <CEETournamentDraftBar
         draft={draft}
         subject="规则"
-        problems={problem ? 1 : 0}
+        problems={problems.length}
         onNextProblem={() => wrong.current?.scrollIntoView({ behavior: "smooth" })}
         onSave={() => void save()}
       >
@@ -101,14 +107,14 @@ export function CEETournamentRulesPanel({
           {RULE_SECTIONS.map((section) => (
             <CEETournamentFieldSection
               key={section}
-              ref={section === "settings" ? wrong : undefined}
+              ref={section === problems[0]?.section ? wrong : undefined}
               title={RULE_SECTION_TEXT[section]}
             >
-              {section === "settings" && problem ? <FormAlert>{problem}</FormAlert> : null}
+              {section === "settings" && question ? <FormAlert>{question.text}</FormAlert> : null}
               <CEETournamentRuleFields
                 section={section}
                 rules={rules}
-                onChange={(patch) => change({ ...rules, ...patch }, section)}
+                onChange={(patch) => change(patchFullRules(rules, patch), section)}
               />
             </CEETournamentFieldSection>
           ))}

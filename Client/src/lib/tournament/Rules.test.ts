@@ -4,7 +4,9 @@ import {
   applyRules,
   matchRuleVariants,
   paceText,
+  patchFullRules,
   ruleFacts,
+  ruleProblems,
   rulesProblem,
   ruleVariants,
   splitWinRule,
@@ -203,6 +205,48 @@ describe("规则的说法", () => {
     const directory = { ...settings, useIndex: true };
     expect(rulesProblem({ settings: { ...directory, indexId: null } })).toContain("同步");
     expect(rulesProblem({ settings: { ...directory, indexId: 7 } })).toBeNull();
+  });
+
+  it("人气区间逐级沿用，写明不限才取消；裁判出题时不列", () => {
+    const limited = {
+      ...rules,
+      settings: { ...rules.settings, answerMode: "random" as const },
+      answerPopularity: { min: 100, max: 500 },
+    };
+    const lifted = { answerPopularity: { min: null, max: null } };
+    expect(applyRules(limited, {}).answerPopularity).toEqual({ min: 100, max: 500 });
+    expect(applyRules(limited, lifted).answerPopularity).toEqual(lifted.answerPopularity);
+    expect(ruleFacts("answerPopularity", limited, "duel")).toEqual(["角色人气 100–500"]);
+    expect(ruleFacts("answerPopularity", applyRules(limited, lifted), "duel")).toEqual([]);
+    expect(ruleVariants(limited, lifted, "duel")).toEqual([
+      { section: "answerPopularity", facts: ["角色人气不限"] },
+    ]);
+    const settings = { ...limited.settings, answerMode: "manual" as const };
+    expect(ruleFacts("answerPopularity", { ...limited, settings }, "duel")).toEqual([]);
+  });
+
+  it("开赛时还没有人气区间的对局算不限，不跟着后来的赛事规则变", () => {
+    const random = { ...rules, settings: { ...rules.settings, answerMode: "random" as const } };
+    const begun = { nodeId: null, entrantIds: ["甲", "乙"], overrides: {}, frozenRules: random };
+    const later = { ...random, answerPopularity: { min: 100, max: null } };
+    expect(matchRuleVariants(begun, later, []).variants).toEqual([
+      { section: "answerPopularity", facts: ["角色人气不限"] },
+    ]);
+  });
+
+  it("题目与人气各有问题时都报出来，写满的规则不留两头都空的区间", () => {
+    const settings = { ...rules.settings, startYear: 2020, endYear: 2010 };
+    const answerPopularity = { min: 2, max: 1 };
+    expect(ruleProblems({ settings, answerPopularity }).map(({ section }) => section)).toEqual([
+      "settings",
+      "answerPopularity",
+    ]);
+    expect(rulesProblem({ answerPopularity })).toContain("人气");
+    expect(
+      patchFullRules({ ...rules, answerPopularity }, { answerPopularity: { min: null, max: null } })
+    ).not.toHaveProperty("answerPopularity");
+    const zero = { answerPopularity: { min: 0, max: null } };
+    expect(patchFullRules(rules, zero)).toMatchObject(zero);
   });
 
   it("血战模式开启时属常态，关闭时写明首位猜中即结算并算作差异", () => {

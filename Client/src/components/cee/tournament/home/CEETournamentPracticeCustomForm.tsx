@@ -47,14 +47,19 @@ import {
   practiceTemplateSources,
   type PracticeCopyScope,
 } from "@/lib/tournament/PracticeSetup";
-import { RULE_SECTION_TEXT, RULE_SECTIONS, type RuleSection } from "@/lib/tournament/Rules";
+import {
+  patchFullRules,
+  RULE_SECTION_TEXT,
+  RULE_SECTIONS,
+  type RuleSection,
+} from "@/lib/tournament/Rules";
 import { cn } from "@/lib/Utils";
 import { CEETournamentRuleFields } from "../manage/CEETournamentRuleFields";
 
-const RULE_TAB_OPTIONS = RULE_SECTIONS.map((section) => ({
-  value: section,
-  label: RULE_SECTION_TEXT[section],
-}));
+/** 人气区间放在「题目」里一起填：手机上一排放不下五个分组。 */
+const RULE_TAB_OPTIONS: { value: RuleSection; label: string }[] = RULE_SECTIONS.filter(
+  (section) => section !== "answerPopularity"
+).map((section) => ({ value: section, label: RULE_SECTION_TEXT[section] }));
 
 type CopyFeedback = { token: string; tone: "success" | "warning"; text: string };
 
@@ -461,9 +466,8 @@ export function CEETournamentPracticeCustomForm(props: CustomFormProps) {
 
   const handleRulePatch = (patch: CEETournamentRuleOverrides) => {
     onChange((latest) => {
-      const nextRules = { ...latest.rules, ...patch };
-      nextRules.settings = { ...nextRules.settings, syncMode: false };
-      return { ...latest, rules: nextRules };
+      const rules = patchFullRules(latest.rules, patch);
+      return { ...latest, rules: { ...rules, settings: { ...rules.settings, syncMode: false } } };
     });
   };
 
@@ -546,6 +550,15 @@ export function CEETournamentPracticeCustomForm(props: CustomFormProps) {
                 rules={setup.rules}
                 onChange={handleRulePatch}
               />
+              {section === "settings" ? (
+                <div className="mt-4 border-t pt-4">
+                  <CEETournamentRuleFields
+                    section="answerPopularity"
+                    rules={setup.rules}
+                    onChange={handleRulePatch}
+                  />
+                </div>
+              ) : null}
             </motion.div>
           </AnimatePresence>
         </PresenceBoundary>

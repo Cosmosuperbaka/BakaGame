@@ -116,6 +116,13 @@ function Lines({ lines }: { lines: readonly RuleLine[] }) {
   );
 }
 
+/** 人气区间只有一句、多半还不限，并进「题目」里说，不单占一段。 */
+const BOARD_SECTIONS = RULE_SECTIONS.filter((section) => section !== "answerPopularity");
+const boardLines = (...[section, ...rest]: Parameters<typeof spokenRules>): RuleLine[] => [
+  ...spokenRules(section, ...rest),
+  ...(section === "settings" ? spokenRules("answerPopularity", ...rest) : []),
+];
+
 function Section({
   section,
   heading: Heading,
@@ -137,7 +144,7 @@ function Section({
       {section === "clues" ? (
         <Clues clues={rules.clues} />
       ) : (
-        <Lines lines={spokenRules(section, rules, contest)} />
+        <Lines lines={boardLines(section, rules, contest)} />
       )}
     </section>
   );
@@ -158,7 +165,7 @@ export function CEETournamentRuleBoard({
     <div className="space-y-4">
       <Goal win={rules.scoring.win} />
       <div className="cee-rule-sections grid gap-x-8 gap-y-5 sm:grid-cols-2">
-        {RULE_SECTIONS.map((section) => (
+        {BOARD_SECTIONS.map((section) => (
           <Section
             key={section}
             section={section}

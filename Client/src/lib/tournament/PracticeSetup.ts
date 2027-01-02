@@ -6,7 +6,9 @@ import type {
   CEETournamentView,
 } from "@bakagame/shared";
 import { CEE_TOURNAMENT_LIMITS as LIMITS } from "@bakagame/shared/values";
+import { popularityProblem, UNLIMITED_POPULARITY } from "./AnswerPopularity";
 import { nodeTitle } from "./Labels";
+import { copyFullRules } from "./RuleCopy";
 import { RULE_SECTION_TEXT, RULE_SECTIONS, type RuleSection } from "./Rules";
 
 // ==================== 自定义训练房设置与模板复制 ====================
@@ -80,6 +82,7 @@ export const PRACTICE_COPY_SCOPE_GROUPS: readonly PracticeCopyScopeGroup[] = [
       { value: "settings", label: "题目与作答（整段）" },
       { value: "settings.answerMode", label: "出题方式" },
       { value: "settings.scope", label: "题目范围" },
+      { value: "answerPopularity", label: RULE_SECTION_TEXT.answerPopularity },
       { value: "settings.maxAttempts", label: "最大猜测次数" },
       { value: "settings.timeLimit", label: "单题限时" },
       { value: "settings.nonstopMode", label: "血战模式" },
@@ -121,20 +124,6 @@ export const PRACTICE_BEST_OF_OPTIONS: readonly {
 function cloneRules(rules: CEETournamentMatchRules): CEETournamentMatchRules {
   const cloned = structuredClone(rules);
   cloned.settings.syncMode = false;
-  return cloned;
-}
-
-function cloneRuleSection<S extends RuleSection>(
-  rules: CEETournamentMatchRules,
-  section: S
-): CEETournamentMatchRules[S] {
-  const cloned = structuredClone(rules[section]);
-  if (section === "settings") {
-    return {
-      ...(cloned as CEETournamentMatchRules["settings"]),
-      syncMode: false,
-    } as CEETournamentMatchRules[S];
-  }
   return cloned;
 }
 
@@ -367,16 +356,9 @@ export function applyPracticeTemplate(
 ): CEETournamentPracticeSetup {
   const apply = FIELD_APPLIERS[scope];
   if (apply) return apply(current, template);
-  if (isRuleSection(scope)) {
-    return {
-      ...current,
-      rules: {
-        ...current.rules,
-        [scope]: cloneRuleSection(template.rules, scope),
-      } as CEETournamentMatchRules,
-    };
-  }
-  return current;
+  return isRuleSection(scope)
+    ? { ...current, rules: copyFullRules(template, scope, current.rules) }
+    : current;
 }
 
 const SCOPE_READERS: Partial<
@@ -400,6 +382,7 @@ const SCOPE_READERS: Partial<
   "scoring.bans": (setup) => setup.rules.scoring.bans,
   "settings.answerMode": (setup) => setup.rules.settings.answerMode,
   "settings.scope": (setup) => pickScopeFields(setup.rules.settings),
+  answerPopularity: (setup) => setup.rules.answerPopularity ?? UNLIMITED_POPULARITY,
   "settings.maxAttempts": (setup) => setup.rules.settings.maxAttempts,
   "settings.timeLimit": (setup) => setup.rules.settings.timeLimit,
   "settings.nonstopMode": (setup) => setup.rules.settings.nonstopMode,
@@ -448,7 +431,7 @@ export function validatePracticeSetup(setup: CEETournamentPracticeSetup): string
   }
   if (totalSeats > LIMITS.seatsPerMatch) return `总席位数不能超过 ${LIMITS.seatsPerMatch}`;
   if (setup.sides.length > 2 && setup.bestOf !== 1) return "多方混战只能打一局";
-  return null;
+  return popularityProblem(setup.rules.answerPopularity);
 }
 
 /** 提交前清理首尾空白、名次线、混战局数与禁用中的同步开关。 */

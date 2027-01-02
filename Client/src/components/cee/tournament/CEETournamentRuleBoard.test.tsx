@@ -46,6 +46,24 @@ describe("规则板", () => {
     expect(screen.getByText("不限时")).toBeInTheDocument();
   });
 
+  it("人气区间写在「题目」里，不限与裁判出题时不写", () => {
+    const limited = {
+      ...base,
+      settings: { ...base.settings, answerMode: "random" as const },
+      answerPopularity: { min: 100, max: 500 },
+    };
+    const { container, unmount } = show(limited);
+    expect(container.querySelector('[data-section="settings"]')).toHaveTextContent(
+      "角色人气 100–500"
+    );
+    expect(screen.queryByRole("heading", { name: "题目人气" })).toBeNull();
+    unmount();
+    const manual = { ...limited.settings, answerMode: "manual" as const };
+    show({ ...limited, settings: manual });
+    show({ ...limited, answerPopularity: { min: null, max: null } });
+    expect(screen.queryByText(/角色人气/)).toBeNull();
+  });
+
   it("线索分成告诉与不告诉两排，全都不给时说明白", () => {
     const { unmount } = show({ ...base, clues: ["gender", "year"] });
     expect(chips("猜错后告诉选手")).toEqual(["性别", "登场年份"]);

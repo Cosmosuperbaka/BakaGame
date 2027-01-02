@@ -23,6 +23,7 @@ import {
   Tags,
   Target,
   Timer,
+  TrendingUp,
   Trophy,
   UserRound,
   Users,
@@ -43,6 +44,7 @@ import {
 export const RULE_SECTION_ICON: Record<RuleSection, LucideIcon> = {
   scoring: Trophy,
   settings: CircleHelp,
+  answerPopularity: TrendingUp,
   clues: Lightbulb,
   flow: MonitorPlay,
 };
@@ -55,6 +57,7 @@ export const RULE_TOPIC_ICON: Record<RuleTopic, LucideIcon> = {
   scope: CalendarRange,
   cast: UserRound,
   extra: ListPlus,
+  popularity: TrendingUp,
   attempts: Repeat,
   timer: Timer,
   sync: Users,

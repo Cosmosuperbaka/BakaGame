@@ -5,10 +5,11 @@ import type {
   CEETournamentRuleOverrides,
   CEETournamentView,
 } from "@bakagame/shared";
-import { applyRules, matchRules, RULE_SECTIONS, type RuleSection } from "./Rules";
+import { UNLIMITED_POPULARITY } from "./AnswerPopularity";
+import { applyRules, matchRules, patchFullRules, RULE_SECTIONS, type RuleSection } from "./Rules";
 
 // ==================== 规则复制纯逻辑 ====================
-// 赛事通用规则、阶段规则与单场规则共用一套四段结构；这里统一收集可复制来源并深拷贝单段或全部数值。
+// 赛事通用规则、阶段规则与单场规则共用一套分段结构；这里统一收集可复制来源并深拷贝单段或全部数值。
 
 export type RuleCopyScope = "all" | RuleSection;
 
@@ -84,51 +85,37 @@ export function ruleCopySources(
   return sources;
 }
 
-/** 复制一段规则并确保禁用中的同步模式保持关闭。 */
-function cloneSection<S extends RuleSection>(
+/**
+ * 复制一段规则并确保禁用中的同步模式保持关闭。
+ * 来源没有人气区间时写成明确不限，否则复制到阶段或单场后又会沿用上一级的区间。
+ */
+function cloneSection(
   rules: CEETournamentMatchRules,
-  section: S
-): CEETournamentMatchRules[S] {
-  const cloned = structuredClone(rules[section]);
-  if (section === "settings") {
-    return {
-      ...(cloned as CEETournamentMatchRules["settings"]),
-      syncMode: false,
-    } as CEETournamentMatchRules[S];
-  }
-  return cloned;
+  section: RuleSection
+): CEETournamentRuleOverrides {
+  if (section === "settings")
+    return { settings: { ...structuredClone(rules.settings), syncMode: false } };
+  return {
+    [section]: structuredClone(rules[section] ?? UNLIMITED_POPULARITY),
+  } as CEETournamentRuleOverrides;
 }
 
-/** 把来源规则的单段或全部四段复制到阶段/单场的覆盖对象中。 */
+/** 把来源规则的单段或全部各段复制到阶段/单场的覆盖对象中。 */
 export function copyRuleOverrides(
   source: Pick<RuleCopySource, "rules">,
   scope: RuleCopyScope,
   currentOverrides: CEETournamentRuleOverrides
 ): CEETournamentRuleOverrides {
   const sections: readonly RuleSection[] = scope === "all" ? RULE_SECTIONS : [scope];
-  const next: CEETournamentRuleOverrides = { ...currentOverrides };
-  for (const section of sections) {
-    (next as Record<RuleSection, CEETournamentMatchRules[RuleSection]>)[section] = cloneSection(
-      source.rules,
-      section
-    );
-  }
-  return next;
+  return sections.reduce<CEETournamentRuleOverrides>(
+    (next, section) => ({ ...next, ...cloneSection(source.rules, section) }),
+    currentOverrides
+  );
 }
 
-/** 把来源规则的单段或全部四段复制到赛事通用规则对象中。 */
-export function copyFullRules(
+/** 把来源规则的单段或全部各段复制到一份写满的规则中：赛事通用规则与自定义训练房。 */
+export const copyFullRules = (
   source: Pick<RuleCopySource, "rules">,
   scope: RuleCopyScope,
   currentRules: CEETournamentMatchRules
-): CEETournamentMatchRules {
-  const sections: readonly RuleSection[] = scope === "all" ? RULE_SECTIONS : [scope];
-  const next: CEETournamentMatchRules = { ...currentRules };
-  for (const section of sections) {
-    (next as Record<RuleSection, CEETournamentMatchRules[RuleSection]>)[section] = cloneSection(
-      source.rules,
-      section
-    );
-  }
-  return next;
-}
+): CEETournamentMatchRules => patchFullRules(currentRules, copyRuleOverrides(source, scope, {}));

@@ -125,6 +125,73 @@ describe("线索与赛场", () => {
   });
 });
 
+const bound = (name: "最低角色人气" | "最高角色人气") => screen.getByRole("textbox", { name });
+
+describe("题目人气", () => {
+  const limited = { min: 100, max: 500 };
+  const withRange = (part: "rules" | "format") =>
+    manage("signup", part, (view) => ({
+      ...view,
+      rules: {
+        ...view.rules,
+        settings: { ...view.rules.settings, answerMode: "random" },
+        answerPopularity: limited,
+      },
+    }));
+
+  it("两边可以分别留空，0 照样存；都清空就不写这一段", async () => {
+    await open();
+    await userEvent.type(bound("最低角色人气"), "0");
+    expect((await save()).answerPopularity).toEqual({ min: 0, max: null });
+    await userEvent.type(bound("最高角色人气"), "0");
+    expect((await save()).answerPopularity).toEqual({ min: 0, max: 0 });
+    await userEvent.clear(bound("最低角色人气"));
+    expect((await save()).answerPopularity).toEqual({ min: null, max: 0 });
+    await userEvent.clear(bound("最高角色人气"));
+    expect(await save()).not.toHaveProperty("answerPopularity");
+  });
+
+  it.each(["600", "-1", "1.5", "abc"])("最低填「%s」时就地说明并拦住保存", async (text) => {
+    await withRange("rules");
+    await userEvent.clear(bound("最低角色人气"));
+    await userEvent.type(bound("最低角色人气"), text);
+    expect(bound("最低角色人气")).toHaveValue(text);
+    expect(bound("最低角色人气")).toBeInvalid();
+    expect(screen.getByRole("alert")).toHaveTextContent("人气");
+    expect(screen.getByRole("button", { name: "保存规则" })).toBeDisabled();
+    await userEvent.clear(bound("最低角色人气"));
+    await userEvent.type(bound("最低角色人气"), "500");
+    expect((await save()).answerPopularity).toEqual({ min: 500, max: 500 });
+  });
+
+  it("换成裁判出题再换回来，填过的区间还在", async () => {
+    await withRange("rules");
+    await choose("出题方式", "裁判出题");
+    expect(bound("最低角色人气")).toHaveAccessibleDescription("由裁判出题时不起作用。");
+    expect((await save()).answerPopularity).toEqual(limited);
+    await choose("出题方式", "系统抽题");
+    expect(bound("最低角色人气")).toHaveValue("100");
+  });
+
+  it("阶段清空两边是取消赛事的区间，关掉这一段才是沿用", async () => {
+    await withRange("format");
+    const saved = async () => {
+      await press("保存赛制");
+      const { stages } = sent("cee.tournament.stages").at(-1)!;
+      return stages.find(({ name }: { name: string }) => name === "小组赛 A")!.rules;
+    };
+    expect(screen.getByText("沿用赛事规则：角色人气 100–500")).toBeInTheDocument();
+    await flip("题目人气");
+    expect(bound("最高角色人气")).toHaveValue("500");
+    await userEvent.clear(bound("最低角色人气"));
+    await userEvent.clear(bound("最高角色人气"));
+    expect((await saved()).answerPopularity).toEqual({ min: null, max: null });
+    expect(screen.getByRole("switch", { name: "题目人气" })).toBeChecked();
+    await flip("题目人气");
+    expect(await saved()).not.toHaveProperty("answerPopularity");
+  });
+});
+
 describe("另有规定", () => {
   /** 通用规则关血战，淘汰赛沿用旧的题目设置，仍然开着。 */
   const withStageRules = () =>
