@@ -1,3 +1,4 @@
+import { LRUCache } from "lru-cache";
 import type { AntiCheatReviewStatus } from "../shared/ApiContract";
 import type { ClientChannelProof } from "../shared/Model";
 
@@ -30,7 +31,7 @@ export interface CEEGuessSignal {
 
 /** 检索过的连接上限：超出后淘汰最久没有检索的连接，防止按需扩张内存。 */
 export const CEE_SEARCH_PROVENANCE_MAX = 20_000;
-/** 每条连接在所有来源合计保留的候选数。 */
+/** 每条连接在角色直搜各页合计保留的候选数。作品名册按完整页留存。 */
 export const CEE_SEARCH_RESULT_IDS_MAX = 256;
 /** 与客户端只读查询的复用时长一致。空列表也按页封顶。 */
 export const CEE_SEARCH_REUSE_MS = 5 * 60_000;
@@ -39,7 +40,7 @@ const CEE_SEARCH_PAGES_MAX = 16;
 interface SearchPage {
   owner: symbol;
   at: number;
-  ids: number[];
+  ids: number[] | Float64Array;
 }
 
 /**
@@ -49,23 +50,51 @@ interface SearchPage {
 export class CEESearchProvenance {
   private readonly recent = new Map<string, SearchPage[]>();
   private readonly owners = new WeakMap<object, symbol>();
+  // 相同名册的编号跨连接共享。只缓存编号，不共享席位和查询时间，换版也不改写旧页。
+  private readonly casts = new LRUCache<number, Float64Array>({
+    maxSize: 2 * 1024 * 1024,
+    sizeCalculation: (ids) => ids.byteLength,
+  });
   constructor(
     private readonly now: () => number = Date.now,
     private readonly maxKeys: number = CEE_SEARCH_PROVENANCE_MAX
   ) {}
-  note(connectionId: string, ids: readonly number[], scope: object = this): void {
+  private castSnapshot(subjectId: number, ids: readonly number[]): Float64Array {
+    const previous = this.casts.get(subjectId);
+    if (previous?.length === ids.length && previous.every((id, i) => id === ids[i]))
+      return previous;
+    const snapshot = Float64Array.from(ids);
+    if (snapshot.length) this.casts.set(subjectId, snapshot);
+    return snapshot;
+  }
+  note(
+    connectionId: string,
+    ids: readonly number[],
+    scope: object = this,
+    subjectId?: number
+  ): void {
     const at = this.now();
     const owner = this.owners.get(scope) ?? Symbol();
     this.owners.set(scope, owner);
     const pages = this.recent.get(connectionId) ?? [];
-    pages.unshift({ owner, at, ids: ids.slice(0, CEE_SEARCH_RESULT_IDS_MAX) });
+    pages.unshift({
+      owner,
+      at,
+      ids:
+        subjectId === undefined
+          ? ids.slice(0, CEE_SEARCH_RESULT_IDS_MAX)
+          : this.castSnapshot(subjectId, ids),
+    });
     let remaining = CEE_SEARCH_RESULT_IDS_MAX;
     let kept = 0;
     for (const page of pages) {
-      if (at - page.at > CEE_SEARCH_REUSE_MS || !remaining || kept >= CEE_SEARCH_PAGES_MAX) break;
-      if (page.ids.length > remaining) page.ids.length = remaining;
-      remaining -= page.ids.length;
-      kept++;
+      if (at - page.at > CEE_SEARCH_REUSE_MS || kept >= CEE_SEARCH_PAGES_MAX) break;
+      if (Array.isArray(page.ids)) {
+        if (!remaining) continue;
+        if (page.ids.length > remaining) page.ids.length = remaining;
+        remaining -= page.ids.length;
+      }
+      pages[kept++] = page;
     }
     pages.length = kept;
     // 先摘掉旧条目：更新不占新名额，且 Map 的迭代序随之刷新为「最近一次检索」，淘汰的才是最久没动的。

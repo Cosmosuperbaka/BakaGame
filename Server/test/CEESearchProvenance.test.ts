@@ -64,7 +64,7 @@ describe("CEE 角色检索短时记录", () => {
     expect(ledger.match("c", 2)).toEqual({ at: null, matched: false });
   });
 
-  test("单连接的全部候选一起封顶", () => {
+  test("单连接的角色直搜候选一起封顶", () => {
     let now = 1;
     const ledger = new CEESearchProvenance(() => now);
     ledger.note("c", [1, 2]);
@@ -76,6 +76,37 @@ describe("CEE 角色检索短时记录", () => {
     expect(ledger.match("c", 1)).toEqual({ at: 2, matched: false });
     expect(ledger.match("c", CEE_SEARCH_RESULT_IDS_MAX + 9)).toEqual({ at: 2, matched: true });
   });
+
+  test("完整名册与直搜各自留存，共用同一作品也不会跨席位或随更新串页", () => {
+    let now = 1;
+    const ledger = new CEESearchProvenance(() => now);
+    const seat = {};
+    const other = {};
+    const ids = Array.from({ length: 771 }, (_, i) => i + 1);
+    ledger.note("a", ids, seat, 10);
+    ledger.note("b", ids, other, 10);
+    ids[770] = 900;
+    now++;
+    ledger.note("c", ids, other, 10);
+    ledger.note("a", ids, other, 10);
+    ledger.note(
+      "a",
+      Array.from({ length: CEE_SEARCH_RESULT_IDS_MAX }, (_, i) => 1000 + i),
+      seat
+    );
+    expect(ledger.match("a", 771, seat)).toEqual({ at: 1, matched: true });
+    expect(ledger.match("a", 900, seat)).toEqual({ at: 2, matched: false });
+    expect(ledger.match("a", 771, other).matched).toBe(false);
+    expect(ledger.match("a", 900, other).matched).toBe(true);
+    expect(ledger.match("b", 771, other).matched).toBe(true);
+    expect(ledger.match("c", 771, other).matched).toBe(false);
+    expect(ledger.match("c", 900, other).matched).toBe(true);
+    for (let i = 0; i < 16; i++) ledger.note("c", [], other, 20);
+    expect(ledger.match("c", 900, other).matched).toBe(false);
+    now += CEE_SEARCH_REUSE_MS;
+    expect(ledger.match("a", 771, seat)).toEqual({ at: 2, matched: false });
+    expect(ledger.match("b", 771, other)).toEqual({ at: null, matched: false });
+  });
 });
 
 describe("CEE 增强房角色来源", () => {
@@ -83,7 +114,10 @@ describe("CEE 增强房角色来源", () => {
     const slow = deferred<ReturnType<typeof character>[]>();
     const { h, guest, rounds } = await inRoom({
       searchCharacters: () => slow.promise,
-      getSubjectCharacters: async () => [character(4)],
+      getSubjectCharacters: async () => [
+        ...Array.from({ length: 300 }, (_, i) => character(100 + i)),
+        character(4),
+      ],
     });
     await h.send(guest, "cee.subject.search", { keyword: "作品" });
     await h.guess(guest, 5);
@@ -196,7 +230,14 @@ describe("CEE 排位角色来源", () => {
   });
 
   test("作品搜索不算角色候选，点进作品取到角色列表后才能匹配", async () => {
-    const h = rankedHarness({ data: { getSubjectCharacters: async () => [character(15)] } });
+    const h = rankedHarness({
+      data: {
+        getSubjectCharacters: async () => [
+          ...Array.from({ length: 300 }, (_, i) => character(100 + i)),
+          character(15),
+        ],
+      },
+    });
     const client = h.connect("玩家");
     await startBotSeries(h, client);
     await openPlay(h);

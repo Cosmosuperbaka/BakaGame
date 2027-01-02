@@ -63,7 +63,7 @@ export class CEECharacterWorkerProvider
       CEESubjectSummary[]
     >;
   }
-  async getSubjectCharacters(subjectId: number, limit = 50): Promise<CEECharacterSummary[]> {
+  async getSubjectCharacters(subjectId: number, limit?: number): Promise<CEECharacterSummary[]> {
     await this.ready;
     return this.client.request({ method: "cee.getSubjectCharacters", subjectId, limit }) as Promise<
       CEECharacterSummary[]

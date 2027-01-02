@@ -47,6 +47,7 @@ export interface CEERawCharacter extends CEECharacterSummary {
 export interface CEEDataProvider {
   searchCharacters(keyword: string, limit?: number): Promise<CEECharacterMatch[]>;
   searchSubjects(keyword: string, limit?: number, types?: number[]): Promise<CEESubjectSummary[]>;
+  /** 默认返回全部有效主配角。只有练习机器人等内部调用方按需限制范围。 */
   getSubjectCharacters(subjectId: number, limit?: number): Promise<CEECharacterSummary[]>;
   /** 按编号取作品摘要，顺序随输入、本地没有的编号跳过；不含 NSFW 过滤以外的筛选。 */
   getSubjects(subjectIds: number[]): Promise<CEESubjectSummary[]>;

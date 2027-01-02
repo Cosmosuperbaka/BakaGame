@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,6 +46,28 @@ test("图片查询在真实数据线程计时，主线程只发送有限维度�
   } finally {
     enabled.mockRestore();
     metric.mockRestore();
+    await client.close();
+    await rm(fixture.directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("真实数据线程对玩家返回完整名册，只对内部显式指定的范围截取", async () => {
+  const fixture = createCEECharacterFixture();
+  {
+    using db = new Database(fixture.dbPath);
+    db.exec(`
+      WITH RECURSIVE ids(id) AS (VALUES (100) UNION ALL SELECT id+1 FROM ids WHERE id<400)
+      INSERT INTO characters SELECT id,1,'配角'||id,'','?','[]','',0,0 FROM ids;
+      INSERT INTO character_subject_relations SELECT id,10,2,id FROM characters WHERE id>=100;
+    `);
+  }
+  const { client, provider } = startCee(fixture.dbPath);
+  try {
+    const all = await provider.getSubjectCharacters(10);
+    expect(all).toHaveLength(303);
+    expect(all.at(-1)?.id).toBe(400);
+    expect(await provider.getSubjectCharacters(10, 50)).toEqual(all.slice(0, 50));
+  } finally {
     await client.close();
     await rm(fixture.directory, { recursive: true, force: true });
   }

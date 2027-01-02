@@ -114,7 +114,8 @@ export class CEETournamentPracticeBots {
     if (chance < 0.12) return answer.id;
     const work = answer.appearances[0];
     if (chance < 0.3 && work) {
-      const cast = (await data.getSubjectCharacters(work.id)).filter(
+      // 保留模拟选手原有的候选范围，玩家浏览完整名册不影响练习难度。
+      const cast = (await data.getSubjectCharacters(work.id, 50)).filter(
         ({ id }) => id !== answer.id && !tried.has(id)
       );
       if (cast.length) return cast[Math.floor(random() * cast.length)]!.id;

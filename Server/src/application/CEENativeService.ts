@@ -141,7 +141,12 @@ export class CEENativeService {
         (message.type === "cee.character.search" || message.type === "cee.subject.characters") &&
         this.state.isCurrentSeat({ ...seated, connection })
       )
-        dispatcher.deps.provenance?.note(connectionId, ceeCharacterIdsOf(result), seated.seat);
+        dispatcher.deps.provenance?.note(
+          connectionId,
+          ceeCharacterIdsOf(result),
+          seated.seat,
+          message.type === "cee.subject.characters" ? message.payload.subjectId : undefined
+        );
       return result;
     } finally {
       if (seated) {

@@ -1,6 +1,5 @@
 import type { CEEPayload, CEEResponse } from "../shared/CEE";
 import type { CEEDataProvider } from "../infrastructure/CEEData";
-import { CEE_SUBJECT_CAST_LIMIT } from "../config/Constants";
 
 /**
  * 数据类命令的唯一实现：增强房、原版房与排位三处共用。
@@ -32,7 +31,7 @@ const DATA_COMMANDS: DataCommandTable = {
     results: await data.searchSubjects(payload.keyword),
   }),
   "cee.subject.characters": async (data, payload) => ({
-    results: await data.getSubjectCharacters(payload.subjectId, CEE_SUBJECT_CAST_LIMIT),
+    results: await data.getSubjectCharacters(payload.subjectId),
   }),
   "cee.subject.lookup": async (data, payload) => ({
     results: await data.getSubjects(payload.subjectIds),

@@ -102,7 +102,7 @@ export class CEECharacterRepository implements CEEDataProvider {
     return this.searcher.getSubjects(subjectIds);
   }
 
-  async getSubjectCharacters(subjectId: number, limit = 50): Promise<CEECharacterSummary[]> {
+  async getSubjectCharacters(subjectId: number, limit?: number): Promise<CEECharacterSummary[]> {
     this.assertOpen();
     await this.ready;
     return this.searcher.getSubjectCharacters(subjectId, limit);

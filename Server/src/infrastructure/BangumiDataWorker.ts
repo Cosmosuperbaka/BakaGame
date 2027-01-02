@@ -55,7 +55,7 @@ export type BangumiDataRequest =
   // ---- CEE ----
   | { id: number; method: "cee.searchCharacters"; keyword: string; limit: number }
   | { id: number; method: "cee.searchSubjects"; keyword: string; limit: number; types?: number[] }
-  | { id: number; method: "cee.getSubjectCharacters"; subjectId: number; limit: number }
+  | { id: number; method: "cee.getSubjectCharacters"; subjectId: number; limit?: number }
   | { id: number; method: "cee.getSubjects"; subjectIds: number[] }
   | { id: number; method: "cee.getRawCharacter"; characterId: number }
   | { id: number; method: "cee.getCharacter"; characterId: number; settings: CEESettings }

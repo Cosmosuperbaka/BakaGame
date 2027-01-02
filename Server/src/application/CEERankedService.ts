@@ -318,7 +318,12 @@ export class CEERankedService {
       this.ctx.seriesByUser.get(userId) === runtime &&
       runtime.series.phase !== "settled"
     )
-      this.provenance.note(connection.id, ceeCharacterIdsOf(result), runtime);
+      this.provenance.note(
+        connection.id,
+        ceeCharacterIdsOf(result),
+        runtime,
+        message.type === "cee.ranked.subjectCharacters" ? message.payload.subjectId : undefined
+      );
     return result;
   }
 

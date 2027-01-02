@@ -50,7 +50,7 @@ afterEach(async () => {
 });
 
 describe("CEE 本地角色资料", () => {
-  test("作品角色命令按有效顺序返回较后的合并目标，旧号不占名额", async () => {
+  test("作品选人返回全部有效主配角，合并目标保留原顺序，旧号和客串不入列", async () => {
     const { repository, dbPath } = create({ readonly: true });
     using db = new Database(dbPath);
     ensureCharacterRelations(db);
@@ -62,22 +62,25 @@ describe("CEE 本地角色资料", () => {
       db.run(
         "UPDATE character_subject_relations SET relation_order=70 WHERE subject_id=10 AND character_id=2"
       );
-      for (let i = 1; i <= 100; i++) {
+      for (let i = 1; i <= 803; i++) {
         if (i === 70) continue;
         db.run("INSERT INTO characters VALUES (?,1,?,'','?','[]','',0,0)", [100 + i, `配角${i}`]);
         db.run("INSERT INTO character_subject_relations VALUES (?,10,2,?)", [100 + i, i]);
       }
+      db.run("INSERT INTO character_subject_relations VALUES (3,10,3,69)");
       db.run("INSERT INTO cee_appearance_reviews VALUES (1,10,'redirect',2,0,1)");
     })();
     const { results } = await runCEEDataCommand(repository, "cee.subject.characters", {
       subjectId: 10,
     });
     const ids = results.map((row) => row.id);
-    expect(ids).toHaveLength(100);
+    expect(ids).toHaveLength(803);
     expect(ids).not.toContain(1);
+    expect(ids).not.toContain(3);
     expect(ids.slice(68, 71)).toEqual([169, 2, 171]);
-    expect(ids.at(-1)).toBe(200);
+    expect(ids.at(-1)).toBe(903);
     expect(await repository.getSubjectCharacters(10, 2)).toEqual(results.slice(0, 2));
+    expect(await repository.getSubjectCharacters(10, 300)).toEqual(results.slice(0, 300));
   });
 
   test("已打开的只读片同步排除合并旧号，搜索、代表作、主配角抽题和判定使用同一口径", async () => {

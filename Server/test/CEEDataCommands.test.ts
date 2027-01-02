@@ -53,7 +53,7 @@ describe("数据类命令的公共实现", () => {
     expect(calls).toEqual([
       ["searchCharacters", "a"],
       ["searchSubjects", "b"],
-      ["getSubjectCharacters", 7, 100],
+      ["getSubjectCharacters", 7],
       ["getSubjects", [1, 2]],
       ["importDirectory", 9],
       ["resolveSubjectImage", 8],

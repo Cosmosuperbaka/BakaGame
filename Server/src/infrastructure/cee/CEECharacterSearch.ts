@@ -1,7 +1,6 @@
 import { ceeCharacters, ceeRelations } from "./CEEAppearanceAccess";
 import type { Database } from "bun:sqlite";
 import { AppError } from "../../domain/Errors";
-import { CEE_SUBJECT_CAST_LIMIT } from "../../config/Constants";
 import type { CEECharacterMatch, CEECharacterSummary, CEESubjectSummary } from "../../shared/CEE";
 import type { BangumiSearchIndex } from "../BangumiSearchIndex";
 import type { CEEEnrichment } from "../CEEEnrichment";
@@ -228,7 +227,7 @@ export class CEESearch {
     });
   }
 
-  async getSubjectCharacters(subjectId: number, limit = 50): Promise<CEECharacterSummary[]> {
+  async getSubjectCharacters(subjectId: number, limit?: number): Promise<CEECharacterSummary[]> {
     if (!positiveId(subjectId)) throw new AppError("CEE_SUBJECT_NOT_FOUND", "作品不存在");
     const rows = this.db
       .query(
@@ -236,7 +235,11 @@ export class CEESearch {
       JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id WHERE r.subject_id=? AND r.relation_type IN (1,2)
       ORDER BY r.relation_order,c.id LIMIT ?`
       )
-      .all(subjectId, boundedLimit(limit, CEE_SUBJECT_CAST_LIMIT)) as CharacterRow[];
+      // SQLite 的负 LIMIT 表示取完整结果。玩家选人不沿用关键词搜索的条数限制。
+      .all(
+        subjectId,
+        limit === undefined ? -1 : boundedLimit(limit, Number.MAX_SAFE_INTEGER)
+      ) as CharacterRow[];
     return rows.map((row) => toCharacterSummary(this.enrichment, row));
   }
 }
