@@ -38,6 +38,18 @@ describe("导播竖排精简视角派生", () => {
     }
   });
 
+  it("一对一打进加时后，按队伍视角的列头写总分", () => {
+    const base = matchScene("xray");
+    const match = {
+      ...base,
+      board: {
+        ...base.board,
+        rows: base.board.rows.map((row, index) => ({ ...row, score: 9, extra: index + 1 })),
+      },
+    };
+    expect(directorGuessColumns(match, "team").map(({ score }) => score)).toEqual([10, 11]);
+  });
+
   it("按个人视角覆盖全部席位并保留额外猜测者不丢数据", () => {
     const base = matchScene("xray");
     const sample = base.question!.guesses[0]!;

@@ -341,6 +341,18 @@ it("导播可切换原视角、按队伍和按个人竖排精简视角，也支�
   expect(await screen.findAllByRole("table")).toHaveLength(2);
 });
 
+it("按队伍看时，比分、次数与读秒只在比分板上写一次，列里留给猜测", async () => {
+  const match = open("xray");
+  await userEvent.click(screen.getByRole("radio", { name: "按队伍" }));
+  for (const { id, name } of match.entrants) {
+    const column = within(await screen.findByRole("region", { name: `${name}的猜测` }));
+    expect(column.queryByText(/\d+\/\d+ 次/)).toBeNull();
+    expect(column.queryAllByRole("listitem")).toHaveLength(
+      match.question!.guesses.filter(({ entrantId }) => entrantId === id).length
+    );
+  }
+});
+
 it("导播大屏不展示任何对局聊天或私聊消息，防止泄密", () => {
   open("xray", {
     state: (scene) =>

@@ -237,7 +237,7 @@ function LiveFeed({
     );
   return (
     <CEEDataSourceContext.Provider value={tournamentCEEDataSource}>
-      <div className="flex h-full min-h-0 flex-col gap-4 px-8 py-6">
+      <div className="flex h-full min-h-0 flex-col gap-3 px-8 py-6">
         <header className="flex items-baseline gap-5">
           <h1 className="min-w-0 truncate font-serif text-3xl font-semibold">
             {match.tournamentTitle}

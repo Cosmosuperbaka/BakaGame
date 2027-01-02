@@ -23,16 +23,17 @@ function StripBody({
   const work = workOf(answer);
   return (
     <>
-      <CEECharacterImage character={answer} className={screen ? "h-12 w-9" : "h-16 w-12"} />
+      <CEECharacterImage character={answer} className={screen ? "h-11 w-8" : "h-16 w-12"} />
       <div className={cn("min-w-0 flex-1", screen && "flex items-baseline gap-5")}>
         <p className={cn("shrink-0 font-ui text-primary", screen ? "text-xl" : "text-xs")}>
           {label}
         </p>
-        <p className="flex min-w-0 flex-wrap items-baseline gap-x-4">
+        {/* 直播画面只有一行高：先写全角色名，余下的宽度给作品名。 */}
+        <p className={cn("flex min-w-0 items-baseline gap-x-4", screen ? "flex-1" : "flex-wrap")}>
           <span
             className={cn(
               "max-w-full truncate font-serif font-semibold",
-              screen ? "text-3xl" : "text-xl"
+              screen ? "shrink-0 text-3xl" : "text-xl"
             )}
           >
             {answer.nameCn || answer.name}
@@ -70,7 +71,7 @@ export function CEETournamentXrayOff({
       role="status"
       className={cn(
         "flex shrink-0 items-center gap-3 rounded-md border bg-panel px-4 text-muted-foreground",
-        screen ? "min-h-18 py-3 text-xl" : "py-3 text-sm"
+        screen ? "cee-screen-answer text-xl" : "py-3 text-sm"
       )}
     >
       <Icon aria-hidden="true" className={cn("shrink-0", screen ? "size-6" : "size-4")} />
@@ -108,7 +109,11 @@ export function CEETournamentAnswerStrip({
         initial={revealCard.initial}
         animate={revealCard.animate}
         transition={revealCard.transition}
-        className={cn(STRIP, "rounded-md border bg-card shadow-sm")}
+        className={cn(
+          STRIP,
+          "shrink-0 rounded-md border bg-card shadow-sm",
+          screen && "cee-screen-answer"
+        )}
       >
         <StripBody answer={answer} label={`第 ${number} 题答案`} screen={screen} />
       </motion.section>
@@ -116,9 +121,9 @@ export function CEETournamentAnswerStrip({
   return (
     <section
       aria-label="X 光看到的答案"
-      className="relative overflow-hidden rounded-md border border-primary/50 bg-primary/5"
+      className="relative shrink-0 overflow-hidden rounded-md border border-primary/50 bg-primary/5"
     >
-      <motion.div {...xrayScan.content} className={STRIP}>
+      <motion.div {...xrayScan.content} className={cn(STRIP, screen && "cee-screen-answer")}>
         <StripBody answer={answer} label={staff && !screen ? "答案" : "X 光"} screen={screen} />
         <ScanEye
           aria-hidden="true"

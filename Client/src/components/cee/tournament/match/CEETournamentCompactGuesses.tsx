@@ -160,7 +160,7 @@ function CompactGuessClues({
     return guess.banned ? (
       <motion.p
         variants={fresh ? clueFlipFade : undefined}
-        className="mt-1 text-2xs text-muted-foreground"
+        className="cee-compact-clues mt-1 text-2xs text-muted-foreground"
       >
         已锁系列，不给线索
       </motion.p>
@@ -169,7 +169,7 @@ function CompactGuessClues({
   const matchedTags = showTags ? feedback.tags.filter((tag) => tag.matched && !tag.hidden) : [];
   const sharedCount = showTags ? feedback.sharedAppearances.length : 0;
   return (
-    <div className="mt-1.5 space-y-1">
+    <div className="cee-compact-clues mt-1.5 space-y-1">
       {allowedFields.length ? (
         <div className="flex flex-wrap gap-1">
           {compactClueValues(feedback, allowedFields).map(({ field, data }) => (
@@ -201,15 +201,23 @@ function CompactGuessCard({
   allowedFields,
   showTags,
   showActor,
+  screen,
   fresh,
 }: {
   item: CompactGuessItem;
   allowedFields: readonly CEEValueField[];
   showTags: boolean;
   showActor: boolean;
+  /** 直播画面上没有悬停可看全名：角色名最多写两行，序号让到下一行。 */
+  screen: boolean;
   fresh: boolean;
 }) {
   const { character } = guess;
+  const order = (
+    <span className="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
+      #{attemptIndex}
+    </span>
+  );
   const title = character ? character.nameCn || character.name : "暂不公开";
   const mark = guessOutcomeMark(guess);
   const OutcomeIcon = guess.correct ? Check : Lightbulb;
@@ -223,7 +231,7 @@ function CompactGuessCard({
       animate="animate"
       custom={guess.correct}
       className={cn(
-        "relative overflow-hidden rounded-md bg-card p-2 text-xs",
+        "cee-compact-card relative overflow-hidden rounded-md bg-card p-2 text-xs",
         guess.correct ? "border-[max(2px,0.125rem)] border-success" : "border"
       )}
     >
@@ -233,17 +241,17 @@ function CompactGuessCard({
           <div className="flex items-baseline justify-between gap-1.5">
             <span
               className={cn(
-                "min-w-0 truncate font-medium leading-tight",
+                "min-w-0 font-medium leading-tight",
+                screen ? "line-clamp-2 break-words" : "truncate",
                 !character && "text-muted-foreground"
               )}
             >
               {title}
             </span>
-            <span className="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
-              #{attemptIndex}
-            </span>
+            {screen ? null : order}
           </div>
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs text-muted-foreground">
+            {screen ? order : null}
             {showActor ? <span className="truncate">{guess.playerName}</span> : null}
             {mark ? (
               <motion.span
@@ -270,6 +278,82 @@ function CompactGuessCard({
   );
 }
 
+interface ColumnHeaderProps {
+  column: CompactGuessColumn;
+  mode: "team" | "player";
+  maxAttempts: number;
+}
+
+function OfflineMark() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-0.5 font-ui text-2xs text-warning">
+      <WifiOff aria-hidden="true" className="size-3" />
+      离线
+    </span>
+  );
+}
+
+function ColumnAttempts({ column, maxAttempts }: Omit<ColumnHeaderProps, "mode">) {
+  return column.attempts === null ? null : (
+    <span className="shrink-0 text-muted-foreground">
+      {column.attempts}/{maxAttempts} 次
+    </span>
+  );
+}
+
+/**
+ * 直播画面的列头尽量排成一行，把高度留给猜测。按队伍看时，比分、次数与读秒紧挨着就在比分板上，
+ * 这里不再写一遍；按个人看时次数是各人自己的，照写。
+ */
+function ScreenColumnHeader({ column, mode, maxAttempts }: ColumnHeaderProps) {
+  const note = column.teamName ?? column.members.join("、");
+  return (
+    <header className="flex flex-wrap items-baseline gap-x-2 border-b bg-muted/40 px-2.5 py-1 text-2xs tabular-nums">
+      <h3 className="max-w-full truncate font-serif text-sm font-semibold">{column.label}</h3>
+      {note ? (
+        <p className="min-w-20 flex-1 truncate font-ui text-muted-foreground">{note}</p>
+      ) : null}
+      <StatusChip status={column.status} />
+      {mode === "player" ? (
+        <>
+          <ColumnAttempts column={column} maxAttempts={maxAttempts} />
+          <ColumnCountdown deadlineAt={column.deadlineAt} remainingMs={column.remainingMs} />
+          {column.online === false ? <OfflineMark /> : null}
+        </>
+      ) : null}
+    </header>
+  );
+}
+
+function PageColumnHeader({ column, mode, maxAttempts }: ColumnHeaderProps) {
+  return (
+    <header className="space-y-1 border-b bg-muted/40 px-2.5 py-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="min-w-0 truncate font-serif text-sm font-semibold">{column.label}</h3>
+        {mode === "team" && column.score !== null ? (
+          <span className="shrink-0 font-serif text-base leading-none font-semibold tabular-nums">
+            <AnimatedNumber value={column.score} />
+          </span>
+        ) : column.online === false ? (
+          <OfflineMark />
+        ) : null}
+      </div>
+      {column.teamName ? (
+        <p className="truncate font-ui text-2xs text-muted-foreground">{column.teamName}</p>
+      ) : column.members.length ? (
+        <p className="truncate font-ui text-2xs text-muted-foreground">
+          {column.members.join("、")}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs tabular-nums">
+        <StatusChip status={column.status} />
+        <ColumnAttempts column={column} maxAttempts={maxAttempts} />
+        <ColumnCountdown deadlineAt={column.deadlineAt} remainingMs={column.remainingMs} />
+      </div>
+    </header>
+  );
+}
+
 function CompactColumn({
   column,
   mode,
@@ -290,6 +374,7 @@ function CompactColumn({
   isFresh: (guess: CompactGuessItem["guess"]) => boolean;
 }) {
   const [, scrollRef] = useScrollFade<HTMLDivElement>("y");
+  const Header = screen ? ScreenColumnHeader : PageColumnHeader;
   return (
     <motion.section
       variants={listItem}
@@ -297,52 +382,25 @@ function CompactColumn({
       transition={{ layout: spring.settle }}
       aria-label={`${column.label}的猜测`}
       className={cn(
-        "flex min-w-0 flex-col rounded-md border bg-panel",
-        screen && "min-h-0 flex-1 overflow-hidden"
+        "cee-compact-column flex min-w-0 flex-col rounded-md border bg-panel",
+        screen && "min-h-0 overflow-hidden"
       )}
     >
-      <header className="space-y-1 border-b bg-muted/40 px-2.5 py-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <h3 className="min-w-0 truncate font-serif text-sm font-semibold">{column.label}</h3>
-          {mode === "team" && column.score !== null ? (
-            <span className="shrink-0 font-serif text-base leading-none font-semibold tabular-nums">
-              <AnimatedNumber value={column.score} />
-            </span>
-          ) : column.online === false ? (
-            <span className="inline-flex shrink-0 items-center gap-0.5 font-ui text-2xs text-warning">
-              <WifiOff aria-hidden="true" className="size-3" />
-              离线
-            </span>
-          ) : null}
-        </div>
-        {column.teamName ? (
-          <p className="truncate font-ui text-2xs text-muted-foreground">{column.teamName}</p>
-        ) : column.members.length ? (
-          <p className="truncate font-ui text-2xs text-muted-foreground">
-            {column.members.join("、")}
-          </p>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs tabular-nums">
-          <StatusChip status={column.status} />
-          {column.attempts !== null ? (
-            <span className="text-muted-foreground">
-              {column.attempts}/{maxAttempts} 次
-            </span>
-          ) : null}
-          <ColumnCountdown deadlineAt={column.deadlineAt} remainingMs={column.remainingMs} />
-        </div>
-      </header>
+      <Header column={column} mode={mode} maxAttempts={maxAttempts} />
       <div
         ref={scrollRef}
         className={cn(
-          "scrollbar-hidden scroll-fade-y p-2",
-          screen && "min-h-0 flex-1 overflow-y-auto"
+          "scrollbar-hidden scroll-fade-y",
+          screen ? "min-h-0 flex-1 overflow-y-auto p-1" : "p-2"
         )}
       >
         <div className="relative grid">
           <AnimatePresence initial={false} mode="popLayout">
             {column.guesses.length ? (
-              <ul key="list" className="space-y-1.5 [grid-area:1/1]">
+              <ul
+                key="list"
+                className={cn("min-w-0 [grid-area:1/1]", screen ? "space-y-1" : "space-y-1.5")}
+              >
                 {column.guesses.map((item) => (
                   <CompactGuessCard
                     key={item.guess.id}
@@ -350,6 +408,7 @@ function CompactColumn({
                     allowedFields={allowedFields}
                     showTags={showTags}
                     showActor={showActor}
+                    screen={screen}
                     fresh={isFresh(item.guess)}
                   />
                 ))}
@@ -368,6 +427,15 @@ function CompactColumn({
       </div>
     </motion.section>
   );
+}
+
+/** 直播画面一排最多放几列：一对一占满画面宽，混战的榜占去一边。 */
+const SCREEN_COLUMNS = { duel: 6, brawl: 4 };
+
+/** 直播画面把各列平均分到几排，每排都不超过放得下的列数。 */
+function screenColumnCount(count: number, brawl: boolean): number {
+  const rows = Math.ceil(count / (brawl ? SCREEN_COLUMNS.brawl : SCREEN_COLUMNS.duel));
+  return Math.ceil(count / Math.max(1, rows));
 }
 
 function CompactGuessesBoard({
@@ -390,7 +458,10 @@ function CompactGuessesBoard({
   const columns = directorGuessColumns(match, mode);
   const { fields, tags } = clueColumns(match.rules.clues);
   const showActor = mode === "team" && hasTeamSeats(match);
-  const crowded = columns.length > 4;
+  const crowded = !screen && columns.length > 4;
+  const perRow = screen
+    ? screenColumnCount(columns.length, match.entrants.length > 2)
+    : columns.length;
 
   return (
     <div
@@ -398,7 +469,7 @@ function CompactGuessesBoard({
       data-compact-view={mode}
       className={cn(
         "cee-compact-board scrollbar-hidden scroll-fade-x",
-        screen && "min-h-0 flex-1",
+        screen && "min-h-0 min-w-0 flex-1",
         crowded ? "overflow-x-auto pb-1" : "overflow-x-visible"
       )}
     >
@@ -414,7 +485,7 @@ function CompactGuessesBoard({
           )}
           style={
             {
-              "--cee-compact-cols": Math.max(1, columns.length),
+              "--cee-compact-cols": Math.max(1, perRow),
             } as React.CSSProperties
           }
         >

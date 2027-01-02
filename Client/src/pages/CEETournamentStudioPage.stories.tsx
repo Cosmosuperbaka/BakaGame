@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { matchScene, tournamentScene } from "@/stories/fixtures/CEETournament";
+import type { CEETournamentMatchView } from "@bakagame/shared";
+import { matchScene, tournamentScene, type MatchMoment } from "@/stories/fixtures/CEETournament";
 import { presetCEE, presetCEETournament, watched } from "@/stories/StorePresets";
 import { tournamentStudioPath } from "@/lib/tournament/Labels";
 import CEETournamentStudioPage from "./CEETournamentStudioPage";
@@ -91,6 +92,65 @@ export const 对阵已定: Story = {
     });
   },
 };
+
+/** 正在转播一场对局：看开题以后作答有没有被比分板挤出画面。 */
+function onAir(
+  moment: MatchMoment,
+  view: "classic" | "team" | "player",
+  alter: (match: CEETournamentMatchView) => CEETournamentMatchView = (match) => match
+): Story {
+  return {
+    parameters: {
+      router: {
+        route: `${tournamentStudioPath(tournamentScene("playoffs").view.id)}?view=${view}`,
+        path: tournamentStudioPath(":tournamentId"),
+      },
+    },
+    beforeEach: () => {
+      const { view: cup, self } = tournamentScene("playoffs", "director");
+      const match = alter(matchScene(moment));
+      const entry = { ...cup.matches[0]!, id: match.id, status: "live" as const, result: null };
+      return presetCEETournament({
+        tournament: watched({ ...cup, matches: [entry] }),
+        self,
+        match: watched(match),
+      });
+    },
+  };
+}
+
+/** 队名、选手名与角色名都很长，三局两胜打到一比零。 */
+const longNames = (match: CEETournamentMatchView): CEETournamentMatchView => ({
+  ...match,
+  entrants: match.entrants.map((entrant, index) => ({
+    ...entrant,
+    name: `${entrant.name}与名字特别长的第${index + 1}支参赛队伍`,
+  })),
+  board: {
+    ...match.board,
+    bestOf: 3,
+    rows: match.board.rows.map((row, index) => ({ ...row, wins: index ? 0 : 1 })),
+  },
+  question: match.question && {
+    ...match.question,
+    guesses: match.question.guesses.map((guess) => ({
+      ...guess,
+      playerName: `${guess.playerName}的长昵称`,
+      character: guess.character && {
+        ...guess.character,
+        nameCn: "薇尔莉特·伊芙加登·布干维尔",
+      },
+    })),
+  },
+});
+
+export const 对局按队伍 = onAir("xray", "team");
+export const 对局按个人 = onAir("xray", "player");
+export const 对局原视角 = onAir("xray", "classic");
+export const 对局长名 = onAir("xray", "team", longNames);
+export const 对局答案揭晓 = onAir("settled", "team");
+export const 混战按队伍 = onAir("brawl", "team");
+export const 混战按个人 = onAir("brawl", "player");
 
 export const 分组转播: Story = {
   parameters: {

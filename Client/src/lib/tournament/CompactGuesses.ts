@@ -86,7 +86,8 @@ export function directorGuessColumns(
       key: `team:${side.entrantId}`,
       label: side.name,
       teamName: null,
-      score: side.score,
+      // 一对一打进加时后写总分，与比分板最大的数字一致。
+      score: sides.length === 2 ? side.score + (side.extra ?? 0) : side.score,
       rank: side.rank,
       status: side.progress.status,
       attempts: side.progress.attempts,

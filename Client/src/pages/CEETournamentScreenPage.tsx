@@ -280,7 +280,7 @@ export default function CEETournamentScreenPage() {
     ? matchNameText(practiceSourceName(match.practice.source, match.stages))
     : [match?.stageName, match?.title].filter(Boolean).join(" · ");
   const page = (
-    <main className="cee-screen relative flex h-full min-h-0 flex-col gap-4 overflow-hidden px-8 py-6">
+    <main className="cee-screen relative flex h-full min-h-0 flex-col gap-3 overflow-hidden px-8 py-6">
       <Seo
         path={tournamentScreenPath(tournamentId, matchId)}
         title={`${match?.title ?? "对局"} - 那个游戏 - BakaGame`}
@@ -300,7 +300,7 @@ export default function CEETournamentScreenPage() {
             <h1 className="min-w-0 truncate font-serif text-3xl font-semibold">
               {match.tournamentTitle}
             </h1>
-            <p className="shrink-0 font-serif text-xl text-muted-foreground">{subtitle}</p>
+            <p className="min-w-0 truncate font-serif text-xl text-muted-foreground">{subtitle}</p>
             {match.practice ? (
               <Badge variant="restricted" className="shrink-0 font-ui">
                 <FlaskConical aria-hidden="true" className="size-3.5" />
