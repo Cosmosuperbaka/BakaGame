@@ -7,6 +7,7 @@ import { deriveCEECharacter } from "../CEECharacterDerivation";
 import { ceeSubjects, unavailablePrincipalTypes } from "./CEESubjectAccess";
 import type { CEERawAppearance, CEERawCharacter } from "../CEEData";
 import {
+  ceeCharacterPopularity,
   positiveId,
   toCharacterSummary,
   type CEEContext,
@@ -71,7 +72,7 @@ export class CEERawCharacterReader {
       aliases: supplement.aliases ?? (JSON.parse(row.aliases) as string[]),
       gender:
         supplement.gender ?? (row.gender === "male" || row.gender === "female" ? row.gender : "?"),
-      popularity: supplement.popularity ?? row.collects + row.comments,
+      popularity: ceeCharacterPopularity(row, supplement.popularity),
       summary: supplement.summary ?? row.summary,
       principalTypes: unavailablePrincipalTypes(this.db, id),
       appearances: appearances.map((item): CEERawAppearance => ({

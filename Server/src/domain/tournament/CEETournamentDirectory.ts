@@ -75,6 +75,9 @@ function cleanInfo(info: CEETournamentInfo): CEETournamentInfo {
  * 血战与出题方式留给主办方选。
  */
 export function cleanCEETournamentRules<T extends CEETournamentRuleOverrides>(rules: T): T {
+  const range = rules.answerPopularity;
+  if (range && range.min !== null && range.max !== null && range.min > range.max)
+    throw new AppError("INVALID_SETTINGS", "题目角色人气下限不能高于上限");
   if (rules.scoring && rules.scoring.exactPoints < rules.scoring.franchisePoints)
     throw new AppError("INVALID_SETTINGS", "猜中答案的分不能低于猜到同系列的分");
   if (!rules.settings) return rules;

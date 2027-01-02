@@ -1,7 +1,12 @@
 // ==================== 赛事：对局推进 ====================
 // 选手的作答、裁判的裁决、计时与掉线都写成事件，由领域层应用；这里只管此刻能不能做、谁来触发。
 import type { CEECharacterSummary, CEECharacterView, CEESettings } from "../../shared/CEE";
-import type { CEETournamentPayload, CEETournamentRuling } from "../../shared/CEETournament";
+import type {
+  CEETournamentAnswerPopularity,
+  CEETournamentPayload,
+  CEETournamentRuling,
+} from "../../shared/CEETournament";
+import { fitsCEETournamentAnswerPopularity } from "../../domain/tournament/CEETournamentAnswerPopularity";
 import {
   awardCEETournamentMatch,
   countCompletedCEETournamentGames,
@@ -245,13 +250,13 @@ export class CEETournamentMatches {
     const { state } = before;
     const waived = ceeTournamentHold(before);
     if (ruling.force) state.missing.clear();
-    const { settings } = ceeTournamentRulesOf(before.record, before.match);
+    const { settings, answerPopularity } = ceeTournamentRulesOf(before.record, before.match);
     state.picking = true;
     ctx.changed(runtime, matchId);
     try {
       const answer =
         ruling.characterId === undefined
-          ? await this.pickAnswer(settings, state.play?.usedAnswers ?? [])
+          ? await this.pickAnswer(settings, state.play?.usedAnswers ?? [], answerPopularity)
           : await ctx.data.getCharacter(ruling.characterId, settings);
       const franchise = await ctx.franchiseOf(answer.id);
       state.picking = false;
@@ -267,7 +272,10 @@ export class CEETournamentMatches {
       )
         return ctx.changed(runtime, matchId);
       this.requireStartable(scene, ruling);
-      if (current.settings !== settings)
+      if (
+        current.settings !== settings ||
+        (ruling.characterId === undefined && current.answerPopularity !== answerPopularity)
+      )
         throw new AppError("MATCH_CHANGED", "规则刚刚改过，请重新开题");
       const change = scene.match.frozen
         ? {}
@@ -299,12 +307,15 @@ export class CEETournamentMatches {
   }
   private async pickAnswer(
     settings: CEESettings,
-    used: readonly number[]
+    used: readonly number[],
+    range?: CEETournamentAnswerPopularity
   ): Promise<CEECharacterView> {
     const { data, random } = this.ctx;
-    let answer = await data.chooseRandomCharacter(settings, random);
+    let answer = await data.chooseRandomCharacter(settings, random, range);
     for (let tries = 1; used.includes(answer.id) && tries < ANSWER_TRIES; tries++)
-      answer = await data.chooseRandomCharacter(settings, random);
+      answer = await data.chooseRandomCharacter(settings, random, range);
+    if (range && !fitsCEETournamentAnswerPopularity(answer.popularity, range))
+      throw new AppError("CEE_NO_CHARACTER", "题目角色人气不在指定范围内，请重新抽题");
     return answer;
   }
 

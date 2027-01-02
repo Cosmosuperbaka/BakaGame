@@ -50,6 +50,54 @@ afterEach(async () => {
 });
 
 describe("CEE 本地角色资料", () => {
+  test("锦标赛人气区间在作品名额和角色名额截断后筛选，含端点且空池不放宽", async () => {
+    const { repository } = create();
+    const scope = {
+      ...settings(),
+      startYear: 2020,
+      endYear: 2020,
+      mainCharacterOnly: false,
+      characterNum: 2,
+    };
+    const draw = (min: number | null, max: number | null, extra = {}) =>
+      repository.chooseRandomCharacter({ ...scope, ...extra }, () => 0, { min, max });
+    expect(await draw(203, 203)).toMatchObject({ id: 2, popularity: 203 });
+    expect((await draw(108, null)).id).toBe(2);
+    expect((await draw(null, 107)).id).toBe(1);
+    expect((await draw(null, null)).id).toBe(1);
+    await expect(draw(108, null, { characterNum: 1 })).rejects.toMatchObject({
+      code: "CEE_NO_CHARACTER",
+    });
+    await expect(draw(108, null, { mainCharacterOnly: true })).rejects.toMatchObject({
+      code: "CEE_NO_CHARACTER",
+    });
+    await expect(draw(null, 5)).rejects.toMatchObject({ code: "CEE_NO_CHARACTER" });
+    expect((await draw(null, 5, { topNSubjects: 2 })).id).toBe(5);
+    expect((await draw(55, 55, { addedSubjects: [11] })).id).toBe(3);
+    expect((await draw(31, 31, { endYear: 2023, useSubjectPerYear: true })).id).toBe(6);
+    expect((await repository.chooseRandomCharacter(scope, () => 0)).id).toBe(1);
+  });
+
+  test("锦标赛抽题和答题用同一份人气，零值补充有效，过期资料回退到主库", async () => {
+    const { repository, enrichmentPath, dbPath } = create();
+    using cache = new Database(enrichmentPath);
+    cache
+      .query("INSERT INTO cee_character_enrichment VALUES (1,1,?,?)")
+      .run('{"popularity":0}', now);
+    const draw = (max: number) =>
+      repository.chooseRandomCharacter(settings(), () => 0, { min: null, max });
+    expect(await draw(0)).toMatchObject({ id: 1, popularity: 0 });
+    using db = new Database(dbPath);
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS cee_profile_versions(character_id INTEGER PRIMARY KEY, checked_at INTEGER)"
+    );
+    db.query("INSERT INTO cee_profile_versions(character_id, checked_at) VALUES (1, ?)").run(
+      now + 1
+    );
+    await expect(draw(0)).rejects.toMatchObject({ code: "CEE_NO_CHARACTER" });
+    expect(await draw(107)).toMatchObject({ id: 1, popularity: 107 });
+  });
+
   test("作品选人返回全部有效主配角，合并目标保留原顺序，旧号和客串不入列", async () => {
     const { repository, dbPath } = create({ readonly: true });
     using db = new Database(dbPath);
@@ -713,6 +761,17 @@ describe("CEE 本地角色资料", () => {
     });
     expect(requested).toEqual([0, 2]);
     expect((await repository.chooseRandomCharacter(configuration, () => 0)).id).toBe(3);
+    await expect(
+      repository.chooseRandomCharacter(configuration, () => 0, { min: 56, max: null })
+    ).rejects.toMatchObject({ code: "CEE_NO_CHARACTER" });
+    expect(
+      (
+        await repository.chooseRandomCharacter({ ...configuration, addedSubjects: [10] }, () => 0, {
+          min: 107,
+          max: 107,
+        })
+      ).id
+    ).toBe(1);
     expect(
       (
         await repository.chooseRandomCharacter(

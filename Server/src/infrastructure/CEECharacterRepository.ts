@@ -16,6 +16,7 @@ import type {
   CEESettings,
   CEESubjectSummary,
 } from "../shared/CEE";
+import type { CEETournamentAnswerPopularity } from "../shared/CEETournamentRules";
 import type { CEEDataOptions, CEEDataProvider, CEERawCharacter } from "./CEEData";
 import { CEEEnrichment } from "./CEEEnrichment";
 import { BangumiSearchIndex } from "./BangumiSearchIndex";
@@ -171,11 +172,12 @@ export class CEECharacterRepository implements CEEDataProvider {
 
   async chooseRandomCharacter(
     settings: CEESettings,
-    random = Math.random
+    random = Math.random,
+    answerPopularity?: CEETournamentAnswerPopularity
   ): Promise<CEECharacterView> {
     this.assertOpen();
     await this.ready;
-    const character = await this.picker.chooseRandomCharacter(settings, random);
+    const character = await this.picker.chooseRandomCharacter(settings, random, answerPopularity);
     this.supplementProfile(character.id);
     return character;
   }

@@ -41,6 +41,21 @@ const search = (client: ArenaClient) =>
   client.code("cee.tournament.characterSearch", { keyword: "501" });
 
 describe("裁判出题", () => {
+  test("裁判手选角色和玩家作答不套用系统抽题的人气范围", async () => {
+    arena = new CEETournamentArena();
+    const cup = await openCup(arena, {
+      rules: (rules) => ({ ...byReferee()(rules), answerPopularity: { min: 0, max: 0 } }),
+    });
+    await openMatch(cup);
+    arena.data.chooseRandomCharacter = async () => {
+      throw new Error("裁判手选不应随机抽题");
+    };
+    await pick(cup.owner, 501);
+    expect(await cup.teams[0]![0]!.guessCode(501)).toBeNull();
+    await cup.teams[1]![0]!.guess(...MISS);
+    expect(cup.owner.match!.question!.answer!.id).toBe(501);
+  });
+
   test("开题要带上选好的角色，答案就是它；同一场里不能重复出", async () => {
     const { owner, a, b } = await setup();
     expect(await owner.startCode()).toBe("ANSWER_REQUIRED");

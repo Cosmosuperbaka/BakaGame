@@ -432,6 +432,36 @@ describe("赛事全程：同一个赛事里混着办", () => {
     expect(rows.map(({ wins, losses }) => wins + losses)).toEqual([1, 1, 1, 1]);
   });
 
+  test("题目人气按段继承，单场可以显式清空阶段的两侧边界", async () => {
+    setup();
+    const stage = { min: 5, max: null };
+    const cleared = { min: null, max: null };
+    const cup = await openCup(arena, {
+      teams: 4,
+      rules: (rules) => ({ ...rules, answerPopularity: { min: null, max: 2 } }),
+      stages: (ids) => [
+        stageOf(
+          "a",
+          "single",
+          [seedsOf(ids)],
+          { bestOf: 1, finalBestOf: 1 },
+          {
+            rules: { answerPopularity: stage },
+          }
+        ),
+      ],
+    });
+    const [first, second] = readyNodes(cup);
+    await openMatch(cup, { contest: nodeContest(first!.id) });
+    expect(cup.owner.match!.rules.answerPopularity).toEqual(stage);
+    await openMatch(cup, {
+      contest: nodeContest(second!.id),
+      draft: { rules: { answerPopularity: cleared } },
+    });
+    expect(cup.owner.match!.rules.answerPopularity).toEqual(cleared);
+    expect(cup.owner.tournament!.matches[1]!.overrides.answerPopularity).toEqual(cleared);
+  });
+
   test("规则按赛事、阶段、单场一层层覆盖；单场改过哪些会列出来，开打后就定死", async () => {
     setup();
     const cup = await openCup(arena, {

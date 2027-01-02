@@ -8,6 +8,7 @@ import type {
   CEESettings,
   CEESubjectSummary,
 } from "../shared/CEE";
+import type { CEETournamentAnswerPopularity } from "../shared/CEETournamentRules";
 import type { BangumiSearchIndex, BangumiSearchOptions } from "./BangumiSearchIndex";
 import type { BangumiUpstream } from "./BangumiUpstream";
 import type { EnrichmentEntity, EnrichmentStore } from "./EnrichmentStore";
@@ -53,7 +54,11 @@ export interface CEEDataProvider {
   getSubjects(subjectIds: number[]): Promise<CEESubjectSummary[]>;
   getRawCharacter(id: number): Promise<CEERawCharacter>;
   getCharacter(id: number, settings: CEESettings): Promise<CEECharacterView>;
-  chooseRandomCharacter(settings: CEESettings, random?: () => number): Promise<CEECharacterView>;
+  chooseRandomCharacter(
+    settings: CEESettings,
+    random?: () => number,
+    answerPopularity?: CEETournamentAnswerPopularity
+  ): Promise<CEECharacterView>;
   importDirectory(indexId: number): Promise<CEEDirectoryResult>;
   /** 角色图；`size` 缺省为大图，搜索列表这类方形缩略图传 `grid`。 */
   resolveCharacterImage(id: number, size?: CEEImageSize): Promise<string | undefined>;

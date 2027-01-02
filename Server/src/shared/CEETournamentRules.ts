@@ -86,8 +86,17 @@ const CEETournamentFlowSchema = t.Object(
 );
 export type CEETournamentFlow = Static<typeof CEETournamentFlowSchema>;
 
+/** 只限制系统抽取的答案。整段缺省时继承上层，端点为 null 时该方向不限。 */
+const popularityBound = nullable(integer(0, Number.MAX_SAFE_INTEGER));
+const CEETournamentAnswerPopularitySchema = t.Object(
+  { min: popularityBound, max: popularityBound },
+  strict
+);
+export type CEETournamentAnswerPopularity = Static<typeof CEETournamentAnswerPopularitySchema>;
+
 const sections = {
   scoring: CEETournamentScoringSchema,
+  answerPopularity: t.Optional(CEETournamentAnswerPopularitySchema),
   clues: t.Array(t.Union(CEE_TOURNAMENT_CLUES.map((clue) => t.Literal(clue))), {
     uniqueItems: true,
   }),
@@ -104,6 +113,7 @@ export type CEETournamentMatchRules = Static<typeof CEETournamentMatchRulesSchem
 export const CEETournamentRuleOverridesSchema = t.Object(
   {
     scoring: t.Optional(sections.scoring),
+    answerPopularity: sections.answerPopularity,
     clues: t.Optional(sections.clues),
     settings: t.Optional(sections.settings),
     flow: t.Optional(sections.flow),

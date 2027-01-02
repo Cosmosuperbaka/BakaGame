@@ -22,6 +22,13 @@ export interface CharacterRow {
   comments: number;
   collects: number;
 }
+
+/** 人气与游戏内角色资料同源，优先使用仍有效的回填数据，零也是有效值。 */
+export const ceeCharacterPopularity = (
+  row: Pick<CharacterRow, "collects" | "comments">,
+  supplement?: number
+) => supplement ?? row.collects + row.comments;
+
 export interface SubjectRow {
   id: number;
   type: number;

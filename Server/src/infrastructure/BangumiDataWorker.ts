@@ -20,6 +20,7 @@ import type { AnimeAutoFilters } from "../shared/Index";
 import type { BangumiMirrorSnapshot } from "../shared/BangumiMirror";
 import type { DatasetInit } from "./OpenDataset";
 import type { CEECharacterView, CEEImageSize, CEESettings } from "../shared/CEE";
+import type { CEETournamentAnswerPopularity } from "../shared/CEETournamentRules";
 
 /**
  * 猜歌与 CEE 共用的唯一数据 Worker。
@@ -61,7 +62,13 @@ export type BangumiDataRequest =
   | { id: number; method: "cee.getCharacter"; characterId: number; settings: CEESettings }
   /** 一批角色只占一个排队名额；题库里没有的略过。 */
   | { id: number; method: "cee.getCharacters"; characterIds: number[]; settings: CEESettings }
-  | { id: number; method: "cee.chooseRandomCharacter"; settings: CEESettings; rolls: number[] }
+  | {
+      id: number;
+      method: "cee.chooseRandomCharacter";
+      settings: CEESettings;
+      rolls: number[];
+      answerPopularity?: CEETournamentAnswerPopularity;
+    }
   /** 排位题库：整档答案池 + 开局谱评估出的开局 + 题库外开局视图，一次性算好在 worker 里。 */
   | { id: number; method: "cee.rankedPool"; settings: CEESettings }
   | { id: number; method: "cee.importDirectory"; indexId: number }
@@ -554,11 +561,15 @@ const dispatchCeeRequest = async (
     }
     case "cee.chooseRandomCharacter": {
       let cursor = 0;
-      const view = await repository.chooseRandomCharacter(request.settings, () => {
-        const roll = request.rolls[cursor++];
-        if (roll === undefined) throw new AppError("CEE_DATA_INVALID", "随机采样参数不完整");
-        return roll;
-      });
+      const view = await repository.chooseRandomCharacter(
+        request.settings,
+        () => {
+          const roll = request.rolls[cursor++];
+          if (roll === undefined) throw new AppError("CEE_DATA_INVALID", "随机采样参数不完整");
+          return roll;
+        },
+        request.answerPopularity
+      );
       updater?.requestCharacter(view.id, view.appearances);
       return view;
     }

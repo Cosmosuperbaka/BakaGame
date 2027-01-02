@@ -2,13 +2,15 @@ import { ceeRelations } from "./CEEAppearanceAccess";
 import type { Database } from "bun:sqlite";
 import { Value } from "@sinclair/typebox/value";
 import { AppError } from "../../domain/Errors";
+import { fitsCEETournamentAnswerPopularity } from "../../domain/tournament/CEETournamentAnswerPopularity";
+import type { CEETournamentAnswerPopularity } from "../../shared/CEETournamentRules";
 import type { CEERankedCandidate } from "../../domain/CEERankedSolver";
 import type { CEECharacterView, CEESettings } from "../../shared/CEE";
 import { CEESettingsSchema } from "../../shared/CEESettings";
 import { SUBJECT_YEAR_BOUNDS } from "../../shared/SettingBounds";
 import type { CEEEnrichment } from "../CEEEnrichment";
 import { resolveCEESubjectTypes } from "../CEECharacterDerivation";
-import type { CEEContext } from "./Rows";
+import { ceeCharacterPopularity, type CEEContext, type CharacterRow } from "./Rows";
 import type { CEERawCharacterReader } from "./CEERawCharacterReader";
 import { ceeSubjects } from "./CEESubjectAccess";
 
@@ -18,15 +20,19 @@ const MAX_LEADS = 2000;
 
 /** 出题随机落点：把 `[0,1)` 的随机数折算成某个集合的下标（越界夹到端点）。 */
 type SubjectRoll = (size: number) => number;
+type QuestionScope = CEESettings & { readonly answerPopularity?: CEETournamentAnswerPopularity };
 
 /** 只有整个范围都不可用时才报告原因，不能在遇到第一部空作品时中断。 */
 interface RejectedSubjects {
   unavailable?: boolean;
   noCharacter?: boolean;
+  popularity?: boolean;
   tooLarge?: boolean;
 }
 
 function noQuestion(rejected: RejectedSubjects): never {
+  if (rejected.popularity)
+    throw new AppError("CEE_NO_CHARACTER", "所选题库没有符合人气区间的角色，请调整出题范围");
   if (rejected.tooLarge)
     throw new AppError("CEE_SUBJECT_TOO_LARGE", "作品主角数量过多，请调整出题范围");
   if (rejected.noCharacter)
@@ -71,21 +77,23 @@ export class CEEQuestionPicker {
 
   async chooseRandomCharacter(
     settings: CEESettings,
-    random = Math.random
+    random = Math.random,
+    answerPopularity?: CEETournamentAnswerPopularity
   ): Promise<CEECharacterView> {
     checkPoolSize(settings);
+    const scope = { ...settings, answerPopularity };
     const roll = (size: number) => Math.min(size - 1, Math.max(0, Math.floor(random() * size)));
     // 整次抽取使用同一份题库快照，避免每查一部作品都重新获取文件读锁。
     const candidates = this.db.transaction(() =>
       settings.useIndex
-        ? this.pickSubjectFromDirectory(settings, roll)
-        : this.pickSubjectByYearRange(settings, roll)
+        ? this.pickSubjectFromDirectory(scope, roll)
+        : this.pickSubjectByYearRange(scope, roll)
     )();
     return this.reader.getCharacter(candidates[roll(candidates.length)], settings);
   }
 
   /** 目录快照和手动追加均须复核本地可用性，保持原顺序与重复项的权重。 */
-  private explicitSubjects(ids: number[], settings: CEESettings, rejected: RejectedSubjects) {
+  private explicitSubjects(ids: number[], settings: QuestionScope, rejected: RejectedSubjects) {
     if (!ids.length) return [];
     const rows = this.db
       .query<{ id: number }, [string]>(
@@ -101,7 +109,7 @@ export class CEEQuestionPicker {
     );
   }
 
-  private pickSubjectFromDirectory(settings: CEESettings, roll: SubjectRoll): number[] {
+  private pickSubjectFromDirectory(settings: QuestionScope, roll: SubjectRoll): number[] {
     const directory = settings.indexId ? this.enrichment.getDirectory(settings.indexId) : undefined;
     if (!directory) throw new AppError("CEE_DIRECTORY_NOT_IMPORTED", "请先导入目录再开始游戏");
     const ids = [...directory.subjectIds, ...settings.addedSubjects];
@@ -116,7 +124,7 @@ export class CEEQuestionPicker {
    * 年榜按随机顺序、不放回地检查年份。第一个有题的年份在所有有题年份间等概率，
    * 不受各年作品数影响，通常也只需查一个年份。追加作品仍按原榜位总数独立混入。
    */
-  private pickSubjectByYearRange(settings: CEESettings, roll: SubjectRoll): number[] {
+  private pickSubjectByYearRange(settings: QuestionScope, roll: SubjectRoll): number[] {
     const currentYear = new Date(this.now()).getUTCFullYear();
     const startYear = Math.max(SUBJECT_YEAR_BOUNDS.min, settings.startYear);
     const endYear = Math.min(currentYear, SUBJECT_YEAR_BOUNDS.max, settings.endYear);
@@ -181,7 +189,7 @@ export class CEEQuestionPicker {
   /** 热度榜必须先截断再剔除不可出题作品；保留每部作品独立的角色列表，避免角色多的作品占优。 */
   private availableSubjects(
     ids: number[],
-    settings: CEESettings,
+    settings: QuestionScope,
     rejected: RejectedSubjects
   ): number[][] {
     const pool: number[][] = [];
@@ -191,7 +199,30 @@ export class CEEQuestionPicker {
       else if (candidates.length > MAX_LEADS) rejected.tooLarge = true;
       else pool.push(candidates);
     }
-    return pool;
+    const range = settings.answerPopularity;
+    if (!pool.length || !range || (range.min === null && range.max === null)) return pool;
+    const eligible = this.eligibleByPopularity(pool, range);
+    if (!eligible.length) rejected.popularity = true;
+    return eligible;
+  }
+
+  /** 先截断作品和角色，再按人气过滤。不能从名额以外补人，也不能改变多次入池的权重。 */
+  private eligibleByPopularity(pool: number[][], range: CEETournamentAnswerPopularity) {
+    const ids = JSON.stringify([...new Set(pool.flat())]);
+    const overrides = this.enrichment.readPopularityOverrides(ids);
+    const rows = this.db
+      .query<Pick<CharacterRow, "id" | "collects" | "comments">, [string]>(
+        "SELECT id, collects, comments FROM characters WHERE id IN (SELECT value FROM json_each(?))"
+      )
+      .all(ids);
+    const eligible = new Set<number>();
+    for (const row of rows) {
+      if (
+        fitsCEETournamentAnswerPopularity(ceeCharacterPopularity(row, overrides.get(row.id)), range)
+      )
+        eligible.add(row.id);
+    }
+    return pool.map((ids) => ids.filter((id) => eligible.has(id))).filter((ids) => ids.length);
   }
 
   /** 主角模式多取一位以识别超限作品；主配角模式只在设置指定的前几位里抽。 */

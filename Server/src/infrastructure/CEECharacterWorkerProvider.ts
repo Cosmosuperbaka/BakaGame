@@ -7,6 +7,7 @@ import type {
   CEESettings,
   CEESubjectSummary,
 } from "../shared/CEE";
+import type { CEETournamentAnswerPopularity } from "../shared/CEETournamentRules";
 import {
   ceeRankedTier,
   createCEERankedSettings,
@@ -100,7 +101,8 @@ export class CEECharacterWorkerProvider
   }
   async chooseRandomCharacter(
     settings: CEESettings,
-    random = Math.random
+    random = Math.random,
+    answerPopularity?: CEETournamentAnswerPopularity
   ): Promise<CEECharacterView> {
     await this.ready;
     // 年榜最坏会逐年排空，另留三次给追加作品分支、作品和角色。原版房的年份也要限制长度。
@@ -113,6 +115,7 @@ export class CEECharacterWorkerProvider
     return this.client.request({
       method: "cee.chooseRandomCharacter",
       settings,
+      ...(answerPopularity && { answerPopularity }),
       rolls: Array.from({ length: Math.max(1, years) + 3 }, () => random()),
     }) as Promise<CEECharacterView>;
   }

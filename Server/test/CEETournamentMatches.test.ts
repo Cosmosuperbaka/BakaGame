@@ -600,6 +600,42 @@ describe("赛事对局：并发与裁定", () => {
     expect(owner.match!.question!.answer!.id).toBe(202);
   });
 
+  test("系统抽题在初抽和重抽都带人气范围，区间外不许开题，普通猜测不受限", async () => {
+    const answerPopularity = { min: 10100, max: 10100 };
+    const cup = await openCup(setup(), {
+      rules: (rules) => ({ ...rules, answerPopularity }),
+    });
+    const { owner } = cup;
+    const matchId = await openMatch(cup);
+    const draws: unknown[] = [];
+    const ids = [10, 101, 101, 101];
+    arena.data.chooseRandomCharacter = async (_settings, _random, range) => {
+      draws.push(range);
+      return tournamentCharacter(ids.shift() ?? 101);
+    };
+    expect(await owner.startCode()).toBe("CEE_NO_CHARACTER");
+    expect(owner.number).toBe(0);
+    expect(owner.match!.startBlock).toBeNull();
+    await owner.start();
+    expect(await cup.teams[0]![0]!.guessCode(205)).toBeNull();
+    await owner.rule({ kind: "void", number: 1, note: "重新开题" });
+    const { revision, rules } = owner.tournament!;
+    await owner.send("cee.tournament.rules", {
+      tournamentId: cup.id,
+      revision,
+      rules: { ...rules, answerPopularity: { min: null, max: 10 } },
+    });
+    expect(owner.tournament!.rules.answerPopularity).toEqual({ min: null, max: 10 });
+    await owner.start();
+    expect(draws.length).toBeGreaterThan(3);
+    for (const range of draws) expect(range).toEqual(answerPopularity);
+    await arena.restart();
+    const back = arena.client(owner.userId!);
+    await back.enter(cup, matchId);
+    expect(back.match!.rules.answerPopularity).toEqual(answerPopularity);
+    expect(back.number).toBe(2);
+  });
+
   test("题目范围太小时宁可重复出题，也不让比赛卡住", async () => {
     const { owner } = await playing();
     arena.data.chooseRandomCharacter = async () => tournamentCharacter(101);

@@ -91,6 +91,14 @@ test("角色工作线程并发查询隔离对象且关闭后拒绝请求", async
     expect(characters.map((row) => row.id)).toEqual([1]);
     expect(subjects.map((row) => row.id)).toEqual([11]);
     expect(selected.id).toBe(1);
+    const scope = { ...settings, mainCharacterOnly: false, characterNum: 2 };
+    expect(
+      await provider.chooseRandomCharacter(scope, () => 0, { min: 203, max: 203 })
+    ).toMatchObject({ id: 2, popularity: 203 });
+    expect(
+      await rejectionOf(provider.chooseRandomCharacter(scope, () => 0, { min: null, max: 0 }))
+    ).toMatchObject({ code: "CEE_NO_CHARACTER" });
+    expect((await provider.chooseRandomCharacter(scope, () => 0)).id).toBe(1);
     // 连续跳过一百多个空年份，最后一年才有题，不能耗尽主线程提供的随机数。
     const sparse = { ...settings, startYear: 1900, useSubjectPerYear: true };
     expect((await provider.chooseRandomCharacter(sparse, () => 0)).id).toBe(1);

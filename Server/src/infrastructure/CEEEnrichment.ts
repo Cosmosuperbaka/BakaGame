@@ -165,6 +165,23 @@ export class CEEEnrichment {
     return JSON.parse(row.payload) as CEECharacterSupplement;
   }
 
+  /** 候选题池只取人气，避免逐个装配角色、作品和标签。失效的回填与单条查询一样跳过。 */
+  readPopularityOverrides(ids: string): Map<number, number> {
+    const rows = this.db
+      .query<{ id: number; fetched_at: number; popularity: number | null }, [string]>(
+        `SELECT id, fetched_at, json_extract(payload, '$.popularity') AS popularity
+         FROM cee_character_enrichment
+         WHERE schema_version=1 AND id IN (SELECT value FROM json_each(?))`
+      )
+      .all(ids);
+    const overrides = new Map<number, number>();
+    for (const row of rows) {
+      if (row.popularity !== null && this.currentProfile(row.id, row.fetched_at))
+        overrides.set(row.id, row.popularity);
+    }
+    return overrides;
+  }
+
   /** 库里存的原始地址换成图床地址；没有图返回 `undefined`。 */
   imageUrl(raw: string | null | undefined): string | undefined {
     return bangumiImageUrl(raw, this.imageBase);

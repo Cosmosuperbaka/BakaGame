@@ -17,7 +17,12 @@ import { accountWithLookup, createSocketCollector, startTestServer } from "./sup
 import { issueDesktopTicket } from "./support/DesktopTicket";
 import { createArenaData, ORGANIZER } from "./support/CEETournamentArena";
 import { CEETournamentDisk, CEETournamentMemoryStore } from "./support/CEETournamentMemoryStore";
-import { ANY_CREW, matchDraft, tournamentInfo } from "./support/CEETournamentRecords";
+import {
+  ANY_CREW,
+  matchDraft,
+  tournamentInfo,
+  tournamentRules,
+} from "./support/CEETournamentRecords";
 
 // 真实连接，机器忙时一条用例可能要好几秒。
 setDefaultTimeout(20_000);
@@ -130,6 +135,34 @@ test("命令走统一连接：每条都有回执，状态先发全量、之后�
   expect((await guest.send("cee.tournament.apply", application)).error?.code).toBe(
     "LOGIN_REQUIRED"
   );
+});
+
+test("系统题目人气以整段为单位，真实命令拒绝非法端点和逆序区间", async () => {
+  const connect = startSite();
+  const owner = await connect(ORGANIZER);
+  const tournamentId = await createCup(owner);
+  await owner.send("cee.tournament.open", { tournamentId });
+  const rules = tournamentRules();
+  const setRange = (min: number | null, max: number | null, revision = 1) =>
+    owner.send("cee.tournament.rules", {
+      tournamentId,
+      revision,
+      rules: { ...rules, answerPopularity: { min, max } },
+    });
+  for (const value of [-1, 0.1, Number.MAX_SAFE_INTEGER + 1])
+    expect((await setRange(null, value)).error?.code).toBe("INVALID_MESSAGE");
+  expect((await setRange(9, 8)).error?.code).toBe("INVALID_SETTINGS");
+  expect((await setRange(0, 0)).error).toBeUndefined();
+  const spectator = await connect();
+  await spectator.send("cee.tournament.open", { tournamentId });
+  expect(await spectator.event(CEE_TOURNAMENT_STATE_EVENT, /夏季赛/)).toContain(
+    '"answerPopularity":{"min":0,"max":0}'
+  );
+  expect((await setRange(null, 10, 2)).error).toBeUndefined();
+  expect((await setRange(10, null, 3)).error).toBeUndefined();
+  expect(
+    (await owner.send("cee.tournament.rules", { tournamentId, revision: 4, rules })).error
+  ).toBeUndefined();
 });
 
 test("多余字段、不雅名称与数据库存不下的时刻在入口就被拒绝", async () => {
