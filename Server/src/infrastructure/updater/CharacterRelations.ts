@@ -1,7 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import type { ApiCharacter, ApiCharacterSubject } from "../BangumiApiTypes";
+import type { ApiCharacterSubject } from "../BangumiApiTypes";
 import { characterRelationType, type FetchJson } from "../SubjectRelations";
+import {
+  applyReviews,
+  reviewMissing,
+  type StoredLink,
+  type RedirectedProfile,
+} from "./AppearanceReview";
 
 interface PersonCredit {
   id: number;
@@ -47,6 +53,12 @@ export function ensureCharacterRelations(db: Database): void {
       character_id INTEGER NOT NULL, subject_id INTEGER NOT NULL, type INTEGER NOT NULL,
       PRIMARY KEY(character_id,subject_id)
     );
+    CREATE TABLE IF NOT EXISTS cee_appearance_reviews (
+      character_id INTEGER NOT NULL, subject_id INTEGER NOT NULL, source TEXT NOT NULL,
+      target INTEGER NOT NULL, seen_at INTEGER NOT NULL, confirmed INTEGER NOT NULL,
+      PRIMARY KEY(character_id,subject_id)
+    );
+    CREATE INDEX IF NOT EXISTS cee_appearance_review_subject ON cee_appearance_reviews(subject_id);
   `);
 }
 
@@ -98,56 +110,40 @@ export async function refreshCharacterVoices(
   return "ok";
 }
 
-interface Link {
-  subject_id: number;
-  relation_type: number;
-  present: number;
-}
 const validSubject = (row: ApiCharacterSubject) =>
   validId(row?.id) && validId(row.type) && typeof row.staff === "string" && row.staff.length > 0;
-
-/** 角色清单缺项只算线索。反向清单也明确缺席才撤掉旧关系，不清音乐、词表或作品资料。 */
-async function confirmedAbsent(getJson: FetchJson, characterId: number, subjectId: number) {
-  const cast = await getJson<ApiCharacter[]>(`/v0/subjects/${subjectId}/characters`);
-  return (
-    Array.isArray(cast) &&
-    cast.length > 0 &&
-    cast.every(
-      (row) =>
-        validId(row?.id) && row.id !== characterId && Boolean(characterRelationType(row.relation))
-    )
-  );
-}
 
 export async function refreshCharacterWorks(
   db: Database,
   getJson: FetchJson,
   id: number,
-  requestSubject: (subjectId: number) => void
-): Promise<"ok" | "missing"> {
+  requestSubject: (subjectId: number) => void,
+  now = Date.now(),
+  redirectedProfile?: RedirectedProfile
+): Promise<"ok" | "missing" | "confirm"> {
   const rows = await getJson<ApiCharacterSubject[]>(`/v0/characters/${id}/subjects`);
-  if (rows === null) return "missing";
-  if (!Array.isArray(rows) || !rows.every(validSubject)) throw new Error("角色作品关系清单无效");
-  const remote = new Map(rows.map((row) => [row.id!, row]));
-  if (remote.size !== rows.length) throw new Error("角色作品关系清单有重复编号");
+  if (rows !== null && (!Array.isArray(rows) || !rows.every(validSubject)))
+    throw new Error("角色作品关系清单无效");
+  const remote = new Map((rows ?? []).map((row) => [row.id!, row]));
+  if (remote.size !== (rows?.length ?? 0)) throw new Error("角色作品关系清单有重复编号");
   const local = db
-    .query<Link, [number]>(
+    .query<StoredLink, [number]>(
       `SELECT r.subject_id,r.relation_type,s.id IS NOT NULL AS present
         FROM character_subject_relations r LEFT JOIN subjects s ON r.subject_id=s.id WHERE r.character_id=?`
     )
     .all(id);
   const existing = new Map(local.map((row) => [row.subject_id, row]));
-  const absent: Link[] = [];
-  // 仅复查会进入判定的旧关系。单次空清单不批量清空，也不无限扇出反查。
-  const missing = local.filter(
-    (row) => (row.relation_type === 1 || row.relation_type === 2) && !remote.has(row.subject_id)
+  const review = await reviewMissing(
+    db,
+    getJson,
+    id,
+    local,
+    rows === null ? null : remote,
+    redirectedProfile
   );
-  if (rows.length && missing.length <= 12) {
-    for (const row of missing)
-      if (await confirmedAbsent(getJson, id, row.subject_id)) absent.push(row);
-  }
-  db.transaction(() => {
-    if (rows.length) db.query("DELETE FROM cee_pending_appearances WHERE character_id=?").run(id);
+  const confirm = db.transaction(() => {
+    const pending = applyReviews(db, id, review, now);
+    if (rows?.length) db.query("DELETE FROM cee_pending_appearances WHERE character_id=?").run(id);
     for (const [subjectId, row] of remote) {
       const role = characterRelationType(row.staff);
       const current = existing.get(subjectId);
@@ -167,10 +163,12 @@ export async function refreshCharacterWorks(
         requestSubject(subjectId);
       }
     }
-    for (const row of absent)
+    for (const row of review.absent)
       db.query(
         "DELETE FROM character_subject_relations WHERE character_id=? AND subject_id=? AND relation_type=?"
       ).run(id, row.subject_id, row.relation_type);
+    return pending;
   })();
-  return "ok";
+  if (confirm) return "confirm";
+  return rows === null && !review.evidence.length ? "missing" : "ok";
 }

@@ -1,3 +1,4 @@
+import { ceeRelations } from "./CEEAppearanceAccess";
 import type { Database } from "bun:sqlite";
 
 /** 仍保留原作与关系，单独记下匿名详情已经不可用的作品。恢复公开后可原地解禁。 */
@@ -57,7 +58,7 @@ export function unavailablePrincipalTypes(db: Database, characterId: number): nu
   if (!hasAccessTable(db)) return pending;
   const unavailable = db
     .query<{ type: number }, [number]>(
-      `SELECT DISTINCT s.type FROM character_subject_relations r
+      `SELECT DISTINCT s.type FROM ${ceeRelations(db)} r
        JOIN cee_unavailable_subjects u ON u.subject_id=r.subject_id
        JOIN subjects s ON s.id=r.subject_id
        WHERE r.character_id=? AND r.relation_type IN (1,2) AND u.reason<>'nsfw'`

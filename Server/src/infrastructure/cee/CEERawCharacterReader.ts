@@ -1,3 +1,4 @@
+import { ceeCharacters, ceeRelations } from "./CEEAppearanceAccess";
 import type { Database } from "bun:sqlite";
 import { AppError } from "../../domain/Errors";
 import type { CEECharacterView, CEEExtraTagSection, CEESettings } from "../../shared/CEE";
@@ -27,12 +28,14 @@ export class CEERawCharacterReader {
 
   async getRawCharacter(id: number): Promise<CEERawCharacter> {
     if (!positiveId(id)) throw new AppError("CEE_CHARACTER_NOT_FOUND", "本地角色资料不存在");
-    const row = this.db.query("SELECT * FROM characters WHERE id=?").get(id) as CharacterRow | null;
+    const row = this.db
+      .query(`SELECT * FROM ${ceeCharacters(this.db)} WHERE id=?`)
+      .get(id) as CharacterRow | null;
     if (!row) throw new AppError("CEE_CHARACTER_NOT_FOUND", "本地角色资料不存在");
     const supplement = this.enrichment.readCharacter(id);
     const appearances = this.db
       .query(
-        `SELECT s.*,r.relation_type FROM character_subject_relations r JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id
+        `SELECT s.*,r.relation_type FROM ${ceeRelations(this.db)} r JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id
       WHERE r.character_id=? AND r.relation_type IN (1,2) ORDER BY r.subject_id LIMIT 2001`
       )
       .all(id) as SubjectRow[];

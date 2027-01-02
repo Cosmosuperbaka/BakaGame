@@ -1,3 +1,4 @@
+import { ceeRelations } from "./CEEAppearanceAccess";
 import type { Database } from "bun:sqlite";
 import { Value } from "@sinclair/typebox/value";
 import { AppError } from "../../domain/Errors";
@@ -199,7 +200,7 @@ export class CEEQuestionPicker {
     return (
       this.db
         .query(
-          `SELECT c.id FROM character_subject_relations r JOIN characters c ON c.id=r.character_id
+          `SELECT c.id FROM ${ceeRelations(this.db)} r JOIN characters c ON c.id=r.character_id
         WHERE r.subject_id=? AND ${relation} ORDER BY r.relation_order,c.id LIMIT ?`
         )
         .all(subjectId, settings.mainCharacterOnly ? MAX_LEADS + 1 : settings.characterNum) as {

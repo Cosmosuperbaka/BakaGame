@@ -1,3 +1,4 @@
+import { ceeCharacters, ceeRelations } from "./CEEAppearanceAccess";
 import type { Database } from "bun:sqlite";
 import { AppError } from "../../domain/Errors";
 import type { CEECharacterMatch, CEECharacterSummary, CEESubjectSummary } from "../../shared/CEE";
@@ -68,7 +69,7 @@ export class CEESearch {
           SELECT r.character_id, COALESCE(NULLIF(TRIM(s.name_cn), ''), TRIM(s.name)) AS work,
                  ROW_NUMBER() OVER (PARTITION BY r.character_id
                    ORDER BY r.relation_type IN (1,2) DESC, s.heat DESC, s.id) AS rank
-          FROM character_subject_relations r CROSS JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id
+          FROM ${ceeRelations(this.db)} r CROSS JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id
           WHERE r.character_id IN (${ids.map(() => "?").join(",")}) AND r.relation_type > 0
             AND (TRIM(s.name_cn)<>'' OR TRIM(s.name)<>'')
         ) WHERE rank=1`
@@ -90,7 +91,7 @@ export class CEESearch {
     if (!result.ids.length) return [];
     const placeholders = result.ids.map(() => "?").join(",");
     const rows = this.db
-      .query(`SELECT * FROM characters WHERE id IN (${placeholders})`)
+      .query(`SELECT * FROM ${ceeCharacters(this.db)} WHERE id IN (${placeholders})`)
       .all(...result.ids) as CharacterRow[];
     const byId = new Map(rows.map((row) => [row.id, row]));
     return result.ids.flatMap((id) => {
@@ -103,14 +104,14 @@ export class CEESearch {
   private queryLocalCharacterRows(query: string, count: number): CharacterRow[] {
     if (!query) {
       return this.db
-        .query("SELECT * FROM characters ORDER BY collects DESC,id LIMIT ?")
+        .query(`SELECT * FROM ${ceeCharacters(this.db)} ORDER BY collects DESC,id LIMIT ?`)
         .all(count) as CharacterRow[];
     }
     const pattern = like(query);
     if ([...query].length < 3) {
       return this.db
         .query(
-          `SELECT * FROM characters WHERE name LIKE ? ESCAPE '\\' OR name_cn LIKE ? ESCAPE '\\' OR aliases LIKE ? ESCAPE '\\' OR id=?
+          `SELECT * FROM ${ceeCharacters(this.db)} WHERE name LIKE ? ESCAPE '\\' OR name_cn LIKE ? ESCAPE '\\' OR aliases LIKE ? ESCAPE '\\' OR id=?
         ORDER BY CASE WHEN name=? OR name_cn=? THEN 0 ELSE 1 END,collects DESC,id LIMIT ?`
         )
         .all(pattern, pattern, pattern, Number(query) || -1, query, query, count) as CharacterRow[];
@@ -123,13 +124,13 @@ export class CEESearch {
     const phrase = ftsPhrase(query);
     const rows = this.db
       .query(
-        `SELECT c.* FROM character_search f JOIN characters c ON c.id=f.rowid WHERE character_search MATCH ?
+        `SELECT c.* FROM character_search f JOIN ${ceeCharacters(this.db)} c ON c.id=f.rowid WHERE character_search MATCH ?
       ORDER BY CASE WHEN c.name=? OR c.name_cn=? THEN 0 ELSE 1 END,c.collects DESC,c.id LIMIT ?`
       )
       .all(phrase, query, query, count) as CharacterRow[];
     if (!/^\d+$/.test(query)) return rows;
     const exact = this.db
-      .query("SELECT * FROM characters WHERE id=?")
+      .query(`SELECT * FROM ${ceeCharacters(this.db)} WHERE id=?`)
       .get(Number(query)) as CharacterRow | null;
     if (exact && !rows.some((row) => row.id === exact.id)) rows.unshift(exact);
     return rows;
@@ -150,7 +151,7 @@ export class CEESearch {
       if (!this.enrichment.currentProfile(id, fetched_at)) continue;
       if (rows.some((row) => row.id === id)) continue;
       const row = this.db
-        .query("SELECT * FROM characters WHERE id=?")
+        .query(`SELECT * FROM ${ceeCharacters(this.db)} WHERE id=?`)
         .get(id) as CharacterRow | null;
       if (row) rows.push(row);
     }
@@ -230,7 +231,7 @@ export class CEESearch {
     if (!positiveId(subjectId)) throw new AppError("CEE_SUBJECT_NOT_FOUND", "作品不存在");
     const rows = this.db
       .query(
-        `SELECT c.* FROM character_subject_relations r JOIN characters c ON c.id=r.character_id
+        `SELECT c.* FROM ${ceeRelations(this.db)} r JOIN characters c ON c.id=r.character_id
       JOIN ${ceeSubjects(this.db)} s ON s.id=r.subject_id WHERE r.subject_id=? AND r.relation_type IN (1,2)
       ORDER BY r.relation_order,c.id LIMIT ?`
       )

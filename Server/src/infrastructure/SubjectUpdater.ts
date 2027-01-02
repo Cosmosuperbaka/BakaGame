@@ -22,7 +22,12 @@ import { recordSubjectAccess } from "./cee/CEESubjectAccess";
  * 不需要额外的锁或队列（见 BangumiDataWorker 的注释）。
  */
 
-import { isBangumiSubjectType, subjectColumnsFromApi, type ApiSubject } from "./BangumiApiTypes";
+import {
+  isBangumiSubjectType,
+  subjectColumnsFromApi,
+  type ApiSubject,
+  type ApiCharacter,
+} from "./BangumiApiTypes";
 import {
   fetchRelationDetails,
   fetchRelationLists,
@@ -209,6 +214,13 @@ export class SubjectUpdater {
         },
         db: this.db,
         getJson: this.getCatalogJson,
+        redirectedProfile: (id) =>
+          this.fetchJson<ApiCharacter>(
+            `/v0/characters/${id}`,
+            CATALOG_TIMEOUT_MS,
+            this.catalogController.signal,
+            true
+          ),
         now: this.now,
         report: this.report,
         paused: () => this.paused || this.upstream.cooldownRemainingMs() > 0,
@@ -429,7 +441,8 @@ export class SubjectUpdater {
   private async fetchJson<T>(
     path: string,
     timeoutMs: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    requireRedirect = false
   ): Promise<T | null> {
     const response = await this.upstream.fetch(`${this.base}${path}`, {
       headers: { Accept: "application/json" },
@@ -439,6 +452,10 @@ export class SubjectUpdater {
     });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (requireRedirect && !response.redirected) {
+      await response.body?.cancel();
+      return null;
+    }
     return (await response.json()) as T;
   }
 

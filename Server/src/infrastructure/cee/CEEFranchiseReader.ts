@@ -1,3 +1,4 @@
+import { ceeRelations } from "./CEEAppearanceAccess";
 import type { Database } from "bun:sqlite";
 import {
   deriveCEEFranchises,
@@ -57,7 +58,7 @@ function* readRoles(db: Database): Generator<CEEFranchiseRole> {
     .get()!;
   const query = db.query<RoleRow, [number, number]>(
     `SELECT r.character_id, r.subject_id, r.relation_type
-     FROM character_subject_relations r JOIN ${ceeSubjects(db)} s ON s.id = r.subject_id
+     FROM ${ceeRelations(db)} r JOIN ${ceeSubjects(db)} s ON s.id = r.subject_id
      WHERE s.type <> 3 AND r.character_id BETWEEN ? AND ?
      ORDER BY r.relation_type > ${SUPPORT_ROLE}`
   );

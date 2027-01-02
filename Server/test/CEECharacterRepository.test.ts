@@ -12,6 +12,11 @@ import {
   selectCEEExtraTags,
 } from "../src/infrastructure/CEECharacterDerivation";
 import { recordSubjectAccess } from "../src/infrastructure/cee/CEESubjectAccess";
+import {
+  ensureCharacterRelations,
+  refreshCharacterWorks,
+} from "../src/infrastructure/updater/CharacterRelations";
+import type { FetchJson } from "../src/infrastructure/SubjectRelations";
 import { subjectColumnsFromApi } from "../src/infrastructure/BangumiApiTypes";
 import { requestUrlText } from "./RequestFixtures";
 
@@ -44,6 +49,84 @@ afterEach(async () => {
 });
 
 describe("CEE 本地角色资料", () => {
+  test("已打开的只读片同步排除合并旧号，搜索、代表作、主配角抽题和判定使用同一口径", async () => {
+    const { repository, dbPath } = create({ readonly: true });
+    using db = new Database(dbPath);
+    const pool = {
+      ...settings(),
+      mainCharacterOnly: false,
+      characterNum: 6,
+      topNSubjects: 0,
+      addedSubjects: [10],
+    };
+    const ids = async () => (await repository.getSubjectCharacters(10)).map((x) => x.id);
+    const guess = async () => (await repository.chooseRandomCharacter(pool, () => 0.99)).id;
+    expect(await guess()).toBe(2);
+    expect(await ids()).toEqual([1, 2]);
+    expect((await repository.searchCharacters("LL"))[0]?.work).toBe("动画作品");
+    const frozen = await repository.getCharacter(2, settings());
+    ensureCharacterRelations(db);
+    const get: FetchJson = async <T>(path: string) =>
+      (path === "/v0/characters/2/subjects"
+        ? null
+        : path === "/v0/characters/1/subjects"
+          ? [{ id: 10, staff: "主角", type: 2 }]
+          : [{ id: 1, relation: "主角" }]) as T | null;
+    const tick = (at: number) =>
+      refreshCharacterWorks(
+        db,
+        get,
+        2,
+        () => {},
+        at,
+        async () => ({ id: 1, name: "Makise" })
+      );
+    expect(await tick(0)).toBe("confirm");
+    expect(await ids()).toEqual([1, 2]);
+    expect(await tick(300_000)).toBe("ok");
+    expect(await ids()).toEqual([1]);
+    expect(await guess()).toBe(1);
+    for (const q of ["", "LL", "2", "鲁路修", "Lelouch", "002"])
+      expect((await repository.searchCharacters(q)).map((x) => x.id)).not.toContain(2);
+    await expect(repository.getRawCharacter(2)).rejects.toMatchObject({
+      code: "CEE_CHARACTER_NOT_FOUND",
+    });
+    expect(frozen.appearances.map((x) => x.id)).toEqual([10]);
+    expect((await repository.getRawCharacter(1)).characterTags).toEqual(["蓝发", "眼镜"]);
+    expect(db.query("SELECT COUNT(*) FROM characters WHERE id=2").values()).toEqual([[1]]);
+    await refreshCharacterWorks(
+      db,
+      async <T>() => [{ id: 10, type: 2, staff: "配角" }] as T,
+      2,
+      () => {},
+      600_000
+    );
+    expect(await ids()).toEqual([1, 2]);
+    expect(await guess()).toBe(2);
+    expect((await repository.searchCharacters("鲁路修"))[0]?.work).toBe("动画作品");
+  });
+
+  test("单部作品分时确认缺席后仍能搜索角色，代表作和反馈不再引用空名册", async () => {
+    const { repository, dbPath } = create();
+    using db = new Database(dbPath);
+    ensureCharacterRelations(db);
+    const tick = (at: number) =>
+      refreshCharacterWorks(
+        db,
+        async <T>(p: string) => (p.endsWith("/subjects") ? [] : [{ id: 1, relation: "主角" }]) as T,
+        2,
+        () => {},
+        at
+      );
+    await tick(0);
+    await tick(300_000);
+    const [result] = await repository.searchCharacters("LL");
+    expect(result?.id).toBe(2);
+    expect(result).not.toHaveProperty("work");
+    expect((await repository.getCharacter(2, settings())).appearances).toEqual([]);
+    expect((await repository.getSubjectCharacters(10)).map((x) => x.id)).toEqual([1]);
+  });
+
   test("主片核对同时更新全文检索，已打开的只读片不再使用过时补全", async () => {
     const { repository, dbPath, directory } = create();
     const enrichmentPath = directory + "/reader.sqlite";
@@ -286,11 +369,17 @@ describe("CEE 本地角色资料", () => {
       estimatedTotalHits: 3,
     });
     try {
-      const { repository } = create({ meilisearch: { client: { index: () => ({}) } as never } });
+      const { repository, dbPath } = create({
+        meilisearch: { client: { index: () => ({}) } as never },
+      });
       expect(await repository.searchCharacters("主角")).toMatchObject([
         { id: 3, work: "游戏作品" },
         { id: 2, work: "动画作品" },
       ]);
+      using db = new Database(dbPath);
+      ensureCharacterRelations(db);
+      db.run("INSERT INTO cee_appearance_reviews VALUES (2,10,'redirect',1,0,1)");
+      expect((await repository.searchCharacters("主角")).map((x) => x.id)).toEqual([3]);
       search.mockResolvedValue({ ids: [], estimatedTotalHits: 0 });
       expect(await repository.searchCharacters("不存在")).toEqual([]);
     } finally {

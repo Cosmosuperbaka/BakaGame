@@ -27,6 +27,8 @@ type Outcome = "ok" | "missing" | "confirm";
 export interface CharacterCatalogOptions {
   db: Database;
   getJson: FetchJson;
+  /** 仅在上游实际重定向时返回新编号的详情。 */
+  redirectedProfile?: (id: number) => Promise<ApiCharacter | null>;
   report: UpdaterReport;
   now: () => number;
   paused: () => boolean;
@@ -170,11 +172,26 @@ export class CharacterCatalogSync {
     if (!this.db.query("SELECT 1 FROM characters WHERE id=?").get(id)) return "missing";
     if (kind === "voices") return refreshCharacterVoices(this.db, getJson, id, now());
     if (kind === "works")
-      return refreshCharacterWorks(this.db, getJson, id, (subjectId) =>
-        this.enqueue("subject", subjectId, true)
+      return refreshCharacterWorks(
+        this.db,
+        getJson,
+        id,
+        (subjectId) => this.enqueue("subject", subjectId, true),
+        now(),
+        this.options.redirectedProfile
       );
     const data = await getJson<ApiCharacter>(`/v0/characters/${id}`);
     if (!data) return "missing";
+    if (
+      data.id !== id &&
+      data.id &&
+      data.id > 0 &&
+      data.name?.trim() &&
+      (await this.options.redirectedProfile?.(id))?.id === data.id
+    ) {
+      this.enqueue("works", id, true);
+      return "missing";
+    }
     if (data.id !== id || !data.name?.trim()) throw new Error("角色详情编号或名称无效");
     await acceptProfile(id, data);
     return "ok";

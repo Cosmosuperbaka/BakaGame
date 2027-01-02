@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import PQueue from "p-queue";
 import { ensureMusicRelationIndex } from "./OpenDataset";
+import { restoreCast } from "./cee/CEEAppearanceAccess";
 import { BANGUMI_DISCOVERY_CONCURRENCY } from "../config/Constants";
 import {
   infoboxField,
@@ -195,6 +196,7 @@ function writeCharacters(
   details: RelationDetails
 ): Omit<RelationWrite, "musicLinks"> {
   const insertedCharacterIds: number[] = [];
+  const confirmed: number[] = [];
   let characterLinks = 0;
   for (const [order, row] of lists.characterRows.entries()) {
     const characterId = positiveId(row.id);
@@ -220,6 +222,8 @@ function writeCharacters(
       // 上游已无此角色（404）且库里也没有：不建指向不存在角色的关联。
       continue;
     }
+    const role = characterRelationType(row.relation);
+    if (role) confirmed.push(characterId);
     characterLinks += db
       .query(
         `INSERT INTO character_subject_relations VALUES (?,?,?,?)
@@ -227,8 +231,9 @@ function writeCharacters(
           relation_type=excluded.relation_type, relation_order=excluded.relation_order
         WHERE excluded.relation_type<>0 AND (relation_type<>excluded.relation_type OR relation_order<>excluded.relation_order)`
       )
-      .run(characterId, subjectId, characterRelationType(row.relation), order).changes;
+      .run(characterId, subjectId, role, order).changes;
   }
+  restoreCast(db, subjectId, confirmed);
   return { insertedCharacterIds, characterLinks };
 }
 
