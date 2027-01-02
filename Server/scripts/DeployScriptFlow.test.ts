@@ -98,6 +98,7 @@ interface Scenario {
   /** 上次验收失败时，挂载树可能已经向前写入了下一代存档。 */
   accepted?: string;
   tournamentFormats?: Record<string, string>;
+  rating?: { next?: string; previous?: string; legacy?: boolean };
   /** 探针依次返回的结果；用完之后一律算通过。 */
   probes: ("ok" | "fail")[];
   /** 容器里现有依赖树的版本核对结果。 */
@@ -373,6 +374,15 @@ const seedRuntimeTrees = (repo: string, scenario: Scenario): string => {
   return modules;
 };
 
+const seedRating = (repo: string, rating: Scenario["rating"]) => {
+  if (rating && !rating.legacy) {
+    mkdirSync(`${repo}/Server/src/config/env`, { recursive: true });
+    writeFileSync(`${repo}/Server/src/config/env/Tournament.ts`, "// rating\n");
+  }
+  if (rating?.previous !== undefined)
+    writeFileSync(`${repo}/Server/build/cee-tournament-rating-11`, rating.previous);
+};
+
 const seedDeployment = (scenario: Scenario) => {
   const root = mkdtempSync(path.join(tmpdir(), "deploy-flow-")).replaceAll("\\", "/");
   sandboxes.push(root);
@@ -391,6 +401,7 @@ const seedDeployment = (scenario: Scenario) => {
     mkdirSync(dir, { recursive: true });
   writeFileSync(`${repo}/Server/data/bangumi.sqlite`, `SQLite format 3\0${"x".repeat(64)}`);
   writeFileSync(`${repo}/Server/build/release.json`, `{"revision":"${scenario.head}"}\n`);
+  seedRating(repo, scenario.rating);
   writeFileSync(`${repo}/Client/src/data/changelog.json`, `{"entries":[]}\n`);
   writeFileSync(`${repo}/Server/src/infrastructure/Release.ts`, "// release\n");
   writeFileSync(`${repo}/Server/scripts/DeploymentNotify.ts`, "// notify\n");
@@ -525,6 +536,7 @@ const runDeploy = async (scenario: Scenario, dependencies = "elysia@1.4.30") => 
       ...baseEnv,
       DEPLOY_REV: NEW_REV,
       VERIFIED_RUN_ID: "1",
+      CEE_TOURNAMENT_RATING_11: scenario.rating?.next ?? "",
       NPM_PINS: pins,
       BG_DATA_URL: "",
       BG_DATA_SHA: "",
@@ -535,6 +547,7 @@ const runDeploy = async (scenario: Scenario, dependencies = "elysia@1.4.30") => 
   );
   const read = (file: string) => readFileSync(file, "utf8").trim();
   const lockFile = `${repo}/Server/package-lock.json`;
+  const ratingFile = `${repo}/Server/build/cee-tournament-rating-11`;
   return {
     code: run.status,
     output: `${uploadOutput}${prepareOutput}${run.stdout}${run.stderr}`,
@@ -547,6 +560,7 @@ const runDeploy = async (scenario: Scenario, dependencies = "elysia@1.4.30") => 
     head: read(`${state}/head`),
     accepted: read(`${state}/accepted`),
     release: read(`${repo}/Server/build/release.json`),
+    rating: existsSync(ratingFile) ? readFileSync(ratingFile, "utf8") : null,
     lock: existsSync(lockFile) ? readFileSync(lockFile, "utf8") : null,
     stashLeft: existsSync(`${repo}/.deploy-stash`),
     /** 挂载树里线上那棵依赖树、换下来的旧树与备好的新树各自装的是哪套版本（null = 不存在）。 */
@@ -570,6 +584,63 @@ const runDeploy = async (scenario: Scenario, dependencies = "elysia@1.4.30") => 
 const count = (calls: string[], call: string) => calls.filter((line) => line === call).length;
 
 describe.concurrent("部署脚本在沙箱里真正执行", () => {
+  const active = "ABCD2345@1700000000000";
+  const closed = active + "-1700000000100";
+  const baseRating = { running: true, head: OLD_REV, pins: "ok" } as const;
+  test("赛事 Rating 开启、保留、显式回滚和旧修订都在重启前完成处理", async () => {
+    for (const [rating, expected] of [
+      [{}, null],
+      [{ next: active, legacy: true }, null],
+      [{ next: active }, active],
+      [{ previous: active }, active],
+      [{ previous: active, next: closed }, closed],
+    ] as const) {
+      const run = await runDeploy({ ...baseRating, rating, probes: ["ok"] });
+      expect(run.code, run.output).toBe(0);
+      expect(run.rating).toBe(expected);
+      expect(run.output).not.toContain(active);
+    }
+  }, 120_000);
+
+  test("赛事 Rating 不能改动既有起点、撤销历史或接收异常载荷", async () => {
+    for (const rating of [
+      { previous: active, legacy: true },
+      { previous: active, next: "ABCD2345@1700000000001" },
+      { previous: closed, next: active },
+      { previous: active, next: active + "\nX=1" },
+    ]) {
+      const run = await runDeploy({ ...baseRating, rating, probes: [] });
+      expect(run.code).toBe(1);
+      expect(run.output).toContain("赛事 Rating 发布配置无效");
+      expect(run.output).not.toContain(active);
+      expect(run.rating).toBe(rating.previous);
+      expect(run.head).toBe(OLD_REV);
+      expect(run.calls.some((call) => /notify|docker (start|restart)/.test(call))).toBe(false);
+    }
+  }, 120_000);
+
+  test("赛事 Rating 首次发布失败删除新设置，同修订回滚失败还原原窗口", async () => {
+    const failed = await runDeploy({
+      ...baseRating,
+      rating: { next: active },
+      notify: "fail",
+      probes: [],
+    });
+    expect(failed.code).toBe(1);
+    expect(failed.rating).toBeNull();
+    expect(failed.head).toBe(OLD_REV);
+    expect(count(failed.calls, "docker restart")).toBe(0);
+    const rollback = await runDeploy({
+      ...baseRating,
+      head: NEW_REV,
+      rating: { previous: active, next: closed },
+      probes: ["fail", "ok"],
+    });
+    expect(rollback.code).toBe(1);
+    expect(rollback.rating).toBe(active);
+    expect(count(rollback.calls, "docker restart")).toBe(2);
+  }, 120_000);
+
   test("赛事存档升代后验收失败不启动旧读端，旧验收标记不前移", async () => {
     const run = await runDeploy({
       running: true,

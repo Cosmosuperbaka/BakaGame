@@ -16,7 +16,7 @@ import {
 // @ts-expect-error Node workflow helper intentionally remains native ESM JavaScript.
 import * as deploymentGate from "./DeploymentGate.mjs";
 
-const { deploymentRevision, deploymentWaitMs } = deploymentGate;
+const { deploymentRatingWindow, deploymentRevision, deploymentWaitMs } = deploymentGate;
 // @ts-expect-error Node helper intentionally remains native ESM JavaScript.
 import { stage as stageNpmLock, DEFAULT_MAX_B64_CHARS } from "./StageNpmLock.mjs";
 
@@ -164,6 +164,52 @@ test("main 推进后仍 fetch/reset 获验 SHA，数据下载经 manifest 校验
     await rm(directory, { recursive: true, force: true });
   }
 }, 20_000);
+
+test("赛事 Rating 发布前校验单届窗口，只有部署步骤接收已校验的值", async () => {
+  const active = "ABCD2345@1700000000000";
+  const closed = active + "-1700000000100";
+  const now = 1700000000101;
+  for (const raw of [undefined, "", active, closed])
+    expect(deploymentRatingWindow(raw, now)).toBe(raw ?? "");
+  for (const raw of [
+    "*",
+    "ABCD2340@1700000000000",
+    active + "\n",
+    active + "\nX=1",
+    active + "-1699999999999",
+    active + "-1700000000000",
+    active + "-1700000000102",
+    "ABCD2345@1700000000102",
+  ])
+    expect(() => deploymentRatingWindow(raw, now)).toThrow("无效的赛事 Rating 发布配置");
+
+  const workflow = Bun.YAML.parse(
+    await Bun.file(path.resolve(import.meta.dir, "../../.github/workflows/deploy.yml")).text()
+  ) as {
+    jobs: {
+      deploy: {
+        steps: {
+          id?: string;
+          name: string;
+          env?: Record<string, string>;
+          with?: { envs?: string; script?: string };
+        }[];
+      };
+    };
+  };
+  const steps = workflow.jobs.deploy.steps;
+  const gate = steps.find((step) => step.id === "decide")!;
+  expect(gate.env?.CEE_TOURNAMENT_RATING_11).toBe("${{ vars.CEE_TOURNAMENT_RATING_11 }}");
+  expect(gate.with?.script).toContain(
+    "gate.deploymentRatingWindow(process.env.CEE_TOURNAMENT_RATING_11)"
+  );
+  expect(gate.with?.script).toContain("core.setOutput('rating11', rating)");
+  const receives = steps.filter((step) =>
+    step.with?.envs?.split(",").includes("CEE_TOURNAMENT_RATING_11")
+  );
+  expect(receives.map((step) => step.name)).toEqual([DEPLOY_STEP]);
+  expect(receives[0].env?.CEE_TOURNAMENT_RATING_11).toBe("${{ steps.decide.outputs.rating11 }}");
+});
 
 test("部署数据变量在写入侧与转发侧同名（GITHUB_ENV 大小写敏感）", async () => {
   const workflow = await Bun.file(
@@ -544,13 +590,14 @@ test("部署预算块的求和与作业硬超时自洽（审查 F59）", async (
     constant("BUDGET_DRAIN_S") +
     constant("BUDGET_RESTART_S") +
     constant("BUDGET_PROBE_MAX_MS") / 1000;
-  // 两片是「拆片回滚」时的上限（主片 + CEE 片）；当前生产已收敛为单片（实际最坏 226s），
+  // 两片是「拆片回滚」时的上限（主片 + CEE 片）；当前已收敛为单片，
   // 这里仍按两片算，保证脚本在重新拆片时不必回来改预算就能闭合。
   const worst =
     constant("BUDGET_SYNC_S") +
     constant("BUDGET_DL_MAX_S") +
     constant("BUDGET_CHECK_S") +
     constant("BUDGET_RELEASE_S") +
+    constant("BUDGET_RATING_S") +
     constant("BUDGET_DEPS_S") +
     shardS * 2 +
     constant("BUDGET_RESERVE_S");
@@ -590,7 +637,7 @@ test("部署预算块的求和与作业硬超时自洽（审查 F59）", async (
   expect(Number.parseInt(upload?.with?.command_timeout ?? "", 10)).toBeLessThanOrEqual(30);
   // 下载余量由预算块推导，不再是与总时长脱钩的独立常数。
   expect(script).toContain("DL_DEADLINE=$(( BUDGET_JOB_S");
-  expect(script).toContain("- BUDGET_DEPS_S - SHARD_S * SHARDS ))");
+  expect(script).toContain("- BUDGET_RATING_S - BUDGET_DEPS_S - SHARD_S * SHARDS ))");
   // 单片部署：清点列表只留主容器。CEE 片已下线，写回去会让脚本去滚动一个不存在的容器；
   // 若将来重新拆片，应当同时在服务器上重建容器，而不是只改这一行。
   expect(script).toContain("for c in BakaGame; do");

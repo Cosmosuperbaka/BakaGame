@@ -49,9 +49,13 @@ jobs:
         env:
           SELECTED_RUN_ID: ${{ inputs.ci_run_id }}
           CLIENT_CHANGED: ${{ inputs.client_changed }}
+          CEE_TOURNAMENT_RATING_11: ${{ vars.CEE_TOURNAMENT_RATING_11 }}
         with:
           script: |
             const gate = await import(`${process.env.GITHUB_WORKSPACE}/Server/scripts/DeploymentGate.mjs`);
+            const rating = gate.deploymentRatingWindow(process.env.CEE_TOURNAMENT_RATING_11);
+            if (rating) core.setSecret(rating);
+            core.setOutput('rating11', rating);
             const automatic = context.eventName === 'push';
             const raw = automatic ? String(context.runId) : process.env.SELECTED_RUN_ID;
             if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error('Invalid CI run ID');
@@ -508,8 +512,9 @@ jobs:
           DEPLOY_REV: ${{ steps.decide.outputs.revision }}
           VERIFIED_RUN_ID: ${{ steps.decide.outputs.run_id }}
           DEPLOY_INTENT: ${{ steps.decide.outputs.intent }}
+          CEE_TOURNAMENT_RATING_11: ${{ steps.decide.outputs.rating11 }}
         with:
-          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_SHA,NPM_PINS,NPM_BUN_VERSION,NPM_PIN_VERIFY_B64,RUNTIME_CHECK_B64,DEPLOY_INTENT,DEPLOY_POLICY_B64
+          envs: DEPLOY_REV,VERIFIED_RUN_ID,BG_DATA_URL,BG_DATA_SHA,BG_DATA_SIZE,NPM_LOCK_SHA,NPM_PINS,NPM_BUN_VERSION,NPM_PIN_VERIFY_B64,RUNTIME_CHECK_B64,DEPLOY_INTENT,DEPLOY_POLICY_B64,CEE_TOURNAMENT_RATING_11
           host: ${{ secrets.DEPLOY_HOST }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
           username: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
@@ -548,7 +553,7 @@ jobs:
             SPLIT=8
             # ---------- 时间预算（单位秒；本块是部署时长的唯一来源）----------
             # 推导链（最坏路径求和）：
-            #   总用量 = 代码同步 + 数据下载 + 落盘校验 + release 元数据 + 依赖换上 + 每片滚动 × 实际片数 + 收尾
+            #   总用量 = 代码同步 + 数据下载 + 落盘校验 + release 元数据 + 赛事配置 + 依赖换上 + 每片滚动 × 实际片数 + 收尾
             #   每片滚动 = 预通知 + 排空 + 容器重启 + 探针（探针取「该时刻剩余预算」，见滚动循环）
             #   下载预算 = 总预算 − 其余各项，再按观察上限 BUDGET_DL_MAX_S 收口（不是拍的常数）
             # 因此片数增加时下载预算自动收缩；合不拢时脚本在下载之前就报错退出，
@@ -561,6 +566,7 @@ jobs:
             BUDGET_SYNC_S=25           # 步骤 1：git fetch + reset（增量常态远小于此，余量给灾备首拉）
             BUDGET_CHECK_S=20          # 步骤 3：逐库 sha256sum（估算，say 的行首秒数即校准来源）
             BUDGET_RELEASE_S=3         # release 元数据，含停机时隔离运行的开销
+            BUDGET_RATING_S=1          # 赛事配置校验与本地原子替换
             BUDGET_DEPS_S=12           # 每片启动前后各一次，另给共用树切换前后各一次
             BUDGET_NOTIFY_S=2          # 每片：维护预通知
             BUDGET_DRAIN_S=3           # 每片：下方 sleep 3（客户端排空）
@@ -629,6 +635,41 @@ jobs:
               done
             }
 
+            # 仅读写这一个非秘密设置，保留原启用边界。变量留空不清除历史。
+            RATING_FILE=Server/build/cee-tournament-rating-11
+            RATING_PLACED=false
+            RATING_OLD=""
+            write_rating() {
+              RATING_TMP=$(mktemp Server/build/.rating.XXXXXX) || return 1
+              printf '%s' "$1" > "$RATING_TMP" || return 1
+              chmod 644 "$RATING_TMP" || return 1
+              mv -f "$RATING_TMP" "$RATING_FILE" || return 1
+              RATING_TMP=""
+            }
+            prepare_rating() {
+              local value="${CEE_TOURNAMENT_RATING_11:-}" start end now
+              # 首次启用前兼容旧修订。已有窗口时，旧读端无法还原窗口内已决预测。
+              if [ ! -f Server/src/config/env/Tournament.ts ]; then
+                [[ ! -e "$RATING_FILE" && ! -L "$RATING_FILE" ]] || return 1
+                return 0
+              fi
+              if [ -e "$RATING_FILE" ] || [ -L "$RATING_FILE" ]; then
+                [[ -f "$RATING_FILE" && ! -L "$RATING_FILE" ]] || return 1
+                RATING_OLD=$(cat "$RATING_FILE") || return 1
+                [[ -n "$RATING_OLD" && $(wc -c < "$RATING_FILE") -eq ${#RATING_OLD} ]] || return 1
+              fi
+              value=${value:-$RATING_OLD}
+              [ -n "$value" ] || return 0
+              [[ "$value" =~ ^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}@([1-9][0-9]{12})(-([1-9][0-9]{12}))?$ ]] || return 1
+              start=${BASH_REMATCH[1]}; end=${BASH_REMATCH[3]:-0}
+              now=$(date +%s%3N) || return 1
+              (( start <= now && (end == 0 || (end > start && end <= now)) )) || return 1
+              [ "$value" != "$RATING_OLD" ] || return 0
+              [[ -z "$RATING_OLD" || "$value" == "$RATING_OLD"-* ]] || return 1
+              write_rating "$value" || return 1
+              RATING_PLACED=true
+            }
+
             # ---------- 放回上一修订 ----------
             # 本轮修订不满足重启条件、或重启后起不来时，把挂载树与 release 元数据放回上一修订：
             # 进程（或下一次拉起）跑的代码与磁盘上的一致，之后的发布与回退都从干净状态出发。
@@ -636,6 +677,15 @@ jobs:
             # 既没有可回的修订（首次部署，或本轮与上一轮是同一修订）也没换过依赖时返回非 0，由调用方说明。
             restore_previous_revision() {
               local restored=1
+              if [ "$RATING_PLACED" = true ]; then
+                if [ -n "$RATING_OLD" ]; then
+                  write_rating "$RATING_OLD" || return 1
+                else
+                  rm -f "$RATING_FILE" || return 1
+                fi
+                RATING_PLACED=false
+                restored=0
+              fi
               if [ "${DEPS_SWAPPED:-false}" = true ]; then
                 sudo mv -- Server/node_modules "$DEPS_NEXT/node_modules"
                 sudo mv -- "$DEPS_PREV" Server/node_modules
@@ -681,6 +731,7 @@ jobs:
                 fi
               fi
               if [ -n "${RELEASE_TMP:-}" ]; then rm -f "$RELEASE_TMP"; fi
+              if [ -n "${RATING_TMP:-}" ]; then rm -f "$RATING_TMP"; fi
               # 注意：.parts.* 必须保留 —— 被强杀/超时的运行要靠它断点续传。
               rm -rf "$STASH"/.probe "$STASH"/.merged.* 2>/dev/null || true
             }
@@ -720,7 +771,7 @@ jobs:
             PIN_TIMEOUT_S=$(( BUDGET_DEPS_S / (2 * SHARDS + 2) ))
             # 下载预算 = 总预算 − 其余各项（按片数推导）；再由观察上限收口，
             # 单片时也不会让下载独吞整个窗口。
-            DL_DEADLINE=$(( BUDGET_JOB_S - BUDGET_RESERVE_S - BUDGET_SYNC_S - BUDGET_CHECK_S - BUDGET_RELEASE_S - BUDGET_DEPS_S - SHARD_S * SHARDS ))
+            DL_DEADLINE=$(( BUDGET_JOB_S - BUDGET_RESERVE_S - BUDGET_SYNC_S - BUDGET_CHECK_S - BUDGET_RELEASE_S - BUDGET_RATING_S - BUDGET_DEPS_S - SHARD_S * SHARDS ))
             if [ "$DL_DEADLINE" -gt "$BUDGET_DL_MAX_S" ]; then DL_DEADLINE=$BUDGET_DL_MAX_S; fi
             if [ "$DL_DEADLINE" -lt 8 ]; then
               echo "❌ 时间预算不闭合：$SHARDS 片 × ${SHARD_S}s 已吃满 ${BUDGET_JOB_S}s（下载余量只剩 ${DL_DEADLINE}s）"
@@ -1037,6 +1088,11 @@ jobs:
             RELEASE_TMP=""
             say "Release 元数据已原子写入"
             # ---------- Release 元数据准备结束 ----------
+
+            if ! prepare_rating; then
+              echo "❌ 赛事 Rating 发布配置无效、与原窗口冲突或写入失败，重启前中止"
+              exit 1
+            fi
 
             # 拉起占用该片的重启预算。没有在线玩家，只做后续探针验收。
             for c in $REVIVED; do

@@ -8,6 +8,21 @@ export const BACKEND_GATE_JOBS = [
   "Knip",
 ];
 
+/** 只转发已生效的单届窗口。输入走环境变量，拒绝换行与 shell 片段，报错不带值。 */
+export function deploymentRatingWindow(value, now = Date.now()) {
+  if (value === undefined || value === "") return "";
+  const parsed = /^([23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8})@([1-9]\d{12})(?:-([1-9]\d{12}))?$/.exec(
+    value
+  );
+  if (
+    !parsed ||
+    Number(parsed[2]) > now ||
+    (parsed[3] && (Number(parsed[3]) <= Number(parsed[2]) || Number(parsed[3]) > now))
+  )
+    throw new Error("无效的赛事 Rating 发布配置");
+  return value;
+}
+
 export function deploymentRevision(run, jobs, repository) {
   if (
     run.path !== ".github/workflows/ci.yml" ||
