@@ -110,6 +110,7 @@ async function decide({
   failed,
   mixed = false,
   missingManifest = false,
+  rating,
 } = {}) {
   const run = {
     path: ".github/workflows/ci.yml",
@@ -162,6 +163,9 @@ async function decide({
     { eventName: event, runId: 12, sha, repo: { owner: "owner", repo: "example" } },
     {
       info() {},
+      setSecret(value) {
+        assert.equal(value, rating);
+      },
       setOutput(key, value) {
         output[key] = value;
       },
@@ -171,6 +175,7 @@ async function decide({
         GITHUB_WORKSPACE: pathToFileURL(repoRoot).href,
         SELECTED_RUN_ID: selected,
         CLIENT_CHANGED: String(mixed),
+        CEE_TOURNAMENT_RATING_11: rating,
       },
     },
     (resolve, ms) => {
@@ -180,6 +185,13 @@ async function decide({
   );
   return { output, delay };
 }
+
+test("只有显式设置了本届评分生效时间才传给发布步骤", async () => {
+  const rating = "ABCDEFGH@1700000000000";
+  assert.equal((await decide({ rating })).output.rating11, rating);
+  assert.equal("rating11" in (await decide({ rating: "" })).output, false);
+  await assert.rejects(decide({ rating: "not-a-window" }));
+});
 
 test("自动部署锁定当前推送并容忍浏览器失败，手动部署仍须通过同一门禁", async () => {
   const automatic = await decide({ failed: "End-to-End Tests" });

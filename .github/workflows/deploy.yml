@@ -54,8 +54,10 @@ jobs:
           script: |
             const gate = await import(`${process.env.GITHUB_WORKSPACE}/Server/scripts/DeploymentGate.mjs`);
             const rating = gate.deploymentRatingWindow(process.env.CEE_TOURNAMENT_RATING_11);
-            if (rating) core.setSecret(rating);
-            core.setOutput('rating11', rating);
+            if (rating) {
+              core.setSecret(rating);
+              core.setOutput('rating11', rating);
+            }
             const automatic = context.eventName === 'push';
             const raw = automatic ? String(context.runId) : process.env.SELECTED_RUN_ID;
             if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error('Invalid CI run ID');
